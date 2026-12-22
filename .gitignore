@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# BMAD runtime state
+_bmad/render/
+_bmad/custom/*.user.toml
+.bmad-loop/runs/
+.bmad-loop/cache/
+.bmad-loop/policy.toml
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+target/
+coverage/
+
+# OS and editors
+.DS_Store
+.idea/
+*.log
