@@ -32,7 +32,9 @@ class PackagedServerIT {
 
   private static final String STAFF_HOST = "app.filesacross.com";
   private static final String VISITOR_HOST = "secure.filesacross.com";
-  private static final Path PACKAGE = Path.of("target/quarkus-app/quarkus-run.jar");
+  private static final String VERSION = "1.0.0-0123456789abcdef0123456789abcdef01234567";
+  private static final Path PACKAGE =
+      Path.of("target/quarkus-app/quarkus-run.jar").toAbsolutePath();
   private static final String APP_PASSWORD = "invented-password-of-the-app";
   private static final String MIGRATOR_PASSWORD = "invented-password-of-the-migrator";
 
@@ -77,7 +79,8 @@ class PackagedServerIT {
   void answersOnlyOnTheRightAddress() {
     var running = get(STAFF_HOST, "/api/staff/status");
     assertThat(running.statusCode()).isEqualTo(200);
-    assertThat(running.asString()).isEqualTo("{\"status\":\"running\"}");
+    assertThat(running.asString())
+        .isEqualTo("{\"status\":\"running\",\"version\":\"" + VERSION + "\"}");
     assertThat(get(VISITOR_HOST, "/api/visitor/status").statusCode()).isEqualTo(200);
     assertThat(get(VISITOR_HOST, "/api/staff/status").statusCode()).isEqualTo(404);
     assertThat(get("127.0.0.1:" + port, "/api/staff/status").statusCode()).isEqualTo(404);
@@ -135,6 +138,34 @@ class PackagedServerIT {
         .contains("FILESACROSS_STAFF_ORIGIN is missing")
         .contains("FILESACROSS_VISITOR_ORIGIN", "FILESACROSS_DB_PASSWORD")
         .doesNotContain("secure.localhost", TestDatabase.APP_PASSWORD);
+  }
+
+  /** Each of these is a place where Quarkus looks for settings by itself. */
+  @Test
+  void doesNotStartWhenAFileCouldReplaceACheckedSetting() throws Exception {
+    var setting = "quarkus.datasource.username=" + TestDatabase.MIGRATOR + "\n";
+    var withEnv = Files.createDirectory(folder.resolve("with-env"));
+    Files.writeString(withEnv.resolve(".env"), setting);
+    var withConfig = Files.createDirectory(folder.resolve("with-config"));
+    Files.createDirectory(withConfig.resolve("config"));
+    var file = withConfig.resolve("config/application.properties");
+    Files.writeString(file, setting);
+    var withLocations = new HashMap<>(production());
+    withLocations.put("QUARKUS_CONFIG_LOCATIONS", file.toString());
+
+    assertRefuses(withEnv, production(), ".env must not exist");
+    assertRefuses(withConfig, production(), "config/application.properties must not exist");
+    assertRefuses(folder, withLocations, "QUARKUS_CONFIG_LOCATIONS must not be set");
+  }
+
+  private static void assertRefuses(Path startFolder, Map<String, String> settings, String reason)
+      throws Exception {
+    var output = Files.createTempFile(folder, "refused", ".log");
+    var process = startIn(startFolder, output, settings);
+
+    assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+    assertThat(process.exitValue()).isEqualTo(1);
+    assertThat(Files.readString(output)).contains(reason).doesNotContain("Listening on");
   }
 
   @Test
@@ -195,25 +226,35 @@ class PackagedServerIT {
   }
 
   private static Map<String, String> production() {
-    return Map.of(
-        "FILESACROSS_HTTP_PORT",
-        Integer.toString(port),
-        "FILESACROSS_STAFF_ORIGIN",
-        "https://" + STAFF_HOST,
-        "FILESACROSS_VISITOR_ORIGIN",
-        "https://" + VISITOR_HOST,
-        "FILESACROSS_DB_URL",
-        database.url(),
-        "FILESACROSS_DB_USER",
-        TestDatabase.APP,
-        "FILESACROSS_DB_PASSWORD",
-        APP_PASSWORD,
-        // The computer's own time zone must not matter.
-        "TZ",
-        "Australia/Sydney");
+    var settings =
+        new HashMap<>(
+            Map.of(
+                "FILESACROSS_HTTP_PORT",
+                Integer.toString(port),
+                "FILESACROSS_STAFF_ORIGIN",
+                "https://" + STAFF_HOST,
+                "FILESACROSS_VISITOR_ORIGIN",
+                "https://" + VISITOR_HOST,
+                "FILESACROSS_DB_URL",
+                database.url(),
+                "FILESACROSS_DB_USER",
+                TestDatabase.APP,
+                "FILESACROSS_DB_PASSWORD",
+                APP_PASSWORD,
+                // The computer's own time zone must not matter.
+                "TZ",
+                "Australia/Sydney"));
+    settings.put("FILESACROSS_VERSION", VERSION);
+    return settings;
   }
 
   private static Process start(Path output, Map<String, String> settings, String... arguments)
+      throws IOException {
+    return startIn(Path.of("."), output, settings, arguments);
+  }
+
+  private static Process startIn(
+      Path startFolder, Path output, Map<String, String> settings, String... arguments)
       throws IOException {
     var command =
         new ArrayList<>(
@@ -223,7 +264,10 @@ class PackagedServerIT {
                 PACKAGE.toString()));
     command.addAll(List.of(arguments));
     var builder =
-        new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile());
+        new ProcessBuilder(command)
+            .directory(startFolder.toFile())
+            .redirectErrorStream(true)
+            .redirectOutput(output.toFile());
     builder.environment().keySet().removeIf(name -> name.matches("(FILESACROSS|QUARKUS)_.*"));
     builder.environment().putAll(settings);
     return builder.start();

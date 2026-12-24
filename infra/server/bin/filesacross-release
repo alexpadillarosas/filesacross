@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Installs one release, and returns to the previous one by itself when the new one isn't healthy.
+#   filesacross-release <version>     such as 1.0.0-<the 40 characters of the commit>
+#
+# The only command that GitHub may run on the server (Q-37). Database changes always work with the
+# previous release too, so returning needs no database step.
+set -uo pipefail
+umask 022
+
+HOME_FOLDER=/opt/filesacross
+RELEASES=$HOME_FOLDER/releases
+CURRENT=$HOME_FOLDER/current
+
+say() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
+fail() { say "FAILED: $*"; exit 1; }
+
+version=${1:-}
+# Checked before anything else happens, and never repeated in a message.
+[ $# -eq 1 ] && [[ $version =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}-[0-9a-f]{40}$ ]] ||
+  fail "this is not a version"
+[ "$(id -u)" -eq 0 ] || fail "only root can install a release"
+
+# The lock ends with this program, however it ends.
+exec 9>/run/filesacross-release.lock
+flock --nonblock 9 || fail "another release or the weekly update is running"
+
+# The copy to the log must not keep the lock.
+exec > >(tee -a /var/log/filesacross/release.log 9>&-) 2>&1
+
+# shellcheck source=/dev/null
+. /etc/filesacross/settings
+export STAFF_HOST VISITOR_HOST AWS_DEFAULT_REGION=$AWS_REGION
+
+previous=""
+[ -L "$CURRENT" ] && previous=$(basename "$(readlink "$CURRENT")")
+
+serves() {
+  local answer
+  answer=$(curl --silent --max-time 3 --header "Host: $2" "http://127.0.0.1:18080$3") &&
+    [[ $answer == *'"status":"running"'* && $answer == *"\"version\":\"$1\""* ]]
+}
+
+# True once both sites answer with this version, and the web proxy runs.
+healthy() {
+  local limit=$((SECONDS + ${HEALTH_SECONDS:-90}))
+  until serves "$1" "$STAFF_HOST" /api/staff/status &&
+    serves "$1" "$VISITOR_HOST" /api/visitor/status &&
+    systemctl --quiet is-active caddy.service; do
+    [ "$SECONDS" -lt "$limit" ] || return 1
+    sleep 1
+  done
+}
+
+activate() {
+  # Replaced in one step, so there is never a moment without a current release.
+  ln -sfn "releases/$1" "$CURRENT.new" && mv -T "$CURRENT.new" "$CURRENT" &&
+    systemctl restart filesacross.service && systemctl reload-or-restart caddy.service
+}
+
+go_back() {
+  trap '' INT TERM HUP
+  if [ -z "$previous" ]; then
+    systemctl stop filesacross.service caddy.service
+    rm -f "$CURRENT"
+    fail "$version $1. This was the first release, so there is nothing to return to"
+  fi
+  say "$version $1. Returning to $previous"
+  activate "$previous"
+  healthy "$previous" ||
+    fail "$version $1, and the previous version $previous doesn't answer either. A person must look"
+  fail "$version $1. The previous version $previous is running again"
+}
+
+if [ "$version" = "$previous" ]; then
+  healthy "$version" || fail "$version is already installed, but it isn't healthy"
+  say "$version is already installed and healthy"
+  exit 0
+fi
+
+say "installing $version, running now: ${previous:-nothing}"
+new=$(mktemp -d "$RELEASES/.new.XXXXXX") || fail "no folder for the release"
+trap 'rm -rf "$new"' EXIT
+chmod 0755 "$new"
+aws s3 cp --only-show-errors "s3://$RELEASES_BUCKET/releases/$version.tar.gz" - |
+  tar -xz --no-same-owner --no-same-permissions -C "$new" ||
+  fail "$version is unknown, or could not be downloaded"
+[ "$(cat "$new/VERSION")" = "$version" ] || fail "the package is not the one of $version"
+
+runuser -u caddy -- env HOME=/tmp caddy validate --adapter caddyfile --config "$new/Caddyfile" >/dev/null 2>&1 ||
+  fail "the web proxy refuses the settings of $version"
+
+# No folder of the running release is ever touched.
+rm -rf "${RELEASES:?}/$version"
+mv -T "$new" "$RELEASES/$version" || fail "$version could not be put in place"
+
+say "updating the database"
+(
+  FILESACROSS_DB_PASSWORD=$(/usr/local/lib/filesacross/secret show db-password) &&
+    FILESACROSS_MIGRATION_DB_PASSWORD=$(/usr/local/lib/filesacross/secret show migration-db-password) ||
+    exit 1
+  export FILESACROSS_DB_PASSWORD FILESACROSS_MIGRATION_DB_PASSWORD
+  POSTGRES_USER=postgres POSTGRES_DB=filesacross \
+    runuser -u postgres -- sh "$RELEASES/$version/create-roles.sh"
+) || fail "the database roles could not be updated. Nothing was switched"
+systemctl start "filesacross-migrate@$version.service" ||
+  fail "the database structure could not be updated. Nothing was switched"
+
+say "switching to $version"
+trap 'go_back "was interrupted"' INT TERM HUP
+activate "$version" || go_back "did not start"
+healthy "$version" || go_back "did not pass its health check"
+trap '' INT TERM HUP
+
+# Keeps the release before this one, for a quick return by hand.
+for folder in "$RELEASES"/*; do
+  case $(basename "$folder") in
+    "$version" | "$previous") ;;
+    *) rm -rf "$folder" ;;
+  esac
+done
+say "RELEASED: $version is running"

@@ -1,6 +1,8 @@
 name: Checks
 
+# release.yml calls it too, before each release.
 on:
+  workflow_call:
   pull_request:
   push:
     branches: [main]
@@ -10,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -70,6 +72,27 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  infra:
+    name: Servers and releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history with its tags, to compare with the last release.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: ./check.sh infra migrations proxy release
+
   security:
     name: Security
     uses: ./.github/workflows/security.yml
@@ -78,7 +101,7 @@ jobs:
   all-checks:
     name: all-checks
     if: always()
-    needs: [apps, server, browsers, security]
+    needs: [apps, server, browsers, infra, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

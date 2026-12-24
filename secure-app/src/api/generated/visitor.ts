@@ -31,6 +31,7 @@ export interface components {
         State: "running";
         SystemStatus: {
             status: components["schemas"]["State"];
+            version: string;
         };
     };
     responses: never;

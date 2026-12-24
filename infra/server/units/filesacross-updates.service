@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly security updates
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/filesacross/weekly-updates
+StandardOutput=append:/var/log/filesacross/release.log
+StandardError=inherit

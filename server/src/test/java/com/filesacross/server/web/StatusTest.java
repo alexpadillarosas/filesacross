@@ -28,12 +28,12 @@ class StatusTest {
             .contentType(ContentType.JSON)
             .extract()
             .asString();
-    assertThat(body).isEqualTo("{\"status\":\"running\"}");
+    assertThat(body).isEqualTo("{\"status\":\"running\",\"version\":\"development\"}");
   }
 
   @Test
   void withoutTheDatabaseThereIsNoStatusOnlyAProblem() {
-    assertThatThrownBy(() -> SystemStatus.when(false))
+    assertThatThrownBy(() -> SystemStatus.when(false, "any"))
         .isInstanceOfSatisfying(
             ProblemException.class,
             error -> assertThat(error.problem()).isEqualTo(ProblemCode.DATABASE_UNAVAILABLE));

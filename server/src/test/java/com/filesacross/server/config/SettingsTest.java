@@ -3,11 +3,15 @@ package com.filesacross.server.config;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -16,6 +20,7 @@ class SettingsTest {
 
   private static final Map<String, String> GOOD =
       Map.of(
+          Settings.VERSION, "1.0.0-0123456789abcdef0123456789abcdef01234567",
           Settings.STAFF_ORIGIN, "https://app.filesacross.com",
           Settings.VISITOR_ORIGIN, "https://secure.filesacross.com",
           Settings.DB_URL, "jdbc:postgresql://127.0.0.1:5432/filesacross",
@@ -26,7 +31,7 @@ class SettingsTest {
 
   @Test
   void acceptsCompleteProductionSettings() {
-    var settings = new Settings(GOOD, Set.of(), "prod");
+    var settings = new Settings(GOOD, Set.of(), List.of(), "prod");
 
     assertThatCode(settings::checkForServer).doesNotThrowAnyException();
     assertThatCode(settings::checkForMigration).doesNotThrowAnyException();
@@ -140,7 +145,11 @@ class SettingsTest {
         "_PROD_QUARKUS_DATASOURCE_PASSWORD",
         "_PROD_FILESACROSS_DB_URL",
         "quarkus.datasource.password",
-        "filesacross.db.user"
+        "filesacross.db.user",
+        "QUARKUS_CONFIG_LOCATIONS",
+        "_PROD_QUARKUS_CONFIG_LOCATIONS",
+        "SMALLRYE_CONFIG_LOCATIONS",
+        "quarkus.config.profile.parent"
       })
   void refusesAVariableThatWouldReplaceACheckedSetting(String name) {
     assertThatThrownBy(() -> with(name, "invented", "prod").checkForServer())
@@ -156,12 +165,39 @@ class SettingsTest {
         "quarkus.http.host",
         "%prod.quarkus.datasource.username",
         "filesacross.staff-origin",
-        "filesacross.db.password"
+        "filesacross.db.password",
+        "quarkus.config.locations",
+        "smallrye.config.locations"
       })
   void refusesAJavaPropertyThatWouldReplaceACheckedSetting(String name) {
-    assertThatThrownBy(() -> new Settings(GOOD, Set.of(name), "prod").checkForServer())
+    assertThatThrownBy(() -> new Settings(GOOD, Set.of(name), List.of(), "prod").checkForServer())
         .hasMessageContaining("-D" + name + " must not be set");
-    assertThatCode(() -> new Settings(GOOD, Set.of(name), "test").checkForServer())
+    assertThatCode(() -> new Settings(GOOD, Set.of(name), List.of(), "test").checkForServer())
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void refusesAFileThatCouldReplaceACheckedSetting(@TempDir Path folder) throws IOException {
+    Files.createDirectory(folder.resolve("config"));
+    for (var name : List.of(".env", "config/application-prod.properties", "config/other.txt")) {
+      Files.writeString(folder.resolve(name), "invented");
+    }
+    var files = Settings.filesIn(folder);
+
+    assertThatThrownBy(() -> new Settings(GOOD, Set.of(), files, "prod").checkForServer())
+        .hasMessageContaining(".env must not exist")
+        .hasMessageContaining("config/application-prod.properties must not exist")
+        .hasMessageNotContaining("other.txt");
+    assertThatCode(() -> new Settings(GOOD, Set.of(), files, "dev").checkForServer())
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {" ", "development", "1.0.0", "1.0.0-0123456", "1.0-latest"})
+  void theVersionMustBeKnownInProduction(String version) {
+    assertThatThrownBy(() -> with(Settings.VERSION, version, "prod").checkForServer())
+        .hasMessageContaining(Settings.VERSION);
+    assertThatCode(() -> with(Settings.VERSION, version, "dev").checkForServer())
         .doesNotThrowAnyException();
   }
 
@@ -171,8 +207,9 @@ class SettingsTest {
     values.put("FILESACROSS_HTTP_PORT", "18080");
     values.put("QUARKUS_LOG_LEVEL", "INFO");
 
-    assertThatCode(
-            () -> new Settings(values, Set.of("java.home", "user.name"), "prod").checkForServer())
+    assertThatCode(() ->
+            new Settings(values, Set.of("java.home", "user.name"), List.of(), "prod")
+                .checkForServer())
         .doesNotThrowAnyException();
   }
 
@@ -215,7 +252,7 @@ class SettingsTest {
 
   @Test
   void namesAllProblemsAtOnce() {
-    assertThatThrownBy(() -> new Settings(Map.of(), Set.of(), "prod").checkForServer())
+    assertThatThrownBy(() -> new Settings(Map.of(), Set.of(), List.of(), "prod").checkForServer())
         .hasMessageContainingAll(
             Settings.STAFF_ORIGIN,
             Settings.VISITOR_ORIGIN,
@@ -231,6 +268,6 @@ class SettingsTest {
     } else {
       values.put(name, value);
     }
-    return new Settings(values, Set.of(), profile);
+    return new Settings(values, Set.of(), List.of(), profile);
   }
 }

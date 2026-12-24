@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Installs security updates, then restarts the server when something changed. Never during a release.
+set -euo pipefail
+
+exec 9>/run/filesacross-release.lock
+flock --wait 3600 9
+
+before=$(rpm -qa | sort | sha256sum)
+dnf --quiet --assumeyes --releasever=latest upgrade --security
+if [ "$before" != "$(rpm -qa | sort | sha256sum)" ]; then
+  echo "Security updates were installed. The server restarts now."
+  systemctl reboot
+fi

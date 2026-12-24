@@ -1,5 +1,5 @@
 #!/bin/sh
-# Creates the two database roles. Used by development, by the tests and later by production.
+# Creates the two database roles. Used by development, by the tests and by production.
 # Safe to run again: it then only sets the passwords and rights.
 #
 #   filesacross_migrator  changes the structure and owns everything in it

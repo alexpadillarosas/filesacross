@@ -6,7 +6,7 @@ set -u
 cd "$(dirname "$0")" || exit 1
 . scripts/lib.sh
 
-ALL="format lint types css modules versions app-tests size java-format java api browsers start secrets libraries"
+ALL="format lint types css modules versions app-tests size java-format java api browsers start secrets libraries infra migrations proxy release"
 CHECKS=${*:-$ALL}
 
 for check in $CHECKS; do
@@ -27,10 +27,7 @@ run_check() {
     modules) npm run --silent modules ;;
     versions) npm run --silent versions ;;
     app-tests) npm run --silent test ;;
-    # The real addresses, because a production build refuses others.
-    size) FILESACROSS_STAFF_ORIGIN=https://app.filesacross.com \
-      FILESACROSS_VISITOR_ORIGIN=https://secure.filesacross.com \
-      npm run --silent build && npm run --silent size ;;
+    size) npm run --silent size ;;
     java-format) ./mvnw --batch-mode --quiet spotless:check ;;
     java) scripts/check-java.sh ;;
     api) API_DOCUMENTS=target/checked/openapi npm run --silent api:check ;;
@@ -38,6 +35,10 @@ run_check() {
     start) scripts/check-start.sh ;;
     secrets) scripts/check-secrets.sh ;;
     libraries) scripts/check-libraries.sh ;;
+    infra) scripts/check-infra.sh ;;
+    migrations) node scripts/check-migrations.mjs ;;
+    proxy) node --test infra/tests/proxy.check.mjs ;;
+    release) infra/tests/check-release.sh target/checked/quarkus-app ;;
   esac
 }
 
@@ -49,6 +50,11 @@ needs() {
     api) echo java node packages server ;;
     browsers) echo java node docker packages server ;;
     start) echo java node docker packages ;;
+    size) echo node packages pages ;;
+    infra) echo docker ;;
+    migrations) echo node packages ;;
+    proxy) echo node packages docker ;;
+    release) echo java node docker packages server pages ;;
     secrets) echo docker ;;
     libraries) echo java node docker ;;
     *) echo node packages ;;
@@ -66,6 +72,12 @@ get_ready() {
       ./mvnw --batch-mode --quiet -DskipTests package || fail "The server could not be built."
       rm -rf target/checked && mkdir -p target/checked &&
         cp -R server/target/quarkus-app server/target/openapi target/checked/
+      ;;
+    # The real addresses, because a production build refuses others.
+    pages)
+      FILESACROSS_STAFF_ORIGIN=https://app.filesacross.com \
+        FILESACROSS_VISITOR_ORIGIN=https://secure.filesacross.com \
+        npm run --silent build || fail "The pages could not be built."
       ;;
   esac
 }
@@ -104,11 +116,12 @@ keep_result() {
 }
 result_of() { cat "$LOGS/$1.result" 2>/dev/null || echo unknown; }
 
-for need in java node docker packages server; do
+for need in java node docker packages pages server; do
   for check in $CHECKS; do
     case " $(needs "$check") " in
       *" $need "*)
         blocked=""
+        [ "$need" = pages ] && [ "$(result_of ready-packages)" != 0 ] && blocked=packages
         [ "$need" = packages ] && [ "$(result_of ready-node)" != 0 ] && blocked=node
         [ "$need" = server ] && [ "$(result_of ready-java)" != 0 ] && blocked=java
         if [ -z "$blocked" ]; then

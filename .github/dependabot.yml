@@ -23,8 +23,16 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
   - package-ecosystem: docker-compose
-    directories: [/, /scripts/scanners]
+    directories: [/, /scripts/scanners, /infra/tests]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     ignore:
       - { dependency-name: postgres, versions: ['>=19'] }
+  - package-ecosystem: docker
+    directories: [/infra/tests/cfn-lint, /infra/tests/server]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: pip
+    directory: /infra/tests/cfn-lint
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Starts a release's Java package. Used only by the service units.
+#   run-java server              the installed release
+#   run-java migrate <version>   updates the database structure, and stops
+set -euo pipefail
+
+case $1 in
+  # The real folder, not the link: a running server must never load parts of the next release.
+  server) release=$(readlink -e /opt/filesacross/current) command=() ;;
+  migrate) release=/opt/filesacross/releases/$2 command=(migrate) ;;
+  *) exit 2 ;;
+esac
+
+# Always production, whatever the settings file says.
+export QUARKUS_PROFILE=prod
+FILESACROSS_VERSION=$(<"$release/VERSION")
+export FILESACROSS_VERSION
+export FILESACROSS_HTTP_PORT=18080
+export FILESACROSS_STAFF_ORIGIN="https://$STAFF_HOST"
+export FILESACROSS_VISITOR_ORIGIN="https://$VISITOR_HOST"
+export FILESACROSS_DB_URL=jdbc:postgresql://127.0.0.1:5432/filesacross
+export FILESACROSS_DB_USER=filesacross_app
+export FILESACROSS_MIGRATION_DB_USER=filesacross_migrator
+
+# A folder without settings files. The limits together stay below MemoryMax of the unit.
+cd "$release/server"
+exec java -Xmx384m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m \
+  -XX:MaxDirectMemorySize=64m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -XX:-CreateCoredumpOnCrash \
+  -jar "$release/server/quarkus-run.jar" "${command[@]}"

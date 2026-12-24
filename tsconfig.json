@@ -29,6 +29,7 @@
     ".dependency-cruiser.mjs",
     "config",
     "scripts",
+    "infra",
     "e2e",
     "ui-tokens/src",
     "staff-app",

@@ -1,0 +1,9 @@
+# CloudWatch in Sydney keeps the logs for 90 days. Here only a few days stay.
+/var/log/filesacross/*.log {
+  daily
+  rotate 7
+  maxsize 50M
+  missingok
+  notifempty
+  copytruncate
+}

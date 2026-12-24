@@ -52,7 +52,7 @@ GitHub runs the same checks on every pull request, and also CodeQL, a security s
 | `ui-tokens/`  | Every colour, by role                                                             |
 | `website/`    | Static public site                                                                |
 | `config/`     | Build settings shared by both apps                                                |
-| `infra/`      | Database roles and, later, hosting                                                |
+| `infra/`      | Servers and releases: see [infra/README.md](infra/README.md)                      |
 | `dev/`        | Settings for a developer's computer                                               |
 | `e2e/`        | Browser tests                                                                     |
 | `scripts/`    | The checks                                                                        |

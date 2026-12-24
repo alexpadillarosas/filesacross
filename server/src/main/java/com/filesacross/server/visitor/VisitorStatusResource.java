@@ -9,6 +9,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -19,9 +20,12 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 public class VisitorStatusResource {
 
   private final DatabaseStatus database;
+  private final String version;
 
-  VisitorStatusResource(DatabaseStatus database) {
+  VisitorStatusResource(
+      DatabaseStatus database, @ConfigProperty(name = "filesacross.version") String version) {
     this.database = database;
+    this.version = version;
   }
 
   @GET
@@ -39,6 +43,6 @@ public class VisitorStatusResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
   public SystemStatus getVisitorStatus() {
-    return SystemStatus.when(database.isAnswering());
+    return SystemStatus.when(database.isAnswering(), version);
   }
 }

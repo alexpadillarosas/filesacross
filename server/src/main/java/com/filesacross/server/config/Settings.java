@@ -1,6 +1,8 @@
 package com.filesacross.server.config;
 
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -17,6 +19,7 @@ public class Settings {
 
   public static final String STAFF_ORIGIN = "FILESACROSS_STAFF_ORIGIN";
   public static final String VISITOR_ORIGIN = "FILESACROSS_VISITOR_ORIGIN";
+  public static final String VERSION = "FILESACROSS_VERSION";
   public static final String DB_URL = "FILESACROSS_DB_URL";
   public static final String DB_USER = "FILESACROSS_DB_USER";
   public static final String DB_PASSWORD = "FILESACROSS_DB_PASSWORD";
@@ -30,6 +33,9 @@ public class Settings {
 
   /** Every password in this public repository starts with this. */
   static final String DEVELOPMENT_PASSWORD_START = "dev-only-";
+
+  /** As in infra/server/bin/filesacross-release: the version and the full commit. */
+  private static final Pattern RELEASE = Pattern.compile("\\d+\\.\\d+\\.\\d+-[0-9a-f]{40}");
 
   private static final int SHORTEST_PASSWORD = 20;
   private static final Set<String> BUILDING_PROFILES = Set.of("dev", "test");
@@ -50,15 +56,19 @@ public class Settings {
    */
   private static final Pattern OVERRIDE =
       Pattern.compile(
-          "(_[A-Z0-9_]+_)?(QUARKUS_DATASOURCE_.+|QUARKUS_HTTP_HOST|(?<ours>FILESACROSS_.+))");
+          "(_[A-Z0-9_]+_)?(QUARKUS_DATASOURCE_.+|QUARKUS_HTTP_HOST|QUARKUS_CONFIG_.+"
+              + "|SMALLRYE_CONFIG_.+|(?<ours>FILESACROSS_.+))");
 
   private final Map<String, String> values;
   private final Set<String> javaProperties;
+  private final List<String> files;
   private final boolean production;
 
-  Settings(Map<String, String> values, Set<String> javaProperties, String profile) {
+  Settings(
+      Map<String, String> values, Set<String> javaProperties, List<String> files, String profile) {
     this.values = Map.copyOf(values);
     this.javaProperties = Set.copyOf(javaProperties);
+    this.files = List.copyOf(files);
     this.production = !BUILDING_PROFILES.contains(profile);
   }
 
@@ -67,7 +77,23 @@ public class Settings {
     return new Settings(
         environment,
         System.getProperties().stringPropertyNames(),
+        filesIn(Path.of(System.getProperty("user.dir"))),
         System.getProperty("quarkus.profile", environment.getOrDefault("QUARKUS_PROFILE", "prod")));
+  }
+
+  /** The files that Quarkus reads by itself in the folder where the server is started. */
+  static List<String> filesIn(Path folder) {
+    var found = new ArrayList<String>();
+    if (Files.exists(folder.resolve(".env"))) {
+      found.add(".env");
+    }
+    var names = folder.resolve("config").toFile().list();
+    for (var name : names == null ? new String[0] : names) {
+      if (name.startsWith("application")) {
+        found.add("config/" + name);
+      }
+    }
+    return found;
   }
 
   public String get(String name) {
@@ -88,6 +114,7 @@ public class Settings {
       }
     }
     if (production) {
+      checkVersion(problems);
       checkOverrides(problems);
     }
     stopOn(problems);
@@ -97,6 +124,12 @@ public class Settings {
     var problems = new ArrayList<String>();
     checkDatabase(MIGRATION_DB_USER, MIGRATION_ROLE, MIGRATION_DB_PASSWORD, problems);
     stopOn(problems);
+  }
+
+  private void checkVersion(List<String> problems) {
+    if (!missing(VERSION, problems) && !RELEASE.matcher(get(VERSION)).matches()) {
+      problems.add(VERSION + " must be a version and a full commit");
+    }
   }
 
   private void checkOrigin(String name, List<String> problems) {
@@ -135,6 +168,9 @@ public class Settings {
       if (override.matches() && !(override.group("ours") != null && name.startsWith("FILES"))) {
         problems.add(name + " must not be set: it would replace a checked setting");
       }
+    }
+    for (var file : files) {
+      problems.add("The file " + file + " must not exist: it could replace a checked setting");
     }
     for (var name : new TreeSet<>(javaProperties)) {
       if (OVERRIDE.matcher(asVariable(name)).matches()) {

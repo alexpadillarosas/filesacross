@@ -1,0 +1,102 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FilesAcross, step 3. Lets the release workflow of one GitHub repository install a release, and nothing else.
+
+Parameters:
+  GitHubSubject:
+    Type: String
+    # GitHub writes the owner and the repository with their numbers, which nobody can take over
+    # after a rename. Older repositories have only the names.
+    AllowedPattern: 'repo:[\w.-]+(@\d+)?/[\w.-]+(@\d+)?:environment:production'
+    ConstraintDescription: must end with :environment:production
+    Description: How GitHub names this repository and environment. infra/README.md says how to find it.
+
+Rules:
+  OnlySydney:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-southeast-2]
+        AssertDescription: Everything must be in Sydney (ap-southeast-2).
+
+Resources:
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # The one command. The version is checked here, by AWS, and again by the command itself.
+  InstallRelease:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: filesacross-install-release
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        description: Installs one FilesAcross release, or returns to the previous one
+        parameters:
+          version:
+            type: String
+            description: Such as 1.0.0-<the 40 characters of the commit>
+            allowedPattern: '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}-[0-9a-f]{40}$'
+        mainSteps:
+          - name: install
+            action: aws:runShellScript
+            inputs:
+              timeoutSeconds: '1500'
+              runCommand:
+                - /usr/local/sbin/filesacross-release '{{ version }}'
+
+  ReleaseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !Ref GitHub }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      Policies:
+        - PolicyName: release
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AddAPackage
+                Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  Fn::Sub:
+                    - arn:${AWS::Partition}:s3:::${Bucket}/releases/*
+                    - Bucket: !ImportValue filesacross-releases-bucket
+              - Sid: NeverReplaceOne
+                Effect: Deny
+                Action: s3:PutObject
+                Resource: '*'
+                Condition:
+                  'Null': { s3:if-none-match: 'true' }
+              - Sid: RunTheOneCommand
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${InstallRelease}
+              - Sid: OnlyOnOurServer
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition:
+                  StringEquals: { ssm:resourceTag/filesacross-release-target: production }
+              # AWS offers no narrower resource for reading the result.
+              - Sid: ReadTheResult
+                Effect: Allow
+                Action: ssm:ListCommandInvocations
+                Resource: '*'
+
+Outputs:
+  ReleaseRoleArn:
+    Description: Goes into the GitHub environment as AWS_RELEASE_ROLE.
+    Value: !GetAtt ReleaseRole.Arn

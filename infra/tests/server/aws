@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Takes the place of the AWS command in the test: passwords and packages come from /aws.
+case "$1 $2" in
+  "ssm get-parameter") cat "/aws/parameters/$(basename "$4")" ;;
+  "s3 cp") cat "/aws/releases/$(basename "$4")" ;;
+  *) exit 1 ;;
+esac

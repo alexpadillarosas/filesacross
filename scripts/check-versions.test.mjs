@@ -55,6 +55,17 @@ describe('versions', () => {
     expect(looseActions('x.yml', text)).toEqual([]);
   });
 
+  it('of the images in a Dockerfile are exact too', () => {
+    const database = { 'a.yaml': 'image: postgres:18.7' };
+    /** @param {string} text */
+    const problems = (text) => looseImages({ ...database, 'x/Dockerfile': text });
+    const digest = `@sha256:${'a'.repeat(64)}`;
+    expect(problems(`# note\nFROM python:3.13.18-slim-trixie${digest}\nRUN x\n`)).toEqual([]);
+    expect(problems(`FROM amazonlinux:2023.12.20261217.0${digest}\n`)).toEqual([]);
+    expect(problems('FROM python:3-slim\n')).toHaveLength(1);
+    expect(problems('FROM --platform=linux/arm64 python AS x\n')).toHaveLength(1);
+  });
+
   it('of images are exact, with one PostgreSQL', () => {
     expect(looseImages({ 'a.yaml': 'image: postgres:18.7' })).toEqual([]);
     expect(looseImages({ 'a.yaml': 'image: postgres:18' })).toHaveLength(1);

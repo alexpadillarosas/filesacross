@@ -19,7 +19,7 @@ export default defineConfig({
         test: {
           name: 'tools',
           environment: 'node',
-          include: ['{config,scripts,ui-tokens}/**/*.test.{ts,mjs}'],
+          include: ['{config,infra,scripts,ui-tokens}/**/*.test.{ts,mjs}'],
           testTimeout: 30_000,
         },
       },

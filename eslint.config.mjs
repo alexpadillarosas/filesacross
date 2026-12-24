@@ -36,12 +36,35 @@ export default defineConfig(
   },
   {
     // These rules don't understand the type notes in plain JavaScript. TypeScript still checks them.
-    files: ['scripts/**/*.mjs'],
+    files: ['{infra,scripts}/**/*.mjs'],
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-argument': 'off',
       '@typescript-eslint/no-unsafe-enum-comparison': 'off',
     },
+  },
+  {
+    files: ['infra/tests/*.check.mjs'],
+    rules: {
+      '@typescript-eslint/no-floating-promises': [
+        'error',
+        {
+          allowForKnownSafeCalls: [
+            { from: 'package', package: 'node:test', name: ['describe', 'it'] },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Reads YAML files of any shape. A wrong name in it makes the test fail.
+    files: ['infra/tests/templates.test.mjs'],
+    rules: Object.fromEntries(
+      ['call', 'member-access', 'return'].map((kind) => [
+        `@typescript-eslint/no-unsafe-${kind}`,
+        'off',
+      ]),
+    ),
   },
   {
     files: ['{staff,secure}-app/src/**/*.{ts,tsx}'],

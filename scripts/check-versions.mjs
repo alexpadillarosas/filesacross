@@ -82,9 +82,17 @@ export function looseActions(file, text) {
 }
 
 /**
+ * The first line of a Dockerfile names its image.
+ *
+ * @param {string} text the content of a Dockerfile
+ */
+const imagesOfDockerfile = (text) =>
+  [...text.matchAll(/^\s*FROM\s+(?:--\S+\s+)*(\S+)/gim)].map(([, image = '']) => image);
+
+/**
  * Container images need an exact version, and PostgreSQL the same one everywhere.
  *
- * @param {Record<string, string>} files content by file name: YAML, or Java for the tests
+ * @param {Record<string, string>} files content by file name: YAML, a Dockerfile, or Java for the tests
  */
 export function looseImages(files) {
   const problems = [];
@@ -94,9 +102,11 @@ export function looseImages(files) {
       ? [...text.matchAll(/(?:new \w*Container|DockerImageName\.parse)\(\s*"([^"]+)"/g)].map(
           ([, image = '']) => image,
         )
-      : valuesOf(text, ['image', 'container']).map(({ value }) => value);
+      : file.endsWith('Dockerfile')
+        ? imagesOfDockerfile(text)
+        : valuesOf(text, ['image', 'container']).map(({ value }) => value);
     for (const image of images) {
-      if (!/^[\w./-]+:v?\d+\.\d+(\.\d+)?(@sha256:[\da-f]{64})?$/.test(image)) {
+      if (!/^[\w./-]+:v?\d+\.\d+(\.\d+)*(-[\w.-]+)?(@sha256:[\da-f]{64})?$/.test(image)) {
         problems.push(`${file}: ${image} is not one exact version`);
       }
       if (/(^|\/)postgres(:|@|$)/.test(image)) {
@@ -127,7 +137,10 @@ export function allProblems() {
   /** @param {RegExp} name */
   const matching = (name) => files.filter((file) => name.test(file));
   const workflows = matching(/^\.github\/(workflows\/[^/]+|actions\/.+\/action)\.ya?ml$/);
-  const imageFiles = [...workflows, ...matching(/(^|\/)[^/]*compose[^/]*\.ya?ml$|\.java$/)];
+  const imageFiles = [
+    ...workflows,
+    ...matching(/(^|\/)[^/]*compose[^/]*\.ya?ml$|(^|\/)Dockerfile$|\.java$/),
+  ];
   const wrapper = '.mvn/wrapper/maven-wrapper.properties';
   return [
     ...matching(/(^|\/)package\.json$/).flatMap((file) => looseLibraries(file, read(file))),
