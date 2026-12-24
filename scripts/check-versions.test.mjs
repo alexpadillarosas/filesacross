@@ -45,19 +45,32 @@ describe('versions', () => {
   ])('of an action may not be "%s"', (used) => {
     expect(looseActions('x.yml', `    steps:\n      - uses: ${used}\n`)).toHaveLength(1);
     expect(looseActions('x.yml', `      - name: x\n        uses: ${used}\n`)).toHaveLength(1);
+    expect(
+      looseActions('x.yml', `steps: [{ name: x, uses: "${used.replace(/ #.*/, '')}" }]`),
+    ).toHaveLength(1);
   });
 
   it('of an action may be a commit or a file of this repository', () => {
-    const text = `- uses: a/b/c@${commit} # v1.2.3\n  uses: ./.github/workflows/security.yml\n`;
+    const text = `- uses: a/b/c@${commit} # v1.2.3\n- uses: ./.github/workflows/security.yml\n`;
     expect(looseActions('x.yml', text)).toEqual([]);
   });
 
   it('of images are exact, with one PostgreSQL', () => {
-    expect(looseImages({ a: 'image: postgres:18.7' })).toEqual([]);
-    expect(looseImages({ a: 'image: postgres:18' })).toHaveLength(1);
-    expect(looseImages({ a: 'image: postgres' })).toHaveLength(2);
+    expect(looseImages({ 'a.yaml': 'image: postgres:18.7' })).toEqual([]);
+    expect(looseImages({ 'a.yaml': 'image: postgres:18' })).toHaveLength(1);
+    expect(looseImages({ 'a.yaml': 'image: postgres' })).toHaveLength(1);
+    for (const loose of [
+      'image: "postgres:18"',
+      "x: { image: 'postgres:18' }",
+      'container: node:26',
+    ]) {
+      expect(looseImages({ 'a.yaml': loose, 'b.yaml': 'image: postgres:18.7' })).not.toEqual([]);
+    }
     expect(
-      looseImages({ a: 'image: postgres:18.7', b: 'new PostgreSQLContainer("postgres:18.6")' }),
+      looseImages({
+        'a.yaml': 'image: postgres:18.7',
+        'B.java': 'new PostgreSQLContainer("postgres:18.6")',
+      }),
     ).toHaveLength(1);
   });
 });

@@ -1,26 +1,42 @@
 /** Proves that the code checks really fail when a rule is broken. */
-import { cruise } from 'dependency-cruiser';
 import { ESLint } from 'eslint';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import stylelint from 'stylelint';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import modules from '../.dependency-cruiser.mjs';
+
+const eslint = new ESLint();
+
+const RULES = [
+  'screens/no-typed-words',
+  'screens/no-typed-colours',
+  'no-restricted-globals',
+  'no-restricted-properties',
+];
+
+/**
+ * @param {string} text
+ * @param {string} path
+ */
+async function broken(text, path) {
+  const [result] = await eslint.lintText(text, { filePath: path });
+  expect(result?.fatalErrorCount).toBe(0);
+  return result?.messages.map(({ ruleId }) => ruleId).filter((id) => RULES.includes(id ?? ''));
+}
 
 describe('words and colours in a screen', () => {
   // An existing file, because the type-aware rules only read files of the project.
   const filePath = 'secure-app/src/features/status/StatusPage.tsx';
-  const eslint = new ESLint();
 
   /** @param {string} part */
   async function restricted(part) {
-    const [result] = await eslint.lintText(
+    const found = await broken(
       `declare const t: (key: string) => string;\ndeclare const a: boolean;\nexport const X = () => ${part};\nexport { t, a };\n`,
-      { filePath },
+      filePath,
     );
-    expect(result?.fatalErrorCount).toBe(0);
-    return result?.messages.filter(({ ruleId }) => ruleId === 'no-restricted-syntax').length;
+    return found?.length;
   }
 
   it.each([
@@ -35,6 +51,18 @@ describe('words and colours in a screen', () => {
     "<button title={a ? 'Close' : t('open')} />",
     '<p className="text-[#ff0000]" />',
     "<p style={{ color: 'rgb(1 2 3)' }} />",
+    "<p>{'Hello ' + t('name')}</p>",
+    "<p>{t('name') + (a ? '' : ' (away)')}</p>",
+    "<p>{['Hello', t('name')]}</p>",
+    "<p>{['Hello', t('name')].join(' ')}</p>",
+    "<p>{a ? (a ? t('x') : 'Deep') : t('y')}</p>",
+    "<p>{a && (a ? t('x') : 'Deep')}</p>",
+    "<img alt={'A ' + t('boat')} />",
+    "<p style={{ color: 'red' }} />",
+    "<p style={{ border: a ? '1px solid Navy' : '0' }} />",
+    '<p className="text-[red]" />',
+    '<p className="bg-white p-2" />',
+    "<p className={a ? 'text-red-500' : 'text-ink'} />",
   ])('%s is refused', async (part) => {
     expect(await restricted(part)).toBe(1);
   });
@@ -43,8 +71,26 @@ describe('words and colours in a screen', () => {
     "<p>{t('hello')}</p>",
     "<p className={a ? 'bg-paper' : 'bg-sea'} aria-live=\"polite\">{t('hello')}: 1</p>",
     "<a href=\"#main\" title={t('hello')}>{t('hello')}</a>",
+    '<a href="#add" />',
+    "<a href={a ? '#fee' : '#decade'} />",
+    "<p>{t('hello') + ': ' + t('name')}</p>",
+    "<p>{String(a) === 'true' ? t('x') : t('y')}</p>",
+    '<p className="whitespace-pre text-on bg-act" style={{ color: \'inherit\' }} />',
   ])('%s is accepted', async (part) => {
     expect(await restricted(part)).toBe(0);
+  });
+});
+
+describe('calls to the server', () => {
+  it.each([
+    "void fetch('/api')",
+    "void window.fetch('/api')",
+    "void globalThis.fetch('/api')",
+    "navigator.sendBeacon('/api')",
+    'export const x = new XMLHttpRequest()',
+  ])('%s is refused outside api/', async (statement) => {
+    expect(await broken(statement, 'staff-app/src/features/status/StatusPage.tsx')).toHaveLength(1);
+    expect(await broken(statement, 'staff-app/src/api/status.ts')).toEqual([]);
   });
 });
 
@@ -99,6 +145,13 @@ describe('module boundaries', () => {
     ['staff-app/src/features/one/f.ts', '../../shared/ok', undefined],
     ['staff-app/src/api/client.ts', './generated/staff', undefined],
     ['staff-app/src/features/one/g.ts', '../../../../ui-tokens/src/ok', undefined],
+    ['staff-app/src/features/one/h.ts', 'openapi-fetch', 'only-api-calls-the-server'],
+    ['staff-app/src/api/h.ts', 'openapi-fetch', undefined],
+    ['secure-app/src/shared/p.ts', 'primereact', 'primereact-only-in-staff-app'],
+    ['staff-app/src/shared/p.ts', 'primereact', undefined],
+    ['staff-app/src/shared/t.ts', 'vitest', 'no-test-tools-in-the-app'],
+    ['staff-app/src/shared/t.test.ts', 'vitest', undefined],
+    ['staff-app/src/shared/round.ts', './round', 'no-circles'],
   ];
 
   beforeAll(() => {
@@ -121,6 +174,17 @@ describe('module boundaries', () => {
     ]) {
       write(target, 'export const x = 1;\n');
     }
+    // As in the real project: an app lists its own libraries, and the whole project the tools.
+    const listed = { 'openapi-fetch': '1.0.0', primereact: '1.0.0' };
+    write('package.json', JSON.stringify({ devDependencies: { vitest: '1.0.0' } }));
+    for (const app of ['staff-app', 'secure-app']) {
+      write(`${app}/package.json`, JSON.stringify({ dependencies: listed }));
+    }
+    for (const name of ['openapi-fetch', 'primereact', 'vitest']) {
+      write(`node_modules/${name}/package.json`, JSON.stringify({ name, main: 'index.js' }));
+      write(`node_modules/${name}/index.js`, 'exports.x = 1;\n');
+    }
+    copyFileSync('tsconfig.json', join(folder, 'tsconfig.json'));
     for (const [file = '', imported] of cases) {
       write(file, `import { x } from '${imported}';\nexport const y = x;\n`);
     }
@@ -130,17 +194,21 @@ describe('module boundaries', () => {
     rmSync(folder, { recursive: true, force: true });
   });
 
-  it('are broken exactly where expected', async () => {
-    const { output } = await cruise(['staff-app', 'secure-app', 'website', 'ui-tokens'], {
-      baseDir: folder,
-      validate: true,
-      ruleSet: { forbidden: modules.forbidden ?? [] },
-      tsPreCompilationDeps: true,
-    });
-    if (typeof output === 'string') {
-      throw new Error(output);
-    }
-    const found = output.summary.violations.map(({ from, rule }) => [from, rule.name]);
+  // The command line, because that is what reads all of the real settings.
+  it('are broken exactly where expected', () => {
+    const { stdout, stderr } = spawnSync(
+      process.execPath,
+      [
+        resolve('node_modules/dependency-cruiser/bin/dependency-cruiser.mjs'),
+        ...['--config', resolve('.dependency-cruiser.mjs'), '--output-type', 'json'],
+        ...['staff-app', 'secure-app', 'website', 'ui-tokens'],
+      ],
+      { cwd: folder, encoding: 'utf8' },
+    );
+    expect(stderr).toBe('');
+    /** @type {import('dependency-cruiser').ICruiseResult} */
+    const { summary } = JSON.parse(stdout);
+    const found = summary.violations.map(({ from, rule }) => [from, rule.name]);
 
     expect(found.sort()).toEqual(
       cases

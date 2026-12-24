@@ -5,6 +5,9 @@ import { pathToFileURL } from 'node:url';
 /** From here a problem counts as high, on the CVSS scale of 0 to 10. */
 const HIGH = 7;
 
+/** The exit code for blocking problems. Node itself ends with 1 when it crashes. */
+const BLOCKED = 3;
+
 /**
  * @typedef {{ ids: string[], max_severity?: string }} Group
  * @typedef {{ package: { name: string, version: string }, groups?: Group[] }} Library
@@ -33,5 +36,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   for (const { serious, text } of problems) {
     console.log(`${serious ? 'BLOCKS' : 'note  '} ${text}`);
   }
-  process.exit(problems.some(({ serious }) => serious) ? 1 : 0);
+  process.exit(problems.some(({ serious }) => serious) ? BLOCKED : 0);
 }

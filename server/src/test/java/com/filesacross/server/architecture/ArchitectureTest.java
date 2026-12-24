@@ -45,7 +45,7 @@ class ArchitectureTest {
     assertViolations(ArchitectureRules.coreKnowsOnlyItself(BROKEN), 2);
     assertViolations(ArchitectureRules.transfersKnowsOnlyCore(BROKEN), 1);
     assertViolations(ArchitectureRules.amazonOnlyInAdapters(BROKEN), 1);
-    assertViolations(ArchitectureRules.oneClock(BROKEN), 7);
+    assertViolations(ArchitectureRules.oneClock(BROKEN), 8);
   }
 
   private static void assertViolations(ArchRule rule, int lines) {

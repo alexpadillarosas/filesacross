@@ -4,6 +4,18 @@ import { APPS, expectAccessible, PROBLEM, RUNNING } from './apps';
 /** The Lavender page background, from ui-tokens. */
 const LAVENDER = { light: 'rgb(233, 228, 248)', dark: 'rgb(23, 17, 41)' };
 
+/** Written out, and not read from config/, so that a change there is noticed here. */
+const PAGE_HEADERS = {
+  'content-security-policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'cross-origin-opener-policy': 'same-origin',
+  'referrer-policy': 'no-referrer',
+  'strict-transport-security': 'max-age=31536000',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+};
+
 for (const { name, address } of APPS) {
   test.describe(name, () => {
     for (const colorScheme of ['light', 'dark'] as const) {
@@ -19,10 +31,8 @@ for (const { name, address } of APPS) {
         await expect(page.getByRole('main')).toHaveCSS('background-color', LAVENDER[colorScheme]);
         await expectAccessible(page);
 
-        // The strict policy is in force, and nothing on the page breaks it.
-        const policy = answer?.headers()['content-security-policy'];
-        expect(policy).toContain("default-src 'none'");
-        expect(policy).toContain("frame-ancestors 'none'");
+        // The strict headers are in force, and nothing on the page breaks them.
+        expect(answer?.headers()).toMatchObject(PAGE_HEADERS);
         expect(complaints).toEqual([]);
       });
 
@@ -45,6 +55,14 @@ for (const { name, address } of APPS) {
 
       await expect(page.getByRole('status')).toHaveText('Checking the system');
       await expectAccessible(page);
+    });
+
+    test('notices within 10 seconds that a request is never answered', async ({ page }) => {
+      await page.goto(address);
+      await expect(page.getByRole('status')).toHaveText(RUNNING);
+
+      await page.route('**/api/**', () => undefined);
+      await expect(page.getByRole('status')).toHaveText(PROBLEM, { timeout: 10_000 });
     });
 
     test('reaches only its own API', async ({ page }) => {

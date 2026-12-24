@@ -11,11 +11,18 @@ result=0
 ./mvnw --batch-mode --no-transfer-progress --fail-at-end -Dmaven.test.failure.ignore=true verify ||
   result=1
 
-for kind in surefire failsafe; do
-  if ! ls server/target/$kind-reports/TEST-*.xml >/dev/null 2>&1; then
-    echo "No $kind tests ran in the server." >&2
+# $1: module, $2: end of the names of the tests, $3: the plugin that runs them
+expect_reports() {
+  if [ -n "$(find "$1/src/test" -name "*$2.java")" ] &&
+    ! ls "$1/target/$3-reports"/TEST-*"$2".xml >/dev/null 2>&1; then
+    echo "No $3 tests ran in $1." >&2
     result=1
   fi
+}
+for tests in */src/test; do
+  module=${tests%/src/test}
+  expect_reports "$module" Test surefire
+  expect_reports "$module" IT failsafe
 done
 if grep -lE '<(failure|error|skipped)[ />]' ./*/target/*-reports/TEST-*.xml; then
   echo "Tests failed or were skipped in the reports named above." >&2

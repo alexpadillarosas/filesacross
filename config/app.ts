@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type UserConfig } from 'vite';
 import { PAGE_HEADERS } from './page-headers.ts';
-import { readOrigin } from './origin.ts';
+import { portOf, readOrigin } from './origin.ts';
 
 /**
  * The build settings that both apps share.
@@ -16,7 +16,7 @@ export function appConfig(originSetting: string) {
     // Only this computer can connect. The proxy keeps the browser's Host, which the server checks.
     const local = {
       host: '127.0.0.1',
-      port: Number(new URL(origin).port),
+      port: portOf(origin),
       strictPort: true,
       proxy: {
         '/api': {

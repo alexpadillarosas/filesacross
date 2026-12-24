@@ -66,10 +66,9 @@ class RequestGuardTest {
   @ParameterizedTest
   @CsvSource({"POST", "DELETE"})
   void aChangeFromItsOwnOriginReachesTheEndpoints(String method) {
-    assertProblem(
-        on(STAFF_HOST).header("Origin", STAFF_ORIGIN).request(method, "/api/staff/status"),
-        405,
-        "method-not-allowed");
+    var answer = on(STAFF_HOST).header("Origin", STAFF_ORIGIN).request(method, "/api/staff/status");
+
+    assertProblem(answer, 405, "method-not-allowed");
   }
 
   @Test

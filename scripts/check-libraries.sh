@@ -8,6 +8,7 @@ mkdir -p target
 work=$(mktemp -d "$PWD/target/libraries.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 
+# Ends with 3 when a problem blocks, so that a crash can't look like one.
 # $1: name of the answer, then the options that name the lists
 scan() {
   answer=$1
@@ -26,7 +27,7 @@ cat >"$work/old/package-lock.json" <<'JSON'
   "node_modules/lodash": { "version": "4.17.4" } } }
 JSON
 scan old.json -L /lists/old/package-lock.json >/dev/null 2>&1
-if [ $? -ne 1 ]; then
+if [ $? -ne 3 ]; then
   echo "The scanner did not notice an old library, so its answer can't be trusted." >&2
   exit 1
 fi

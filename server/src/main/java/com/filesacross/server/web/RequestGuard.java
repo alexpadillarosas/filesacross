@@ -68,11 +68,10 @@ class RequestGuard {
 
     var site = siteOf(request.getHeader("Host"));
     if (site == null || !context.normalizedPath().startsWith(site.apiPath())) {
-      answer(context, ProblemCode.NOT_FOUND.status(), ProblemCode.NOT_FOUND.code());
+      answer(context, Problem.of(ProblemCode.NOT_FOUND));
     } else if (!READING.contains(request.method())
         && !site.origin().equals(request.getHeader("Origin"))) {
-      answer(
-          context, ProblemCode.ORIGIN_NOT_ALLOWED.status(), ProblemCode.ORIGIN_NOT_ALLOWED.code());
+      answer(context, Problem.of(ProblemCode.ORIGIN_NOT_ALLOWED));
     } else {
       context.next();
     }
@@ -86,25 +85,30 @@ class RequestGuard {
   }
 
   private void fail(RoutingContext context) {
-    if (context.response().ended()) {
-      return;
-    }
     var status = context.statusCode();
-    if (status >= 400 && status < 500) {
-      answer(context, status, ProblemCode.BAD_REQUEST.code());
+    if (context.failure() != null && (status < 400 || status >= 500)) {
+      unexpectedErrors.record(context.failure());
+    } else if (status < 400 || status >= 500) {
+      unexpectedErrors.record(status);
+    }
+
+    var response = context.response();
+    if (response.ended()) {
       return;
     }
-    if (context.failure() != null) {
-      unexpectedErrors.record(context.failure());
+    if (response.headWritten()) {
+      // Part of another answer has left. Ending it properly would make it look complete.
+      response.reset();
+    } else {
+      answer(context, Problem.ofStatus(status));
     }
-    answer(context, ProblemCode.INTERNAL_ERROR.status(), ProblemCode.INTERNAL_ERROR.code());
   }
 
-  private static void answer(RoutingContext context, int status, String code) {
+  private static void answer(RoutingContext context, Problem problem) {
     context
         .response()
-        .setStatusCode(status)
+        .setStatusCode(problem.status())
         .putHeader("Content-Type", Problem.MEDIA_TYPE)
-        .end(JsonObject.mapFrom(Problem.of(status, code)).toBuffer());
+        .end(JsonObject.mapFrom(problem).toBuffer());
   }
 }

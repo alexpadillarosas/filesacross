@@ -6,6 +6,8 @@ public enum ProblemCode {
   ORIGIN_NOT_ALLOWED(403, "origin-not-allowed"),
   NOT_FOUND(404, "not-found"),
   METHOD_NOT_ALLOWED(405, "method-not-allowed"),
+  TOO_LARGE(413, "too-large"),
+  UNSUPPORTED_MEDIA_TYPE(415, "unsupported-media-type"),
   INTERNAL_ERROR(500, "internal-error"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");
 

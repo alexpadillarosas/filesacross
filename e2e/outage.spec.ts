@@ -3,9 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { APPS, PROBLEM, RUNNING } from './apps';
 
 function database(...command: string[]) {
-  const project = process.env.E2E_COMPOSE_PROJECT;
+  const project = process.env.FILESACROSS_COMPOSE_PROJECT;
   if (!project) {
-    throw new Error('E2E_COMPOSE_PROJECT is missing. Run scripts/e2e.sh');
+    throw new Error('FILESACROSS_COMPOSE_PROJECT is missing. Run scripts/e2e.sh');
   }
   execFileSync('docker', ['compose', '-p', project, ...command], { stdio: 'ignore' });
 }

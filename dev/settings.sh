@@ -1,6 +1,9 @@
-# Settings for this computer only, read by start.sh and scripts/e2e.sh. Everything here is public:
+# Settings for this computer only, read by start.sh and the checks. Everything here is public:
 # the passwords are fake, and the server refuses them in production.
 export QUARKUS_PROFILE=dev
+
+# The Compose project, which names the database's container and its data.
+export FILESACROSS_COMPOSE_PROJECT=${FILESACROSS_COMPOSE_PROJECT:-filesacross}
 
 export FILESACROSS_HTTP_PORT=${FILESACROSS_HTTP_PORT:-18080}
 export FILESACROSS_DB_PORT=${FILESACROSS_DB_PORT:-54329}

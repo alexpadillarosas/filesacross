@@ -1,12 +1,17 @@
 package com.filesacross.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.server.testing.TestDatabase;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -29,6 +34,7 @@ class PackagedServerIT {
   private static final String VISITOR_HOST = "secure.filesacross.com";
   private static final Path PACKAGE = Path.of("target/quarkus-app/quarkus-run.jar");
   private static final String APP_PASSWORD = "invented-password-of-the-app";
+  private static final String MIGRATOR_PASSWORD = "invented-password-of-the-migrator";
 
   @TempDir static Path folder;
 
@@ -40,24 +46,12 @@ class PackagedServerIT {
   @BeforeAll
   static void migrateAndStart() throws Exception {
     database = new TestDatabase().start();
-    database.setAppPassword(APP_PASSWORD);
+    database.createRolesAgain(MIGRATOR_PASSWORD, APP_PASSWORD);
 
-    // The migration role has a development password here, which only a building profile accepts.
-    var migration =
-        start(
-            folder.resolve("migrate.log"),
-            Map.of(
-                "QUARKUS_PROFILE",
-                "test",
-                "FILESACROSS_DB_URL",
-                database.url(),
-                "FILESACROSS_MIGRATION_DB_USER",
-                TestDatabase.MIGRATOR,
-                "FILESACROSS_MIGRATION_DB_PASSWORD",
-                TestDatabase.MIGRATOR_PASSWORD),
-            "migrate");
+    var output = folder.resolve("migrate.log");
+    var migration = start(output, migrationSettings(), "migrate");
     assertThat(migration.waitFor(60, TimeUnit.SECONDS)).isTrue();
-    assertThat(migration.exitValue()).as(Files.readString(folder.resolve("migrate.log"))).isZero();
+    assertThat(migration.exitValue()).as(Files.readString(output)).isZero();
 
     try (var free = new ServerSocket(0)) {
       port = free.getLocalPort();
@@ -144,11 +138,60 @@ class PackagedServerIT {
   }
 
   @Test
+  void aFailedMigrationSaysSoWithoutConnectionDetails() throws Exception {
+    var settings = new HashMap<>(migrationSettings());
+    settings.put("FILESACROSS_MIGRATION_DB_PASSWORD", "invented-but-wrong-password");
+    var output = folder.resolve("failed-migration.log");
+
+    var process = start(output, settings, "migrate");
+
+    assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+    assertThat(process.exitValue()).isEqualTo(1);
+    assertThat(Files.readString(output))
+        .contains("The database structure could not be updated", "SQLSTATE 28P01")
+        .doesNotContain("jdbc:", "invented-but-wrong-password", TestDatabase.MIGRATOR)
+        .doesNotContain(database.url().replaceAll(".*//([^/]+)/.*", "$1"));
+  }
+
+  @Test
+  void otherComputersCannotConnect() throws IOException {
+    try (var here = new Socket()) {
+      here.connect(new InetSocketAddress("127.0.0.1", port), 2000);
+    }
+
+    var outside =
+        NetworkInterface.networkInterfaces()
+            .flatMap(NetworkInterface::inetAddresses)
+            .filter(address -> address instanceof Inet4Address && !address.isLoopbackAddress())
+            .toList();
+    assertThat(outside).as("network addresses of this computer").isNotEmpty();
+    for (var address : outside) {
+      assertThatThrownBy(
+              () -> {
+                try (var socket = new Socket()) {
+                  socket.connect(new InetSocketAddress(address, port), 2000);
+                }
+              })
+          .isInstanceOf(IOException.class);
+    }
+  }
+
+  @Test
   void refusesAnUnknownCommand() throws Exception {
     var process = start(folder.resolve("unknown.log"), production(), "migrate-everything");
 
     assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
     assertThat(process.exitValue()).isEqualTo(1);
+  }
+
+  private static Map<String, String> migrationSettings() {
+    return Map.of(
+        "FILESACROSS_DB_URL",
+        database.url(),
+        "FILESACROSS_MIGRATION_DB_USER",
+        TestDatabase.MIGRATOR,
+        "FILESACROSS_MIGRATION_DB_PASSWORD",
+        MIGRATOR_PASSWORD);
   }
 
   private static Map<String, String> production() {

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/** Run with scripts/e2e.sh, which starts the system first. */
+/** Run with scripts/e2e.sh or scripts/check-start.sh, which start the system first. */
 export default defineConfig({
   testDir: 'e2e',
   outputDir: 'test-results',
@@ -15,6 +15,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
+    { name: 'start', testMatch: 'start.spec.ts', outputDir: 'test-results/start' },
     { name: 'running', testMatch: 'running.spec.ts', outputDir: 'test-results/running' },
     { name: 'outage', testMatch: 'outage.spec.ts', outputDir: 'test-results/outage', workers: 1 },
   ],

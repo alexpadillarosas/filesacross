@@ -62,8 +62,11 @@ export default {
     {
       name: 'no-test-tools-in-the-app',
       severity: 'error',
-      from: { path: APP, pathNot: '\\.test\\.tsx?$' },
-      to: { dependencyTypes: ['npm-dev'] },
+      comment:
+        'An app may import only libraries that its own package.json lists for the app itself.',
+      from: { path: APP, pathNot: '\\.(test\\.tsx?|d\\.ts)$' },
+      // The tools are in the package.json of the whole project, so for an app they are "no-pkg".
+      to: { dependencyTypes: ['npm-dev', 'npm-no-pkg', 'npm-unknown'] },
     },
   ],
   options: {

@@ -7,13 +7,14 @@ afterEach(cleanup);
 
 /** No screen uses PrimeReact yet. This shows that version 10 works with our version of React. */
 it('PrimeReact works with this version of React', () => {
+  const words = 'Invented';
   const pressed = vi.fn();
   render(
     <PrimeReactProvider value={{ unstyled: true }}>
-      <Button label={'x'.repeat(3)} onClick={pressed} />
+      <Button label={words} onClick={pressed} />
     </PrimeReactProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'xxx' }));
+  fireEvent.click(screen.getByRole('button', { name: words }));
 
   expect(pressed).toHaveBeenCalledOnce();
 });

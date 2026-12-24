@@ -1,7 +1,9 @@
 package com.filesacross.server.testing;
 
 import com.filesacross.server.database.Migrations;
+import java.io.IOException;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -37,13 +39,22 @@ public final class TestDatabase implements AutoCloseable {
     return this;
   }
 
-  /** Gives the application's role another password, for tests with production settings. */
-  public void setAppPassword(String password) throws SQLException {
-    try (var connection =
-            DriverManager.getConnection(url(), container.getUsername(), container.getPassword());
-        var statement = connection.createStatement()) {
-      statement.execute("ALTER ROLE %s PASSWORD '%s'".formatted(APP, password));
+  /** Runs the script again with other passwords, as an administrator does in production. */
+  public void createRolesAgain(String migratorPassword, String appPassword)
+      throws IOException, InterruptedException {
+    var result =
+        container.execInContainer(
+            "env",
+            "FILESACROSS_MIGRATION_DB_PASSWORD=" + migratorPassword,
+            "FILESACROSS_DB_PASSWORD=" + appPassword,
+            "/docker-entrypoint-initdb.d/create-roles.sh");
+    if (result.getExitCode() != 0) {
+      throw new IllegalStateException(result.getStderr());
     }
+  }
+
+  public Connection asAdministrator() throws SQLException {
+    return DriverManager.getConnection(url(), container.getUsername(), container.getPassword());
   }
 
   public String url() {

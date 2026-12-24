@@ -2,8 +2,10 @@
  * Every version is exact and locked, and outside GitHub Actions are fixed to a commit
  * (Q-42, Q-43). Maven's own versions are checked by the enforcer plugin in pom.xml.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { isScalar, parseAllDocuments, visit } from 'yaml';
 
 const EXACT = /^\d+\.\d+\.\d+(-[\w.]+)?$/;
 
@@ -42,34 +44,62 @@ export function unlockedLibraries(text) {
 }
 
 /**
+ * Every value under a key, wherever it is and however it is written.
+ *
+ * @param {string} text the content of a YAML file
+ * @param {string[]} keys
+ */
+function valuesOf(text, keys) {
+  /** @type {{ value: string, comment: string }[]} */
+  const found = [];
+  for (const document of parseAllDocuments(text)) {
+    if (document.errors[0]) {
+      throw document.errors[0];
+    }
+    visit(document, {
+      Pair(_, { key, value }) {
+        if (isScalar(key) && keys.includes(String(key.value)) && isScalar(value)) {
+          found.push({ value: String(value.value), comment: value.comment?.trim() ?? '' });
+        }
+      },
+    });
+  }
+  return found;
+}
+
+/**
  * @param {string} file
  * @param {string} text the content of a workflow
  */
 export function looseActions(file, text) {
-  return [...text.matchAll(/^\s*(?:-\s+)?["']?uses["']?\s*:\s*(.+?)\s*$/gm)]
-    .map(([, used = '']) => used)
-    .filter((used) => !used.startsWith('./'))
-    .filter((used) => !/^[\w./-]+@[\da-f]{40} # v\d+\.\d+\.\d+$/.test(used))
-    .map((used) => `${file}: "${used}" needs a full commit and its version in a comment`);
+  return valuesOf(text, ['uses'])
+    .filter(({ value }) => !value.startsWith('./'))
+    .filter(
+      ({ value, comment }) =>
+        !/^[\w./-]+@[\da-f]{40}$/.test(value) || !/^v\d+\.\d+\.\d+$/.test(comment),
+    )
+    .map(({ value }) => `${file}: "${value}" needs a full commit and its version in a comment`);
 }
 
 /**
  * Container images need an exact version, and PostgreSQL the same one everywhere.
  *
- * @param {Record<string, string>} files content by file name
+ * @param {Record<string, string>} files content by file name: YAML, or Java for the tests
  */
 export function looseImages(files) {
   const problems = [];
   const databases = new Set();
   for (const [file, text] of Object.entries(files)) {
-    const images = text.matchAll(
-      /(?:image:\s*|PostgreSQLContainer\(\s*")((?:[\w.-]+\/)*[\w-]+(?::[\w.-]+)?(?:@sha256:[\da-f]{64})?)/g,
-    );
-    for (const [, image = ''] of images) {
-      if (!/:v?\d+\.\d+(\.\d+)?(@|$)/.test(image)) {
+    const images = file.endsWith('.java')
+      ? [...text.matchAll(/(?:new \w*Container|DockerImageName\.parse)\(\s*"([^"]+)"/g)].map(
+          ([, image = '']) => image,
+        )
+      : valuesOf(text, ['image', 'container']).map(({ value }) => value);
+    for (const image of images) {
+      if (!/^[\w./-]+:v?\d+\.\d+(\.\d+)?(@sha256:[\da-f]{64})?$/.test(image)) {
         problems.push(`${file}: ${image} is not one exact version`);
       }
-      if (image.startsWith('postgres:')) {
+      if (/(^|\/)postgres(:|@|$)/.test(image)) {
         databases.add(image);
       }
     }
@@ -83,24 +113,27 @@ export function looseImages(files) {
 /** @param {string} file */
 const read = (file) => readFileSync(file, 'utf8');
 
+/** Our own files. Installed BMAD files are left out. */
+function projectFiles() {
+  return execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
+    encoding: 'utf8',
+  })
+    .split('\0')
+    .filter((file) => file && existsSync(file) && !/^(_bmad|\.agents|\.claude)\//.test(file));
+}
+
 export function allProblems() {
-  const { workspaces } = /** @type {{ workspaces: string[] }} */ (JSON.parse(read('package.json')));
-  const manifests = ['package.json', ...workspaces.map((folder) => `${folder}/package.json`)];
-  const workflows = readdirSync('.github/workflows').map((name) => `.github/workflows/${name}`);
+  const files = projectFiles();
+  /** @param {RegExp} name */
+  const matching = (name) => files.filter((file) => name.test(file));
+  const workflows = matching(/^\.github\/(workflows\/[^/]+|actions\/.+\/action)\.ya?ml$/);
+  const imageFiles = [...workflows, ...matching(/(^|\/)[^/]*compose[^/]*\.ya?ml$|\.java$/)];
   const wrapper = '.mvn/wrapper/maven-wrapper.properties';
   return [
-    ...manifests.flatMap((file) => looseLibraries(file, read(file))),
+    ...matching(/(^|\/)package\.json$/).flatMap((file) => looseLibraries(file, read(file))),
     ...unlockedLibraries(read('package-lock.json')),
     ...workflows.flatMap((file) => looseActions(file, read(file))),
-    ...looseImages(
-      Object.fromEntries(
-        [
-          'compose.yaml',
-          'scripts/scanners/compose.yaml',
-          'server/src/test/java/com/filesacross/server/testing/TestDatabase.java',
-        ].map((file) => [file, read(file)]),
-      ),
-    ),
+    ...looseImages(Object.fromEntries(imageFiles.map((file) => [file, read(file)]))),
     ...(/^distributionSha256Sum=[\da-f]{64}$/m.test(read(wrapper))
       ? []
       : [`${wrapper}: Maven has no checksum`]),

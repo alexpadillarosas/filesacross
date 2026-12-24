@@ -5,13 +5,13 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib.sh
 
+export FILESACROSS_COMPOSE_PROJECT=filesacross-e2e
 export FILESACROSS_HTTP_PORT=18081 FILESACROSS_DB_PORT=54330
 export FILESACROSS_STAFF_ORIGIN=http://app.localhost:15183
 export FILESACROSS_VISITOR_ORIGIN=http://secure.localhost:15184
 . dev/settings.sh
 
 SERVER=${1:-server/target/quarkus-app}
-export E2E_COMPOSE_PROJECT=filesacross-e2e
 
 need_java
 need_node
@@ -24,14 +24,14 @@ clean_up() {
   trap '' INT TERM
   trap - EXIT
   stop_programs
-  docker compose -p "$E2E_COMPOSE_PROJECT" down --volumes --timeout 2 >/dev/null 2>&1
+  compose down --volumes --timeout 2 >/dev/null 2>&1
 }
 trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-docker compose -p "$E2E_COMPOSE_PROJECT" down --volumes --timeout 2 >/dev/null 2>&1
-start_database "$E2E_COMPOSE_PROJECT"
+compose down --volumes --timeout 2 >/dev/null 2>&1
+start_database
 migrate "$SERVER" || fail "The database structure could not be updated."
 start_program java -jar "$SERVER/quarkus-run.jar"
 

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
@@ -22,6 +23,11 @@ public class Settings {
   public static final String MIGRATION_DB_USER = "FILESACROSS_MIGRATION_DB_USER";
   public static final String MIGRATION_DB_PASSWORD = "FILESACROSS_MIGRATION_DB_PASSWORD";
 
+  /** The two roles that infra/database/create-roles.sh creates. */
+  static final String APPLICATION_ROLE = "filesacross_app";
+
+  static final String MIGRATION_ROLE = "filesacross_migrator";
+
   /** Every password in this public repository starts with this. */
   static final String DEVELOPMENT_PASSWORD_START = "dev-only-";
 
@@ -30,19 +36,29 @@ public class Settings {
   private static final Pattern DATABASE_URL =
       Pattern.compile("jdbc:postgresql://[^/:?]+(:(?<port>\\d+))?/[^?]+(\\?.*)?");
 
-  /** The database ports of the development and browser-test databases. */
-  private static final Set<String> DEVELOPMENT_DATABASE_PORTS = Set.of("54329", "54330");
+  /** The database ports of start.sh and of the checks that start their own system. */
+  private static final Set<String> DEVELOPMENT_DATABASE_PORTS = Set.of("54329", "54330", "54331");
 
   private static final Pattern TEST_HOST =
       Pattern.compile(
           "([\\d.]+|\\[.*|.*:.*|[^.]+|(.*\\.)?(localhost|local|test|example|invalid|internal)"
               + "|(.*\\.)?example\\.(com|net|org))");
 
+  /**
+   * Other names that Quarkus would believe before the checked settings, also with a profile in
+   * front. Written with capitals and underscores, as environment variables are.
+   */
+  private static final Pattern OVERRIDE =
+      Pattern.compile(
+          "(_[A-Z0-9_]+_)?(QUARKUS_DATASOURCE_.+|QUARKUS_HTTP_HOST|(?<ours>FILESACROSS_.+))");
+
   private final Map<String, String> values;
+  private final Set<String> javaProperties;
   private final boolean production;
 
-  Settings(Map<String, String> values, String profile) {
+  Settings(Map<String, String> values, Set<String> javaProperties, String profile) {
     this.values = Map.copyOf(values);
+    this.javaProperties = Set.copyOf(javaProperties);
     this.production = !BUILDING_PROFILES.contains(profile);
   }
 
@@ -50,6 +66,7 @@ public class Settings {
     var environment = System.getenv();
     return new Settings(
         environment,
+        System.getProperties().stringPropertyNames(),
         System.getProperty("quarkus.profile", environment.getOrDefault("QUARKUS_PROFILE", "prod")));
   }
 
@@ -64,38 +81,74 @@ public class Settings {
     if (present(STAFF_ORIGIN) && get(STAFF_ORIGIN).equalsIgnoreCase(get(VISITOR_ORIGIN))) {
       problems.add(VISITOR_ORIGIN + " must differ from " + STAFF_ORIGIN);
     }
-    checkDatabase(DB_USER, DB_PASSWORD, problems);
+    checkDatabase(DB_USER, APPLICATION_ROLE, DB_PASSWORD, problems);
+    for (var name : List.of(STAFF_ORIGIN, VISITOR_ORIGIN, DB_URL, DB_USER, DB_PASSWORD)) {
+      if (get(name).contains("${")) {
+        problems.add(name + " must not contain ${, which Quarkus would try to fill in");
+      }
+    }
+    if (production) {
+      checkOverrides(problems);
+    }
     stopOn(problems);
   }
 
   public void checkForMigration() {
     var problems = new ArrayList<String>();
-    checkDatabase(MIGRATION_DB_USER, MIGRATION_DB_PASSWORD, problems);
+    checkDatabase(MIGRATION_DB_USER, MIGRATION_ROLE, MIGRATION_DB_PASSWORD, problems);
     stopOn(problems);
   }
 
   private void checkOrigin(String name, List<String> problems) {
-    if (missing(name, problems) || !production) {
+    if (missing(name, problems)) {
       return;
     }
-    if (!isPublicHttpsOrigin(get(name))) {
+    if (!isOrigin(get(name))) {
+      problems.add(name + " must be a web address without a path, starting with http or https");
+    } else if (production && !isPublicHttpsOrigin(get(name))) {
       problems.add(name + " must be a public https address without a path");
     }
   }
 
-  private static boolean isPublicHttpsOrigin(String value) {
+  private static boolean isOrigin(String value) {
     try {
       var address = URI.create(value);
-      var host = address.getHost();
-      return host != null
-          && value.equals("https://" + host)
-          && !TEST_HOST.matcher(host.toLowerCase(Locale.ROOT)).matches();
+      return address.getHost() != null
+          && value.matches("https?://.*")
+          && value.equals(address.getScheme() + "://" + address.getAuthority());
     } catch (IllegalArgumentException e) {
       return false;
     }
   }
 
-  private void checkDatabase(String userName, String passwordName, List<String> problems) {
+  /** Browsers write a host without capitals, and a last dot would make it a different one. */
+  private static boolean isPublicHttpsOrigin(String value) {
+    var host = URI.create(value).getHost();
+    return value.equals("https://" + host.toLowerCase(Locale.ROOT))
+        && !host.endsWith(".")
+        && !TEST_HOST.matcher(host).matches();
+  }
+
+  private void checkOverrides(List<String> problems) {
+    for (var name : new TreeSet<>(values.keySet())) {
+      var override = OVERRIDE.matcher(asVariable(name));
+      if (override.matches() && !(override.group("ours") != null && name.startsWith("FILES"))) {
+        problems.add(name + " must not be set: it would replace a checked setting");
+      }
+    }
+    for (var name : new TreeSet<>(javaProperties)) {
+      if (OVERRIDE.matcher(asVariable(name)).matches()) {
+        problems.add("-D" + name + " must not be set: it would replace a checked setting");
+      }
+    }
+  }
+
+  private static String asVariable(String name) {
+    return name.replaceAll("[^A-Za-z0-9]", "_").toUpperCase(Locale.ROOT);
+  }
+
+  private void checkDatabase(
+      String userName, String role, String passwordName, List<String> problems) {
     if (!missing(DB_URL, problems) && production) {
       var url = DATABASE_URL.matcher(get(DB_URL));
       if (!url.matches()) {
@@ -105,7 +158,9 @@ public class Settings {
         problems.add(DB_URL + " points to a development database");
       }
     }
-    missing(userName, problems);
+    if (!missing(userName, problems) && production && !get(userName).equals(role)) {
+      problems.add(userName + " must be " + role);
+    }
     if (!missing(passwordName, problems) && production) {
       var password = get(passwordName);
       if (password.startsWith(DEVELOPMENT_PASSWORD_START)) {

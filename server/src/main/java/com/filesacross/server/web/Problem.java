@@ -8,7 +8,28 @@ public record Problem(String type, int status, String code) {
 
   public static final String MEDIA_TYPE = "application/problem+json";
 
-  static Problem of(int status, String code) {
-    return new Problem("about:blank", status, code);
+  /** For errors of the framework that have no code of their own. */
+  private static final String REFUSED = "request-refused";
+
+  static Problem of(ProblemCode problem) {
+    return new Problem("about:blank", problem.status(), problem.code());
+  }
+
+  /**
+   * The one translation from an HTTP status to a code. Everything that isn't the caller's mistake
+   * is an internal error.
+   */
+  static Problem ofStatus(int status) {
+    return switch (status) {
+      case 400 -> of(ProblemCode.BAD_REQUEST);
+      case 404 -> of(ProblemCode.NOT_FOUND);
+      case 405 -> of(ProblemCode.METHOD_NOT_ALLOWED);
+      case 413 -> of(ProblemCode.TOO_LARGE);
+      case 415 -> of(ProblemCode.UNSUPPORTED_MEDIA_TYPE);
+      default ->
+          status >= 400 && status < 500
+              ? new Problem("about:blank", status, REFUSED)
+              : of(ProblemCode.INTERNAL_ERROR);
+    };
   }
 }

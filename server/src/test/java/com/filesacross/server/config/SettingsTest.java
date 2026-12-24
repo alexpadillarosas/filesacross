@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -25,7 +26,7 @@ class SettingsTest {
 
   @Test
   void acceptsCompleteProductionSettings() {
-    var settings = new Settings(GOOD, "prod");
+    var settings = new Settings(GOOD, Set.of(), "prod");
 
     assertThatCode(settings::checkForServer).doesNotThrowAnyException();
     assertThatCode(settings::checkForMigration).doesNotThrowAnyException();
@@ -70,13 +71,108 @@ class SettingsTest {
         "https://[::1]",
         "https://app.example.com",
         "https://app.filesacross.test",
-        "not an address"
+        "https://app.localhost.",
+        "https://app.filesacross.com.",
+        "https://APP.filesacross.com",
+        "https://app.Localhost"
       })
   void refusesATestAddressWithoutRepeatingIt(String address) {
     assertThatThrownBy(() -> with(Settings.STAFF_ORIGIN, address, "prod").checkForServer())
         .hasMessageContaining(Settings.STAFF_ORIGIN)
         .hasMessageNotContaining(address);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"http://app.localhost:15173", "https://[::1]", "https://app.example.com"})
+  void acceptsATestAddressWhileBuilding(String address) {
     assertThatCode(() -> with(Settings.STAFF_ORIGIN, address, "dev").checkForServer())
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "not an address",
+        "app.filesacross.com",
+        "https://",
+        "https:///path",
+        "https://under_score.filesacross.com",
+        "ftp://app.filesacross.com",
+        "https://app.filesacross.com/path"
+      })
+  void namesAMalformedAddressInEveryProfile(String address) {
+    for (var profile : List.of("prod", "dev", "test")) {
+      assertThatThrownBy(() -> with(Settings.VISITOR_ORIGIN, address, profile).checkForServer())
+          .isInstanceOf(UnsafeSettingsException.class)
+          .hasMessageContaining(Settings.VISITOR_ORIGIN + " must be a web address")
+          .hasMessageNotContaining(address);
+    }
+  }
+
+  @Test
+  void namesAPasswordThatQuarkusWouldTryToFillIn() {
+    for (var profile : List.of("prod", "dev", "test")) {
+      assertThatThrownBy(() ->
+              with(Settings.DB_PASSWORD, "invented-${value}-for-this-test", profile)
+                  .checkForServer())
+          .hasMessageContaining(Settings.DB_PASSWORD + " must not contain ${")
+          .hasMessageNotContaining("invented");
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"filesacross_migrator", "postgres", "FILESACROSS_APP", "filesacross_app "})
+  void theServerRunsOnlyWithTheRoleOfTheApplication(String user) {
+    assertThatThrownBy(() -> with(Settings.DB_USER, user, "prod").checkForServer())
+        .hasMessageContaining(Settings.DB_USER + " must be filesacross_app");
+    assertThatThrownBy(
+            () -> with(Settings.MIGRATION_DB_USER, user + "x", "prod").checkForMigration())
+        .hasMessageContaining(Settings.MIGRATION_DB_USER + " must be filesacross_migrator");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "QUARKUS_DATASOURCE_USERNAME",
+        "QUARKUS_DATASOURCE_JDBC_URL",
+        "QUARKUS_HTTP_HOST",
+        "_PROD_QUARKUS_DATASOURCE_PASSWORD",
+        "_PROD_FILESACROSS_DB_URL",
+        "quarkus.datasource.password",
+        "filesacross.db.user"
+      })
+  void refusesAVariableThatWouldReplaceACheckedSetting(String name) {
+    assertThatThrownBy(() -> with(name, "invented", "prod").checkForServer())
+        .hasMessageContaining(name + " must not be set")
+        .hasMessageNotContaining("invented");
+    assertThatCode(() -> with(name, "invented", "dev").checkForServer()).doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "quarkus.datasource.jdbc.url",
+        "quarkus.http.host",
+        "%prod.quarkus.datasource.username",
+        "filesacross.staff-origin",
+        "filesacross.db.password"
+      })
+  void refusesAJavaPropertyThatWouldReplaceACheckedSetting(String name) {
+    assertThatThrownBy(() -> new Settings(GOOD, Set.of(name), "prod").checkForServer())
+        .hasMessageContaining("-D" + name + " must not be set");
+    assertThatCode(() -> new Settings(GOOD, Set.of(name), "test").checkForServer())
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void leavesOtherNamesAlone() {
+    var values = new HashMap<>(GOOD);
+    values.put("FILESACROSS_HTTP_PORT", "18080");
+    values.put("QUARKUS_LOG_LEVEL", "INFO");
+
+    assertThatCode(
+            () -> new Settings(values, Set.of("java.home", "user.name"), "prod").checkForServer())
         .doesNotThrowAnyException();
   }
 
@@ -119,7 +215,7 @@ class SettingsTest {
 
   @Test
   void namesAllProblemsAtOnce() {
-    assertThatThrownBy(() -> new Settings(Map.of(), "prod").checkForServer())
+    assertThatThrownBy(() -> new Settings(Map.of(), Set.of(), "prod").checkForServer())
         .hasMessageContainingAll(
             Settings.STAFF_ORIGIN,
             Settings.VISITOR_ORIGIN,
@@ -135,6 +231,6 @@ class SettingsTest {
     } else {
       values.put(name, value);
     }
-    return new Settings(values, profile);
+    return new Settings(values, Set.of(), profile);
   }
 }

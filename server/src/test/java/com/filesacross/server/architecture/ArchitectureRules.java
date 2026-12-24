@@ -20,6 +20,8 @@ import java.util.Set;
 /** The AD-1 diagram and the one clock, for code under any root package. */
 final class ArchitectureRules {
 
+  private static final Set<String> SYSTEM_CLOCK_TYPES =
+      Set.of("java.time.Clock", "java.time.InstantSource");
   private static final Set<String> SYSTEM_CLOCKS =
       Set.of(
           "system", "systemUTC", "systemDefaultZone", "tickMillis", "tickSeconds", "tickMinutes");
@@ -91,7 +93,7 @@ final class ArchitectureRules {
           if (owner.getPackageName().startsWith("java.time")) {
             return target.getName().equals("now")
                     && arguments.stream().noneMatch(ArchitectureRules::isClock)
-                || owner.getName().equals("java.time.Clock")
+                || SYSTEM_CLOCK_TYPES.contains(owner.getName())
                     && SYSTEM_CLOCKS.contains(target.getName());
           }
           if (owner.isEquivalentTo(System.class)) {

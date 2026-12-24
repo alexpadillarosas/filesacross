@@ -6,7 +6,7 @@ set -u
 cd "$(dirname "$0")" || exit 1
 . scripts/lib.sh
 
-ALL="format lint types css modules versions app-tests size java-format java api browsers secrets libraries"
+ALL="format lint types css modules versions app-tests size java-format java api browsers start secrets libraries"
 CHECKS=${*:-$ALL}
 
 for check in $CHECKS; do
@@ -35,55 +35,111 @@ run_check() {
     java) scripts/check-java.sh ;;
     api) API_DOCUMENTS=target/checked/openapi npm run --silent api:check ;;
     browsers) scripts/e2e.sh target/checked/quarkus-app ;;
+    start) scripts/check-start.sh ;;
     secrets) scripts/check-secrets.sh ;;
     libraries) scripts/check-libraries.sh ;;
   esac
 }
 
-NODE_CHECKS="format lint types css modules versions app-tests size api browsers"
-# shellcheck disable=SC2086 # a list of names
-if wanted $NODE_CHECKS; then
-  need_node
-  install_libraries || fail "The libraries could not be installed."
-fi
-wanted java-format java api browsers libraries && need_java
-wanted java browsers secrets libraries && need_docker
-if wanted api browsers; then
-  # A copy, because the Java tests build the package again while the browsers use it.
-  ./mvnw --batch-mode --quiet -DskipTests package || fail "The server could not be built."
-  rm -rf target/checked && mkdir -p target/checked &&
-    cp -R server/target/quarkus-app server/target/openapi target/checked/ || exit 1
-fi
+# What each check needs. When something is missing, only the checks that need it fail.
+needs() {
+  case $1 in
+    java-format) echo java ;;
+    java) echo java docker ;;
+    api) echo java node packages server ;;
+    browsers) echo java node docker packages server ;;
+    start) echo java node docker packages ;;
+    secrets) echo docker ;;
+    libraries) echo java node docker ;;
+    *) echo node packages ;;
+  esac
+}
+
+get_ready() {
+  case $1 in
+    java) need_java ;;
+    node) need_node ;;
+    docker) need_docker ;;
+    packages) install_libraries || fail "The libraries could not be installed." ;;
+    # A copy, because the Java tests build the package again while the browsers use it.
+    server)
+      ./mvnw --batch-mode --quiet -DskipTests package || fail "The server could not be built."
+      rm -rf target/checked && mkdir -p target/checked &&
+        cp -R server/target/quarkus-app server/target/openapi target/checked/
+      ;;
+  esac
+}
 
 LOGS=$(mktemp -d "${TMPDIR:-/tmp}/filesacross-check.XXXXXX") || exit 1
 RUNNING=""
+
+# Each program that start_group starts leads its own group, so stopping reaches its children too.
+set -m
+start_group() {
+  "$@" </dev/null &
+  RUNNING="$RUNNING $!"
+}
 stop_checks() {
   trap - EXIT
   trap '' INT TERM
-  for pid in $RUNNING; do kill "$pid" 2>/dev/null; done
-  wait
+  for group in $RUNNING; do kill -TERM -- "-$group" 2>/dev/null; done
+  # They remove their own containers first. That takes a few seconds.
+  limit=$((SECONDS + 40))
+  for group in $RUNNING; do
+    while kill -0 -- "-$group" 2>/dev/null && [ "$SECONDS" -lt "$limit" ]; do sleep 0.2; done
+    kill -KILL -- "-$group" 2>/dev/null
+  done
   rm -rf "$LOGS"
 }
 trap stop_checks EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-for check in $CHECKS; do
-  (
-    trap 'kill $(jobs -p) 2>/dev/null; wait' TERM
-    run_check "$check" >"$LOGS/$check.log" 2>&1 </dev/null &
-    wait $!
-    echo $? >"$LOGS/$check.result"
-  ) &
-  RUNNING="$RUNNING $!"
+# $1: file for the result, then the command
+keep_result() {
+  file=$1
+  shift
+  ("$@") >"$file.log" 2>&1
+  echo $? >"$file.result"
+}
+result_of() { cat "$LOGS/$1.result" 2>/dev/null || echo unknown; }
+
+for need in java node docker packages server; do
+  for check in $CHECKS; do
+    case " $(needs "$check") " in
+      *" $need "*)
+        blocked=""
+        [ "$need" = packages ] && [ "$(result_of ready-node)" != 0 ] && blocked=node
+        [ "$need" = server ] && [ "$(result_of ready-java)" != 0 ] && blocked=java
+        if [ -z "$blocked" ]; then
+          start_group keep_result "$LOGS/ready-$need" get_ready "$need"
+          wait "$!"
+        else
+          cp "$LOGS/ready-$blocked.log" "$LOGS/ready-$need.log"
+        fi
+        break
+        ;;
+    esac
+  done
 done
+
 say "Running: $CHECKS"
+RUNNING=""
+for check in $CHECKS; do
+  for need in $(needs "$check"); do
+    if [ "$(result_of "ready-$need")" != 0 ]; then
+      { say "Not run, because it needs this first:"; cat "$LOGS/ready-$need.log"; } >"$LOGS/$check.log"
+      continue 2
+    fi
+  done
+  start_group keep_result "$LOGS/$check" run_check "$check"
+done
 wait
 RUNNING=""
 
 failed=""
 for check in $CHECKS; do
-  if [ "$(cat "$LOGS/$check.result" 2>/dev/null)" != 0 ]; then
+  if [ "$(result_of "$check")" != 0 ]; then
     failed="$failed $check"
     say "" "===== $check failed =====" "$(cat "$LOGS/$check.log")"
   fi

@@ -16,6 +16,11 @@ class UnexpectedErrors {
     LOG.error("Unexpected error", new WithoutMessage(error, 0));
   }
 
+  /** For a failure that came without an error. */
+  void record(int status) {
+    LOG.error("Unexpected failure with status " + status);
+  }
+
   private static final class WithoutMessage extends RuntimeException {
 
     private static final long serialVersionUID = 1L;

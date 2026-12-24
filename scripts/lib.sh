@@ -15,8 +15,9 @@ need_node() {
 
 need_java() {
   command -v java >/dev/null || fail "Java is missing. Install Amazon Corretto 25."
-  case "$(java -version 2>&1 | head -n 1)" in
-    *\"25.*|*\"25\"*) ;;
+  # Not the first line: with JAVA_TOOL_OPTIONS set, that one is about the options.
+  case "$(java -version 2>&1 | grep ' version "' | head -n 1)" in
+    *\"25.* | *\"25\"*) ;;
     *) fail "Java 25 is needed. Install Amazon Corretto 25, and check JAVA_HOME." ;;
   esac
 }
@@ -42,18 +43,38 @@ install_libraries() {
   fi
 }
 
-port_of() { node -p 'new URL(process.argv[1]).port' "$1"; }
+port_of() {
+  node -p 'const { port, protocol } = new URL(process.argv[1]);
+    port || (protocol === "https:" ? 443 : 80)' "$1"
+}
 
-# $1: name of the Compose project
+compose() { docker compose -p "$FILESACROSS_COMPOSE_PROJECT" "$@"; }
+
+# Starts the database, or uses the one that runs already.
 start_database() {
-  COMPOSE_PROJECT=$1
-  if [ -n "$(docker compose -p "$1" ps --status running -q database)" ]; then
+  if [ -n "$(compose ps --status running -q database)" ]; then
     say "The database is already running, and will be left running"
+    [ "$(compose port database 5432)" = "127.0.0.1:$FILESACROSS_DB_PORT" ] ||
+      fail "The running database doesn't use port $FILESACROSS_DB_PORT. Stop it, then try again."
+    waited=0
+    until compose exec -T database pg_isready -q -h 127.0.0.1 -U postgres -d filesacross; do
+      waited=$((waited + 1))
+      [ "$waited" -lt 60 ] || fail "The running database doesn't answer."
+      sleep 1
+    done
   else
     need_free_port "$FILESACROSS_DB_PORT"
     DATABASE_STARTED=yes
-    docker compose -p "$1" up --detach --wait --quiet-pull database || fail "The database did not start."
+    compose up --detach --wait --quiet-pull database || fail "The database did not start."
   fi
+}
+
+# Applies infra/database/create-roles.sh as it is now. A new database runs it by itself, but an
+# existing one would never get a later change.
+create_roles() {
+  compose exec -T -e "FILESACROSS_DB_PASSWORD=$FILESACROSS_DB_PASSWORD" \
+    -e "FILESACROSS_MIGRATION_DB_PASSWORD=$FILESACROSS_MIGRATION_DB_PASSWORD" \
+    -e POSTGRES_USER=postgres database sh -s <infra/database/create-roles.sh
 }
 
 # $1: folder of the built server
@@ -65,17 +86,24 @@ start_program() {
   PIDS="$PIDS $!"
 }
 
+# One question, which never takes longer than 2 seconds.
+answers() {
+  node -e 'const { port, host, pathname } = new URL(process.argv[1]);
+    setTimeout(() => process.exit(1), 2000);
+    require("node:http")
+      .get({ host: "127.0.0.1", port, path: pathname, headers: { host } }, (answer) =>
+        process.exit(answer.statusCode === 200 ? 0 : 1))
+      .on("error", () => process.exit(1));' "$1"
+}
+
 # $1: address, $2: seconds
 wait_for() {
-  node -e 'const [address, seconds] = process.argv.slice(1);
-    const limit = Date.now() + Number(seconds) * 1000;
-    const { hostname, port, host, pathname } = new URL(address);
-    const ask = () => require("node:http")
-      .get({ host: "127.0.0.1", port, path: pathname, headers: { host } }, (answer) =>
-        answer.statusCode === 200 ? process.exit(0) : again())
-      .on("error", again);
-    const again = () => Date.now() < limit ? setTimeout(ask, 200) : process.exit(1);
-    ask();' "$1" "$2" || fail "$1 did not answer within $2 seconds."
+  limit=$((SECONDS + $2))
+  until answers "$1"; do
+    all_programs_run || fail "One of the programs stopped by itself. See the messages above."
+    [ "$SECONDS" -lt "$limit" ] || fail "$1 did not answer within $2 seconds."
+    sleep 0.2
+  done
 }
 
 all_programs_run() {

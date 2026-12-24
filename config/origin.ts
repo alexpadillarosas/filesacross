@@ -14,16 +14,27 @@ export function readOrigin(
   if (!value) {
     throw new Error(`${setting} is missing`);
   }
+  if (!isOrigin(value)) {
+    throw new Error(`${setting} must be a web address without a path, starting with http or https`);
+  }
   if (production && !isPublicHttpsOrigin(value)) {
     throw new Error(`${setting} must be a public https address without a path`);
   }
   return value;
 }
 
+function isOrigin(value: string): boolean {
+  return /^https?:\/\/[^/?#@\s]+$/.test(value) && URL.canParse(value);
+}
+
+/** URL writes a host without capitals, so an address with capitals differs here. */
 function isPublicHttpsOrigin(value: string): boolean {
-  if (!URL.canParse(value)) {
-    return false;
-  }
-  const address = new URL(value);
-  return value === `https://${address.hostname}` && !TEST_HOST.test(address.hostname);
+  const { hostname } = new URL(value);
+  return value === `https://${hostname}` && !hostname.endsWith('.') && !TEST_HOST.test(hostname);
+}
+
+/** The port of an address, also when it is the usual one and so not written. */
+export function portOf(origin: string): number {
+  const { port, protocol } = new URL(origin);
+  return Number(port) || (protocol === 'https:' ? 443 : 80);
 }

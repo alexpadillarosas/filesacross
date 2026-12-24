@@ -19,7 +19,7 @@ stop_all() {
   say "" "Stopping"
   stop_programs
   if [ -n "$DATABASE_STARTED" ]; then
-    docker compose -p filesacross stop --timeout 10
+    compose stop --timeout 10
   fi
 }
 trap stop_all EXIT
@@ -30,7 +30,8 @@ say "Preparing the libraries and the server"
 install_libraries || fail "The libraries could not be installed."
 ./mvnw --batch-mode --quiet -DskipTests package || fail "The server could not be built."
 
-start_database filesacross
+start_database
+create_roles || fail "The database roles could not be updated."
 migrate server/target/quarkus-app || fail "The database structure could not be updated."
 
 start_program java -jar server/target/quarkus-app/quarkus-run.jar

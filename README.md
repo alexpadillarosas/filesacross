@@ -33,7 +33,7 @@ npx playwright install chromium   # once, and after a Playwright update
 ./check.sh lint app-tests         # only some
 ```
 
-GitHub runs the same checks on every pull request.
+GitHub runs the same checks on every pull request, and also CodeQL, a security scan of the code.
 
 | To correct                      | Run                                            |
 | ------------------------------- | ---------------------------------------------- |

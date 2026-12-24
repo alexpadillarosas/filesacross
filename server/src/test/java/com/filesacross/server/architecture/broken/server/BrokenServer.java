@@ -2,6 +2,7 @@ package com.filesacross.server.architecture.broken.server;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -20,6 +21,7 @@ public class BrokenServer {
       LocalDate.now(ZoneId.of("Australia/Sydney")),
       LocalDateTime.now(),
       Clock.systemUTC(),
+      InstantSource.system(),
       System.currentTimeMillis(),
       Calendar.getInstance(),
       new Date()
