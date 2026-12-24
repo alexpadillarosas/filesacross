@@ -145,6 +145,19 @@ class EndpointTest {
     assertThat(found.getFirst().path()).isEqualTo("/api/staff/forgotten/{id}");
   }
 
+  /**
+   * Two lists of the same name are numbered, so a new one could rename those that a page uses
+   * already, also in the other document.
+   */
+  @Test
+  void everyListOfValuesHasItsOwnName() throws IOException {
+    for (var name : List.of("staff", "visitor")) {
+      assertThat(document(name).at("/components/schemas").propertyNames())
+          .isNotEmpty()
+          .noneMatch(schema -> schema.matches(".*\\d"));
+    }
+  }
+
   /** The build writes the documents before the tests run. */
   private static JsonNode document(String name) throws IOException {
     return new ObjectMapper()

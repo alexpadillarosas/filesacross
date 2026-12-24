@@ -47,6 +47,7 @@ public class Gate {
           withSession(caller, hasARole(caller) || misses(Step.SAVE_CODES, caller));
       case SIGNED_IN -> withSession(caller, hasARole(caller));
       case PERSON_OF_PRACTICE -> withSession(caller, hasARole(caller) && !isSuperAdmin(caller));
+      case PRACTICE_ADMIN -> withSession(caller, isPracticeAdmin(caller));
       case SUPER_ADMIN -> withSession(caller, isSuperAdmin(caller));
       case WORKER -> allowedWhen(caller instanceof Caller.Worker);
     };
@@ -62,6 +63,10 @@ public class Gate {
 
   private static boolean isSuperAdmin(Caller caller) {
     return caller instanceof Caller.Person person && person.role() == Role.SUPER_ADMIN;
+  }
+
+  private static boolean isPracticeAdmin(Caller caller) {
+    return caller instanceof Caller.Person person && person.role() == Role.PRACTICE_ADMIN;
   }
 
   private static boolean misses(Step step, Caller caller) {

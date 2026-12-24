@@ -2,6 +2,7 @@ package com.filesacross.server.access;
 
 import com.filesacross.core.gate.Work;
 import com.filesacross.server.testing.TwoPractices.Practice;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -54,14 +55,22 @@ final class EndpointRegistry {
   static final Set<String> NO_IDS =
       Set.of(
           "abn",
+          "address",
           "code",
+          "codesSent",
+          "colour",
           "email",
           "name",
           "password",
+          "phone",
           "recoveryCode",
           "remember",
+          "software",
+          "state",
+          "timeZone",
           "timesSent",
-          "token");
+          "token",
+          "version");
 
   private static final Separation NOTHING = new NamesNothing();
 
@@ -99,6 +108,17 @@ final class EndpointRegistry {
               SignIn.PERSON_OF_PRACTICE,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           entry(
+              "GET",
+              "/api/staff/practices/{practice}/details",
+              SignIn.PRACTICE_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          changeOfPractice("details"),
+          // In the own practice, an ID of the other one is tried in ReplyInboxTest.
+          changeOfPractice("reply-inbox", new Id("seen", Practice::replyInbox)),
+          changeOfPractice("reply-inbox/another-code", new Id("inbox", Practice::replyInbox)),
+          changeOfPractice("reply-inbox/confirm", new Id("inbox", Practice::replyInbox)),
+          changeOfPractice("reply-inbox/withdraw", new Id("inbox", Practice::replyInbox)),
+          entry(
               "POST",
               "/api/staff/practices/{practice}/invitations",
               SignIn.SUPER_ADMIN,
@@ -132,6 +152,19 @@ final class EndpointRegistry {
 
   private static Entry entry(String method, String path, SignIn signIn, Separation separation) {
     return new Entry(method, path, signIn, List.of(), Work.NOT_OF_A_PRACTICE, separation);
+  }
+
+  /** By its own Practice Admin, and not while the practice is suspended. */
+  private static Entry changeOfPractice(String path, Id... more) {
+    var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
+    ids.addAll(List.of(more));
+    return new Entry(
+        "POST",
+        "/api/staff/practices/{practice}/" + path,
+        SignIn.PRACTICE_ADMIN,
+        List.of(),
+        Work.OPEN,
+        new Names(ids, 404));
   }
 
   static Entry of(Endpoints.Endpoint endpoint) {

@@ -39,6 +39,21 @@ public enum Setting {
    */
   INVITATION(
       "invitation.length", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /** For a code that is emailed. The clock starts when somebody asks for it. */
+  EMAILED_CODE(
+      "emailed-code.length",
+      Type.MINUTES,
+      20,
+      5,
+      30,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** For one purpose in one practice, whatever the addresses are. */
+  EMAILED_CODES_PER_HOUR(
+      "emailed-code.per-hour", Type.COUNT, 3, 1, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** Afterwards the code is dead, and only another one helps. */
+  WRONG_EMAILED_CODE_TRIES(
+      "emailed-code.wrong-tries", Type.COUNT, 5, 3, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** How long before its end a session warns. */
   SESSION_WARNING(
       "session.warning", Type.MINUTES, 10, 2, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),

@@ -20,6 +20,7 @@ import com.filesacross.core.signin.RememberedComputers.Remembered;
 import com.filesacross.core.signin.Tries.Scope;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.net.InetAddress;
+import java.nio.ByteBuffer;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -123,7 +124,11 @@ public class SignIn {
   private final Clock clock;
 
   private final Nobody nobody;
-  private final RunningTries running = new RunningTries();
+
+  /** Of one visitor address. */
+  private static final int TRIES_AT_ONCE = 5;
+
+  private final RunningTries<ByteBuffer> running = new RunningTries<>(TRIES_AT_ONCE);
 
   public SignIn(
       Transactions transactions,
@@ -147,13 +152,13 @@ public class SignIn {
 
   public SignInResult signIn(Attempt attempt) {
     var addressKey = Tries.keyOf(attempt.address());
-    return running.run(addressKey, () -> signIn(attempt, addressKey));
+    return running.run(ByteBuffer.wrap(addressKey), () -> signIn(attempt, addressKey));
   }
 
   /** Makes new recovery codes, after the password and a code. Wrong ones count as in a sign-in. */
   public NewCodesResult makeRecoveryCodes(Confirmation typed) {
     var addressKey = Tries.keyOf(typed.address());
-    return running.run(addressKey, () -> makeRecoveryCodes(typed, addressKey));
+    return running.run(ByteBuffer.wrap(addressKey), () -> makeRecoveryCodes(typed, addressKey));
   }
 
   private SignInResult signIn(Attempt attempt, byte[] addressKey) {

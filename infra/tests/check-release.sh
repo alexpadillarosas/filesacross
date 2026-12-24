@@ -406,6 +406,11 @@ part_4() {
     [ "$(tail -n 1 "$answer")" = "$status" ]
   }
   code() { node infra/tests/server/authenticator.mjs "$key" "$1"; }
+  # The code from before is too old once the next 30 seconds begin, so it needs some of them left.
+  until_code_lasts() {
+    local left=$((30 - $(date +%s) % 30))
+    [ "$left" -gt 10 ] || sleep "$left"
+  }
   # Reads the link from the last answer.
   new_link() {
     link=$(sed -n 's|^  https://app.filesacross.com/set-up#\([A-Za-z0-9_-]\{43\}\)$|\1|p' "$answer")
@@ -415,6 +420,7 @@ part_4() {
     answers 200 POST set-up/open "{\"token\":\"$link\"}" || return 1
     key=$(sed -n 's/.*"key":"\([A-Z2-7]*\)".*/\1/p' "$answer")
     # The code from before, so that the one of now is still unused for the sign-in.
+    until_code_lasts
     code=$(code 1)
     answers 204 POST set-up/finish "{\"token\":\"$link\",\"password\":\"$password\",\"code\":\"$code\"}" -i &&
       keep_cookie session
@@ -453,6 +459,7 @@ part_4() {
   connects_new_app() {
     answers 200 POST new-app/open "" -H "Cookie: $session" || return 1
     key=$(sed -n 's/.*"key":"\([A-Z2-7]*\)".*/\1/p' "$answer")
+    until_code_lasts
     code=$(code 1)
     answers 204 POST new-app/finish "{\"code\":\"$code\"}" -H "Cookie: $session" -i && keep_cookie session
   }

@@ -10,10 +10,14 @@ interface FieldProps {
   onChange: (value: string) => void;
   autoComplete: HTMLInputAutoCompleteAttribute;
   /** "code" is for the digits of an authenticator app, "recovery" for a recovery code. */
-  kind?: 'email' | 'password' | 'code' | 'recovery' | 'text' | 'number';
+  kind?: 'email' | 'password' | 'code' | 'recovery' | 'text' | 'number' | 'phone' | 'colour';
   wrong?: boolean;
   /** Why it wasn't accepted. It stands under the field, which then takes the focus. */
   problem?: string | undefined;
+  /** Not for the later ones when several fields have a problem. */
+  problemTakesFocus?: boolean;
+  /** For a field that takes the place of what had the focus. */
+  startsWithFocus?: boolean;
 }
 
 const LOOKS = {
@@ -23,6 +27,8 @@ const LOOKS = {
   recovery: 'font-mono',
   text: '',
   number: '',
+  phone: '',
+  colour: 'font-mono',
 };
 
 const INPUT_MODES = {
@@ -32,6 +38,8 @@ const INPUT_MODES = {
   recovery: undefined,
   text: undefined,
   number: 'numeric',
+  phone: 'tel',
+  colour: undefined,
 } as const;
 
 /** A text field with its label. A password can be shown. */
@@ -45,6 +53,8 @@ export function Field(props: FieldProps) {
     kind = 'email',
     wrong = false,
     problem,
+    problemTakesFocus = true,
+    startsWithFocus = false,
   } = props;
   const { t } = useTranslation();
   const id = useId();
@@ -52,10 +62,15 @@ export function Field(props: FieldProps) {
   const isPassword = kind === 'password';
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (problem) {
+    if (problem && problemTakesFocus) {
       input.current?.focus();
     }
-  }, [problem]);
+  }, [problem, problemTakesFocus]);
+  useEffect(() => {
+    if (startsWithFocus) {
+      input.current?.focus();
+    }
+  }, [startsWithFocus]);
   return (
     <div className="grid gap-1">
       <div className="flex items-baseline justify-between gap-4">

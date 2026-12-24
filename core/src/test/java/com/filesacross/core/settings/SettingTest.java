@@ -19,6 +19,10 @@ class SettingTest {
     assertRange(Setting.REMEMBERED_COMPUTER_OF_SUPER_ADMIN, 7, 0, 30);
     assertRange(Setting.RECOVERY_CODES, 10, 10, 10);
     assertRange(Setting.INVITATION, 7, 1, 30);
+    assertRange(Setting.EMAILED_CODE, 20, 5, 30);
+    assertRange(Setting.EMAILED_CODES_PER_HOUR, 3, 1, 5);
+    assertRange(Setting.WRONG_EMAILED_CODE_TRIES, 5, 3, 5);
+    assertThat(Setting.EMAILED_CODE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.INVITATION.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.REMEMBERED_COMPUTER.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.SIGN_IN_LOCK.type()).isEqualTo(Setting.Type.MINUTES);

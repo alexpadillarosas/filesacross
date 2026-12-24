@@ -8,6 +8,7 @@ import type { Person } from './api/people';
 import { InvitationForm } from './features/people/InvitationForm';
 import { InviteForm } from './features/people/InviteForm';
 import { PeopleList } from './features/people/PeopleList';
+import { PracticeSettings } from './features/practice-settings/PracticeSettings';
 import { NewPracticeForm } from './features/practices/NewPracticeForm';
 import { PracticeList } from './features/practices/PracticeList';
 import { FirstCodes } from './features/security/FirstCodes';
@@ -18,6 +19,7 @@ import { NewApp } from './features/set-up/NewApp';
 import { SetUpPage } from './features/set-up/SetUpPage';
 import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
+import { timeOf, TimeZone } from './shared/times';
 import { useSession } from './shared/useSession';
 
 const LINK = 'justify-self-start rounded py-1 text-act underline';
@@ -27,6 +29,7 @@ export function App() {
     <Routes>
       <Route path="/" element={<Start screen="home" />} />
       <Route path="/security" element={<Start screen="security" />} />
+      <Route path="/practice" element={<Start screen="practice" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
       <Route path="/people/:practice" element={<Start screen="people" />} />
       <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
@@ -41,11 +44,29 @@ interface Status {
   statusKind?: 'neutral' | 'problem';
 }
 
+type ScreenName = 'home' | 'security' | 'practice' | 'practices' | 'people';
+
+/** Every time on the screens is in the time zone of the practice. */
+function Start({ screen }: { screen: ScreenName }) {
+  const found = useSession();
+  return (
+    <TimeZone value={found.timeZone}>
+      <Screen screen={screen} found={found} />
+    </TimeZone>
+  );
+}
+
+interface ScreenProps {
+  screen: ScreenName;
+  found: ReturnType<typeof useSession>;
+}
+
 /** What is shown depends only on what the server says, never on where the browser has been. */
-function Start({ screen }: { screen: 'home' | 'security' | 'practices' | 'people' }) {
+function Screen({ screen, found }: ScreenProps) {
   const { t, i18n } = useTranslation();
-  const { session, isSuperAdmin, practice, problem, endsAt, checkAgain, signedOut } = useSession();
-  const time = endsAt?.toLocaleTimeString(i18n.language, { hour: 'numeric', minute: '2-digit' });
+  const { session, isSuperAdmin, isPracticeAdmin, practice, problem, endsAt } = found;
+  const { checkAgain, signedOut, changeTimeZone } = found;
+  const time = endsAt && timeOf(endsAt, i18n.language, found.timeZone);
   const news = [
     ...(problem ? [t('status.problem')] : []),
     ...(time ? [t('session.warning', { time })] : []),
@@ -89,6 +110,21 @@ function Start({ screen }: { screen: 'home' | 'security' | 'practices' | 'people
       if (screen === 'security') {
         return <Security status={status} onSessionChanged={checkAgain} />;
       }
+      if (screen === 'practice' && isPracticeAdmin && practice) {
+        return (
+          <Page key="practice" title={t('settings.title')} {...status}>
+            <PracticeSettings
+              key={practice}
+              practice={practice}
+              onTimeZone={changeTimeZone}
+              onSessionChanged={checkAgain}
+            />
+            <Link to="/" className={LINK}>
+              {t('security.toHome')}
+            </Link>
+          </Page>
+        );
+      }
       if (screen === 'practices' && isSuperAdmin) {
         return <Practices status={status} onSessionChanged={checkAgain} />;
       }
@@ -106,6 +142,11 @@ function Start({ screen }: { screen: 'home' | 'security' | 'practices' | 'people
             practice && (
               <OwnPractice key={practice} practice={practice} onSessionChanged={checkAgain} />
             )
+          )}
+          {isPracticeAdmin && practice && (
+            <Link to="/practice" className={LINK}>
+              {t('settings.title')}
+            </Link>
           )}
           <Link to="/security" className={LINK}>
             {t('home.security')}

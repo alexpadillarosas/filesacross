@@ -2,9 +2,74 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
-      "Check" : {
+      "AnotherCodeRequest" : {
+        "required" : [ "inbox", "codesSent" ],
+        "type" : "object",
+        "properties" : {
+          "inbox" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "codesSent" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "AustralianState" : {
         "type" : "string",
-        "enum" : [ "NOT_CHECKED" ]
+        "enum" : [ "NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT" ]
+      },
+      "CodeLimitProblem" : {
+        "required" : [ "type", "status", "code", "nextAt" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "CodeState" : {
+        "type" : "string",
+        "enum" : [ "WORKS", "TOO_OLD", "TOO_MANY_TRIES" ]
+      },
+      "DetailsRequest" : {
+        "required" : [ "version", "name" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "software" : {
+            "type" : "string"
+          },
+          "colour" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "enum" : [ "Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Lindeman", "Australia/Adelaide", "Australia/Broken_Hill", "Australia/Darwin", "Australia/Perth", "Australia/Eucla", "Australia/Hobart", "Australia/Lord_Howe", "Pacific/Norfolk", "Indian/Christmas", "Indian/Cocos" ]
+          }
+        }
       },
       "EmailState" : {
         "type" : "string",
@@ -34,10 +99,26 @@
           }
         }
       },
+      "InboxCodeRequest" : {
+        "required" : [ "inbox", "code" ],
+        "type" : "object",
+        "properties" : {
+          "inbox" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "code" : {
+            "type" : "string"
+          }
+        }
+      },
       "Instant" : {
         "type" : "string",
         "format" : "date-time",
         "examples" : [ "2022-03-10T16:15:50Z" ]
+      },
+      "InvitationState" : {
+        "type" : "string",
+        "enum" : [ "JOINED", "WAITING", "EXPIRED" ]
       },
       "MadeRecoveryCodes" : {
         "required" : [ "set", "codes", "email", "madeAt" ],
@@ -122,6 +203,35 @@
           }
         }
       },
+      "NewReplyInbox" : {
+        "type" : "object",
+        "required" : [ "id", "address", "codesSent", "codeState" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "codesSent" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "codeState" : {
+            "$ref" : "#/components/schemas/CodeState"
+          },
+          "codeWorksUntil" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/EmailState"
+          }
+        }
+      },
+      "OfPractice" : {
+        "type" : "string",
+        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE" ]
+      },
       "OpenSetUpRequest" : {
         "required" : [ "token" ],
         "type" : "object",
@@ -196,7 +306,7 @@
             "$ref" : "#/components/schemas/Role"
           },
           "state" : {
-            "$ref" : "#/components/schemas/State"
+            "$ref" : "#/components/schemas/InvitationState"
           },
           "emailState" : {
             "$ref" : "#/components/schemas/EmailState"
@@ -221,7 +331,7 @@
             "type" : "string"
           },
           "check" : {
-            "$ref" : "#/components/schemas/Check"
+            "$ref" : "#/components/schemas/PracticeCheck"
           },
           "switchedOn" : {
             "type" : "array",
@@ -231,6 +341,54 @@
           },
           "createdAt" : {
             "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "PracticeCheck" : {
+        "type" : "string",
+        "enum" : [ "NOT_CHECKED" ]
+      },
+      "PracticeDetails" : {
+        "required" : [ "abn", "version", "name", "missing" ],
+        "type" : "object",
+        "properties" : {
+          "abn" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "software" : {
+            "type" : "string"
+          },
+          "colour" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "enum" : [ "Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Lindeman", "Australia/Adelaide", "Australia/Broken_Hill", "Australia/Darwin", "Australia/Perth", "Australia/Eucla", "Australia/Hobart", "Australia/Lord_Howe", "Pacific/Norfolk", "Indian/Christmas", "Indian/Cocos" ]
+          },
+          "replyInbox" : {
+            "$ref" : "#/components/schemas/ReplyInbox"
+          },
+          "newReplyInbox" : {
+            "$ref" : "#/components/schemas/NewReplyInbox"
+          },
+          "missing" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OfPractice"
+            }
           }
         }
       },
@@ -288,6 +446,30 @@
         "type" : "string",
         "enum" : [ "TRANSFERS" ]
       },
+      "ReplyInbox" : {
+        "type" : "object",
+        "required" : [ "id", "address" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "address" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ReplyInboxRequest" : {
+        "required" : [ "address" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "seen" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
       "Role" : {
         "type" : "string",
         "enum" : [ "SUPER_ADMIN", "PRACTICE_ADMIN", "STAFF" ]
@@ -327,6 +509,9 @@
           "practice" : {
             "$ref" : "#/components/schemas/UUID"
           },
+          "timeZone" : {
+            "type" : "string"
+          },
           "endsInSeconds" : {
             "type" : "integer",
             "format" : "int64"
@@ -362,11 +547,7 @@
           }
         }
       },
-      "State" : {
-        "type" : "string",
-        "enum" : [ "JOINED", "WAITING", "EXPIRED" ]
-      },
-      "State1" : {
+      "SystemState" : {
         "type" : "string",
         "enum" : [ "running" ]
       },
@@ -375,7 +556,7 @@
         "type" : "object",
         "properties" : {
           "status" : {
-            "$ref" : "#/components/schemas/State1"
+            "$ref" : "#/components/schemas/SystemState"
           }
         }
       },
@@ -392,6 +573,41 @@
         "type" : "string",
         "format" : "uuid",
         "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+      },
+      "WithdrawRequest" : {
+        "required" : [ "inbox" ],
+        "type" : "object",
+        "properties" : {
+          "inbox" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "WrongDetail" : {
+        "type" : "string",
+        "enum" : [ "NAME_MISSING", "NAME_TOO_LONG", "PHONE_WRONG", "SOFTWARE_TOO_LONG", "COLOUR_WRONG" ]
+      },
+      "WrongDetailsProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongDetail"
+            }
+          }
+        }
       }
     }
   },
@@ -921,6 +1137,182 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/details" : {
+      "post" : {
+        "operationId" : "savePracticeDetails",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DetailsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Saved, also when the same was saved before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeDetails"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "details-changed, when somebody saved other details since the page was loaded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "details-wrong, with everything that must be corrected. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongDetailsProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Save Practice Details",
+        "tags" : [ "Practice Details Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      },
+      "get" : {
+        "operationId" : "getPracticeDetails",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The details, with what is still missing",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeDetails"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Practice Details",
+        "tags" : [ "Practice Details Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/invitations" : {
       "post" : {
         "operationId" : "invitePracticeAdmin",
@@ -1096,6 +1488,452 @@
         "summary" : "List People",
         "tags" : [ "Practice Resource" ],
         "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/reply-inbox" : {
+      "post" : {
+        "operationId" : "saveReplyInbox",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReplyInboxRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Saved, and a code waits to be emailed to it. The one before stays in use until then. With the address in use, only a newer one is given up. Also when the same was saved before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeDetails"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "details-changed, when somebody saved another address since the page was loaded, or address-hopeless",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "email-wrong",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "code-limit, and nothing was sent or changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CodeLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable or temporarily-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Save Reply Inbox",
+        "tags" : [ "Reply Inbox Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/reply-inbox/another-code" : {
+      "post" : {
+        "operationId" : "sendAnotherCode",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AnotherCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Another code waits to be emailed. Also when the same request was sent before, or the address is confirmed already",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeDetails"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "details-changed, when the address was changed since, or address-hopeless",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "code-limit, and nothing was sent or changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CodeLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable or temporarily-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Send Another Code",
+        "tags" : [ "Reply Inbox Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/reply-inbox/confirm" : {
+      "post" : {
+        "operationId" : "confirmReplyInbox",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InboxCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "This Reply Inbox is in use now, or was confirmed before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeDetails"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "details-changed, when the address was changed since",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "wrong-code or code-too-old",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries: only another code helps",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable or temporarily-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Confirm Reply Inbox",
+        "tags" : [ "Reply Inbox Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/reply-inbox/withdraw" : {
+      "post" : {
+        "operationId" : "withdrawReplyInbox",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WithdrawRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is given up, or was before. The one in use stays",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeDetails"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "details-changed, when it was confirmed since",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Withdraw Reply Inbox",
+        "tags" : [ "Reply Inbox Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
         "x-roles" : [ ]
       }
     },

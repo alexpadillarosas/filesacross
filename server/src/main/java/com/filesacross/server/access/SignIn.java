@@ -16,6 +16,8 @@ public enum SignIn {
   SIGNED_IN,
   /** The complete session of a person who belongs to a practice. */
   PERSON_OF_PRACTICE,
+  /** The complete session of a Practice Admin. */
+  PRACTICE_ADMIN,
   /** The complete session of the Super Admin. */
   SUPER_ADMIN
 }

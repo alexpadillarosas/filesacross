@@ -156,7 +156,7 @@ public class SetUp {
             if (!Accounts.join(connection, person, now)) {
               throw new AddressTakenException();
             }
-            Outbox.remove(connection, person);
+            Outbox.remove(connection, Outbox.Subject.invitation(person));
             history.record(
                 connection, HistoryEvent.INVITATION_ACCEPTED, Actor.person(person), person);
           }

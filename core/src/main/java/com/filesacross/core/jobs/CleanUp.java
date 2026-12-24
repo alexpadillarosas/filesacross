@@ -1,8 +1,10 @@
 package com.filesacross.core.jobs;
 
+import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.InboxRows;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -19,8 +21,8 @@ import java.time.ZoneOffset;
 import org.jboss.logging.Logger;
 
 /**
- * Removes expired links, sessions and remembered computers: one job for each practice (AD-3), a row
- * in the job table (AD-10). It is safe to repeat.
+ * Removes expired links, codes, sessions and remembered computers: one job for each practice
+ * (AD-3), a row in the job table (AD-10). It is safe to repeat.
  */
 @ApplicationScoped
 public class CleanUp {
@@ -81,6 +83,8 @@ public class CleanUp {
     }
     var now = clock.instant();
     expired.remove(connection, now);
+    AccessCodes.deleteOld(connection, now);
+    InboxRows.deleteEnded(connection);
     try (var change =
         connection.prepareStatement(
             "UPDATE core.job SET due_at = ?, done_at = ? WHERE type = 'CLEAN_UP'")) {

@@ -3,11 +3,13 @@ package com.filesacross.core.invitations;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.Field;
 import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.Links;
 import com.filesacross.core.email.Outbox;
-import com.filesacross.core.email.Outbox.ClosedLink;
+import com.filesacross.core.email.Outbox.ClosedSecret;
+import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
@@ -39,31 +41,12 @@ import java.util.UUID;
 @ApplicationScoped
 public class Invitations {
 
-  public enum State {
+  public enum InvitationState {
     JOINED,
     /** For the person to use the link, whatever happened to the email. */
     WAITING,
     /** The link is too old. */
     EXPIRED
-  }
-
-  /** What happened to the last email of an open invitation. */
-  public enum EmailState {
-    NOT_SENT,
-    /** At least one try failed. */
-    TRYING_AGAIN,
-    /** The provider has it, and nothing more is known. */
-    SENT,
-    DELIVERED,
-    /** The provider couldn't deliver it so far. */
-    DELAYED,
-    /** It came back, and another address may not help. */
-    RETURNED,
-    NO_MAILBOX,
-    /** The person marked it as spam. */
-    COMPLAINT,
-    /** It could not be sent, and nothing tries it any more. */
-    FAILED
   }
 
   /**
@@ -76,7 +59,7 @@ public class Invitations {
       String name,
       String email,
       Role role,
-      State state,
+      InvitationState state,
       EmailState emailState,
       int timesSent) {}
 
@@ -91,7 +74,7 @@ public class Invitations {
   public record NewInvitation(UUID form, String name, String email) {}
 
   /** What is prepared before the transaction, because encryption may call another service. */
-  private record NewLink(String token, ClosedLink closed) {}
+  private record NewLink(String token, ClosedSecret closed) {}
 
   private final Transactions transactions;
   private final Outbox outbox;
@@ -226,7 +209,7 @@ public class Invitations {
               return new InvitationResult.Ended();
             }
           }
-          Outbox.remove(connection, invitation);
+          Outbox.remove(connection, Subject.invitation(invitation));
           addLinkAndEmail(connection, invitation, link, now);
           if (!before.get().email().equals(address)) {
             history.record(
@@ -262,7 +245,7 @@ public class Invitations {
                   "UPDATE core.invitation SET state = 'CANCELLED' WHERE id = ? AND state = 'OPEN'")) {
             change.setObject(1, invitation);
             if (change.executeUpdate() == 1) {
-              Outbox.remove(connection, invitation);
+              Outbox.remove(connection, Subject.invitation(invitation));
               history.record(
                   connection,
                   HistoryEvent.INVITATION_CANCELLED,
@@ -346,7 +329,8 @@ public class Invitations {
   private Optional<Person> openInvitation(Connection connection, UUID invitation)
       throws SQLException {
     return list(connection).stream()
-        .filter(person -> person.id().equals(invitation) && person.state() != State.JOINED)
+        .filter(
+            person -> person.id().equals(invitation) && person.state() != InvitationState.JOINED)
         .findFirst();
   }
 
@@ -370,7 +354,7 @@ public class Invitations {
     InvitationLinks.add(connection, invitation, link.token(), now, end);
     outbox.add(
         connection,
-        invitation,
+        Subject.invitation(invitation),
         Letter.of(
             Template.INVITATION,
             Map.of(
@@ -409,15 +393,13 @@ public class Invitations {
             UNION ALL
             SELECT i.id, i.name, i.email, 'PRACTICE_ADMIN',
               CASE WHEN i.expires_at <= ? THEN 'EXPIRED' ELSE 'WAITING' END,
-              CASE WHEN e.state = 'WAITING' AND e.try_failed THEN 'TRYING_AGAIN'
-                WHEN e.state = 'WAITING' THEN 'NOT_SENT'
-                WHEN e.state = 'FAILED' THEN 'FAILED'
-                WHEN e.state = 'SENT' THEN coalesce(e.report, 'SENT') END,
+              %s,
               i.times_sent
             FROM core.invitation i LEFT JOIN core.email e ON e.invitation_id = i.id
             WHERE i.state = 'OPEN'
             ORDER BY 2, 1\
-            """)) {
+            """
+                .formatted(EmailState.SQL))) {
       question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
         var people = new ArrayList<Person>();
@@ -429,7 +411,7 @@ public class Invitations {
                   answer.getString(2),
                   answer.getString(3),
                   Role.valueOf(answer.getString(4)),
-                  State.valueOf(answer.getString(5)),
+                  InvitationState.valueOf(answer.getString(5)),
                   emailState == null ? null : EmailState.valueOf(emailState),
                   answer.getInt(7)));
         }

@@ -37,6 +37,13 @@ public class CurrentCaller {
     return session().scope();
   }
 
+  /** Whether this is the practice of the session. Any other one is "not found" (Q-5). */
+  public boolean belongsTo(UUID practice) {
+    return session().caller() instanceof Caller.Person person
+        && person.practice() != null
+        && person.practice().id().equals(practice);
+  }
+
   public UUID id() {
     return switch (session().caller()) {
       case Caller.Person person -> person.id();

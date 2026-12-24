@@ -87,14 +87,16 @@ class TemplateTest {
             "evil\u2026example",
             "https\uFF1A\uFF0F\uFF0Fevil")) {
       var letter = letter(template, typed);
-      var text = Letter.withLink(letter.body(), LINKS.toJoin("token"));
+      var isLink = template.secret() == Field.LINK;
+      var text =
+          Letter.withSecret(template, letter.body(), isLink ? LINKS.toJoin("token") : "012345");
       var found = new ArrayList<String>();
       for (var part : List.of(letter.subject(), text)) {
         // As a mail program may read it, with every wide or foreign dot as a plain one.
         var read = Normalizer.normalize(part, Normalizer.Form.NFKC).replace('\u3002', '.');
         LINK_LIKE.matcher(read).results().forEach(link -> found.add(link.group()));
       }
-      assertThat(found).hasSize(template.fields().contains(Field.LINK) ? 1 : 0);
+      assertThat(found).hasSize(isLink ? 1 : 0);
       assertThat(found)
           .allSatisfy(link ->
               assertThat(URI.create(link).getHost()).matches("([a-z0-9-]+\\.)*filesacross\\.com"));
@@ -104,7 +106,7 @@ class TemplateTest {
   private static Letter letter(Template template, String typed) {
     var values = new EnumMap<Field, String>(Field.class);
     template.fields().stream()
-        .filter(field -> field != Field.LINK)
+        .filter(field -> !field.isSecret())
         .forEach(field -> values.put(field, typed));
     return Letter.of(template, values);
   }
@@ -125,7 +127,7 @@ class TemplateTest {
     var letter = Letter.of(Template.INVITATION, values);
 
     assertThat(letter.subject()).isEqualTo("Your invitation to FilesAcross");
-    assertThat(Letter.withLink(letter.body(), LINKS.toJoin("abc")))
+    assertThat(Letter.withSecret(Template.INVITATION, letter.body(), LINKS.toJoin("abc")))
         .startsWith("Hello Dr. Kim Invented,\n\nYou are invited to FilesAcross")
         .contains("as the Practice Admin of Invented $1 Practice.")
         .contains("\n\nhttps://app.filesacross.com/join#abc\n\n")
@@ -133,14 +135,48 @@ class TemplateTest {
     assertThat(Letter.days(1)).isEqualTo("1 day");
   }
 
-  /** Before each email the gate is asked, and it lets only the worker send. */
+  /** Its address may be a wrong one, so it holds nothing that somebody typed. */
+  @Test
+  void theCodeForAReplyInboxReadsWell() {
+    var template = Template.REPLY_INBOX_CODE;
+    var letter = Letter.of(template, java.util.Map.of(Field.MINUTES, Letter.minutes(20)));
+
+    assertThat(template.fields()).containsExactlyInAnyOrder(Field.MINUTES, Field.CODE);
+    assertThat(letter.subject()).isEqualTo("Confirm your Reply Inbox for FilesAcross");
+    assertThat(letter.body()).contains("Your code is {CODE}\n");
+    assertThat(Letter.withSecret(template, letter.body(), "012345"))
+        .contains("\n\nYour code is 012345\n\n")
+        .contains("It works for 20 minutes.")
+        .doesNotContain("{");
+  }
+
+  /** What waits in the outbox names its secret, and never holds it. */
+  @ParameterizedTest
+  @EnumSource(Template.class)
+  void aWaitingEmailHoldsOnlyThePlaceOfItsSecret(Template template) {
+    var letter = letter(template, "Invented");
+    assertThat(template.secret().isSecret()).isTrue();
+    assertThat(letter.body()).containsOnlyOnce("{" + template.secret() + "}");
+    assertThat(letter.subject()).doesNotContain("{");
+  }
+
+  /**
+   * Before each email the gate is asked, and it lets only the worker send. For a suspended practice
+   * that is only what the platform itself sends.
+   */
   @ParameterizedTest
   @EnumSource(Template.class)
   void onlyTheWorkerSends(Template template) {
     assertThat(template.action().who()).isEqualTo(Action.Who.WORKER);
-    var practice = new PracticeState(UUID.randomUUID(), true, false, Set.of());
-    assertThat(new Gate().decide(new Caller.Worker(practice), template.action()))
-        .isEqualTo(Decision.ALLOWED);
+    assertThat(decisionFor(template, false)).isEqualTo(Decision.ALLOWED);
+    assertThat(decisionFor(template, true))
+        .isEqualTo(
+            template == Template.REPLY_INBOX_CODE ? Decision.PRACTICE_SUSPENDED : Decision.ALLOWED);
+  }
+
+  private static Decision decisionFor(Template template, boolean suspended) {
+    var practice = new PracticeState(UUID.randomUUID(), suspended, false, Set.of());
+    return new Gate().decide(new Caller.Worker(practice), template.action());
   }
 
   @ParameterizedTest

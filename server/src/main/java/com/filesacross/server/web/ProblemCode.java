@@ -25,6 +25,13 @@ public enum ProblemCode {
   ABN_NOT_11_DIGITS(422, "abn-not-11-digits"),
   ABN_WRONG(422, "abn-wrong"),
   EMAIL_WRONG(422, "email-wrong"),
+  /** The answer names everything that must be corrected. */
+  DETAILS_WRONG(422, "details-wrong"),
+  CODE_TOO_OLD(422, "code-too-old"),
+  /** The last email to this address found no mailbox, or was marked as spam. */
+  ADDRESS_HOPELESS(409, "address-hopeless"),
+  /** Somebody else, or another window, saved something since the page was loaded. */
+  DETAILS_CHANGED(409, "details-changed"),
   /** A person or an open invitation has it, in any practice. Only the Super Admin hears this. */
   EMAIL_TAKEN(409, "email-taken"),
   /** The person has joined, or the invitation was cancelled. */
@@ -36,6 +43,8 @@ public enum ProblemCode {
   /** The same form was sent before with other details, which were used. */
   FORM_USED(409, "form-used"),
   TOO_MANY_TRIES(429, "too-many-tries"),
+  /** No more codes by email for now. The answer says when the next one is possible. */
+  CODE_LIMIT(429, "code-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

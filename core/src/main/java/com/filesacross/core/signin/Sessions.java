@@ -32,8 +32,9 @@ public class Sessions {
   /**
    * @param caller a person, or somebody whose sign-in still misses a step
    * @param scope the practice of that person, for everything the request does
+   * @param timeZone of that practice, or null when there is none
    */
-  public record Found(Caller caller, Instant endsAt, PracticeScope scope) {}
+  public record Found(Caller caller, Instant endsAt, PracticeScope scope, String timeZone) {}
 
   /**
    * @param untilWarning zero when the warning is due
@@ -67,8 +68,9 @@ public class Sessions {
           try (var question =
               connection.prepareStatement(
                   """
-                  SELECT p.id, p.role, s.step, s.expires_at
+                  SELECT p.id, p.role, s.step, s.expires_at, o.time_zone
                   FROM core.session s JOIN core.person p ON p.id = s.person_id
+                    LEFT JOIN core.practice o ON o.id = p.practice_id
                   WHERE s.token_hash = ?\
                   """)) {
             question.setBytes(1, SecretToken.hash(token));
@@ -90,7 +92,8 @@ public class Sessions {
                           ? new Caller.Person(person, role, PracticeStates.current(connection))
                           : new Caller.Unfinished(person, role, Step.valueOf(step)),
                       endsAt,
-                      scope));
+                      scope,
+                      answer.getString(5)));
             }
           }
         });

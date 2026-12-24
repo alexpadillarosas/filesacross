@@ -43,5 +43,17 @@ public enum HistoryEvent {
   INVITATION_SENT_AGAIN,
   INVITATION_CANCELLED,
   /** The person finished the set-up, and belongs to the practice from then on. */
-  INVITATION_ACCEPTED
+  INVITATION_ACCEPTED,
+  /** With the old and the new value of each one. Its subject is the practice. */
+  PRACTICE_DETAILS_CHANGED,
+  /** A new address waits for its code, or the one in use is kept after all. */
+  REPLY_INBOX_CHANGED,
+  /** An address that waited for its code isn't wanted any more. */
+  REPLY_INBOX_WITHDRAWN,
+  /** Another code, for the same address. */
+  CODE_SENT_AGAIN,
+  /** An emailed code didn't work. The reason is a detail. */
+  CODE_REFUSED,
+  /** With its code. From now on it is the one in use, and the one before isn't any more. */
+  REPLY_INBOX_CONFIRMED
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { findSession } from '../api/session';
 import { isSystemRunning } from '../api/status';
 
@@ -12,7 +12,9 @@ interface Times {
 interface Answer {
   session: Session;
   isSuperAdmin?: boolean;
+  isPracticeAdmin?: boolean;
   practice?: string | undefined;
+  timeZone?: string | undefined;
   times?: Times;
 }
 type Question = (signal: AbortSignal) => Promise<Answer>;
@@ -31,7 +33,9 @@ const whoIsSignedIn: Question = async (signal) => {
         // In its last second it is over before anybody could use it.
         session: found.endsInSeconds < 1 ? 'checking' : found.state,
         isSuperAdmin: found.isSuperAdmin,
+        isPracticeAdmin: found.isPracticeAdmin,
         practice: found.practice,
+        timeZone: found.timeZone,
         times: {
           warnAt: asked + found.warnInSeconds * 1000,
           endAt: asked + found.endsInSeconds * 1000,
@@ -61,7 +65,10 @@ const isSame = (one: Times | undefined, other: Times | undefined) =>
 export function useSession() {
   const [session, setSession] = useState<Session>('checking');
   const [isSuperAdmin, setSuperAdmin] = useState(false);
+  const [isPracticeAdmin, setPracticeAdmin] = useState(false);
   const [practice, setPractice] = useState<string>();
+  const [timeZone, setTimeZone] = useState<string>();
+  const zoneChanges = useRef(0);
   const [problem, setProblem] = useState(false);
   const [times, setTimes] = useState<Times>();
   const [warned, setWarned] = useState(false);
@@ -72,6 +79,7 @@ export function useSession() {
 
     async function ask(question: Question) {
       const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(LONGEST_WAIT)]);
+      const changesBefore = zoneChanges.current;
       const answer = await question(signal).catch(() => undefined);
       if (closed.signal.aborted) {
         return;
@@ -80,7 +88,12 @@ export function useSession() {
       if (answer !== undefined) {
         setSession(answer.session);
         setSuperAdmin(answer.isSuperAdmin === true);
+        setPracticeAdmin(answer.isPracticeAdmin === true);
         setPractice(answer.practice);
+        // An answer can be older than what was saved meanwhile.
+        if (zoneChanges.current === changesBefore) {
+          setTimeZone(answer.timeZone);
+        }
         setTimes((before) => (isSame(before, answer.times) ? before : answer.times));
         setWarned(answer.times !== undefined && Date.now() >= answer.times.warnAt);
       }
@@ -139,6 +152,22 @@ export function useSession() {
     setTimes(undefined);
     setSession('signed-out');
   }, []);
+  /** Saved on this page, so there is no need to wait for the next answer. */
+  const changeTimeZone = useCallback((zone: string | undefined) => {
+    zoneChanges.current++;
+    setTimeZone(zone);
+  }, []);
   const endsAt = warned && times ? new Date(times.endAt) : undefined;
-  return { session, isSuperAdmin, practice, problem, endsAt, checkAgain, signedOut };
+  return {
+    session,
+    isSuperAdmin,
+    isPracticeAdmin,
+    practice,
+    timeZone,
+    problem,
+    endsAt,
+    checkAgain,
+    signedOut,
+    changeTimeZone,
+  };
 }

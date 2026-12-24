@@ -25,7 +25,8 @@ class CurrentCallerTest {
   @Test
   void aCallerWithoutAnAccountIsNobody() {
     caller.set(
-        new Sessions.Found(new Caller.Visitor(), Instant.EPOCH, PracticeScope.NONE), "invented");
+        new Sessions.Found(new Caller.Visitor(), Instant.EPOCH, PracticeScope.NONE, null),
+        "invented");
     assertThatIllegalStateException().isThrownBy(caller::id);
   }
 }

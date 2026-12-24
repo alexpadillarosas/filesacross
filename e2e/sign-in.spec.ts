@@ -38,35 +38,41 @@ function endSessionsIn(seconds: number) {
   inDatabase(`UPDATE core.session SET expires_at = now() + interval '${String(seconds)} seconds'`);
 }
 
-/** The link in the newest email to this address, once the server has written it. */
-async function invitationFor(email: string, earlier?: string): Promise<string> {
+/** What the pattern finds in an email to this address, once the server has written it. */
+async function inEmailTo(email: string, pattern: RegExp): Promise<string> {
   const folder = setting('FILESACROSS_EMAIL');
-  let link = '';
+  let found = '';
   await expect
     .poll(
       () => {
         const files = existsSync(folder) ? readdirSync(folder) : [];
-        const links = files
-          .filter((name) => name.endsWith('.txt'))
-          .map((name) => readFileSync(`${folder}/${name}`, 'utf8'))
-          .filter((text) => text.includes(`\nTo: ${email}\n`))
-          .map((text) => /^http\S+\/join#\S+$/m.exec(text)?.[0] ?? '');
-        link = links.find((one) => one !== earlier) ?? '';
-        return link;
+        found =
+          files
+            .filter((name) => name.endsWith('.txt'))
+            .map((name) => readFileSync(`${folder}/${name}`, 'utf8'))
+            .filter((text) => text.includes(`\nTo: ${email}\n`))
+            .map((text) => pattern.exec(text)?.[1])
+            .find((one) => one !== undefined) ?? '';
+        return found;
       },
       { timeout: 20_000 },
     )
     .not.toBe('');
+  return found;
+}
+
+async function invitationFor(email: string): Promise<string> {
+  const link = await inEmailTo(email, /^(http\S+\/join#\S+)$/m);
   secret(link.split('#')[1] ?? '');
   return link;
 }
 
-type Role = 'textbox' | 'button' | 'checkbox' | 'link';
+type Role = 'textbox' | 'button' | 'checkbox' | 'link' | 'combobox';
 
 /** Moves with the Tab key only, as a person without a mouse. */
 async function tabTo(page: Page, role: Role, name: string) {
   const wanted = page.getByRole(role, { name, exact: true });
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 40; i++) {
     await page.keyboard.press('Tab');
     if (await wanted.evaluate((element) => element === document.activeElement)) {
       return;
@@ -165,6 +171,99 @@ async function addPractices(page: Page, scheme: string, abn: string) {
   await expectHeading(page, 'Home');
 }
 
+/** Every step of the settings of a practice, as its new Practice Admin does them. */
+async function fillInSettings(page: Page, scheme: 'light' | 'dark') {
+  const inbox = secret(`${scheme}.replies@clinic.example`);
+  await press(page, 'Practice settings', 'link');
+  await expectHeading(page, 'Practice settings');
+  await expect(page.getByText('6 things are still missing')).toBeVisible();
+  await expect(page.getByText('How it looks with our colour')).toBeVisible();
+  await expectAccessible(page);
+
+  await fill(page, 'Listed phone number', secret('5550 1234'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('This is not a complete Australian phone number')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Listed phone number' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(secret('+61 2 5550 1234'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('The details are saved.')).toBeVisible();
+
+  // Left unfinished, and still there.
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Listed phone number' })).toHaveValue(
+    secret('(02) 5550 1234'),
+  );
+  await expect(page.getByText('5 things are still missing')).toBeVisible();
+  await fill(page, 'Practice software', 'Invented Software');
+  await tabTo(page, 'combobox', 'State or territory');
+  await page.keyboard.type('Queensland');
+  const zone = page.getByRole('combobox', { name: 'Time zone' });
+  await expect(zone).toHaveValue('Australia/Brisbane');
+  await tabTo(page, 'combobox', 'Time zone');
+  await page.keyboard.type('Whitsunday');
+  await expect(zone).toHaveValue('Australia/Lindeman');
+
+  // LOW_CONTRAST. Both previews are always there, and the check reads every text in them.
+  const shadeIn = (mode: string) =>
+    page
+      .locator(`[data-preview=${mode}] p`)
+      .last()
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+  for (const colour of ['#ffffff', '#808080', '#000000', '#ffff00']) {
+    await fill(page, 'Colour', colour);
+    expect(await shadeIn('light')).not.toBe(await shadeIn('dark'));
+    await expectAccessible(page);
+  }
+  expect(await shadeIn('dark')).toBe('rgb(255, 255, 0)');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('The details are saved.')).toBeVisible();
+  await expect(page.getByText('1 thing is still missing')).toBeVisible();
+
+  await fill(page, 'Email address of the Reply Inbox', inbox);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(`A code is on its way to ${inbox}.`)).toBeFocused();
+  await expectAccessible(page);
+  const code = secret(await inEmailTo(inbox, /^Your code is (\d{6})$/m));
+  await fill(page, 'Code from the email', code === '000000' ? '000001' : '000000');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('This code is wrong.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Code from the email' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(code);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(`${inbox} is your Reply Inbox now.`)).toBeFocused();
+  await expect(page.getByText('Everything is filled in.')).toBeVisible();
+  await expectAccessible(page);
+
+  // Another one, closed and then given up. The one in use stays.
+  const other = secret(`${scheme}.desk@clinic.example`);
+  await press(page, 'Use another address');
+  await expect(page.getByRole('textbox', { name: 'Email address' })).toBeFocused();
+  await expectAccessible(page);
+  await press(page, 'Close without changing it');
+  await expect(page.getByRole('button', { name: 'Use another address' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(other);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(`A code is on its way to ${other}.`)).toBeFocused();
+  await press(page, 'Give up this address');
+  await expect(page.getByText(`${other} is given up.`)).toBeFocused();
+  await expect(page.getByText(`In use: ${inbox}`)).toBeVisible();
+  await expectAccessible(page);
+  await press(page, 'Back to Home', 'link');
+  await expectHeading(page, 'Home');
+}
+
+/** Chrome writes down each answer that says no. Anything else would be a mistake. */
+function expectOnlyRefusals(complaints: string[]) {
+  expect(
+    complaints.filter((text) => !/^Failed to load resource: .* 4(01|03|09|22) /.test(text)),
+  ).toEqual([]);
+}
+
 /** From the list of practices to a Practice Admin who joined, in another browser. */
 async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'dark') {
   const practice = `Invented ${scheme} Clinic`;
@@ -213,6 +312,9 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
 
   const guests = await browser.newContext({ colorScheme: scheme });
   const guest = await guests.newPage();
+  const complaints: string[] = [];
+  guest.on('console', (message) => complaints.push(message.text()));
+  guest.on('pageerror', (error) => complaints.push(error.message));
   await guest.goto(dead);
   await expect(guest.getByRole('status')).toContainText("This invitation can't be used");
   await expect(guest.locator('body')).not.toContainText(name);
@@ -237,6 +339,8 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   await expect(guest.getByRole('heading', { name: practice })).toBeVisible();
   await expect(guest.getByRole('link', { name: 'Practices' })).toHaveCount(0);
   await expectAccessible(guest);
+  await fillInSettings(guest, scheme);
+  expectOnlyRefusals(complaints);
   await guests.close();
 
   await page.reload();
@@ -430,10 +534,7 @@ for (const [colorScheme, option, abn] of [
     await expect(page.getByRole('alert')).toContainText('Each recovery code works only once');
     await expectAccessible(page);
 
-    // Chrome writes down each answer that says no. Anything else would be a mistake.
-    expect(
-      complaints.filter((text) => !/^Failed to load resource: .* 4(01|03|09|22) /.test(text)),
-    ).toEqual([]);
+    expectOnlyRefusals(complaints);
   });
 }
 

@@ -17,4 +17,18 @@ class DetailTest {
                     Detail.of(Detail.Name.MINUTES, 15))))
         .isEqualTo("{\"REASON\":\"SIGNED_IN\",\"MINUTES\":15}");
   }
+
+  @Test
+  void holdsTheOldAndTheNewValueOfAPractice() {
+    assertThat(
+            Detail.asJson(
+                List.of(
+                    Detail.changed(Detail.OfPractice.PHONE, null, "0255501234"),
+                    Detail.changed(Detail.OfPractice.NAME, "The \"Old\" \\ One", "Line\nbreak"),
+                    Detail.changed(Detail.OfPractice.COLOUR, "#5b3cc4", null))))
+        .isEqualTo(
+            "{\"PHONE\":{\"OLD\":null,\"NEW\":\"0255501234\"},"
+                + "\"NAME\":{\"OLD\":\"The \\\"Old\\\" \\\\ One\",\"NEW\":\"Line\\u000abreak\"},"
+                + "\"COLOUR\":{\"OLD\":\"#5b3cc4\",\"NEW\":null}}");
+  }
 }

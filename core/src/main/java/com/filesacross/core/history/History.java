@@ -45,4 +45,23 @@ public class History {
       statement.executeUpdate();
     }
   }
+
+  /** Whether there is an entry already, so that repeating something useless doesn't fill it. */
+  public static boolean has(
+      Connection connection, HistoryEvent event, UUID subjectId, Enum<?> reason)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.history
+            WHERE subject_id = ? AND type = ? AND details ->> 'REASON' = ? LIMIT 1\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setString(3, reason.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
 }

@@ -28,9 +28,9 @@ export interface components {
             code: string;
         };
         /** @enum {string} */
-        State1: "running";
+        SystemState: "running";
         SystemStatus: {
-            status: components["schemas"]["State1"];
+            status: components["schemas"]["SystemState"];
         };
     };
     responses: never;

@@ -18,7 +18,7 @@
           }
         }
       },
-      "State1" : {
+      "SystemState" : {
         "type" : "string",
         "enum" : [ "running" ]
       },
@@ -27,7 +27,7 @@
         "type" : "object",
         "properties" : {
           "status" : {
-            "$ref" : "#/components/schemas/State1"
+            "$ref" : "#/components/schemas/SystemState"
           }
         }
       }

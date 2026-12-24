@@ -17,6 +17,7 @@ import com.filesacross.server.testing.TwoPractices;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -65,6 +66,7 @@ class AccessTest {
               case SAVING_CODES_OR_SIGNED_IN -> Action.Who.SAVING_CODES_OR_SIGNED_IN;
               case SIGNED_IN -> Action.Who.SIGNED_IN;
               case PERSON_OF_PRACTICE -> Action.Who.PERSON_OF_PRACTICE;
+              case PRACTICE_ADMIN -> Action.Who.PRACTICE_ADMIN;
               case SUPER_ADMIN -> Action.Who.SUPER_ADMIN;
             });
   }
@@ -127,14 +129,18 @@ class AccessTest {
   @MethodSource("endpoints")
   void thePeopleOfAPracticeReachOnlyTheirOwnInEachCondition(Endpoints.Endpoint endpoint) {
     var entry = EndpointRegistry.of(endpoint);
-    var reachable =
-        Set.of(
+    var ofEverybody =
+        EnumSet.of(
             SignIn.NONE,
             SignIn.ANY_SESSION,
             SignIn.SAVING_CODES_OR_SIGNED_IN,
             SignIn.SIGNED_IN,
             SignIn.PERSON_OF_PRACTICE);
     for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
+      var reachable = EnumSet.copyOf(ofEverybody);
+      if (role.equals("PRACTICE_ADMIN")) {
+        reachable.add(SignIn.PRACTICE_ADMIN);
+      }
       helper.startEmpty();
       var practice = practices.add().one();
       assertReaches(endpoint, practices.sessionOf(practice, role, null), reachable);

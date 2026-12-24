@@ -12,11 +12,20 @@ public enum Template {
   INVITATION(
       Audience.PEOPLE_OF_A_PRACTICE,
       Action.EMAIL_INVITATION,
-      EnumSet.of(Field.PERSON_NAME, Field.PRACTICE_NAME, Field.DAYS, Field.LINK));
+      EnumSet.of(Field.PERSON_NAME, Field.PRACTICE_NAME, Field.DAYS, Field.LINK)),
+  /**
+   * To an address that nobody has confirmed, so it may be wrong. It holds nothing that somebody
+   * typed, not even the name of the practice, which nobody has checked (AD-9).
+   */
+  REPLY_INBOX_CODE(
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Action.EMAIL_REPLY_INBOX_CODE,
+      EnumSet.of(Field.MINUTES, Field.CODE));
 
   private final Audience audience;
   private final Action action;
   private final Set<Field> fields;
+  private final Field secret;
 
   Template(Audience audience, Action action, Set<Field> fields) {
     if (!fields.stream().allMatch(field -> field.isFor(audience))) {
@@ -25,6 +34,11 @@ public enum Template {
     this.audience = audience;
     this.action = action;
     this.fields = Set.copyOf(fields);
+    var secrets = fields.stream().filter(Field::isSecret).toList();
+    if (secrets.size() != 1) {
+      throw new IllegalArgumentException("Every email holds one link or one code");
+    }
+    this.secret = secrets.getFirst();
   }
 
   public Audience audience() {
@@ -38,5 +52,10 @@ public enum Template {
 
   public Set<Field> fields() {
     return fields;
+  }
+
+  /** The one that is encrypted while the email waits. */
+  Field secret() {
+    return secret;
   }
 }

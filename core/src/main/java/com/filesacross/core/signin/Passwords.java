@@ -15,8 +15,9 @@ import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
 import org.bouncycastle.crypto.params.Argon2Parameters;
 
 /**
- * Argon2id with the values that OWASP recommends: 19 MiB of memory, 2 rounds, 1 lane. Each hash
- * keeps the values it was made with, so they can be raised later.
+ * For passwords, and for codes that are short enough to be guessed from a faster hash. Argon2id
+ * with the values that OWASP recommends: 19 MiB of memory, 2 rounds, 1 lane. Each hash keeps the
+ * values it was made with, so they can be raised later.
  */
 @ApplicationScoped
 public class Passwords {
@@ -59,7 +60,7 @@ public class Passwords {
     return password.length() > 8 * LONGEST || lengthOf(password) > LONGEST;
   }
 
-  String hash(String password) {
+  public String hash(String password) {
     var salt = SecretToken.randomBytes(SALT_BYTES);
     var hash = withPlace(() -> argon2(password, salt, MEMORY, ROUNDS, LANES, HASH_BYTES));
     var base64 = Base64.getEncoder().withoutPadding();

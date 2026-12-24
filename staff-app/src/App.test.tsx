@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { OUR_COLOUR } from '@filesacross/ui-tokens/practiceColour';
 import { PrimeReactProvider } from 'primereact/api';
 import { StrictMode } from 'react';
 import { BrowserRouter } from 'react-router';
@@ -1085,6 +1086,22 @@ describe('recovery codes', () => {
       expect(bodyOf('POST recovery-codes/saved')).toEqual({ set: 'set-1' });
     });
 
+    it('are dated by the clock of the practice', async () => {
+      const zone = { role: 'PRACTICE_ADMIN', practice: '1', timeZone: 'Australia/Sydney' };
+      answers['GET session'] = () =>
+        Response.json({ ...zone, state: 'SAVE_CODES', endsInSeconds: 600, warnInSeconds: 0 });
+      answers['POST recovery-codes/first'] = () =>
+        Response.json({
+          set: 'set-1',
+          codes: CODES,
+          email: 'robin@clinic.example',
+          madeAt: '2026-12-24T13:30:00Z',
+        });
+      await pass(3000);
+      await press('Show my codes');
+      expect(screen.getByText('For robin@clinic.example, made on 25 December 2026')).toBeTruthy();
+    });
+
     it('are gone from the screen once they are saved', async () => {
       await press('Show my codes');
       tick('I have saved these codes');
@@ -1496,6 +1513,574 @@ describe('practices', () => {
     expect(heading()).toBe('Practices');
     expect(status()).toBe('');
     expect(sent()).toHaveLength(0);
+  });
+});
+
+describe('the settings of a practice', () => {
+  const SEE = 'GET practices/1/details';
+  const SAVE = 'POST practices/1/details';
+  const INBOX = 'POST practices/1/reply-inbox';
+  const ANOTHER = 'POST practices/1/reply-inbox/another-code';
+  const CONFIRM = 'POST practices/1/reply-inbox/confirm';
+  const WITHDRAW = 'POST practices/1/reply-inbox/withdraw';
+  const EMPTY = {
+    abn: '47999999901',
+    version: 1,
+    name: 'Invented Clinic',
+    missing: ['PHONE', 'REPLY_INBOX', 'SOFTWARE', 'STATE', 'TIME_ZONE', 'COLOUR'],
+  };
+  const FULL = {
+    ...EMPTY,
+    version: 5,
+    phone: '0255501234',
+    software: 'Invented Software',
+    colour: OUR_COLOUR,
+    state: 'NSW',
+    timeZone: 'Australia/Sydney',
+    missing: ['REPLY_INBOX'],
+  };
+  const WAITING = {
+    ...FULL,
+    newReplyInbox: {
+      id: 'inbox-1',
+      address: 'replies@clinic.example',
+      codesSent: 1,
+      codeState: 'WORKS',
+      codeWorksUntil: '2027-01-15T02:05:00Z',
+      emailState: 'NOT_SENT',
+    },
+  };
+  const CONFIRMED = {
+    ...FULL,
+    replyInbox: { id: 'inbox-1', address: 'replies@clinic.example' },
+    missing: [],
+  };
+  const details =
+    (now: object, more: object = {}) =>
+    () =>
+      Response.json({ ...now, ...more });
+  const admin =
+    (timeZone?: string, role = 'PRACTICE_ADMIN', endsInSeconds = 28_800) =>
+    () =>
+      Response.json({
+        role,
+        state: 'SIGNED_IN',
+        practice: '1',
+        timeZone,
+        endsInSeconds,
+        warnInSeconds: Math.max(0, endsInSeconds - 600),
+      });
+  const wrong =
+    (...what: string[]) =>
+    () =>
+      Response.json(
+        { type: 'about:blank', status: 422, code: 'details-wrong', wrong: what },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+  /** An answer that the test gives when it wants. */
+  function later(what: string) {
+    let give: (response: Response) => void = () => undefined;
+    answers[what] = () =>
+      new Promise((resolve) => {
+        give = resolve;
+      });
+    return async (answer: () => Response) => {
+      give(answer());
+      await pass(0);
+    };
+  }
+  const lastBody = (what: string) => asked.findLast((one) => one.what === what)?.body;
+  const described = (label: string) =>
+    (screen.getByLabelText(label).getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(' ');
+  const checklist = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+
+  beforeEach(() => {
+    answers['GET session'] = admin('Australia/Sydney');
+    answers['GET practices/1'] = () => Response.json({ name: 'Invented Clinic' });
+    answers[SEE] = details(EMPTY);
+  });
+
+  it('are one step from Home for the Practice Admin only', async () => {
+    const page = await open('/');
+    fireEvent.click(screen.getByRole('link', { name: 'Practice settings' }));
+    await pass(0);
+    expect(heading()).toBe('Practice settings');
+    page.unmount();
+
+    answers['GET session'] = admin(undefined, 'STAFF');
+    await open('/practice');
+    expect(heading()).toBe('Home');
+    expect(screen.queryByRole('link', { name: 'Practice settings' })).toBeNull();
+    expect(times(SEE)).toBe(2);
+  });
+
+  it('can be asked for again when no answer came', async () => {
+    answers[SEE] = unreachable;
+    await open('/practice');
+    expect(reason()).toMatch(/^The settings can't be shown/);
+    answers[SEE] = details(EMPTY);
+    await press('Try again');
+    expect(valueOf('Name of the practice')).toBe('Invented Clinic');
+  });
+
+  /** UNFINISHED. */
+  it('can be saved unfinished, and the checklist says what is missing', async () => {
+    await open('/practice');
+    expect(checklist()).toEqual([
+      'Listed phone numberMissing',
+      'Practice softwareMissing',
+      'State or territoryMissing',
+      'Time zoneMissing',
+      'ColourMissing',
+      'Reply InboxMissing',
+    ]);
+    expect(screen.getByText(/^6 things are still missing/)).toBeTruthy();
+    type('Listed phone number', '02 55501234');
+    answers[SAVE] = details(EMPTY, {
+      version: 2,
+      phone: '0255501234',
+      missing: EMPTY.missing.slice(1),
+    });
+    await press('Save the details');
+
+    expect(lastBody(SAVE)).toEqual({
+      version: 1,
+      name: 'Invented Clinic',
+      phone: '02 55501234',
+      software: '',
+      colour: '',
+    });
+    expect(screen.getByText('The details are saved.')).toBeTruthy();
+    expect(valueOf('Listed phone number')).toBe('(02) 5550 1234');
+    expect(checklist()[0]).toBe('Listed phone numberDone');
+    // The next time, with the version that is saved now.
+    await press('Save the details');
+    expect(lastBody(SAVE)).toMatchObject({ version: 2, phone: '(02) 5550 1234' });
+  });
+
+  /** STATE_ZONE. */
+  it('fill in the usual time zone of a state, which can be changed', async () => {
+    await open('/practice');
+    type('State or territory', 'NSW');
+    expect(valueOf('Time zone')).toBe('Australia/Sydney');
+    // Still not chosen by the person.
+    type('State or territory', 'QLD');
+    expect(valueOf('Time zone')).toBe('Australia/Brisbane');
+    type('Time zone', 'Australia/Lindeman');
+    type('State or territory', 'NSW');
+    expect(valueOf('Time zone')).toBe('Australia/Lindeman');
+
+    answers[SAVE] = details(FULL);
+    await press('Save the details');
+    expect(lastBody(SAVE)).toMatchObject({ state: 'NSW', timeZone: 'Australia/Lindeman' });
+  });
+
+  it.each([
+    ['NSW', 'Australia/Sydney'],
+    ['VIC', 'Australia/Melbourne'],
+    ['QLD', 'Australia/Brisbane'],
+    ['SA', 'Australia/Adelaide'],
+    ['WA', 'Australia/Perth'],
+    ['TAS', 'Australia/Hobart'],
+    ['ACT', 'Australia/Sydney'],
+    ['NT', 'Australia/Darwin'],
+  ])('know the usual time zone of %s', async (state, zone) => {
+    await open('/practice');
+    type('State or territory', state);
+    expect(valueOf('Time zone')).toBe(zone);
+    expect(screen.queryByText(/Yours is another one/)).toBeNull();
+  });
+
+  it('keep a time zone that was saved before, and offer the usual one', async () => {
+    answers[SEE] = details(FULL);
+    await open('/practice');
+    expect(screen.queryByText(/Yours is another one/)).toBeNull();
+    type('State or territory', 'QLD');
+    expect(valueOf('Time zone')).toBe('Australia/Sydney');
+    expect(screen.getByText(/^Most of Queensland uses the time zone Brisbane\./)).toBeTruthy();
+
+    await press('Use Brisbane');
+    expect(valueOf('Time zone')).toBe('Australia/Brisbane');
+    expect(document.activeElement).toBe(screen.getByLabelText('Time zone'));
+    expect(screen.queryByText(/Yours is another one/)).toBeNull();
+  });
+
+  it('use a saved time zone at once, also when an older answer comes later', async () => {
+    answers[SEE] = details(WAITING);
+    await open('/practice');
+    expect(screen.getByText(/works until 1:05\spm\./)).toBeTruthy();
+    const olderAnswer = later('GET session');
+    await pass(3000);
+    type('Time zone', 'Australia/Brisbane');
+    answers[SAVE] = details(WAITING, { version: 6, timeZone: 'Australia/Brisbane' });
+    await press('Save the details');
+    expect(screen.getByText(/works until 12:05\spm\./)).toBeTruthy();
+    await olderAnswer(admin('Australia/Sydney'));
+    expect(screen.getByText(/works until 12:05\spm\./)).toBeTruthy();
+
+    answers['GET session'] = admin('Australia/Perth');
+    await pass(3000);
+    expect(screen.getByText(/works until 10:05\sam\./)).toBeTruthy();
+  });
+
+  /** Each part of the page keeps what it owns, whatever comes last. */
+  it('show nothing older when two answers overlap', async () => {
+    answers[SEE] = details(WAITING, { software: undefined, missing: ['SOFTWARE', 'REPLY_INBOX'] });
+    await open('/practice');
+    const saved = later(SAVE);
+    const confirmed = later(CONFIRM);
+    type('Practice software', 'Invented Software');
+    await press('Save the details');
+    type('Code from the email', '123456');
+    await press('Confirm the address');
+    await confirmed(details(CONFIRMED, { software: undefined, missing: ['SOFTWARE'] }));
+    await saved(details(WAITING, { version: 6 }));
+
+    expect(screen.getByText('In use: replies@clinic.example')).toBeTruthy();
+    expect(screen.queryByLabelText('Code from the email')).toBeNull();
+    expect(screen.getByText('Everything is filled in.')).toBeTruthy();
+    expect(valueOf('Practice software')).toBe('Invented Software');
+  });
+
+  it.each([
+    ['NAME_MISSING', 'Name of the practice', /Fill in the name/],
+    ['NAME_TOO_LONG', 'Name of the practice', /too long/],
+    ['PHONE_WRONG', 'Listed phone number', /not a complete Australian phone number/],
+    ['SOFTWARE_TOO_LONG', 'Practice software', /too long/],
+    ['COLOUR_WRONG', 'Colour', /not a colour/],
+  ])('say beside the field what to correct: %s', async (detail, label, words) => {
+    await open('/practice');
+    type(label, 'invented');
+    answers[SAVE] = wrong(detail);
+    await press('Save the details');
+
+    const field = screen.getByLabelText(label);
+    expect(described(label)).toMatch(words);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(field);
+    expect(valueOf(label)).toBe('invented');
+  });
+
+  it('say everything that must be corrected at once, and go to the first', async () => {
+    await open('/practice');
+    answers[SAVE] = wrong('PHONE_WRONG', 'SOFTWARE_TOO_LONG', 'COLOUR_WRONG');
+    await press('Save the details');
+    expect(described('Listed phone number')).toMatch(/not a complete Australian/);
+    expect(described('Practice software')).toMatch(/too long/);
+    expect(described('Colour')).toMatch(/not a colour/);
+    expect(document.activeElement).toBe(screen.getByLabelText('Listed phone number'));
+
+    answers[SAVE] = wrong('COLOUR_WRONG');
+    await press('Save the details');
+    expect(described('Practice software')).not.toMatch(/too long/);
+    expect(document.activeElement).toBe(screen.getByLabelText('Colour'));
+  });
+
+  /** TWO_EDITORS. */
+  it('lose nothing when somebody else saved first', async () => {
+    answers[SEE] = details(FULL);
+    await open('/practice');
+    type('Listed phone number', '0491 570 006');
+    type('Practice software', 'My Software');
+    answers[SAVE] = problem(409, 'details-changed');
+    answers[SEE] = details(FULL, { version: 6, state: 'VIC', software: 'Their Software' });
+    await press('Save the details');
+
+    expect(reason()).toMatch(/^Nothing was saved yet, because somebody else saved/);
+    expect(reason()).toMatch(/They saved: Practice software: Their Software\.$/);
+    expect(document.activeElement?.textContent).toBe(reason());
+    expect(valueOf('Listed phone number')).toBe('0491 570 006');
+    expect(valueOf('Practice software')).toBe('My Software');
+    expect(valueOf('State or territory')).toBe('VIC');
+
+    answers[SAVE] = details(FULL, { version: 7 });
+    await press('Save the details');
+    expect(lastBody(SAVE)).toMatchObject({
+      version: 6,
+      phone: '0491 570 006',
+      software: 'My Software',
+      state: 'VIC',
+    });
+    expect(reason()).toBe('');
+  });
+
+  it('keep what is typed while they are being sent, and are sent once at a time', async () => {
+    await open('/practice');
+    let answer: (response: Response) => void = () => undefined;
+    answers[SAVE] = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    type('Practice software', 'Invented Software');
+    await press('Save the details');
+    await press('Saving…');
+    type('Name of the practice', 'Newer Name');
+    answer(details(EMPTY, { version: 2, software: 'Invented Software' })());
+    await pass(0);
+
+    expect(times(SAVE)).toBe(1);
+    expect(valueOf('Name of the practice')).toBe('Newer Name');
+    expect(valueOf('Practice software')).toBe('Invented Software');
+  });
+
+  it.each<[string, Answer, RegExp]>([
+    ['no answer came', unreachable, /^There is a problem, and it may have worked/],
+    ['it is suspended', problem(403, 'practice-suspended'), /your practice is suspended/],
+  ])('say so when %s, and keep what was typed', async (_, answer, words) => {
+    await open('/practice');
+    type('Practice software', 'Invented Software');
+    answers[SAVE] = answer;
+    await press('Save the details');
+
+    expect(reason()).toMatch(words);
+    expect(valueOf('Practice software')).toBe('Invented Software');
+  });
+
+  it.each(['Save the details', 'Send the code'])(
+    'lead to the sign-in page after the end of the session: %s',
+    async (button) => {
+      await open('/practice');
+      answers[SAVE] = signedOut;
+      answers[INBOX] = signedOut;
+      answers['GET session'] = signedOut;
+      await press(button);
+      expect(heading()).toBe('Sign in');
+    },
+  );
+
+  /** LOW_CONTRAST: the shades themselves are tested in ui-tokens. */
+  it('show what becomes of a colour, typed or picked', async () => {
+    const page = await open('/practice');
+    const shades = () =>
+      [...page.container.querySelectorAll<HTMLElement>('[data-preview]')].map((one) => [
+        one.style.getPropertyValue('color-scheme'),
+        one.style.getPropertyValue('--act'),
+      ]);
+    expect(screen.getByText(/^How it looks with our colour/)).toBeTruthy();
+    expect(shades().map(([, act]) => act)).toEqual(['', '']);
+
+    type('Colour', 'FFFF00');
+    expect(screen.getByText(/a darker or lighter shade of it is used/)).toBeTruthy();
+    expect(valueOf('Or pick it here')).toMatch(/^.ffff00$/);
+    const [light, dark] = shades();
+    // Yellow stays on dark, and becomes darker on light.
+    expect(light?.[1]).toMatch(/^light-dark\(.(?!ffff00)[\da-f]{4}00, .ffff00\)$/);
+    expect(dark?.[1]).toBe(light?.[1]);
+
+    type('Or pick it here', valueOf('Or pick it here').replace('ffff00', '00ffff'));
+    expect(valueOf('Colour')).toMatch(/^.00ffff$/);
+    type('Colour', '00ff');
+    expect(shades().map(([, act]) => act)).toEqual(['', '']);
+  });
+
+  /** CODE_OK. */
+  it('use a new Reply Inbox only after its code was entered', async () => {
+    answers[SEE] = details(FULL);
+    await open('/practice');
+    expect(screen.getByText(/Choose one that several people read/)).toBeTruthy();
+    type('Email address of the Reply Inbox', 'replies@clinic.example');
+    answers[INBOX] = details(WAITING);
+    await press('Send the code');
+
+    expect(lastBody(INBOX)).toEqual({ address: 'replies@clinic.example' });
+    const news = 'A code is on its way to replies@clinic.example.';
+    expect(document.activeElement?.textContent).toBe(news);
+    expect(screen.getByText(/^Not in use yet, waiting for its code/)).toBeTruthy();
+    // In the time zone of the practice.
+    expect(screen.getByText(/The newest code works until 1:05\spm\./)).toBeTruthy();
+    expect(checklist().at(-1)).toBe('Reply InboxMissing');
+
+    type('Code from the email', '123 456');
+    answers[CONFIRM] = details(CONFIRMED);
+    await press('Confirm the address');
+    expect(lastBody(CONFIRM)).toEqual({ inbox: 'inbox-1', code: '123456' });
+    expect(document.activeElement?.textContent).toBe(
+      'replies@clinic.example is your Reply Inbox now.',
+    );
+    expect(screen.getByText('In use: replies@clinic.example')).toBeTruthy();
+    expect(screen.queryByLabelText('Code from the email')).toBeNull();
+    expect(checklist().at(-1)).toBe('Reply InboxDone');
+    expect(screen.getByText('Everything is filled in.')).toBeTruthy();
+  });
+
+  it('say what to correct in the address', async () => {
+    await open('/practice');
+    type('Email address of the Reply Inbox', 'replies');
+    answers[INBOX] = problem(422, 'email-wrong');
+    await press('Send the code');
+    expect(described('Email address of the Reply Inbox')).toMatch(/not a complete email address/);
+    expect(valueOf('Email address of the Reply Inbox')).toBe('replies');
+  });
+
+  /** CODE_BAD. */
+  it('say why a code was refused and what to do', async () => {
+    answers[SEE] = details(WAITING);
+    await open('/practice');
+    type('Code from the email', '000000');
+    answers[CONFIRM] = problem(422, 'wrong-code');
+    await press('Confirm the address');
+    expect(described('Code from the email')).toMatch(/This code is wrong/);
+
+    const dead = { ...WAITING.newReplyInbox, codeWorksUntil: undefined };
+    for (const [code, state, words] of [
+      ['code-too-old', 'TOO_OLD', /^This code is too old\. Send another one/],
+      ['too-many-tries', 'TOO_MANY_TRIES', /^There were too many wrong tries/],
+    ] as const) {
+      answers[CONFIRM] = problem(422, code);
+      answers[SEE] = details(WAITING, { newReplyInbox: { ...dead, codeState: state } });
+      await press('Confirm the address');
+      expect(reason()).toMatch(words);
+      expect(screen.getByText(/No code works any more/)).toBeTruthy();
+    }
+
+    answers[CONFIRM] = problem(409, 'details-changed');
+    answers[SEE] = details(CONFIRMED);
+    await press('Confirm the address');
+    expect(reason()).toMatch(/^Nothing was changed, because the Reply Inbox was changed/);
+    expect(screen.getByText('In use: replies@clinic.example')).toBeTruthy();
+  });
+
+  /** CODE_LIMIT. */
+  it('say when the next code can be sent', async () => {
+    answers[SEE] = details(WAITING);
+    await open('/practice');
+    answers[ANOTHER] = details(WAITING, {
+      newReplyInbox: { ...WAITING.newReplyInbox, codesSent: 2 },
+    });
+    await press('Send another code');
+    expect(lastBody(ANOTHER)).toEqual({ inbox: 'inbox-1', codesSent: 1 });
+
+    answers[ANOTHER] = () =>
+      Response.json(
+        { type: 'about:blank', status: 429, code: 'code-limit', nextAt: '2027-01-15T03:29:01.25Z' },
+        { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    await press('Send another code');
+    expect(lastBody(ANOTHER)).toEqual({ inbox: 'inbox-1', codesSent: 2 });
+    expect(reason()).toMatch(/^No code was sent.* the next one at 2:30\spm\./);
+  });
+
+  it('announce a code only when one was sent', async () => {
+    answers[SEE] = details(WAITING);
+    await open('/practice');
+    await press('Use another address');
+    type('Email address of the Reply Inbox', 'replies@clinic.example');
+    answers[INBOX] = details(WAITING);
+    await press('Send the code');
+    expect(document.activeElement?.textContent).toMatch(
+      /^The code that was sent to replies@clinic\.example before still works until 1:05\spm/,
+    );
+    expect(screen.queryByText(/on its way/)).toBeNull();
+
+    // None works, so the same address gets a new one.
+    await press('Use another address');
+    type('Email address of the Reply Inbox', 'replies@clinic.example');
+    answers[INBOX] = details(WAITING, {
+      newReplyInbox: { ...WAITING.newReplyInbox, codesSent: 2 },
+    });
+    await press('Send the code');
+    expect(document.activeElement?.textContent).toMatch(/^A code is on its way/);
+
+    // Confirmed in another window.
+    answers[ANOTHER] = details(CONFIRMED);
+    await press('Send another code');
+    expect(document.activeElement?.textContent).toBe(
+      'replies@clinic.example is your Reply Inbox now.',
+    );
+  });
+
+  it('send no other code to an address that can not get it', async () => {
+    answers[SEE] = details(WAITING);
+    await open('/practice');
+    answers[ANOTHER] = problem(409, 'address-hopeless');
+    answers[SEE] = details(WAITING, {
+      newReplyInbox: { ...WAITING.newReplyInbox, emailState: 'COMPLAINT' },
+    });
+    await press('Send another code');
+    expect(reason()).toMatch(/^No other code was sent/);
+    expect(screen.getByText(/marked as spam\. No other code can be sent/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send another code' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Use another address' })).toBeTruthy();
+  });
+
+  it('give up an address that waits', async () => {
+    answers[SEE] = details(CONFIRMED, {
+      newReplyInbox: { ...WAITING.newReplyInbox, id: 'inbox-2', address: 'desk@clinic.example' },
+    });
+    await open('/practice');
+    answers[WITHDRAW] = details(CONFIRMED);
+    await press('Give up this address');
+    expect(lastBody(WITHDRAW)).toEqual({ inbox: 'inbox-2' });
+    expect(document.activeElement?.textContent).toMatch(/^desk@clinic\.example is given up\./);
+    expect(screen.queryByLabelText('Code from the email')).toBeNull();
+    expect(screen.getByText('In use: replies@clinic.example')).toBeTruthy();
+  });
+
+  it('can close the form for another address', async () => {
+    answers[SEE] = details(CONFIRMED);
+    await open('/practice');
+    await press('Use another address');
+    type('Email address of the Reply Inbox', 'desk@clinic.example');
+    await press('Close without changing it');
+    expect(screen.queryByLabelText('Email address of the Reply Inbox')).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Use another address' }),
+    );
+    await press('Use another address');
+    expect(valueOf('Email address of the Reply Inbox')).toBe('');
+    expect(times(INBOX)).toBe(0);
+  });
+
+  it('show what happened to the email', async () => {
+    answers[SEE] = details(WAITING);
+    await open('/practice');
+    answers[SEE] = details(WAITING, {
+      newReplyInbox: { ...WAITING.newReplyInbox, emailState: 'NO_MAILBOX' },
+    });
+    type('Code from the email', '123');
+    await press('Check the email again');
+    expect(valueOf('Code from the email')).toBe('123');
+    expect(document.activeElement?.textContent).toMatch(/there is no such mailbox/);
+  });
+
+  /** INBOX_CHANGED. */
+  it('take another address while one is in use, and name the one that was shown', async () => {
+    answers[SEE] = details(CONFIRMED);
+    await open('/practice');
+    await press('Use another address');
+    expect(document.activeElement).toBe(screen.getByLabelText('Email address of the Reply Inbox'));
+    type('Email address of the Reply Inbox', 'desk@clinic.example');
+    answers[INBOX] = details(CONFIRMED, {
+      newReplyInbox: { ...WAITING.newReplyInbox, id: 'inbox-2', address: 'desk@clinic.example' },
+    });
+    await press('Send the code');
+    expect(lastBody(INBOX)).toEqual({ address: 'desk@clinic.example', seen: 'inbox-1' });
+    expect(screen.getByText('In use: replies@clinic.example')).toBeTruthy();
+
+    await press('Use another address');
+    type('Email address of the Reply Inbox', 'replies@clinic.example');
+    answers[INBOX] = details(CONFIRMED);
+    await press('Send the code');
+    expect(lastBody(INBOX)).toEqual({ address: 'replies@clinic.example', seen: 'inbox-2' });
+    expect(document.activeElement?.textContent).toBe(
+      'replies@clinic.example stays your Reply Inbox.',
+    );
+  });
+
+  /** DAYLIGHT_SAVING. */
+  it.each([
+    ['Australia/Brisbane', '2027-01-15T02:00:00Z', '12:05'],
+    ['Australia/Brisbane', '2027-07-15T02:00:00Z', '12:05'],
+    ['Australia/Sydney', '2027-01-15T02:00:00Z', '1:05'],
+    ['Australia/Sydney', '2027-07-15T02:00:00Z', '12:05'],
+  ])('decide the times on every page: %s at %s', async (zone, moment, time) => {
+    vi.setSystemTime(new Date(moment));
+    answers['GET session'] = admin(zone, 'STAFF', 300);
+    await open('/');
+    expect(status()).toMatch(new RegExp(`^You will be signed out at ${time}\\spm\\.`));
   });
 });
 

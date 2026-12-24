@@ -5,9 +5,9 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /** What both apps show about the system. A problem is an error, never a status here. */
 @Schema(requiredProperties = "status")
-public record SystemStatus(State status) {
+public record SystemStatus(SystemState status) {
 
-  public enum State {
+  public enum SystemState {
     @JsonProperty("running")
     RUNNING
   }
@@ -17,6 +17,6 @@ public record SystemStatus(State status) {
     if (!databaseAnswers) {
       throw new ProblemException(ProblemCode.DATABASE_UNAVAILABLE);
     }
-    return new SystemStatus(State.RUNNING);
+    return new SystemStatus(SystemState.RUNNING);
   }
 }

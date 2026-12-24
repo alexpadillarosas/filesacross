@@ -89,6 +89,13 @@ class RightsTest {
         "UPDATE core.remembered_computer SET person_id = gen_random_uuid()",
         "INSERT INTO core.setting VALUES ('sign-in.lock', 5)",
         "UPDATE core.practice SET status = 'ACTIVE'",
+        "UPDATE core.practice SET abn = '28999999902'",
+        "UPDATE core.reply_inbox SET address = 'a@b.example'",
+        "UPDATE core.access_code SET code_hash = ''",
+        "UPDATE core.access_code SET expires_at = now()",
+        "UPDATE core.access_code SET made_at = now()",
+        "UPDATE core.access_code SET reply_inbox_id = gen_random_uuid()",
+        "UPDATE core.email SET access_code_id = gen_random_uuid()",
         "DELETE FROM core.practice",
         "UPDATE core.practice_product SET switched_on = true",
         "UPDATE core.session SET practice_id = NULL",
@@ -146,6 +153,7 @@ class RightsTest {
   void theApplicationHasExactlyTheseRights() {
     assertThat(helper.asAdministrator(TABLE_RIGHTS))
         .containsExactly(
+            "core.access_code DELETE INSERT SELECT",
             "core.email DELETE INSERT SELECT",
             "core.history INSERT SELECT",
             "core.invitation INSERT SELECT",
@@ -155,6 +163,7 @@ class RightsTest {
             "core.practice_product INSERT SELECT",
             "core.recovery_code DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
+            "core.reply_inbox DELETE INSERT SELECT",
             "core.session DELETE INSERT SELECT",
             "core.set_up_link DELETE SELECT",
             "core.setting SELECT",
@@ -166,12 +175,15 @@ class RightsTest {
             "core.set_up_link expires_at id invitation_id made_at token_hash");
     assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
+            "core.access_code ended_at tries",
             "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
             "core.invitation email expires_at sent_at state times_sent",
             "core.job done_at due_at",
             "core.person authenticator_last_step authenticator_secret password_hash set_up_at",
+            "core.practice colour details_version name phone software state time_zone",
             "core.recovery_code saved_at used_at",
             "core.remembered_computer token_hash",
+            "core.reply_inbox codes_sent confirmed_at state",
             "core.session new_authenticator_secret",
             "core.set_up_link authenticator_secret used_at",
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong");
@@ -243,6 +255,24 @@ class RightsTest {
         "INSERT INTO core.email (id, practice_id, template, invitation_id, state, message_id, body,"
             + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'INVITATION',"
             + " gen_random_uuid(), 'SENT', 'a', 'b', now(), now())",
+        // An email belongs to one thing, and to the right kind.
+        "INSERT INTO core.email (id, practice_id, template, access_code_id, state, message_id,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'INVITATION',"
+            + " gen_random_uuid(), 'SENT', 'a', now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, state, message_id, valid_until, due_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'REPLY_INBOX_CODE', 'SENT', 'a', now(),"
+            + " now())",
+        "INSERT INTO core.reply_inbox (id, practice_id, address, saved_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'Not one', now())",
+        // Never confirmed without the moment when it was.
+        "INSERT INTO core.reply_inbox (id, practice_id, address, saved_at, state)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'a@b.example', now(), 'CONFIRMED')",
+        "INSERT INTO core.access_code (id, practice_id, purpose, reply_inbox_id, code_hash, made_at,"
+            + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'CONFIRM_REPLY_INBOX',"
+            + " gen_random_uuid(), '012345', now(), now() + interval '1 minute')",
+        "INSERT INTO core.access_code (id, practice_id, purpose, reply_inbox_id, code_hash, made_at,"
+            + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'OTHER',"
+            + " gen_random_uuid(), '$argon2id$a', now(), now() + interval '1 minute')",
         "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())"
       })
   void theDatabaseRefusesInvalidValues(String statement) {

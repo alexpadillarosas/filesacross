@@ -21,6 +21,8 @@ public final class SentEmails {
       Pattern.compile("From: (.*)\nTo: (.*)\nSubject: (.*)\n\n((?s).*)");
   private static final Pattern TOKEN = Pattern.compile("/join#(\\S+)");
 
+  private static final Pattern CODE = Pattern.compile("(?m)^Your code is ([0-9]{6})$");
+
   private SentEmails() {}
 
   static void clear() {
@@ -49,6 +51,15 @@ public final class SentEmails {
       throw new AssertionError("This email has no link to join");
     }
     return remember(link.group(1));
+  }
+
+  /** The code in an email that confirms an address. */
+  public static String codeIn(Email email) {
+    var code = CODE.matcher(email.text());
+    if (!code.find()) {
+      throw new AssertionError("This email has no code");
+    }
+    return remember(code.group(1));
   }
 
   private static Email read(Path file) {

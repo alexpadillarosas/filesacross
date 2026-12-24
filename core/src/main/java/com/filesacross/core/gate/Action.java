@@ -23,10 +23,19 @@ public enum Action implements Gate.Rule {
   SEND_INVITATION_AGAIN(Who.SUPER_ADMIN),
   CANCEL_INVITATION(Who.SUPER_ADMIN),
   SEE_OWN_PRACTICE(Who.PERSON_OF_PRACTICE),
+  SEE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN),
+  /** Not while the practice is suspended, which freezes everything (FR-1). */
+  CHANGE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** A new address, another code for it, or giving it up. */
+  CHANGE_REPLY_INBOX(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** With the code from that email. */
+  CONFIRM_REPLY_INBOX(Who.PRACTICE_ADMIN, Work.OPEN),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** By the platform to somebody of a practice, whatever its condition. */
   EMAIL_INVITATION(Who.WORKER),
+  /** For the practice itself, so nothing leaves while it is suspended. */
+  EMAIL_REPLY_INBOX_CODE(Who.WORKER, Work.OPEN),
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
   RESET_SUPER_ADMIN(Who.SERVER_COMMAND);
@@ -45,6 +54,8 @@ public enum Action implements Gate.Rule {
     SIGNED_IN,
     /** Signed in completely, and not the Super Admin. */
     PERSON_OF_PRACTICE,
+    /** Signed in completely, for the own practice. */
+    PRACTICE_ADMIN,
     /** Signed in completely. */
     SUPER_ADMIN,
     SERVER_COMMAND,

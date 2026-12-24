@@ -9,13 +9,22 @@ public enum Field {
   PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE),
   /** How long the link works. */
   DAYS(Audience.PEOPLE_OF_A_PRACTICE),
+  /** How long the code works. */
+  MINUTES(Audience.PEOPLE_OF_A_PRACTICE),
   /** Never stored readable. It is filled in when the email is sent. */
-  LINK(Audience.PEOPLE_OF_A_PRACTICE);
+  LINK(Audience.PEOPLE_OF_A_PRACTICE),
+  /** Like a link: whoever has it can use it. */
+  CODE(Audience.PEOPLE_OF_A_PRACTICE);
 
   private final Set<Audience> readers;
 
   Field(Audience... readers) {
     this.readers = Set.of(readers);
+  }
+
+  /** Whether it gives access to something. It never waits readable in the outbox. */
+  boolean isSecret() {
+    return this == LINK || this == CODE;
   }
 
   public boolean isFor(Audience audience) {

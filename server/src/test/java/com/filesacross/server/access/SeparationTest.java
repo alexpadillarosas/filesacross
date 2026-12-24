@@ -100,13 +100,15 @@ class SeparationTest {
             other.formId().toString(),
             other.invitation().toString(),
             other.inviteForm().toString(),
-            other.recoveryCodes().toString());
+            other.recoveryCodes().toString(),
+            other.replyInbox().toString());
   }
 
   private static TwoPractices.Practice nowhere() {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),

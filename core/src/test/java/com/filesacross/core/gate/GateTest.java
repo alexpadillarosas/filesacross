@@ -83,6 +83,16 @@ class GateTest {
           ALLOWED,
           ALLOWED,
           NOT_ALLOWED);
+  private static final List<Decision> PRACTICE_ADMIN =
+      List.of(
+          NOT_SIGNED_IN,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED);
   private static final List<Decision> WORKER =
       List.of(
           NOT_ALLOWED,
@@ -144,6 +154,11 @@ class GateTest {
           entry(Action.SEND_INVITATION_AGAIN, SUPER_ADMIN),
           entry(Action.CANCEL_INVITATION, SUPER_ADMIN),
           entry(Action.SEE_OWN_PRACTICE, PERSON_OF_PRACTICE),
+          entry(Action.SEE_PRACTICE_DETAILS, PRACTICE_ADMIN),
+          entry(Action.CHANGE_PRACTICE_DETAILS, PRACTICE_ADMIN),
+          entry(Action.CHANGE_REPLY_INBOX, PRACTICE_ADMIN),
+          entry(Action.CONFIRM_REPLY_INBOX, PRACTICE_ADMIN),
+          entry(Action.EMAIL_REPLY_INBOX_CODE, WORKER),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_INVITATION, WORKER),
           entry(Action.REMOVE_EXPIRED_SIGN_INS, WORKER),
@@ -192,6 +207,7 @@ class GateTest {
             Who.SIGNED_IN,
             Who.SERVER_COMMAND,
             Who.SUPER_ADMIN,
+            Who.PRACTICE_ADMIN,
             Who.WORKER);
     var ofAPractice =
         CALLERS.stream()
@@ -264,5 +280,13 @@ class GateTest {
     assertThat(work.decide(unchecked))
         .isEqualTo(work == Work.SENDING ? PRACTICE_NOT_CHECKED : ALLOWED);
     assertThat(work.decide(null)).isEqualTo(work == Work.NOT_OF_A_PRACTICE ? ALLOWED : NOT_ALLOWED);
+  }
+
+  /** An invitation comes from the platform, but a code is for the practice itself. */
+  @Test
+  void noCodeLeavesForASuspendedPractice() {
+    var worker = new Caller.Worker(practice(true, TRANSFERS));
+    assertThat(gate.decide(worker, Action.EMAIL_REPLY_INBOX_CODE)).isEqualTo(PRACTICE_SUSPENDED);
+    assertThat(gate.decide(worker, Action.EMAIL_INVITATION)).isEqualTo(ALLOWED);
   }
 }

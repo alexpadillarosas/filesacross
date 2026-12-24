@@ -6,7 +6,7 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailReports.Report;
 import com.filesacross.core.email.EmailSender.Email;
-import com.filesacross.core.email.Outbox.ClosedLink;
+import com.filesacross.core.email.Outbox.ClosedSecret;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
@@ -64,7 +64,7 @@ public class EmailWorker {
       String recipient,
       String subject,
       String body,
-      ClosedLink link,
+      ClosedSecret secret,
       int number) {}
 
   private final Transactions transactions;
@@ -164,7 +164,7 @@ public class EmailWorker {
                 answer.getString(2),
                 answer.getString(3),
                 answer.getString(4),
-                new ClosedLink(due.id(), answer.getBytes(5)),
+                new ClosedSecret(due.id(), answer.getBytes(5)),
                 tries + 1));
       }
     }
@@ -178,7 +178,7 @@ public class EmailWorker {
       if (decision != Decision.ALLOWED) {
         throw new EmailRefusedException("The gate says " + decision);
       }
-      var text = Letter.withLink(email.body(), outbox.open(email.link()));
+      var text = Letter.withSecret(email.template(), email.body(), outbox.open(email.secret()));
       messageId = sender.send(new Email(from.value(), email.recipient(), email.subject(), text));
     } catch (TemporarilyUnavailableException e) {
       LOG.warnf("Email %s: try %d failed: %s", email.id(), email.number(), ErrorSummary.of(e));

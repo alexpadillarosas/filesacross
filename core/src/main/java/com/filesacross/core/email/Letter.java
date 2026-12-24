@@ -12,9 +12,9 @@ import java.util.Properties;
 import java.util.regex.Pattern;
 
 /**
- * An email with everything filled in except its link, which is only added when it is sent.
+ * An email with everything filled in except its link or code, which is only added when it is sent.
  *
- * @param body plain text, with "{LINK}" where the link comes
+ * @param body plain text, with the name of the secret field, such as "{LINK}", in its place
  */
 public record Letter(Template template, String subject, String body) {
 
@@ -25,17 +25,17 @@ public record Letter(Template template, String subject, String body) {
   private static final Pattern LINK_START = Pattern.compile("[:\uFE13\uFE55\uFF1A][/\uFF0F]{2}");
 
   /**
-   * @param values exactly the fields of the template, without the link
+   * @param values exactly the fields of the template, without the secret one
    */
   public static Letter of(Template template, Map<Field, String> values) {
     var wanted = EnumSet.copyOf(template.fields());
-    wanted.remove(Field.LINK);
+    wanted.remove(template.secret());
     if (!wanted.equals(values.keySet())) {
       throw new IllegalArgumentException(template + " needs " + wanted);
     }
     var harmless = new EnumMap<Field, String>(Field.class);
     values.forEach((field, value) -> harmless.put(field, withoutLinks(value)));
-    harmless.put(Field.LINK, "{LINK}");
+    harmless.put(template.secret(), placeOf(template.secret()));
     return new Letter(
         template,
         fill(words(template, "subject"), harmless),
@@ -66,13 +66,22 @@ public record Letter(Template template, String subject, String body) {
     return plain.contains(".") || plain.contains("\u3002");
   }
 
-  static String withLink(String body, String link) {
-    return body.replace("{LINK}", link);
+  static String withSecret(Template template, String body, String secret) {
+    return body.replace(placeOf(template.secret()), secret);
+  }
+
+  private static String placeOf(Field field) {
+    return "{" + field + "}";
   }
 
   /** "1 day" or "7 days". */
   public static String days(long number) {
     return number + (number == 1 ? " day" : " days");
+  }
+
+  /** "20 minutes". The range of every such setting begins with more than one. */
+  public static String minutes(long number) {
+    return number + " minutes";
   }
 
   static String words(Template template, String part) {

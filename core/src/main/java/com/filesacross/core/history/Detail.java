@@ -5,7 +5,8 @@ import java.util.stream.Collectors;
 
 /**
  * One structured detail of a History entry. Its value can only be a number or one of our own fixed
- * words, so a name, a code or an email address can't get in (AD-6).
+ * words, so a name or a code can't get in (AD-6). The one exception is what a practice says about
+ * itself: there the History keeps the old and the new value.
  */
 public final class Detail {
 
@@ -21,10 +22,24 @@ public final class Detail {
     SESSIONS
   }
 
-  private final Name name;
+  /**
+   * The details of a practice. They are meant to be about the business, but nobody can be sure: a
+   * name or an address can also belong to one person.
+   */
+  public enum OfPractice {
+    NAME,
+    PHONE,
+    REPLY_INBOX,
+    SOFTWARE,
+    COLOUR,
+    STATE,
+    TIME_ZONE
+  }
+
+  private final Enum<?> name;
   private final String json;
 
-  private Detail(Name name, String json) {
+  private Detail(Enum<?> name, String json) {
     this.name = name;
     this.json = json;
   }
@@ -37,7 +52,33 @@ public final class Detail {
     return new Detail(name, Long.toString(value));
   }
 
-  /** Needs no escaping, because names of enums and numbers have no special characters. */
+  /**
+   * @param before null when there was none
+   * @param after null when there is none any more
+   */
+  public static Detail changed(OfPractice what, String before, String after) {
+    return new Detail(what, "{\"OLD\":%s,\"NEW\":%s}".formatted(text(before), text(after)));
+  }
+
+  /** As JSON. The values were cleaned before, but a name can hold quotes. */
+  private static String text(String value) {
+    if (value == null) {
+      return "null";
+    }
+    var json = new StringBuilder("\"");
+    for (var character : value.toCharArray()) {
+      if (character == '"' || character == '\\') {
+        json.append('\\').append(character);
+      } else if (character < ' ') {
+        json.append("\\u%04x".formatted((int) character));
+      } else {
+        json.append(character);
+      }
+    }
+    return json.append('"').toString();
+  }
+
+  /** The names need no escaping, because names of enums have no special characters. */
   static String asJson(List<Detail> details) {
     return details.stream()
         .map(detail -> '"' + detail.name.name() + "\":" + detail.json)

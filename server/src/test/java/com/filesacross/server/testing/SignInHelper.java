@@ -11,8 +11,9 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.signin.EmailAddress;
 import com.filesacross.core.signin.SuperAdminAccount;
 import io.restassured.response.Response;
+import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
-import java.sql.DriverManager;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,6 +46,7 @@ public class SignInHelper {
   String url;
 
   private final TestClock clock;
+  private Connection administrator;
 
   SignInHelper(TestClock clock) {
     this.clock = clock;
@@ -55,7 +57,7 @@ public class SignInHelper {
     asAdministrator(
         "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
             + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
-            + " core.invitation, core.email, core.job");
+            + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code");
     asAdministrator("TRUNCATE core.history");
     SentEmails.clear();
     clock.stopAt(START);
@@ -320,6 +322,20 @@ public class SignInHelper {
    */
   @SafeVarargs
   public final <T> List<Future<T>> whileLocked(String sql, Callable<T>... works) throws Exception {
+    var list = new ArrayList<Callable<T>>();
+    for (var work : works) {
+      list.add(work);
+    }
+    return whileLocked(sql, list, () -> {});
+  }
+
+  /** Does something else while one work waits for what the statement locks. Gives its result. */
+  public <T> T whileOneWaits(String sql, Callable<T> work, Runnable then) throws Exception {
+    return whileLocked(sql, List.of(work), then).getFirst().get();
+  }
+
+  private <T> List<Future<T>> whileLocked(String sql, List<Callable<T>> works, Runnable then)
+      throws Exception {
     var running = new ArrayList<Future<T>>();
     try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       try (var connection = administratorDatabase().getConnection();
@@ -330,6 +346,7 @@ public class SignInHelper {
           running.add(callers.submit(work));
           waitUntilWaiting(running.size());
         }
+        then.run();
         connection.rollback();
       }
     }
@@ -358,13 +375,41 @@ public class SignInHelper {
         """);
   }
 
+  /**
+   * The same one for every statement, because signing in to the database takes longer than most.
+   */
+  private Connection administrator() throws SQLException {
+    if (administrator == null) {
+      administrator = administratorDatabase().getConnection();
+    }
+    return administrator;
+  }
+
+  /** Changes exactly one row. */
+  synchronized void changeOne(String sql, Object... values) {
+    try (var change = administrator().prepareStatement(sql)) {
+      for (var index = 0; index < values.length; index++) {
+        change.setObject(index + 1, values[index]);
+      }
+      if (change.executeUpdate() != 1) {
+        throw new IllegalStateException("Nothing changed: " + sql);
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @PreDestroy
+  synchronized void close() throws SQLException {
+    if (administrator != null) {
+      administrator.close();
+    }
+  }
+
   /** Runs one statement with the role that sees every row, and gives the first column. */
-  public List<String> asAdministrator(String sql) {
+  public synchronized List<String> asAdministrator(String sql) {
     var rows = new ArrayList<String>();
-    try (var connection =
-            DriverManager.getConnection(
-                url, TestDatabase.ADMINISTRATOR, TestDatabase.ADMINISTRATOR_PASSWORD);
-        var statement = connection.createStatement()) {
+    try (var statement = administrator().createStatement()) {
       if (statement.execute(sql)) {
         try (var results = statement.getResultSet()) {
           while (results.next()) {

@@ -47,6 +47,8 @@ public class SessionResource {
 
   /**
    * @param practice the ID of the person's practice, only when nothing is missing and there is one
+   * @param timeZone of that practice, for every time on a screen, also while something is missing.
+   *     Not there until somebody chose it
    * @param endsInSeconds a length and not a moment, because the clock of a computer can be wrong
    * @param warnInSeconds zero when the warning is due
    */
@@ -54,7 +56,12 @@ public class SessionResource {
       name = "Session",
       requiredProperties = {"role", "state", "endsInSeconds", "warnInSeconds"})
   public record SessionAnswer(
-      Role role, SessionState state, UUID practice, long endsInSeconds, long warnInSeconds) {}
+      Role role,
+      SessionState state,
+      UUID practice,
+      String timeZone,
+      long endsInSeconds,
+      long warnInSeconds) {}
 
   /**
    * @param code not needed on a computer that is remembered
@@ -110,7 +117,12 @@ public class SessionResource {
     return switch (session.caller()) {
       case Caller.Person(_, var role, var practice) ->
           new SessionAnswer(
-              role, SessionState.SIGNED_IN, practice == null ? null : practice.id(), ends, warns);
+              role,
+              SessionState.SIGNED_IN,
+              practice == null ? null : practice.id(),
+              session.timeZone(),
+              ends,
+              warns);
       case Caller.Unfinished(_, var role, var step) ->
           new SessionAnswer(
               role,
@@ -119,6 +131,7 @@ public class SessionResource {
                 case SAVE_CODES -> SessionState.SAVE_CODES;
               },
               null,
+              session.timeZone(),
               ends,
               warns);
       case Caller.Visitor _, Caller.ServerCommand _, Caller.Worker _ ->

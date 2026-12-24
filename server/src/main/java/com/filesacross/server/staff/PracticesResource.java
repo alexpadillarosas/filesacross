@@ -32,7 +32,7 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 public class PracticesResource {
 
   /** Whether somebody confirmed that a practice is genuine. Nothing can do that yet. */
-  public enum Check {
+  public enum PracticeCheck {
     NOT_CHECKED
   }
 
@@ -44,13 +44,18 @@ public class PracticesResource {
       name = "Practice",
       requiredProperties = {"id", "name", "abn", "check", "switchedOn", "createdAt"})
   public record PracticeAnswer(
-      UUID id, String name, String abn, Check check, List<Product> switchedOn, Instant createdAt) {
+      UUID id,
+      String name,
+      String abn,
+      PracticeCheck check,
+      List<Product> switchedOn,
+      Instant createdAt) {
     private static PracticeAnswer of(Practices.Practice practice) {
       return new PracticeAnswer(
           practice.id(),
           practice.name(),
           practice.abn().digits(),
-          Check.NOT_CHECKED,
+          PracticeCheck.NOT_CHECKED,
           practice.switchedOn(),
           practice.createdAt());
     }

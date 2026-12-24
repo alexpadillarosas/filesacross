@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { confirmCodes, type NewCodes } from '../../api/recoveryCodes';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { Tick } from '../../shared/Tick';
+import { dateOf, TimeZone } from '../../shared/times';
 
 interface SaveCodesProps {
   made: NewCodes;
@@ -16,6 +17,7 @@ interface SaveCodesProps {
 /** Shows new recovery codes, once. They work only after the person says that they are saved. */
 export function SaveCodes({ made, earlierGone = false, onEnd }: SaveCodesProps) {
   const { t, i18n } = useTranslation();
+  const timeZone = useContext(TimeZone);
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState<'copied' | 'copyFailed'>();
   const [reason, setReason] = useState<'notSaved' | 'problem'>();
@@ -24,7 +26,7 @@ export function SaveCodes({ made, earlierGone = false, onEnd }: SaveCodesProps) 
   // On paper or in a file, nobody would know later what these letters are.
   const owner = t('recovery.owner', {
     email: made.email,
-    date: new Date(made.madeAt).toLocaleDateString(i18n.language, { dateStyle: 'long' }),
+    date: dateOf(made.madeAt, i18n.language, timeZone),
   });
 
   async function copy() {

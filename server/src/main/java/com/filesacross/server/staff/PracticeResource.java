@@ -1,5 +1,6 @@
 package com.filesacross.server.staff;
 
+import com.filesacross.core.email.EmailState;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.invitations.InvitationResult;
@@ -46,8 +47,8 @@ public class PracticeResource {
       String name,
       String email,
       Role role,
-      Invitations.State state,
-      Invitations.EmailState emailState,
+      Invitations.InvitationState state,
+      EmailState emailState,
       int timesSent) {
     static PersonAnswer of(Invitations.Person person) {
       return new PersonAnswer(

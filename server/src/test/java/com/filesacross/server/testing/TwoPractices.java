@@ -3,8 +3,6 @@ package com.filesacross.server.testing;
 import static com.filesacross.server.testing.KnownSecrets.remember;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
@@ -25,9 +23,16 @@ public class TwoPractices {
 
   /**
    * @param invitation an open one, whose email was sent
+   * @param replyInbox one that waits for its code, whose email was sent
    */
   public record Practice(
-      UUID id, String name, UUID formId, UUID recoveryCodes, UUID invitation, UUID inviteForm) {}
+      UUID id,
+      String name,
+      UUID formId,
+      UUID recoveryCodes,
+      UUID invitation,
+      UUID inviteForm,
+      UUID replyInbox) {}
 
   /**
    * @param link the token of an open set-up link
@@ -56,6 +61,7 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -103,6 +109,24 @@ public class TwoPractices {
         later,
         now,
         "invented-" + practice.invitation(),
+        id);
+    run(
+        "INSERT INTO core.reply_inbox (id, address, saved_at, practice_id) VALUES (?, ?, ?, ?)",
+        practice.replyInbox(),
+        remember("inbox." + practice.replyInbox() + "@clinic.example"),
+        now,
+        id);
+    var code = UUID.randomUUID();
+    run(
+        """
+        INSERT INTO core.access_code (id, purpose, reply_inbox_id, code_hash, made_at, expires_at,
+          practice_id)
+        VALUES (?, 'CONFIRM_REPLY_INBOX', ?, '$argon2id$invented', ?, ?, ?)\
+        """,
+        code,
+        practice.replyInbox(),
+        now,
+        now.plusMinutes(20),
         id);
     run("INSERT INTO core.job (type, due_at, practice_id) VALUES ('CLEAN_UP', ?, ?)", later, id);
     for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
@@ -208,16 +232,6 @@ public class TwoPractices {
   }
 
   private void run(String sql, Object... values) {
-    try (Connection connection = helper.administratorDatabase().getConnection();
-        var change = connection.prepareStatement(sql)) {
-      for (var index = 0; index < values.length; index++) {
-        change.setObject(index + 1, values[index]);
-      }
-      if (change.executeUpdate() != 1) {
-        throw new IllegalStateException("Nothing changed: " + sql);
-      }
-    } catch (SQLException e) {
-      throw new IllegalStateException(e);
-    }
+    helper.changeOne(sql, values);
   }
 }

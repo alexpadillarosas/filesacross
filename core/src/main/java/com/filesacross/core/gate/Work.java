@@ -11,7 +11,7 @@ public enum Work {
   NEW(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
   /** Letting it leave the practice, which needs a practice that somebody has checked. */
   SENDING(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
-  /** Going on with what was started. */
+  /** Going on with what was started, or changing the practice itself. */
   OPEN(Decision.PRACTICE_SUSPENDED, Decision.ALLOWED),
   CLEAN_UP(Decision.ALLOWED, Decision.ALLOWED);
 

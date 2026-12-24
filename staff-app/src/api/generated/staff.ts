@@ -103,6 +103,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Practice Details */
+        get: operations["getPracticeDetails"];
+        put?: never;
+        /** Save Practice Details */
+        post: operations["savePracticeDetails"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/invitations": {
         parameters: {
             query?: never;
@@ -131,6 +149,74 @@ export interface paths {
         get: operations["listPeople"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/reply-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Reply Inbox */
+        post: operations["saveReplyInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/reply-inbox/another-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Another Code */
+        post: operations["sendAnotherCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/reply-inbox/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Reply Inbox */
+        post: operations["confirmReplyInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/reply-inbox/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Reply Inbox */
+        post: operations["withdrawReplyInbox"];
         delete?: never;
         options?: never;
         head?: never;
@@ -280,8 +366,33 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AnotherCodeRequest: {
+            inbox: components["schemas"]["UUID"];
+            /** Format: int32 */
+            codesSent: number;
+        };
         /** @enum {string} */
-        Check: "NOT_CHECKED";
+        AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
+        CodeLimitProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            nextAt: components["schemas"]["Instant"];
+        };
+        /** @enum {string} */
+        CodeState: "WORKS" | "TOO_OLD" | "TOO_MANY_TRIES";
+        DetailsRequest: {
+            /** Format: int32 */
+            version: number;
+            name: string;
+            phone?: string;
+            software?: string;
+            colour?: string;
+            state?: components["schemas"]["AustralianState"];
+            /** @enum {string} */
+            timeZone?: "Australia/Sydney" | "Australia/Melbourne" | "Australia/Brisbane" | "Australia/Lindeman" | "Australia/Adelaide" | "Australia/Broken_Hill" | "Australia/Darwin" | "Australia/Perth" | "Australia/Eucla" | "Australia/Hobart" | "Australia/Lord_Howe" | "Pacific/Norfolk" | "Indian/Christmas" | "Indian/Cocos";
+        };
         /** @enum {string} */
         EmailState: "NOT_SENT" | "TRYING_AGAIN" | "SENT" | "DELIVERED" | "DELAYED" | "RETURNED" | "NO_MAILBOX" | "COMPLAINT" | "FAILED";
         FinishNewAppRequest: {
@@ -292,11 +403,17 @@ export interface components {
             password: string;
             code: string;
         };
+        InboxCodeRequest: {
+            inbox: components["schemas"]["UUID"];
+            code: string;
+        };
         /**
          * Format: date-time
          * @example 2022-03-10T16:15:50Z
          */
         Instant: string;
+        /** @enum {string} */
+        InvitationState: "JOINED" | "WAITING" | "EXPIRED";
         MadeRecoveryCodes: {
             set: components["schemas"]["UUID"];
             codes: string[];
@@ -322,6 +439,17 @@ export interface components {
             password: string;
             code: string;
         };
+        NewReplyInbox: {
+            id: components["schemas"]["UUID"];
+            address: string;
+            /** Format: int32 */
+            codesSent: number;
+            codeState: components["schemas"]["CodeState"];
+            codeWorksUntil?: components["schemas"]["Instant"];
+            emailState?: components["schemas"]["EmailState"];
+        };
+        /** @enum {string} */
+        OfPractice: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE";
         OpenSetUpRequest: {
             token: string;
         };
@@ -345,7 +473,7 @@ export interface components {
             name?: string;
             email: string;
             role: components["schemas"]["Role"];
-            state: components["schemas"]["State"];
+            state: components["schemas"]["InvitationState"];
             emailState?: components["schemas"]["EmailState"];
             /** Format: int32 */
             timesSent: number;
@@ -354,9 +482,26 @@ export interface components {
             id: components["schemas"]["UUID"];
             name: string;
             abn: string;
-            check: components["schemas"]["Check"];
+            check: components["schemas"]["PracticeCheck"];
             switchedOn: components["schemas"]["Product"][];
             createdAt: components["schemas"]["Instant"];
+        };
+        /** @enum {string} */
+        PracticeCheck: "NOT_CHECKED";
+        PracticeDetails: {
+            abn: string;
+            /** Format: int32 */
+            version: number;
+            name: string;
+            phone?: string;
+            software?: string;
+            colour?: string;
+            state?: components["schemas"]["AustralianState"];
+            /** @enum {string} */
+            timeZone?: "Australia/Sydney" | "Australia/Melbourne" | "Australia/Brisbane" | "Australia/Lindeman" | "Australia/Adelaide" | "Australia/Broken_Hill" | "Australia/Darwin" | "Australia/Perth" | "Australia/Eucla" | "Australia/Hobart" | "Australia/Lord_Howe" | "Pacific/Norfolk" | "Indian/Christmas" | "Indian/Cocos";
+            replyInbox?: components["schemas"]["ReplyInbox"];
+            newReplyInbox?: components["schemas"]["NewReplyInbox"];
+            missing: components["schemas"]["OfPractice"][];
         };
         PracticeList: {
             practices: components["schemas"]["Practice"][];
@@ -376,6 +521,14 @@ export interface components {
         };
         /** @enum {string} */
         Product: "TRANSFERS";
+        ReplyInbox: {
+            id: components["schemas"]["UUID"];
+            address: string;
+        };
+        ReplyInboxRequest: {
+            address: string;
+            seen?: components["schemas"]["UUID"];
+        };
         /** @enum {string} */
         Role: "SUPER_ADMIN" | "PRACTICE_ADMIN" | "STAFF";
         SavedRecoveryCodesRequest: {
@@ -390,6 +543,7 @@ export interface components {
             role: components["schemas"]["Role"];
             state: components["schemas"]["SessionState"];
             practice?: components["schemas"]["UUID"];
+            timeZone?: string;
             /** Format: int64 */
             endsInSeconds: number;
             /** Format: int64 */
@@ -405,17 +559,27 @@ export interface components {
             remember?: boolean;
         };
         /** @enum {string} */
-        State: "JOINED" | "WAITING" | "EXPIRED";
-        /** @enum {string} */
-        State1: "running";
+        SystemState: "running";
         SystemStatus: {
-            status: components["schemas"]["State1"];
+            status: components["schemas"]["SystemState"];
         };
         ThisComputer: {
             remembered: boolean;
         };
         /** Format: uuid */
         UUID: string;
+        WithdrawRequest: {
+            inbox: components["schemas"]["UUID"];
+        };
+        /** @enum {string} */
+        WrongDetail: "NAME_MISSING" | "NAME_TOO_LONG" | "PHONE_WRONG" | "SOFTWARE_TOO_LONG" | "COLOUR_WRONG";
+        WrongDetailsProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongDetail"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -885,6 +1049,153 @@ export interface operations {
             };
         };
     };
+    getPracticeDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The details, with what is still missing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeDetails"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    savePracticeDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetailsRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved, also when the same was saved before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeDetails"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-changed, when somebody saved other details since the page was loaded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-wrong, with everything that must be corrected. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongDetailsProblem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     invitePracticeAdmin: {
         parameters: {
             query?: never;
@@ -1014,6 +1325,371 @@ export interface operations {
             };
             /** @description not-found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveReplyInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyInboxRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved, and a code waits to be emailed to it. The one before stays in use until then. With the address in use, only a newer one is given up. Also when the same was saved before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeDetails"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-changed, when somebody saved another address since the page was loaded, or address-hopeless */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description email-wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description code-limit, and nothing was sent or changed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["CodeLimitProblem"];
+                };
+            };
+            /** @description database-unavailable or temporarily-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendAnotherCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnotherCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Another code waits to be emailed. Also when the same request was sent before, or the address is confirmed already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeDetails"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-changed, when the address was changed since, or address-hopeless */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description code-limit, and nothing was sent or changed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["CodeLimitProblem"];
+                };
+            };
+            /** @description database-unavailable or temporarily-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmReplyInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description This Reply Inbox is in use now, or was confirmed before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeDetails"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-changed, when the address was changed since */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description wrong-code or code-too-old */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-tries: only another code helps */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable or temporarily-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    withdrawReplyInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawRequest"];
+            };
+        };
+        responses: {
+            /** @description It is given up, or was before. The one in use stays */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeDetails"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-changed, when it was confirmed since */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
