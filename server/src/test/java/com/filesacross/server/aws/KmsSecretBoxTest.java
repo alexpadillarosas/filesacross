@@ -9,6 +9,7 @@ import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -58,18 +59,23 @@ class KmsSecretBoxTest {
     Thread.ofVirtual()
         .start(() -> {
           try (var connection = server.accept()) {
-            var line = new StringBuilder();
-            var one = ByteBuffer.allocate(1);
-            while (line.indexOf("\n") < 0 && connection.read(one) == 1) {
-              line.append((char) one.flip().get());
-              one.clear();
-            }
-            question.complete(line.toString());
+            question.complete(lineFrom(connection));
             connection.write(ByteBuffer.wrap(answer.getBytes()));
           } catch (IOException e) {
             question.completeExceptionally(e);
           }
         });
+  }
+
+  /** Always read first, as the real one does: Linux resets a connection that is closed unread. */
+  private static String lineFrom(SocketChannel connection) throws IOException {
+    var line = new StringBuilder();
+    var one = ByteBuffer.allocate(1);
+    while (line.indexOf("\n") < 0 && connection.read(one) == 1) {
+      line.append((char) one.flip().get());
+      one.clear();
+    }
+    return line.toString();
   }
 
   @Test
@@ -114,6 +120,7 @@ class KmsSecretBoxTest {
               var connection = server.accept();
               most.accumulateAndGet(open.incrementAndGet(), Math::max);
               threads.submit(() -> {
+                lineFrom(connection);
                 Thread.sleep(50);
                 // Before the answer, because the next one can come right after it.
                 open.decrementAndGet();
