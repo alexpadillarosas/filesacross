@@ -117,6 +117,14 @@ describe('the start', () => {
     expect(window.location.pathname).toBe('/');
     expect(status()).toBe('');
     expect(screen.queryByText(/forgot|create|register/i)).toBeNull();
+    // Only a person can help with a lost password, never an email from here.
+    expect(screen.getByText(/ask a Practice Admin of your practice/).textContent).toMatch(
+      /can't be done by email from here/,
+    );
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).not.toContainEqual(
+      expect.stringMatching(/reset|password\b.*link/i),
+    );
   });
 
   it('is the home page with a session', async () => {
@@ -463,6 +471,32 @@ describe('setting up', () => {
   });
 });
 
+describe('setting up again after a reset', () => {
+  it('opens the link once, removes it from the address, and shows the new app', async () => {
+    answers['POST set-up/open'] = () =>
+      Response.json({ email: 'lee@clinic.example', key: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567' });
+    await open('/reset#invented-link');
+    expect(asked).toEqual([{ what: 'POST set-up/open', body: { token: 'invented-link' } }]);
+    expect(window.location.href).not.toContain('invented-link');
+    expect(heading()).toBe('Set up your sign-in again');
+    expect(screen.getByText('For lee@clinic.example')).toBeTruthy();
+    expect(screen.getByRole('img', { name: /^QR code/ })).toBeTruthy();
+  });
+
+  it('gives every dead link one answer, and leads to the sign-in page', async () => {
+    answers['POST set-up/open'] = problem(403, 'link-refused');
+    await open('/reset#old-link');
+    expect(status()).toMatch(/^This link can't be used/);
+    await press('Go to sign in');
+    expect(heading()).toBe('Sign in');
+  });
+
+  it('asks for the link again after the page was loaded again', async () => {
+    await open('/reset');
+    expect(status()).toMatch(/^Open the link in the email/);
+  });
+});
+
 describe('joining with an invitation', () => {
   const KEY = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const PRACTICE = '0190c1a0-0000-7000-8000-00000000000a';
@@ -573,6 +607,7 @@ describe('the people of a practice', () => {
     state,
     emailState,
     timesSent: 3,
+    resetNeedsCall: true,
   });
   const people =
     (...list: unknown[]) =>
@@ -616,6 +651,8 @@ describe('the people of a practice', () => {
 
   it.each([
     ['JOINED', undefined, 'Joined'],
+    ['RESET', 'RETURNED', 'Sign-in reset, waiting for the personEmail: came back'],
+    ['RESET_EXPIRED', 'SENT', 'Sign-in reset, and the link is too oldEmail: sent'],
     ['WAITING', 'NOT_SENT', 'Invited, waiting for the personEmail: not sent yet'],
     ['WAITING', 'TRYING_AGAIN', 'Invited, waiting for the personEmail: not sent yet, trying again'],
     ['WAITING', 'SENT', 'Invited, waiting for the personEmail: sent'],
@@ -628,12 +665,16 @@ describe('the people of a practice', () => {
     ['EXPIRED', 'SENT', 'The invitation is too oldEmail: sent'],
     ['EXPIRED', undefined, 'The invitation is too old'],
   ])('are shown with the state %s and the email %s', async (state, emailState, words) => {
+    const L = 'Send another link';
     answers[LIST] = people(person(state, emailState));
     await open('/people/1');
 
     expect(screen.getByRole('listitem').textContent).toBe(
       `Kim Invented${state.toLowerCase()}@clinic.examplePractice Admin${words}` +
-        (state === 'JOINED' ? '' : 'Send again or cancel: Kim Invented'),
+        `${
+          { JOINED: 'Reset the sign-in', RESET: L, RESET_EXPIRED: L }[state] ??
+          'Send again or cancel'
+        }: Kim Invented`,
     );
   });
 
@@ -806,6 +847,398 @@ describe('the people of a practice', () => {
   });
 });
 
+describe('the reset of a Practice Admin', () => {
+  const LIST = 'GET practices/1/people';
+  const OVERVIEW = 'GET practices/1/people/kim/reset';
+  const CALL = 'POST practices/1/people/kim/reset/call';
+  const RESET = 'POST practices/1/people/kim/reset';
+  const kim = {
+    id: 'kim',
+    name: 'Kim Invented',
+    email: 'kim@clinic.example',
+    role: 'PRACTICE_ADMIN',
+    state: 'JOINED',
+    timesSent: 0,
+    resetNeedsCall: true,
+  };
+  const kimReset = { ...kim, state: 'RESET', emailState: 'NOT_SENT', timesSent: 1 };
+  const overview =
+    (more: object = {}) =>
+    () =>
+      Response.json({
+        practiceName: 'Invented Clinic',
+        person: kim,
+        checkedPhone: '0255501234',
+        phoneChanged: false,
+        ...more,
+      });
+  const called = overview({ callCountsUntil: '2027-01-15T03:30:00Z' });
+  const wrongCall = (...wrong: string[]) =>
+    Response.json(
+      { type: 'about:blank', status: 422, code: 'call-wrong', wrong },
+      { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+    );
+  const NUMBER = 'Number that you called';
+  const TICK = 'Somebody at the practice confirmed that this person needs the reset';
+
+  beforeEach(() => {
+    answers['GET session'] = signedIn;
+    answers[LIST] = () => Response.json({ practiceName: 'Invented Clinic', people: [kim] });
+    answers[OVERVIEW] = overview();
+  });
+  async function openReset() {
+    await open('/people/1');
+    await press('Reset the sign-in: Kim Invented');
+    expect(heading()).toBe('Reset the sign-in of a Practice Admin');
+  }
+
+  it('needs a recorded call first, then a second press', async () => {
+    await openReset();
+    expect(times(OVERVIEW)).toBeLessThanOrEqual(2);
+    expect(screen.getByText(/call \(02\) 5550 1234/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reset the sign-in' })).toBeNull();
+
+    type(NUMBER, '02 5550 1234');
+    fireEvent.click(screen.getByLabelText(TICK));
+    answers[CALL] = called;
+    await press('Record the call');
+    expect(bodyOf(CALL)).toEqual({ numberCalled: '02 5550 1234', confirmed: true });
+    expect(document.activeElement?.textContent).toMatch(/^The call is recorded/);
+    expect(times(RESET)).toBe(0);
+
+    answers[RESET] = () => Response.json(kimReset);
+    await press('Reset the sign-in');
+    expect(bodyOf(RESET)).toEqual({ timesSent: 0, open: false });
+    expect(heading()).toBe('People');
+    expect(status()).toMatch(/^The sign-in of Kim Invented is reset/);
+  });
+
+  it('names everything wrong in the call together, and goes to the first', async () => {
+    await openReset();
+    answers[CALL] = () => wrongCall('NUMBER_WRONG', 'NOT_CONFIRMED');
+    await press('Record the call');
+    expect(document.activeElement).toBe(screen.getByLabelText(NUMBER));
+    expect(screen.getByLabelText(TICK).getAttribute('aria-invalid')).toBe('true');
+
+    answers[CALL] = () => wrongCall('NOT_CONFIRMED');
+    await press('Record the call');
+    expect(document.activeElement).toBe(screen.getByLabelText(TICK));
+  });
+
+  it('shows the number that is checked now, and keeps what was typed', async () => {
+    await openReset();
+    type(NUMBER, '02 5550 1234');
+    answers[OVERVIEW] = overview({ checkedPhone: '0255505678' });
+    answers[CALL] = () => wrongCall('NUMBER_DIFFERENT');
+    await press('Record the call');
+    await pass(0);
+    expect(screen.getByText(/call \(02\) 5550 5678/)).toBeTruthy();
+    expect(screen.getByText(/so the call proves nothing/)).toBeTruthy();
+    expect(valueOf(NUMBER)).toBe('02 5550 1234');
+  });
+
+  it('keeps the form when no answer came', async () => {
+    await openReset();
+    type(NUMBER, '02 5550 1234');
+    answers[CALL] = unreachable;
+    await press('Record the call');
+    expect(reason()).toMatch(/There is a problem/);
+    expect(valueOf(NUMBER)).toBe('02 5550 1234');
+  });
+
+  it('is not possible without a checked number', async () => {
+    answers[OVERVIEW] = overview({ checkedPhone: undefined });
+    await openReset();
+    expect(screen.getByText(/has no checked phone number/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to the checks of this practice' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Record|Reset/ })).toBeNull();
+  });
+
+  it.each([
+    ['call-needed', /no recorded call counts now/, true],
+    ['number-not-checked', /has no checked phone number/, false],
+  ])('asks for a call again when the server says %s', async (code, words, form) => {
+    answers[OVERVIEW] = called;
+    await openReset();
+    answers[OVERVIEW] = overview(form ? {} : { checkedPhone: undefined });
+    answers[RESET] = problem(409, code);
+    await press('Reset the sign-in');
+    await pass(0);
+    expect(reason()).toMatch(words);
+    expect(screen.queryByLabelText(NUMBER) !== null).toBe(form);
+    expect(screen.queryByRole('button', { name: 'Reset the sign-in' })).toBeNull();
+  });
+
+  it('can be asked for again when no answer came', async () => {
+    answers[OVERVIEW] = unreachable;
+    await openReset();
+    expect(reason()).toMatch(/server didn't answer/);
+    answers[OVERVIEW] = overview();
+    await press('Try again');
+    expect(screen.getByLabelText(NUMBER)).toBeTruthy();
+  });
+
+  it('warns when the practice has another number by now, and calls the checked one', async () => {
+    answers[OVERVIEW] = overview({ phoneChanged: true });
+    await openReset();
+    expect(screen.getByText(/can be a sign that somebody has taken over/)).toBeTruthy();
+    expect(screen.getByText(/call \(02\) 5550 1234/)).toBeTruthy();
+    answers[CALL] = overview({ phoneChanged: true, callCountsUntil: '2027-01-15T03:30:00Z' });
+    await press('Record the call');
+    expect(screen.getByText(/can be a sign that somebody has taken over/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reset the sign-in' })).toBeTruthy();
+  });
+
+  it('says nothing about the number while it is the checked one', async () => {
+    await openReset();
+    expect(screen.queryByText(/taken over/)).toBeNull();
+  });
+
+  it('can load again also when something is shown, and keeps what must be done', async () => {
+    answers[OVERVIEW] = called;
+    await openReset();
+    answers[OVERVIEW] = unreachable;
+    answers[RESET] = problem(409, 'call-needed');
+    await press('Reset the sign-in');
+    await pass(0);
+    expect(screen.getByLabelText(NUMBER)).toBeTruthy();
+    expect(reason()).toMatch(/no recorded call counts now.*may be out of date/);
+
+    answers[OVERVIEW] = overview({ checkedPhone: '0255505678' });
+    await press('Try again');
+    await pass(0);
+    expect(reason()).toMatch(/no recorded call counts now/);
+    expect(reason()).not.toMatch(/out of date/);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByText(/call \(02\) 5550 5678/)).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('says that no number is checked any more when the call is recorded', async () => {
+    await openReset();
+    answers[CALL] = problem(409, 'number-not-checked');
+    await press('Record the call');
+    expect(reason()).toMatch(/has no checked phone number/);
+    expect(screen.getByRole('link', { name: 'Go to the checks of this practice' })).toBeTruthy();
+    expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual([
+      'Back to the people',
+    ]);
+  });
+
+  it.each([
+    [OVERVIEW, 'not-found', 404, /doesn't belong to the practice any more/],
+    [OVERVIEW, 'not-allowed', 403, /is Staff, and was no Practice Admin within the last 7 days/],
+    [CALL, 'not-found', 404, /doesn't belong to the practice any more/],
+    [CALL, 'not-allowed', 403, /is Staff, and was no Practice Admin within the last 7 days/],
+  ])('leaves only the way back: %s says %s', async (what, code, number, words) => {
+    if (what === OVERVIEW) {
+      answers[OVERVIEW] = problem(number, code);
+    }
+    await openReset();
+    if (what === CALL) {
+      answers[CALL] = problem(number, code);
+      await press('Record the call');
+    }
+    expect(reason()).toMatch(words);
+    expect(screen.queryByLabelText(NUMBER)).toBeNull();
+    expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual([
+      'Back to the people',
+    ]);
+    await press('Back to the people');
+    expect(heading()).toBe('People');
+  });
+
+  it.each([
+    ['NO_MAILBOX', /no such mailbox.*Invite another Practice Admin at the right address/],
+    ['COMPLAINT', /marked as spam.*Invite another Practice Admin at the right address/],
+  ])('sends no other link where none can arrive: %s', async (emailState, words) => {
+    const person = { ...kimReset, emailState };
+    answers[LIST] = () => Response.json({ practiceName: 'Invented Clinic', people: [person] });
+    answers[OVERVIEW] = overview({ person });
+    await open('/people/1');
+    await press('See what can be done: Kim Invented');
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByLabelText(NUMBER)).toBeNull();
+    expect(screen.queryByRole('button', { name: /link|Record/ })).toBeNull();
+  });
+
+  it('says what the Super Admin can do when the server finds the address hopeless', async () => {
+    answers[OVERVIEW] = overview({
+      person: kimReset,
+      callCountsUntil: '2027-01-15T03:30:00Z',
+    });
+    await openReset();
+    answers[RESET] = problem(409, 'address-hopeless');
+    await press('Send another link');
+    expect(reason()).toMatch(/Invite another Practice Admin at the right address/);
+    expect(screen.queryByRole('button', { name: 'Send another link' })).toBeNull();
+  });
+
+  it('says first that the open invitations of the person are cancelled', async () => {
+    answers[OVERVIEW] = called;
+    await openReset();
+    expect(screen.getByText(/^Invitations that this person was the last to send/)).toBeTruthy();
+  });
+
+  it('is offered for Staff who were a Practice Admin a short time ago', async () => {
+    const person = { ...kim, role: 'STAFF' };
+    answers[LIST] = () => Response.json({ practiceName: 'Invented Clinic', people: [person] });
+    answers[OVERVIEW] = overview({ person });
+    await openReset();
+    expect(screen.getByLabelText(NUMBER)).toBeTruthy();
+  });
+
+  it('is not offered for Staff', async () => {
+    answers[LIST] = () =>
+      Response.json({
+        practiceName: 'Invented Clinic',
+        people: [{ ...kim, role: 'STAFF', resetNeedsCall: false }],
+      });
+    await open('/people/1');
+    expect(screen.queryByRole('button', { name: /Kim Invented/ })).toBeNull();
+  });
+
+  it.each([
+    [OVERVIEW, []],
+    [CALL, ['Record the call']],
+    [RESET, ['Reset the sign-in']],
+  ])('is hidden when the session ended before %s', async (what, buttons) => {
+    if (what === RESET) {
+      answers[OVERVIEW] = called;
+    }
+    answers[what] = () => {
+      answers['GET session'] = signedOut;
+      return signedOut();
+    };
+    await open('/people/1');
+    await press('Reset the sign-in: Kim Invented');
+    for (const name of buttons) {
+      await press(name);
+    }
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+});
+
+describe('changing the password', () => {
+  const CHANGE = 'POST password';
+  async function fillIn() {
+    answers['GET session'] = () =>
+      Response.json({
+        role: 'STAFF',
+        state: 'SIGNED_IN',
+        email: 'robin@clinic.example',
+        practice: '1',
+        endsInSeconds: 28_800,
+        warnInSeconds: 28_200,
+      });
+    await open('/security');
+    await press('Change my password');
+    type('Password that you use now', 'an invented password');
+    type('New password', 'another invented password');
+    type('6-digit code', '123 456');
+  }
+
+  it('says that it is done, and that the other sessions ended', async () => {
+    await fillIn();
+    expect(heading()).toBe('Change your password');
+    answers[CHANGE] = nothing;
+    await press('Change my password');
+    expect(bodyOf(CHANGE)).toEqual({
+      password: 'an invented password',
+      code: '123456',
+      newPassword: 'another invented password',
+    });
+    expect(heading()).toBe('Account security');
+    expect(status()).toBe('Your password is changed, and all your other sessions have ended.');
+    await press('Change my password');
+    expect(valueOf('Password that you use now')).toBe('');
+    expect(status()).toBe('');
+  });
+
+  it('names the account for password managers', async () => {
+    await fillIn();
+    const name = document.querySelector<HTMLInputElement>('input[autocomplete="username"]');
+    expect(name?.value).toBe('robin@clinic.example');
+    expect(name?.hidden).toBe(true);
+  });
+
+  it('refuses the same password at its field, and needs another code', async () => {
+    await fillIn();
+    answers[CHANGE] = problem(422, 'password-same');
+    await press('Change my password');
+    const field = screen.getByLabelText('New password');
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText(/^This is the password that you use now/)).toBeTruthy();
+    expect(reason()).toBe('');
+    expect(valueOf('6-digit code')).toBe('');
+  });
+
+  it('says when it can be changed again after too many times', async () => {
+    await fillIn();
+    answers[CHANGE] = () =>
+      Response.json(
+        {
+          type: 'about:blank',
+          status: 429,
+          code: 'password-limit',
+          nextAt: '2027-01-15T03:29:01.25Z',
+        },
+        { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    await press('Change my password');
+    expect(reason()).toMatch(/too often within 24 hours\. You can .* on 15 January 2027\.$/);
+  });
+
+  it('says in the usual place that the password or the code was refused', async () => {
+    await fillIn();
+    answers[CHANGE] = problem(403, 'sign-in-refused');
+    await press('Change my password');
+    expect(reason()).toBe(
+      "The password or the code can't be used. Check both, and use the next code that your app shows. After several wrong tries, this stays closed for a while, also with the right details.",
+    );
+    expect(valueOf('New password')).toBe('another invented password');
+    expect(valueOf('6-digit code')).toBe('');
+  });
+
+  it.each<[string, Answer, RegExp, string]>([
+    ['too many', problem(429, 'too-many-tries'), /too many wrong tries/, '123 456'],
+    ['too short', problem(422, 'password-too-short'), /too short/, '123 456'],
+    ['too long', problem(422, 'password-too-long'), /too long/, '123 456'],
+    ['no answer', unreachable, /may have changed although no answer came/, ''],
+  ])('says why it did not work: %s', async (_, answer, words, code) => {
+    await fillIn();
+    answers[CHANGE] = answer;
+    await press('Change my password');
+    expect(heading()).toBe('Change your password');
+    expect(document.body.textContent).toMatch(words);
+    expect(valueOf('New password')).toBe('another invented password');
+    expect(valueOf('6-digit code')).toBe(code);
+  });
+
+  it.each(['Password that you use now', 'New password', '6-digit code'])(
+    'sends nothing without a complete field: %s',
+    async (label) => {
+      await fillIn();
+      type(label, '');
+      await press('Change my password');
+      expect(reason()).toMatch(/^Fill in both passwords/);
+      expect(screen.getByLabelText(label).getAttribute('aria-invalid')).toBe('true');
+      expect(times(CHANGE)).toBe(0);
+    },
+  );
+
+  it('leads to the sign-in page after the end', async () => {
+    await fillIn();
+    answers[CHANGE] = signedOut;
+    answers['GET session'] = signedOut;
+    await press('Change my password');
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+});
+
 describe('the people of the own practice', () => {
   const LIST = 'GET practices/1/team';
   const INVITE = 'POST practices/1/team/invitations';
@@ -813,6 +1246,7 @@ describe('the people of the own practice', () => {
   const CANCEL = 'DELETE practices/1/team/invitations/kim';
   const ROLE = 'POST practices/1/team/people/lee/role';
   const REMOVE = 'DELETE practices/1/team/people/lee';
+  const RESET = 'POST practices/1/team/people/lee/reset';
   const as = (role: string) => () =>
     Response.json({
       role,
@@ -828,6 +1262,7 @@ describe('the people of the own practice', () => {
     role,
     state: 'JOINED',
     timesSent: 0,
+    resetNeedsCall: role === 'PRACTICE_ADMIN',
   });
   const you = joined('robin', 'Robin Invented', 'PRACTICE_ADMIN');
   const lee = joined('lee', 'Lee Invented', 'STAFF');
@@ -1065,6 +1500,175 @@ describe('the people of the own practice', () => {
     expect(reason()).toMatch(words);
   });
 
+  const leeReset = (state = 'RESET', emailState = 'NOT_SENT') => ({
+    ...lee,
+    state,
+    emailState,
+    timesSent: 1,
+  });
+
+  it('are reset only after a question, and once after a lost answer', async () => {
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    await press('Reset the sign-in');
+    expect(heading()).toBe('Reset this sign-in?');
+    expect(screen.getByText(/signed out on every computer at once/)).toBeTruthy();
+    await press('Back to the people');
+    expect(times(RESET)).toBe(0);
+
+    await press('Change or remove: Lee Invented');
+    await press('Reset the sign-in');
+    answers[RESET] = unreachable;
+    await press('Reset the sign-in');
+    expect(reason()).toMatch(/nothing is done twice/);
+    answers[RESET] = () => Response.json(leeReset());
+    answers[LIST] = team(leeReset(), you);
+    await press('Reset the sign-in');
+    expect(asked.filter(({ what }) => what === RESET).map(({ body }) => body)).toEqual([
+      { timesSent: 0, open: false },
+      { timesSent: 0, open: false },
+    ]);
+    expect(status()).toBe(
+      'The sign-in of Lee Invented is reset. The link for lee@clinic.example is on its way.',
+    );
+    expect(items()[0]).toContain('Sign-in reset, waiting for the personEmail: not sent yet');
+  });
+
+  it.each([
+    ['RESET', 'RETURNED', /came back. The mailbox may be full/],
+    ['RESET', 'FAILED', /could not be sent/],
+    ['RESET', 'TRYING_AGAIN', /tried again by itself, but only as long as the link works\.$/],
+    ['RESET_EXPIRED', 'DELIVERED', /The link doesn't work any more/],
+    ['RESET_EXPIRED', 'DELAYED', /The link doesn't work any more/],
+    ['RESET_EXPIRED', 'TRYING_AGAIN', /The link doesn't work any more/],
+    ['RESET_EXPIRED', 'RETURNED', /came back. The mailbox may be full/],
+    ['RESET_EXPIRED', 'FAILED', /could not be sent/],
+  ])('get another link after a reset: %s, %s', async (state, emailState, words) => {
+    answers[LIST] = team(leeReset(state, emailState), you);
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove from the practice' })).toBeTruthy();
+    await press('Send another link to set up the sign-in');
+    expect(heading()).toBe('Send another link?');
+    expect(screen.getByText(words)).toBeTruthy();
+    answers[RESET] = () => Response.json(leeReset());
+    await press('Send another link');
+    expect(bodyOf(RESET)).toEqual({ timesSent: 1, open: true });
+    expect(heading()).toBe('People');
+  });
+
+  it('that finished meanwhile get no other link, and the page says so', async () => {
+    answers[LIST] = team(leeReset(), you);
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    await press('Send another link to set up the sign-in');
+    answers[RESET] = () => Response.json(lee);
+    await press('Send another link');
+    expect(status()).toBe(
+      'Lee Invented has set up the sign-in again already, so nothing was sent.',
+    );
+  });
+
+  const resetLimit = () =>
+    Response.json(
+      { type: 'about:blank', status: 429, code: 'reset-limit', nextAt: '2027-01-15T03:29:01.25Z' },
+      { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+    );
+
+  it.each<[string, Answer, RegExp]>([
+    ['too many links', resetLimit, /^Nothing was sent.*too many links.*15 January 2027\.$/],
+    [
+      'another role',
+      problem(403, 'not-allowed'),
+      /is a Practice Admin or was one within the last 7 days/,
+    ],
+    ['another practice', problem(404, 'not-found'), /doesn't belong to the practice any more/],
+    ['no way to the address', problem(409, 'address-hopeless'), /remove them and invite them/],
+    ['suspended', problem(403, 'practice-suspended'), /your practice is suspended/],
+    ['busy', problem(503, 'temporarily-unavailable'), /^Nothing was changed this time/],
+    ['nobody knows', problem(503, 'database-unavailable'), /no answer came/],
+  ])('are told why nobody was reset: %s', async (_, answer, words) => {
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    await press('Reset the sign-in');
+    answers[RESET] = answer;
+    await press('Reset the sign-in');
+    expect(heading()).toBe('Reset this sign-in?');
+    expect(reason()).toMatch(words);
+  });
+
+  it.each([
+    ['RESET', 'NO_MAILBOX', /no such mailbox.*remove them and invite them with that one/],
+    ['RESET', 'COMPLAINT', /marked as spam.*remove them and invite them with that one/],
+    ['RESET_EXPIRED', 'NO_MAILBOX', /no such mailbox.*remove them and invite them with that one/],
+    ['RESET_EXPIRED', 'COMPLAINT', /marked as spam.*remove them and invite them with that one/],
+  ])('get no other link where none can arrive: %s, %s', async (state, emailState, words) => {
+    answers[LIST] = team(leeReset(state, emailState), you);
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByText(/doesn't work any more/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /link/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove from the practice' })).toBeTruthy();
+  });
+
+  it.each([
+    ['RESET', 'NOT_SENT', /^The sign-in of Lee Invented is reset\. The link .* is on its way\.$/],
+    [
+      'RESET',
+      'DELIVERED',
+      /^The sign-in .* was reset already, so nothing more was sent\. .*arrived/,
+    ],
+    ['RESET', 'NO_MAILBOX', /^The sign-in .* was reset already.*no such mailbox/],
+    ['RESET_EXPIRED', 'SENT', /^The sign-in .* was reset already.*The link doesn't work any more/],
+    ['RESET_EXPIRED', 'NOT_SENT', /^The sign-in .* was reset already.*The link doesn't work/],
+  ])('are told only what the answer says: %s, %s', async (state, emailState, words) => {
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    await press('Reset the sign-in');
+    answers[RESET] = () => Response.json(leeReset(state, emailState));
+    await press('Reset the sign-in');
+    expect(heading()).toBe('People');
+    expect(status()).toMatch(words);
+  });
+
+  it('who were a Practice Admin a short time ago are reset by FilesAcross', async () => {
+    answers[LIST] = team({ ...lee, resetNeedsCall: true }, you);
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    expect(screen.getByText(/was a Practice Admin within the last 7 days/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
+  });
+
+  it('become no Practice Admin while the sign-in is reset', async () => {
+    answers[LIST] = team(leeReset(), you);
+    const page = await open('/people');
+    await press('Change or remove: Lee Invented');
+    expect(screen.queryByRole('button', { name: 'Make this person a Practice Admin' })).toBeNull();
+    expect(screen.getByText(/only after they have set up the sign-in again/)).toBeTruthy();
+    page.unmount();
+
+    // The page is older than the reset.
+    answers[LIST] = team(lee, you);
+    answers[ROLE] = problem(409, 'reset-open');
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    await press('Make this person a Practice Admin');
+    expect(reason()).toMatch(/because the sign-in of this person was reset/);
+  });
+
+  it('offer no reset of a Practice Admin, and none of oneself', async () => {
+    answers[LIST] = team({ ...lee, role: 'PRACTICE_ADMIN', resetNeedsCall: true }, you);
+    await open('/people');
+    await press('Change or remove: Lee Invented');
+    expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
+    expect(screen.getByText(/FilesAcross can reset the sign-in after a call/)).toBeTruthy();
+    await press('Back to the people');
+    await press('Change or remove: Robin Invented');
+    expect(screen.queryByText(/reset/i)).toBeNull();
+  });
+
   it('end with the own role, or the own place in the practice', async () => {
     await open('/people');
     await press('Change or remove: Robin Invented');
@@ -1114,6 +1718,7 @@ describe('the people of the own practice', () => {
     [CANCEL, ['Send again or cancel: Kim Invented', 'Cancel this invitation']],
     [ROLE, ['Change or remove: Lee Invented', 'Make this person a Practice Admin']],
     [REMOVE, ['Change or remove: Lee Invented', 'Remove from the practice', 'Remove this person']],
+    [RESET, ['Change or remove: Lee Invented', 'Reset the sign-in', 'Reset the sign-in']],
   ])('are hidden when the session ended before %s', async (what, buttons) => {
     answers[what] = () => {
       answers['GET session'] = signedOut;

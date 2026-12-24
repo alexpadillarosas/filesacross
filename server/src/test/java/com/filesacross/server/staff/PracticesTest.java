@@ -17,6 +17,7 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.practices.NewPracticeResult;
 import com.filesacross.core.practices.Practices;
 import com.filesacross.core.practices.Practices.NewPractice;
+import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.testing.AuthenticatorApp;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -284,7 +285,9 @@ class PracticesTest {
 
     var result =
         new Practices(new Transactions(once), new History(clock), clock)
-            .create(person, new NewPractice(UUID.randomUUID(), NAME, ABN, Set.of()));
+            .create(
+                SignedIn.with(person, session),
+                new NewPractice(UUID.randomUUID(), NAME, ABN, Set.of()));
 
     assertThat(connections).hasValue(1);
     assertThat(result).isEqualTo(new NewPracticeResult.Created(allPractices.list().getFirst()));

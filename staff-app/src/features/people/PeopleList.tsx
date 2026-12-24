@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { listPeople, type FoundPeople, type Person, type Place } from '../../api/people';
+import {
+  belongs,
+  isReset,
+  listPeople,
+  type FoundPeople,
+  type Person,
+  type Place,
+} from '../../api/people';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
-import { isProblem } from '../../shared/emailStates';
+import { isHopeless, isProblem } from '../../shared/emailStates';
 
 interface PeopleListProps {
   place: Place;
@@ -16,9 +23,25 @@ interface PeopleListProps {
 
 const LOOKS = {
   JOINED: 'bg-sea text-ink',
+  RESET: 'bg-sea text-ink',
+  RESET_EXPIRED: 'bg-needbg text-need',
   WAITING: 'bg-sea text-ink',
   EXPIRED: 'bg-needbg text-need',
 };
+
+/** What the button beside a person leads to. */
+function labelFor(person: Person, own: boolean) {
+  if (!belongs(person)) {
+    return 'people.change';
+  }
+  if (own) {
+    return 'team.change';
+  }
+  if (!isReset(person)) {
+    return 'reset.startOf';
+  }
+  return isHopeless(person.emailState) ? 'reset.seeOf' : 'reset.openOf';
+}
 
 /** Everybody of one practice, with the state of each invitation. */
 export function PeopleList({ place, onInvite, onOpen, onSessionChanged }: PeopleListProps) {
@@ -100,11 +123,9 @@ export function PeopleList({ place, onInvite, onOpen, onSessionChanged }: People
                   {t(`people.emailState.${person.emailState}`)}
                 </p>
               )}
-              {(own || person.state !== 'JOINED') && (
+              {(own || !belongs(person) || person.resetNeedsCall) && (
                 <TextButton
-                  label={t(person.state === 'JOINED' ? 'team.change' : 'people.change', {
-                    name: person.name ?? person.email,
-                  })}
+                  label={t(labelFor(person, own), { name: person.name ?? person.email })}
                   onClick={() => {
                     onOpen(person, person.id === found.you);
                   }}

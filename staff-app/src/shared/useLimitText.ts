@@ -1,15 +1,14 @@
 import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { InvitationLimit } from '../../api/people';
-import { dateOf, roundedUp, timeOf, TimeZone } from '../../shared/times';
+import { dateOf, roundedUp, timeOf, TimeZone } from './times';
 
-/** Says when the practice can send its next invitation. */
-export function useLimitText() {
+/** Says when something that was done too often is possible again. */
+export function useLimitText(text: 'invite.limit' | 'reset.limit' | 'newPassword.limit') {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);
-  return (limit: InvitationLimit) => {
+  return (limit: { nextAt: string }) => {
     const moment = roundedUp(limit.nextAt);
-    return t('invite.limit', {
+    return t(text, {
       time: timeOf(moment, i18n.language, timeZone),
       date: dateOf(moment, i18n.language, timeZone),
     });

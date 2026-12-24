@@ -5,7 +5,7 @@ import { sessionChanged } from './sessionChanged';
 type Schemas = components['schemas'];
 export type TeamRole = Schemas['TeamRole'];
 
-/** What happened to the last email of an open invitation. */
+/** What happened to the last email of an open invitation or reset. */
 export type EmailState =
   | 'NOT_SENT'
   | 'TRYING_AGAIN'
@@ -24,12 +24,20 @@ export interface Person {
   name?: string;
   email: string;
   role: Schemas['Role'];
-  state: 'JOINED' | 'WAITING' | 'EXPIRED';
+  state: 'JOINED' | 'RESET' | 'RESET_EXPIRED' | 'WAITING' | 'EXPIRED';
   /** Missing for whoever joined, and when nothing is left of the email. */
   emailState?: EmailState;
-  /** How often the invitation was sent. */
+  /** How often the invitation was sent, or a link after a reset. */
   timesSent: number;
+  /** Is a Practice Admin, or was one within the last 7 days: only FilesAcross resets this one. */
+  resetNeedsCall: boolean;
 }
+
+/** Whether the person must still set up the sign-in again. */
+export const isReset = ({ state }: Person) => state === 'RESET' || state === 'RESET_EXPIRED';
+
+/** Not somebody who is only invited. */
+export const belongs = (person: Person) => person.state === 'JOINED' || isReset(person);
 
 /** Which practice, and whether its own Practice Admin asks or the Super Admin. */
 export interface Place {
@@ -214,7 +222,12 @@ export async function cancelInvitation(
   throw new Error('No useful answer');
 }
 
-const TEAM_REASONS = ['not-found', 'last-practice-admin', 'practice-suspended'] as const;
+const TEAM_REASONS = [
+  'not-found',
+  'last-practice-admin',
+  'reset-open',
+  'practice-suspended',
+] as const;
 export type TeamProblem = (typeof TEAM_REASONS)[number];
 export type TeamResult = 'done' | TeamProblem | 'session-changed';
 

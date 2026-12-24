@@ -19,6 +19,8 @@ public enum ProblemCode {
   UNSUPPORTED_MEDIA_TYPE(415, "unsupported-media-type"),
   PASSWORD_TOO_SHORT(422, "password-too-short"),
   PASSWORD_TOO_LONG(422, "password-too-long"),
+  /** The new one is the present one. */
+  PASSWORD_SAME(422, "password-same"),
   WRONG_CODE(422, "wrong-code"),
   NAME_MISSING(422, "name-missing"),
   NAME_TOO_LONG(422, "name-too-long"),
@@ -31,6 +33,8 @@ public enum ProblemCode {
   INVITATION_WRONG(422, "invitation-wrong"),
   /** A check of a practice. The answer names everything that must be corrected. */
   CHECK_WRONG(422, "check-wrong"),
+  /** A call before a reset. The answer names everything that must be corrected. */
+  CALL_WRONG(422, "call-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
@@ -46,6 +50,12 @@ public enum ProblemCode {
   INVITATION_ENDED(409, "invitation-ended"),
   /** Nobody could manage the practice without this person, so nothing was changed. */
   LAST_PRACTICE_ADMIN(409, "last-practice-admin"),
+  /** Whoever was reset can become a Practice Admin only after the new set-up. */
+  RESET_OPEN(409, "reset-open"),
+  /** Nobody called the practice for this reset, or it was too long ago. */
+  CALL_NEEDED(409, "call-needed"),
+  /** The practice has no checked phone number, so no Practice Admin can be reset. */
+  NUMBER_NOT_CHECKED(409, "number-not-checked"),
   CODES_REPLACED(409, "codes-replaced"),
   KEY_REPLACED(409, "key-replaced"),
   /** Another practice has it. The names of those are in the answer. */
@@ -59,6 +69,10 @@ public enum ProblemCode {
    * The practice can send no more invitations for now. The answer says when the next one can go.
    */
   INVITATION_LIMIT(429, "invitation-limit"),
+  /** No more links after a reset for now. The answer says when the next one can go. */
+  RESET_LIMIT(429, "reset-limit"),
+  /** No more changes of the password for now. The answer says when the next one is possible. */
+  PASSWORD_LIMIT(429, "password-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

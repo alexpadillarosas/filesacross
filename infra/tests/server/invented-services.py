@@ -2,7 +2,7 @@
 
 It keeps what it gets in /run/invented, and the test puts there what it answers:
   email      the last request to SES, as JSON
-  emails     a line for each request to SES
+  emails     a line for each request to SES, with the ID of the email. As in SES, no ID comes twice
   problem    "<HTTP status> <name>", then the message, with which SES refuses. {} becomes the address
   queue      a line "<text> <receipt>" for each report, separated by a tab
 """
@@ -51,14 +51,15 @@ class Services(BaseHTTPRequestHandler):
 
     def send_email(self, content):
         (HERE / "email").write_text(json.dumps(content))
+        message = f"0108-invented-{len(read('emails').splitlines()):06}"
         with (HERE / "emails").open("a") as emails:
-            emails.write("one\n")
+            emails.write(message + "\n")
         if refusal := read("problem"):
-            first, message = refusal.split("\n", 1)
+            first, words = refusal.split("\n", 1)
             status, name = first.split(" ")
-            self.problem(int(status), name, message.replace("{}", content["Destination"]["ToAddresses"][0]))
+            self.problem(int(status), name, words.replace("{}", content["Destination"]["ToAddresses"][0]))
         else:
-            self.answer({"MessageId": "0108-invented-000000"})
+            self.answer({"MessageId": message})
 
     def receive(self, content):
         assert content["QueueUrl"] == "invented-queue"

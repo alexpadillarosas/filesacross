@@ -341,6 +341,7 @@ class PracticeTablesTest {
             "core.find_sent_email(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_set_up_link(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_super_admin(bytea,uuid,timestamp with time zone) -> TABLE(found_id uuid)",
             "core.list_practice_checks() -> TABLE(found_practice_id uuid, is_complete boolean,"
                 + " was_checked boolean, found_kinds text[], found_checked_by uuid[],"
                 + " found_checked_at timestamp with time zone[], found_email_state text,"
@@ -363,7 +364,8 @@ class PracticeTablesTest {
             "core.current_checks(uuid)",
             "core.current_practice()",
             "core.is_platform()",
-            "core.last_checked_identity(uuid)");
+            "core.last_checked_identity(uuid)",
+            "core.refuse_link_for_super_admin()");
   }
 
   @Test
@@ -394,7 +396,7 @@ class PracticeTablesTest {
             "core.practice_product SELECT practice_id product switched_on",
             "core.remembered_computer SELECT id practice_id",
             "core.reply_inbox SELECT address practice_id state",
-            "core.session SELECT id practice_id token_hash",
+            "core.session SELECT expires_at id person_id practice_id step token_hash",
             "core.set_up_link SELECT id practice_id token_hash");
     assertThat(
             helper.asAdministrator(

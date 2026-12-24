@@ -4,6 +4,8 @@ package com.filesacross.core.email;
 public enum Audience {
   /** Our own customers, and whoever is invited to become one. */
   PEOPLE_OF_A_PRACTICE,
+  /** Anybody with an account, the Super Admin too, about that own account. */
+  ACCOUNT_HOLDER,
   /** Whoever runs the platform. The address is looked up when the email is sent. */
   SUPER_ADMIN
 }

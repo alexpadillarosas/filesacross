@@ -176,7 +176,7 @@ public class PracticeDetailsResource {
     return DetailsAnswer.answer(
         details.save(
             caller.scope(),
-            caller.id(),
+            caller.signedIn(),
             practice,
             new PracticeDetails.Typed(
                 version,

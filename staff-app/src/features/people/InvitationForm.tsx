@@ -13,7 +13,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { isProblem } from '../../shared/emailStates';
-import { useLimitText } from './useLimitText';
+import { useLimitText } from '../../shared/useLimitText';
 
 interface InvitationFormProps {
   place: Place;
@@ -28,7 +28,7 @@ interface InvitationFormProps {
 export function InvitationForm(props: InvitationFormProps) {
   const { place, invitation, onSent, onCancelled, onSessionChanged, onBack } = props;
   const { t } = useTranslation();
-  const limitText = useLimitText();
+  const limitText = useLimitText('invite.limit');
   const [email, setEmail] = useState(invitation.email);
   const [reason, setReason] = useState<InvitationProblem | InvitationLimit | 'problem'>();
   const [busy, setBusy] = useState<'sending' | 'cancelling'>();

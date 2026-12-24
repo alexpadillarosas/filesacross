@@ -58,8 +58,8 @@ class RightsTest {
   }
 
   /**
-   * The server can make only what joining needs: a person of a practice, never the Super Admin, and
-   * a link for an invitation, never one for a person who exists.
+   * The server can make only what joining and a reset need: a person of a practice, never the Super
+   * Admin, and a link for an invitation or a person of a practice, never one for the Super Admin.
    */
   @ParameterizedTest
   @ValueSource(
@@ -80,6 +80,13 @@ class RightsTest {
         "DELETE FROM core.person",
         "INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), '', now(), now())",
+        "INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)"
+            + " SELECT gen_random_uuid(), id, sha256('a'), now(), now() + interval '1 hour'"
+            + " FROM core.person WHERE role = 'SUPER_ADMIN'",
+        "UPDATE core.email SET person_id = gen_random_uuid()",
+        "UPDATE core.email SET reader_id = gen_random_uuid()",
+        "UPDATE core.reset_call SET person_id = gen_random_uuid()",
+        "DELETE FROM core.reset_call",
         "UPDATE core.set_up_link SET expires_at = now()",
         "UPDATE core.set_up_link SET token_hash = ''",
         "UPDATE core.session SET expires_at = now()",
@@ -109,7 +116,8 @@ class RightsTest {
         "UPDATE core.session SET practice_id = NULL",
         "SET ROLE filesacross_lookup"
       })
-  void theApplicationCannotMakeASuperAdminOrALinkForAPersonOrChangeAPractice(String statement) {
+  void theApplicationCannotMakeASuperAdminOrTheirLinkOrChangeAPractice(String statement) {
+    helper.newLink();
     assertRefused(statement);
   }
 
@@ -229,6 +237,7 @@ class RightsTest {
             "core.recovery_code DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
             "core.reply_inbox DELETE INSERT SELECT",
+            "core.reset_call INSERT SELECT",
             "core.session DELETE INSERT SELECT",
             "core.set_up_link DELETE SELECT",
             "core.setting SELECT",
@@ -237,21 +246,22 @@ class RightsTest {
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
         .containsExactly(
             "core.person created_at email id name",
-            "core.set_up_link expires_at id invitation_id made_at token_hash");
+            "core.set_up_link expires_at id invitation_id made_at person_id token_hash");
     assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
             "core.access_code ended_at tries",
             "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
-            "core.person authenticator_last_step authenticator_secret password_hash removed_at role"
-                + " set_up_at",
+            "core.person authenticator_last_step authenticator_secret password_hash removed_at"
+                + " reset_at reset_links role set_up_at",
             "core.practice colour details_version identity_version name phone software state time_zone",
             "core.practice_check admin_email admin_name checked_at checked_by listing"
                 + " practice_admin_id register_name times_recorded",
             "core.recovery_code saved_at used_at",
             "core.remembered_computer token_hash",
             "core.reply_inbox codes_sent confirmed_at state",
+            "core.reset_call called_at called_by expires_at phone used_at",
             "core.session new_authenticator_secret",
             "core.set_up_link authenticator_secret used_at",
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong");
@@ -338,6 +348,28 @@ class RightsTest {
         "INSERT INTO core.email (id, practice_id, template, invitation_id, subject, body,"
             + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'INVITATION',"
             + " gen_random_uuid(), 'a', 'b', now(), now())",
+        // Only the one to the account holder has a link, and it always has one.
+        "INSERT INTO core.email (id, practice_id, template, person_id, reader_id, recipient, subject,"
+            + " body, closed_link, valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'COLLEAGUE_RESET', gen_random_uuid(), gen_random_uuid(), 'a@b.example', 'a', 'b', 'c',"
+            + " now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, person_id, reader_id, recipient, subject,"
+            + " body, valid_until, due_at) SELECT gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_IN_RESET', a, a, 'a@b.example', 'a', 'b', now(), now()"
+            + " FROM gen_random_uuid() a",
+        // And nobody else reads it.
+        "INSERT INTO core.email (id, practice_id, template, person_id, reader_id, recipient, subject,"
+            + " body, closed_link, valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_IN_RESET', gen_random_uuid(), gen_random_uuid(), 'a@b.example', 'a', 'b', 'c',"
+            + " now(), now())",
+        // Outside a practice there is only the own account of the Super Admin.
+        "INSERT INTO core.email (id, template, person_id, reader_id, recipient, subject, body,"
+            + " closed_link, valid_until, due_at) SELECT gen_random_uuid(), 'SIGN_IN_RESET', id, id,"
+            + " 'a@b.example', 'a', 'b', 'c', now(), now() FROM core.person",
+        "UPDATE core.person SET reset_at = now()",
+        "INSERT INTO core.reset_call (person_id, practice_id, phone, called_by, called_at,"
+            + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'none', gen_random_uuid(),"
+            + " now(), now() + interval '1 hour')",
         // Never checked with something missing.
         "INSERT INTO core.practice_identity (id, practice_id, version, name, abn, phone)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), 1, 'A', '47999999901', '0255501234')",
@@ -370,6 +402,7 @@ class RightsTest {
         "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())"
       })
   void theDatabaseRefusesInvalidValues(String statement) {
+    helper.newLink();
     var strongest = new Transactions(helper.administratorDatabase());
     assertThatThrownBy(() -> run(strongest, statement))
         .cause()

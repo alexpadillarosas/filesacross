@@ -12,4 +12,9 @@ public record Links(String staffOrigin) {
   public String toJoin(String token) {
     return staffOrigin + "/join#" + token;
   }
+
+  /** For somebody whose sign-in was reset. */
+  public String toSetUpAgain(String token) {
+    return staffOrigin + "/reset#" + token;
+  }
 }

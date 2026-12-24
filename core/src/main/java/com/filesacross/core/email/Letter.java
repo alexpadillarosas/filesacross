@@ -30,7 +30,8 @@ public record Letter(Template template, String subject, String body) {
    * @param values exactly the fields of the template, without the secret one
    */
   public static Letter of(Template template, Map<Field, String> values) {
-    var wanted = EnumSet.copyOf(template.fields());
+    var wanted = EnumSet.noneOf(Field.class);
+    wanted.addAll(template.fields());
     if (template.secret() != null) {
       wanted.remove(template.secret());
     }
@@ -85,9 +86,24 @@ public record Letter(Template template, String subject, String body) {
     return words("ROLE." + role);
   }
 
+  /** Who reset somebody. */
+  public static String resetBy(Role role) {
+    return words("RESET_BY." + role);
+  }
+
+  /** What somebody with this role does to have the own sign-in reset. */
+  public static String help(Role role) {
+    return words("HELP." + role);
+  }
+
   /** "1 day" or "7 days". */
   public static String days(long number) {
     return number + (number == 1 ? " day" : " days");
+  }
+
+  /** "1 hour" or "24 hours". */
+  public static String hours(long number) {
+    return number + (number == 1 ? " hour" : " hours");
   }
 
   /** "20 minutes". The range of every such setting begins with more than one. */

@@ -131,7 +131,7 @@ public class ReplyInboxResource {
     onlyOwn(practice);
     var typed = ProblemException.unlessPresent(request);
     return DetailsAnswer.answer(
-        inboxes.save(caller.scope(), caller.id(), practice, typed.seen(), typed.address()));
+        inboxes.save(caller.scope(), caller.signedIn(), practice, typed.seen(), typed.address()));
   }
 
   @POST
@@ -201,7 +201,7 @@ public class ReplyInboxResource {
     var inbox = ProblemException.unlessPresent(typed.inbox());
     var codesSent = ProblemException.unlessPresent(typed.codesSent());
     return DetailsAnswer.answer(
-        inboxes.sendAgain(caller.scope(), caller.id(), practice, inbox, codesSent));
+        inboxes.sendAgain(caller.scope(), caller.signedIn(), practice, inbox, codesSent));
   }
 
   @POST
@@ -274,7 +274,7 @@ public class ReplyInboxResource {
     var typed = ProblemException.unlessPresent(request);
     var inbox = ProblemException.unlessPresent(typed.inbox());
     return DetailsAnswer.answer(
-        inboxes.confirm(caller.scope(), caller.id(), practice, inbox, typed.code()));
+        inboxes.confirm(caller.scope(), caller.signedIn(), practice, inbox, typed.code()));
   }
 
   @POST
@@ -332,7 +332,8 @@ public class ReplyInboxResource {
       @PathParam("practice") UUID practice, WithdrawRequest request) {
     onlyOwn(practice);
     var inbox = ProblemException.unlessPresent(ProblemException.unlessPresent(request).inbox());
-    return DetailsAnswer.answer(inboxes.withdraw(caller.scope(), caller.id(), practice, inbox));
+    return DetailsAnswer.answer(
+        inboxes.withdraw(caller.scope(), caller.signedIn(), practice, inbox));
   }
 
   private void onlyOwn(UUID practice) {

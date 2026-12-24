@@ -309,7 +309,7 @@ public class PracticeChecksResource {
     var typed = ProblemException.unlessPresent(request);
     return answer(
         checks.recordAbn(
-            caller.id(),
+            caller.signedIn(),
             practice,
             seen(typed.version(), typed.timesRecorded()),
             typed.registerName(),
@@ -379,7 +379,7 @@ public class PracticeChecksResource {
     var typed = ProblemException.unlessPresent(request);
     return answer(
         checks.recordListing(
-            caller.id(),
+            caller.signedIn(),
             practice,
             seen(typed.version(), typed.timesRecorded()),
             typed.address(),
@@ -449,7 +449,7 @@ public class PracticeChecksResource {
     var typed = ProblemException.unlessPresent(request);
     return answer(
         checks.recordCall(
-            caller.id(),
+            caller.signedIn(),
             practice,
             seen(typed.version(), typed.timesRecorded()),
             new PracticeChecks.Call(

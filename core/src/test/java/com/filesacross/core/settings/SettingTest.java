@@ -20,6 +20,11 @@ class SettingTest {
     assertRange(Setting.RECOVERY_CODES, 10, 10, 10);
     assertRange(Setting.INVITATION, 7, 1, 30);
     assertRange(Setting.INVITATION_EMAILS_PER_DAY, 30, 10, 200);
+    assertRange(Setting.RESET_LINK, 24, 1, 72);
+    assertRange(Setting.RESET_CALL, 60, 15, 240);
+    assertRange(Setting.RESET_LINKS_PER_PERSON, 5, 2, 20);
+    assertRange(Setting.RESET_LINKS_PER_PRACTICE, 30, 10, 200);
+    assertRange(Setting.PASSWORD_CHANGES_PER_DAY, 5, 3, 20);
     assertRange(Setting.EMAILED_CODE, 20, 5, 30);
     assertRange(Setting.EMAILED_CODES_PER_HOUR, 3, 1, 5);
     assertRange(Setting.WRONG_EMAILED_CODE_TRIES, 5, 3, 5);
@@ -28,6 +33,8 @@ class SettingTest {
     assertThat(Setting.REMEMBERED_COMPUTER.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.SIGN_IN_LOCK.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.SESSION_LENGTH.type()).isEqualTo(Setting.Type.HOURS);
+    assertThat(Setting.RESET_LINK.type()).isEqualTo(Setting.Type.HOURS);
+    assertThat(Setting.RESET_CALL.type()).isEqualTo(Setting.Type.MINUTES);
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {

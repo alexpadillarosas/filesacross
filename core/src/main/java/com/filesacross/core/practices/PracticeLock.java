@@ -1,14 +1,14 @@
 package com.filesacross.core.practices;
 
 import com.filesacross.core.gate.Action;
-import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.RefusedException;
-import com.filesacross.core.gate.Role;
+import com.filesacross.core.signin.Sessions;
+import com.filesacross.core.signin.SignedIn;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.UUID;
+import java.time.Clock;
 
 /** Lets only one person at a time change the practice of a transaction, until it ends. */
 public final class PracticeLock {
@@ -17,39 +17,30 @@ public final class PracticeLock {
 
   private PracticeLock() {}
 
-  /** Everything else that belongs to the practice can still be added meanwhile. */
-  public static void hold(Connection connection) throws SQLException {
+  /**
+   * Everything else that belongs to the practice can still be added meanwhile. Asks the gate again
+   * after the wait, in which that person can have been removed or reset, or got another role, and
+   * in which the time of the session can have ended.
+   *
+   * @throws RefusedException when this isn't allowed any more
+   */
+  public static void hold(Connection connection, Clock clock, SignedIn who, Action action)
+      throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT id FROM core.practice FOR NO KEY UPDATE")) {
       question.execute();
     }
+    check(connection, clock, who, action);
   }
 
   /**
-   * For somebody of the practice. Asks the gate again after the wait, in which that person can have
-   * been removed or got another role.
-   *
-   * @throws RefusedException when this isn't allowed any more
+   * Asks only the gate again, when something else is held or the action depends on what is found.
    */
-  public static void hold(Connection connection, UUID person, Action action) throws SQLException {
-    hold(connection);
-    var decision = GATE.decide(callerNow(connection, person), action);
+  public static void check(Connection connection, Clock clock, SignedIn who, Action action)
+      throws SQLException {
+    var decision = GATE.decide(Sessions.callerNow(connection, who, clock.instant()), action);
     if (decision != Decision.ALLOWED) {
       throw new RefusedException(decision);
-    }
-  }
-
-  private static Caller callerNow(Connection connection, UUID person) throws SQLException {
-    try (var question =
-        connection.prepareStatement(
-            "SELECT role FROM core.person WHERE id = ? AND removed_at IS NULL")) {
-      question.setObject(1, person);
-      try (var answer = question.executeQuery()) {
-        return answer.next()
-            ? new Caller.Person(
-                person, Role.valueOf(answer.getString(1)), PracticeStates.current(connection))
-            : new Caller.Visitor();
-      }
     }
   }
 }

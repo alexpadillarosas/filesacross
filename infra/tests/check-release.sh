@@ -560,11 +560,15 @@ END
   }
   has_email() { box grep -q "$invited" /run/invented/email; }
   check "the server sends the email, through the narrow way and the real AWS command" wait_until has_email
+  # What SES called the last email.
+  last_id() { box tail -n 1 /run/invented/emails; }
+  local invitation
+  invitation=$(last_id)
   joining=$(box cat /run/invented/email |
     sed -n 's|.*https://app.filesacross.com/join#\([A-Za-z0-9_-]\{43\}\).*|\1|p')
   check "the link in it works" answers 200 POST set-up/open "{\"token\":\"$joining\"}"
   check "the email is shown as sent" wait_until email_is SENT
-  box sh -c 'printf "\"Bounce/Permanent/NoEmail 0108-invented-000000\"\tcmVjZWlwdA==\n\"Something else\"\tb3RoZXI=\n" >/run/invented/queue
+  box env ID="$invitation" sh -c 'printf "\"Bounce/Permanent/NoEmail $ID\"\tcmVjZWlwdA==\n\"Something else\"\tb3RoZXI=\n" >/run/invented/queue
     systemctl restart filesacross'
   check "a returned email is shown beside the name" wait_until email_is NO_MAILBOX
   check "and nothing stays in the queue" wait_until box sh -c '[ ! -s /run/invented/queue ]'
@@ -617,7 +621,7 @@ END
   local subject='A "quoted" {subject}, \\ Zoë 你好 👋 $(id) `id` %s'
   local text='First "line"\n\n","Html":{"Data":"x"},"\tTab \\ \x01 é 👋\n--reply-to-addresses other@clinic.example\n'
   check "an email with every kind of character is sent" \
-    test "$(email_one "$(sending "$invited" "$subject" "$text")")" = "ok 0108-invented-000000"
+    test "$(email_one "$(sending "$invited" "$subject" "$text")")" = "ok $(last_id)"
   box cat /run/invented/email >"$work/email"
   check "and SES gets exactly that, and nothing else" node -e '
     const [, file, address, subject, text] = process.argv;
@@ -630,7 +634,7 @@ END
     });' "$work/email" "$invited" "$(in_base64 "$subject")" "$(in_base64 "$text")"
 
   box touch /run/invented/warns
-  check "a warning beside a good answer changes nothing" test "$(email_one "$good")" = "ok 0108-invented-000000"
+  check "a warning beside a good answer changes nothing" test "$(email_one "$good")" = "ok $(last_id)"
   box sh -c 'printf "\"Delivery one\"\tb25l\n\"Complaint two\"\tdHdv\n" >/run/invented/queue'
   check "nor beside reports" test "$(email_one next | xargs)" = "Delivery one b25l Complaint two dHdv ok"
   check "nor when one is removed" test "$(email_one "done b25l")" = ok

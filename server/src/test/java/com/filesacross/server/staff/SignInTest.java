@@ -20,6 +20,7 @@ import com.filesacross.core.signin.RememberedComputers;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SignIn;
 import com.filesacross.core.signin.SignInResult;
+import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.testing.AuthenticatorApp;
 import com.filesacross.server.testing.KnownSecrets;
 import com.filesacross.server.testing.ServerTest;
@@ -449,9 +450,9 @@ class SignInTest {
     assertThat(fromOneNetwork.call()).isInstanceOf(SignInResult.Refused.class);
   }
 
-  /** Making new recovery codes checks a password too, so both share the five. */
+  /** Making new recovery codes and changing the password check one too, so all share the five. */
   @Test
-  void theFiveTriesOfAnAddressAreSharedWithNewRecoveryCodes() throws Exception {
+  void theFiveTriesOfAnAddressAreSharedWithNewCodesAndPasswords() throws Exception {
     var person = UUID.fromString(helper.asAdministrator("SELECT id FROM core.person").getFirst());
     var five = new CountDownLatch(5);
     var goOn = new CountDownLatch(1);
@@ -466,11 +467,13 @@ class SignInTest {
         new SignIn.Confirmation(
             PracticeScope.PLATFORM, person, WRONG_PASSWORD, "1", InetAddress.getByName(address));
     var attempt = attempt(UNKNOWN, address);
+    var own = SignedIn.with(person, helper.signedIn(app));
     try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       var running = new ArrayList<Future<?>>();
-      for (var number = 0; number < 3; number++) {
+      for (var number = 0; number < 2; number++) {
         running.add(callers.submit(() -> slow.makeRecoveryCodes(typed)));
       }
+      running.add(callers.submit(() -> slow.changePassword(typed, own, PASSWORD + " 2")));
       for (var number = 0; number < 2; number++) {
         running.add(callers.submit(() -> slow.signIn(attempt)));
       }
@@ -478,6 +481,8 @@ class SignInTest {
       assertThatThrownBy(() -> slow.makeRecoveryCodes(typed))
           .isInstanceOf(TemporarilyUnavailableException.class);
       assertThatThrownBy(() -> slow.signIn(attempt))
+          .isInstanceOf(TemporarilyUnavailableException.class);
+      assertThatThrownBy(() -> slow.changePassword(typed, own, PASSWORD + " 2"))
           .isInstanceOf(TemporarilyUnavailableException.class);
       goOn.countDown();
       for (var one : running) {

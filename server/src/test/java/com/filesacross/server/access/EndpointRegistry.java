@@ -62,7 +62,9 @@ final class EndpointRegistry {
           "confirmed",
           "email",
           "name",
+          "newPassword",
           "numberCalled",
+          "open",
           "password",
           "phone",
           "practiceAdminConfirmed",
@@ -97,6 +99,7 @@ final class EndpointRegistry {
               new Names(List.of(new Id("invitation", Practice::invitation)), 403)),
           entry("POST", "/api/staff/new-app/finish", SignIn.CONNECTING_APP, NOTHING),
           entry("POST", "/api/staff/new-app/open", SignIn.CONNECTING_APP, NOTHING),
+          entry("POST", "/api/staff/password", SignIn.SIGNED_IN, NOTHING),
           entry("GET", "/api/staff/practices", SignIn.SUPER_ADMIN, NOTHING),
           // This proves only that the role is checked: a person of a practice is refused before the
           // IDs are read. What the IDs do is in PracticesTest.
@@ -146,7 +149,11 @@ final class EndpointRegistry {
               "/api/staff/practices/{practice}/people",
               SignIn.SUPER_ADMIN,
               new Names(List.of(new Id("practice", Practice::id)), 403)),
-          // In the own practice, the IDs of the other one are tried in TeamTest.
+          // Only the role is proved here. What the IDs do is in ResetTest.
+          resetOfPracticeAdmin("GET", ""),
+          resetOfPracticeAdmin("POST", ""),
+          resetOfPracticeAdmin("POST", "/call"),
+          // In the own practice, the IDs of the other one are tried in TeamTest and ResetTest.
           entry(
               "GET",
               "/api/staff/practices/{practice}/team",
@@ -162,6 +169,7 @@ final class EndpointRegistry {
               new Id("invitation", Practice::invitation)),
           changeOfPractice(
               "DELETE", "team/people/{person}", new Id("person", Practice::practiceAdmin)),
+          changeOfPractice("team/people/{person}/reset", new Id("person", Practice::practiceAdmin)),
           changeOfPractice("team/people/{person}/role", new Id("person", Practice::practiceAdmin)),
           entry("POST", "/api/staff/recovery-codes", SignIn.SIGNED_IN, NOTHING),
           entry("POST", "/api/staff/recovery-codes/first", SignIn.SAVING_CODES, NOTHING),
@@ -195,6 +203,16 @@ final class EndpointRegistry {
         "/api/staff/practices/{practice}/checks/" + path,
         SignIn.SUPER_ADMIN,
         new Names(ids, 403));
+  }
+
+  private static Entry resetOfPracticeAdmin(String method, String path) {
+    return entry(
+        method,
+        "/api/staff/practices/{practice}/people/{person}/reset" + path,
+        SignIn.SUPER_ADMIN,
+        new Names(
+            List.of(new Id("practice", Practice::id), new Id("person", Practice::practiceAdmin)),
+            403));
   }
 
   /** By its own Practice Admin, and not while the practice is suspended. */

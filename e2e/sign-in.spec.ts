@@ -67,6 +67,13 @@ async function invitationFor(email: string): Promise<string> {
   return link;
 }
 
+/** The link of a reset, which goes only to the person who was reset. */
+async function resetLinkFor(email: string): Promise<string> {
+  const link = await inEmailTo(email, /^(http\S+\/reset#\S+)$/m);
+  secret(link.split('#')[1] ?? '');
+  return link;
+}
+
 type Role = 'textbox' | 'button' | 'checkbox' | 'link' | 'combobox';
 
 /** Moves with the Tab key only, as a person without a mouse. */
@@ -264,12 +271,13 @@ function expectOnlyRefusals(complaints: string[]) {
   ).toEqual([]);
 }
 
-/** On the page of an invitation: a password, an app and the recovery codes. */
-async function finishJoining(guest: Page, practice: string, password: string) {
+/** On the page of an invitation or a reset: a password, an app and the recovery codes. */
+async function finishSetUp(guest: Page, practice: string, password: string): Promise<string> {
   const key = secret((await guest.locator('code').innerText()).replace(/\s/g, ''));
   await untilCodeLasts();
   await fill(guest, 'New password', password);
-  await fill(guest, '6-digit code', secret(codeOf(key)));
+  // The code from before, so that the current one is still unused.
+  await fill(guest, '6-digit code', secret(codeOf(key, 1)));
   await guest.keyboard.press('Enter');
   await expectHeading(guest, 'Save your recovery codes');
   await expect(guest.locator('body')).not.toContainText(practice);
@@ -277,6 +285,82 @@ async function finishJoining(guest: Page, practice: string, password: string) {
   await saveCodes(guest);
   await expectHeading(guest, 'Home');
   await expect(guest.getByRole('heading', { name: practice })).toBeVisible();
+  return key;
+}
+
+/** The person who was reset is signed out, and sets up everything again with the link. */
+async function setUpAgain(guest: Page, email: string, practice: string, password: string) {
+  await expectHeading(guest, 'Sign in');
+  const link = await resetLinkFor(email);
+  await guest.goto(link);
+  await expectHeading(guest, 'Set up your sign-in again');
+  await expect(guest.getByText(`For ${email}`)).toBeVisible();
+  expect(guest.url()).toBe(`${STAFF}/reset`);
+  await expectAccessible(guest);
+  await finishSetUp(guest, practice, password);
+  await guest.goto(link);
+  await expect(guest.getByRole('status')).toContainText("This link can't be used");
+  await expect(guest.locator('body')).not.toContainText(email);
+  await expectAccessible(guest);
+  await guest.goto(STAFF);
+  await expectHeading(guest, 'Home');
+}
+
+/** A signed-in person chooses another password. */
+async function changePassword(page: Page, key: string, before: string, after: string) {
+  await press(page, 'Account security', 'link');
+  await expectHeading(page, 'Account security');
+  await press(page, 'Change my password');
+  await expectHeading(page, 'Change your password');
+  await expectAccessible(page);
+  await fill(page, 'Password that you use now', before);
+  await fill(page, 'New password', 'too short');
+  await untilCodeLasts();
+  await fill(page, '6-digit code', secret(codeOf(key)));
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('too short')).toBeVisible();
+  await expectAccessible(page);
+  await fill(page, 'New password', after);
+  await page.keyboard.press('Enter');
+  await expectHeading(page, 'Account security');
+  await expect(page.getByRole('status')).toContainText('Your password is changed');
+  await expectAccessible(page);
+  await press(page, 'Back to Home', 'link');
+  await expectHeading(page, 'Home');
+}
+
+/** The Super Admin resets a Practice Admin, after a call to the number that was checked. */
+async function resetPracticeAdmin(page: Page, practice: string, name: string) {
+  await press(page, `People of ${practice}`, 'link');
+  await expectHeading(page, 'People');
+  await expect(page.getByRole('listitem').filter({ hasText: name })).toBeVisible();
+  await press(page, `Reset the sign-in: ${name}`);
+  await expectHeading(page, 'Reset the sign-in of a Practice Admin');
+  await expect(page.getByText('call (02) 5550 1234 and ask')).toBeVisible();
+  await expect(page.getByText('a sign that somebody has taken over')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reset the sign-in' })).toHaveCount(0);
+  await expectAccessible(page);
+  // The listed number of now, which nobody has checked.
+  await fill(page, 'Number that you called', secret('02 5550 5678'));
+  const confirmed = 'Somebody at the practice confirmed that this person needs the reset';
+  await press(page, confirmed, 'checkbox');
+  await press(page, 'Record the call');
+  await expect(page.getByText('so the call proves nothing')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Number that you called' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('02 5550 1234');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('The call is recorded.')).toBeFocused();
+  await expectAccessible(page);
+  await press(page, 'Reset the sign-in');
+  await expect(page.getByRole('status')).toContainText(`The sign-in of ${name} is reset.`);
+  await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText(
+    'Sign-in reset, waiting for the person',
+  );
+  await expectAccessible(page);
+  await press(page, 'Back to the practices', 'link');
+  await expectHeading(page, 'Practices');
 }
 
 /** What a Practice Admin does with the people of the practice, while one of them looks. */
@@ -347,13 +431,36 @@ async function manageStaff(
   colleague.on('pageerror', (error) => complaints.push(error.message));
   await colleague.goto(await invitationFor(email));
   await expectHeading(colleague, 'Join FilesAcross');
-  await finishJoining(colleague, `Invented ${scheme} Clinic`, secret(`third ${scheme} password`));
+  const practice = `Invented ${scheme} Clinic`;
+  const password = secret(`third ${scheme} password`);
+  const key = await finishSetUp(colleague, practice, password);
   const peopleLink = colleague.getByRole('link', { name: 'People' });
   await expect(peopleLink).toHaveCount(0);
 
-  // The role counts at once, and the page of the other person follows by itself.
   await page.reload();
   await expect(listed).toContainText('Joined');
+  await changePassword(colleague, key, password, secret(`fourth ${scheme} password`));
+
+  // A question first, then everything of the earlier sign-in ends at once.
+  await press(page, `Change or remove: ${name}`);
+  await press(page, 'Reset the sign-in');
+  await expectHeading(page, 'Reset this sign-in?');
+  await expectAccessible(page);
+  await press(page, 'Reset the sign-in');
+  await expect(page.getByRole('status')).toContainText(`The sign-in of ${name} is reset.`);
+  await expect(listed).toContainText('Sign-in reset, waiting for the person');
+  await press(page, `Change or remove: ${name}`);
+  await expect(page.getByText('The email with the link')).toBeVisible();
+  await expectAccessible(page);
+  await press(page, 'Send another link to set up the sign-in');
+  await expectHeading(page, 'Send another link?');
+  await expectAccessible(page);
+  await press(page, 'Back to the people');
+  await setUpAgain(colleague, email, practice, secret(`fifth ${scheme} password`));
+  await page.reload();
+  await expect(listed).toContainText('Joined');
+
+  // The role counts at once, and the page of the other person follows by itself.
   await press(page, `Change or remove: ${name}`);
   await press(page, 'Make this person a Practice Admin');
   await expect(page.getByRole('status')).toHaveText(`${name} is a Practice Admin now.`);
@@ -364,6 +471,13 @@ async function manageStaff(
   await press(page, 'Change the role to Staff');
   await expect(page.getByRole('status')).toHaveText(`${name} is Staff now.`);
   await expectHeading(colleague, 'Home');
+
+  // Making somebody Staff is no way around the call that a Practice Admin needs.
+  await press(page, `Change or remove: ${name}`);
+  await expect(page.getByText('was a Practice Admin within the last 7 days')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reset the sign-in' })).toHaveCount(0);
+  await expectAccessible(page);
+  await press(page, 'Back to the people');
 
   await press(page, `Change or remove: ${name}`);
   await press(page, 'Remove from the practice');
@@ -458,7 +572,7 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   await expect(guest.getByText(`For ${right}`)).toBeVisible();
   expect(guest.url()).toBe(`${STAFF}/join`);
   await expectAccessible(guest);
-  await finishJoining(guest, practice, secret(`another ${scheme} password`));
+  await finishSetUp(guest, practice, secret(`another ${scheme} password`));
   await expect(guest.getByRole('link', { name: 'Practices' })).toHaveCount(0);
   await expectAccessible(guest);
   await fillInSettings(guest, scheme);
@@ -481,6 +595,8 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   await press(guest, 'Back to Home', 'link');
   await expect(guest.getByText("Your practice can't send at the moment.")).toBeVisible();
   await expectAccessible(guest);
+  await resetPracticeAdmin(page, practice, name);
+  await setUpAgain(guest, right, practice, secret(`sixth ${scheme} password`));
   expectOnlyRefusals(complaints);
   await guests.close();
   expect(await inEmailTo(EMAIL, new RegExp(`^Somebody at (${practice}) changed`, 'm'))).toBe(

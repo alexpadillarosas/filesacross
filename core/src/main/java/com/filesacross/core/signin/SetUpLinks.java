@@ -8,28 +8,46 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 /**
- * Set-up links for people who are invited. {@link SetUp} opens them like the one of the private
- * command: each works once, and only its hash is stored.
+ * Links to set up a sign-in: for an invitation, or for a person who was reset. {@link SetUp} opens
+ * them all in the same way. Each works once, and only its hash is stored.
  */
-public final class InvitationLinks {
+public final class SetUpLinks {
 
-  private InvitationLinks() {}
+  private SetUpLinks() {}
 
   public static String newToken() {
     return SecretToken.next();
   }
 
-  public static void add(
+  public static void addForInvitation(
       Connection connection, UUID invitation, String token, Instant now, Instant expiresAt)
+      throws SQLException {
+    add(connection, "invitation_id", invitation, token, now, expiresAt);
+  }
+
+  public static void addForPerson(
+      Connection connection, UUID person, String token, Instant now, Instant expiresAt)
+      throws SQLException {
+    add(connection, "person_id", person, token, now, expiresAt);
+  }
+
+  private static void add(
+      Connection connection,
+      String column,
+      UUID owner,
+      String token,
+      Instant now,
+      Instant expiresAt)
       throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
-            INSERT INTO core.set_up_link (id, invitation_id, token_hash, made_at, expires_at)
+            INSERT INTO core.set_up_link (id, %s, token_hash, made_at, expires_at)
             VALUES (?, ?, ?, ?, ?)\
-            """)) {
+            """
+                .formatted(column))) {
       change.setObject(1, Ids.next(now));
-      change.setObject(2, invitation);
+      change.setObject(2, owner);
       change.setBytes(3, SecretToken.hash(token));
       change.setObject(4, now.atOffset(ZoneOffset.UTC));
       change.setObject(5, expiresAt.atOffset(ZoneOffset.UTC));
@@ -48,7 +66,7 @@ public final class InvitationLinks {
             """
             DELETE FROM core.set_up_link WHERE id IN (
               SELECT id FROM core.set_up_link
-              WHERE invitation_id IS NOT NULL AND (used_at IS NOT NULL OR expires_at <= ?)
+              WHERE used_at IS NOT NULL OR expires_at <= ?
               FOR UPDATE SKIP LOCKED)\
             """)) {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
@@ -56,7 +74,7 @@ public final class InvitationLinks {
     }
   }
 
-  /** Of somebody who is removed, whose ID is the one of the invitation too. */
+  /** Of a person, whose ID is the one of the invitation too. */
   static void deleteAllOf(Connection connection, UUID person) throws SQLException {
     try (var change =
         connection.prepareStatement(

@@ -110,7 +110,7 @@ public class InvitationResource {
     var typed = ProblemException.unlessPresent(request);
     var timesSent = ProblemException.unlessPresent(typed.timesSent());
     return InvitationAnswer.of(
-        invitations.sendAgain(caller.id(), invitation, typed.email(), timesSent));
+        invitations.sendAgain(caller.signedIn(), invitation, typed.email(), timesSent));
   }
 
   @DELETE
@@ -154,6 +154,6 @@ public class InvitationResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
   public void cancelInvitation(@PathParam("invitation") UUID invitation) {
-    InvitationAnswer.check(invitations.cancel(caller.id(), invitation));
+    InvitationAnswer.check(invitations.cancel(caller.signedIn(), invitation));
   }
 }

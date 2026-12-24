@@ -19,7 +19,7 @@ public final class SentEmails {
 
   private static final Pattern FILE =
       Pattern.compile("From: (.*)\nTo: (.*)\nSubject: (.*)\n\n((?s).*)");
-  private static final Pattern TOKEN = Pattern.compile("/join#(\\S+)");
+  private static final Pattern TOKEN = Pattern.compile("/(?:join|reset)#(\\S+)");
 
   private static final Pattern CODE = Pattern.compile("(?m)^Your code is ([0-9]{6})$");
 
@@ -44,11 +44,11 @@ public final class SentEmails {
     return files(folder).stream().map(SentEmails::read).toList();
   }
 
-  /** The secret part of the link in an invitation. */
+  /** The secret part of the link in an invitation, or after a reset. */
   public static String tokenIn(Email email) {
     var link = TOKEN.matcher(email.text());
     if (!link.find()) {
-      throw new AssertionError("This email has no link to join");
+      throw new AssertionError("This email has no link");
     }
     return remember(link.group(1));
   }

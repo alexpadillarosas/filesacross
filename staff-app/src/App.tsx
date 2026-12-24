@@ -4,23 +4,27 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import type { NewCodes } from './api/recoveryCodes';
 import { OwnPractice } from './features/home/OwnPractice';
 import { SignOut } from './features/home/SignOut';
-import type { Person, Place } from './api/people';
+import { belongs, isReset, type Person, type Place } from './api/people';
 import { InvitationForm } from './features/people/InvitationForm';
 import { InviteForm } from './features/people/InviteForm';
 import { PeopleList } from './features/people/PeopleList';
+import { PracticeAdminReset } from './features/people/PracticeAdminReset';
+import { ResetForm, useResetDone } from './features/people/ResetForm';
 import { PersonForm, RemoveForm, StaffForm } from './features/people/PersonForm';
 import { PracticeChecks } from './features/practice-checks/PracticeChecks';
 import { PracticeSettings } from './features/practice-settings/PracticeSettings';
 import { NewPracticeForm } from './features/practices/NewPracticeForm';
 import { PracticeList } from './features/practices/PracticeList';
+import { ChangePassword } from './features/security/ChangePassword';
 import { FirstCodes } from './features/security/FirstCodes';
 import { ForgetComputers } from './features/security/ForgetComputers';
 import { RenewCodes } from './features/security/RenewCodes';
 import { SaveCodes } from './features/security/SaveCodes';
 import { NewApp } from './features/set-up/NewApp';
-import { SetUpPage } from './features/set-up/SetUpPage';
+import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
 import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
+import { TextButton } from './shared/TextButton';
 import { timeOf, TimeZone } from './shared/times';
 import { useSession } from './shared/useSession';
 
@@ -38,6 +42,7 @@ export function App() {
       <Route path="/checks/:practice" element={<Start screen="checks" />} />
       <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
       <Route path="/join" element={<SetUp key="join" address="/join" origin="invitation" />} />
+      <Route path="/reset" element={<SetUp key="reset" address="/reset" origin="reset" />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
@@ -112,7 +117,7 @@ function Screen({ screen, found }: ScreenProps) {
       );
     case 'signed-in':
       if (screen === 'security') {
-        return <Security status={status} onSessionChanged={checkAgain} />;
+        return <Security email={found.email} status={status} onSessionChanged={checkAgain} />;
       }
       if (screen === 'practice' && isPracticeAdmin && practice) {
         return (
@@ -265,12 +270,14 @@ function People(props: SignedInProps) {
 type OpenPerson =
   | { what: 'new' }
   | { what: 'invitation'; person: Person }
+  | { what: 'reset'; person: Person }
   | { what: 'person' | 'staff' | 'remove'; person: Person; isYou: boolean };
 
-/** The people of one practice, a new invitation, one that was sent before, or somebody who joined. */
+/** The people of one practice, a new invitation, one that was sent before, or somebody in it. */
 function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: Place }) {
   const { t } = useTranslation();
   const { practice, own } = place;
+  const resetDone = useResetDone();
   const [open, setOpen] = useState<OpenPerson>();
   const [news, setNews] = useState<string>();
   const backToList = (text?: string) => {
@@ -308,6 +315,28 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
       </Page>
     );
   }
+  if (open?.what === 'reset') {
+    const { person } = open;
+    const about = {
+      ...ways,
+      onDone: (now: Person) => {
+        backToList(resetDone(now, own));
+      },
+    };
+    return (
+      <Page
+        key="reset"
+        title={t(own ? (isReset(person) ? 'reset.titleAgain' : 'reset.title') : 'reset.titleCall')}
+        {...status}
+      >
+        {own ? (
+          <ResetForm place={place} person={person} {...about} />
+        ) : (
+          <PracticeAdminReset practice={practice} person={person.id} {...about} />
+        )}
+      </Page>
+    );
+  }
   if (open) {
     const { person, isYou } = open;
     const name = person.name ?? person.email;
@@ -337,6 +366,9 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
           onStaff={() => {
             setOpen({ what: 'staff', person, isYou });
           }}
+          onReset={() => {
+            setOpen({ what: 'reset', person });
+          }}
           onRemove={() => {
             setOpen({ what: 'remove', person, isYou });
           }}
@@ -363,11 +395,11 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
           setOpen({ what: 'new' });
         }}
         onOpen={(person, isYou) => {
-          setOpen(
-            person.state === 'JOINED'
-              ? { what: 'person', person, isYou }
-              : { what: 'invitation', person },
-          );
+          if (!belongs(person)) {
+            setOpen({ what: 'invitation', person });
+          } else {
+            setOpen(own ? { what: 'person', person, isYou } : { what: 'reset', person });
+          }
         }}
         onSessionChanged={onSessionChanged}
       />
@@ -378,13 +410,35 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
   );
 }
 
-function Security({ status, onSessionChanged }: SignedInProps) {
+interface SecurityProps extends SignedInProps {
+  email: string | undefined;
+}
+
+function Security({ email, status, onSessionChanged }: SecurityProps) {
   const { t } = useTranslation();
   const [made, setMade] = useState<NewCodes>();
-  const [ended, setEnded] = useState<'done' | 'replaced'>();
+  const [changing, setChanging] = useState(false);
+  const [ended, setEnded] = useState<'done' | 'replaced' | 'password'>();
+  if (changing) {
+    return (
+      <Page key="password" title={t('newPassword.title')} {...status}>
+        <ChangePassword
+          email={email}
+          onChanged={() => {
+            setChanging(false);
+            setEnded('password');
+          }}
+          onSessionChanged={onSessionChanged}
+          onBack={() => {
+            setChanging(false);
+          }}
+        />
+      </Page>
+    );
+  }
   if (made) {
     return (
-      <Page title={t('recovery.title')} {...status}>
+      <Page key="codes" title={t('recovery.title')} {...status}>
         <SaveCodes
           made={made}
           earlierGone
@@ -400,13 +454,25 @@ function Security({ status, onSessionChanged }: SignedInProps) {
       </Page>
     );
   }
-  const texts = { done: t('recovery.done'), replaced: t('recovery.replaced') };
+  const texts = {
+    done: t('recovery.done'),
+    replaced: t('recovery.replaced'),
+    password: t('newPassword.done'),
+  };
   const news: Status =
     ended && !status.status
-      ? { status: texts[ended], statusKind: ended === 'done' ? 'neutral' : 'problem' }
+      ? { status: texts[ended], statusKind: ended === 'replaced' ? 'problem' : 'neutral' }
       : status;
   return (
-    <Page title={t('security.title')} {...news}>
+    <Page key="security" title={t('security.title')} {...news}>
+      <TextButton
+        label={t('newPassword.open')}
+        onClick={() => {
+          setEnded(undefined);
+          setChanging(true);
+        }}
+      />
+      <hr className="border-line" />
       <RenewCodes
         onMade={(codes) => {
           setEnded(undefined);
@@ -424,7 +490,7 @@ function Security({ status, onSessionChanged }: SignedInProps) {
 }
 
 /** The part of the link after "#" is a secret, so it leaves the address and the history at once. */
-function SetUp({ address, origin }: { address: string; origin: 'command' | 'invitation' }) {
+function SetUp({ address, origin }: { address: string; origin: Origin }) {
   const { hash } = useLocation();
   const navigate = useNavigate();
   const [token, setToken] = useState(hash.slice(1));

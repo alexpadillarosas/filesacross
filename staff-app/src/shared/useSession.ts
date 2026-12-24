@@ -13,6 +13,7 @@ interface Answer {
   session: Session;
   isSuperAdmin?: boolean;
   isPracticeAdmin?: boolean;
+  email?: string | undefined;
   practice?: string | undefined;
   timeZone?: string | undefined;
   times?: Times;
@@ -34,6 +35,7 @@ const whoIsSignedIn: Question = async (signal) => {
         session: found.endsInSeconds < 1 ? 'checking' : found.state,
         isSuperAdmin: found.isSuperAdmin,
         isPracticeAdmin: found.isPracticeAdmin,
+        email: found.email,
         practice: found.practice,
         timeZone: found.timeZone,
         times: {
@@ -66,6 +68,7 @@ export function useSession() {
   const [session, setSession] = useState<Session>('checking');
   const [isSuperAdmin, setSuperAdmin] = useState(false);
   const [isPracticeAdmin, setPracticeAdmin] = useState(false);
+  const [email, setEmail] = useState<string>();
   const [practice, setPractice] = useState<string>();
   const [timeZone, setTimeZone] = useState<string>();
   const zoneChanges = useRef(0);
@@ -89,6 +92,7 @@ export function useSession() {
         setSession(answer.session);
         setSuperAdmin(answer.isSuperAdmin === true);
         setPracticeAdmin(answer.isPracticeAdmin === true);
+        setEmail(answer.email);
         setPractice(answer.practice);
         // An answer can be older than what was saved meanwhile.
         if (zoneChanges.current === changesBefore) {
@@ -162,6 +166,7 @@ export function useSession() {
     session,
     isSuperAdmin,
     isPracticeAdmin,
+    email,
     practice,
     timeZone,
     problem,

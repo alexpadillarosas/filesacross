@@ -28,7 +28,8 @@
     "refusedRecovery": "These details can't be used to sign in. Check all three. Each recovery code works only once, and only the newest set works. After several wrong tries, signing in stays closed for a while, also with the right details.",
     "refusedRemembered": "These details can't be used to sign in. Check your email address and password. If a code is asked now, this computer isn't remembered any more. After several wrong tries, signing in stays closed for a while, also with the right details.",
     "useRemembered": "Use only my password on this computer",
-    "problemRecovery": "There is a problem. Your recovery code may be used up although no answer came, so take another one. Please try again soon."
+    "problemRecovery": "There is a problem. Your recovery code may be used up although no answer came, so take another one. Please try again soon.",
+    "passwordLost": "If you don't know your password any more, ask a Practice Admin of your practice to reset your sign-in. A Practice Admin asks FilesAcross. It can't be done by email from here."
   },
   "setUp": {
     "title": "Set up your account",
@@ -116,6 +117,20 @@
     "incomplete": "Fill in your password and the 6 digits of the code.",
     "refused": "The password or the code can't be used. Check both, and use the next code that your app shows. After several wrong tries, this stays closed for a while, also with the right details.",
     "problem": "There is a problem. Your earlier codes may have stopped working although no answer came. Please try again soon, with the next code that your app shows."
+  },
+  "newPassword": {
+    "open": "Change my password",
+    "title": "Change your password",
+    "help": "You stay signed in here, and are signed out everywhere else. We tell you by email.",
+    "current": "Password that you use now",
+    "submit": "Change my password",
+    "sending": "Changing…",
+    "back": "Back to account security",
+    "incomplete": "Fill in both passwords and the 6 digits of the code.",
+    "password-same": "This is the password that you use now. Choose another one, and enter the next code that your app shows.",
+    "limit": "Your password wasn't changed, because that happened too often within 24 hours. You can change it again at {{time}} on {{date}}.",
+    "done": "Your password is changed, and all your other sessions have ended.",
+    "problem": "There is a problem, and your password may have changed although no answer came. Try again with the next code that your app shows. If that is refused, the new password may be the right one already."
   },
   "forget": {
     "title": "Forget all my computers",
@@ -266,6 +281,11 @@
     "linkRefused": "This invitation can't be used. Please ask for a new one. If you have joined already, sign in instead.",
     "linkMissing": "Open the link in your invitation email again. This page forgets it when it is loaded again."
   },
+  "setUpAgain": {
+    "title": "Set up your sign-in again",
+    "linkRefused": "This link can't be used. It may be too old, used already, or replaced by a newer one. Look for a newer email, or ask for another link. If you have finished already, sign in instead.",
+    "linkMissing": "Open the link in the email about your sign-in again. This page forgets it when it is loaded again."
+  },
   "people": {
     "title": "People",
     "loading": "Loading the people",
@@ -280,6 +300,8 @@
     },
     "state": {
       "JOINED": "Joined",
+      "RESET": "Sign-in reset, waiting for the person",
+      "RESET_EXPIRED": "Sign-in reset, and the link is too old",
       "WAITING": "Invited, waiting for the person",
       "EXPIRED": "The invitation is too old"
     },
@@ -364,6 +386,7 @@
       "PRACTICE_ADMIN": "As a Practice Admin, this person can also change the settings of the practice, and invite, change and remove people. That starts at once.",
       "STAFF": "As Staff, this person can't change the settings of the practice any more, or invite, change and remove people. That starts at once. Invitations that they were the last to send, and that nobody has used yet, are cancelled."
     },
+    "afterReset": "This person can become a Practice Admin only after they have set up the sign-in again.",
     "isYou": "This is you.",
     "make": {
       "PRACTICE_ADMIN": "Make this person a Practice Admin",
@@ -387,9 +410,74 @@
     "removing": "Removing…",
     "keep": "Keep, and go back to the people",
     "removed": "{{name}} doesn't belong to the practice any more.",
-    "last-practice-admin": "Nothing was changed, because this is the only Practice Admin. Without one, nobody could manage the practice. We recommend that a practice always has two Practice Admins: invite another one, or give somebody that role, and then try again.",
+    "last-practice-admin": "Nothing was changed, because no other Practice Admin could manage the practice then. One whose sign-in was reset counts again when they have set it up. We recommend that a practice always has two Practice Admins: invite another one, or give somebody that role, and then try again.",
+    "reset-open": "Nothing was changed, because the sign-in of this person was reset. They can become a Practice Admin once they have set it up again.",
     "not-found": "Nothing was changed, because this person doesn't belong to the practice any more. Go back to the people to see who does.",
     "practice-suspended": "Nothing was changed, because your practice is suspended.",
+    "problem": "There is a problem, and it may have worked although no answer came. Try again: nothing is done twice."
+  },
+  "reset": {
+    "start": "Reset the sign-in",
+    "startOf": "Reset the sign-in: {{name}}",
+    "open": "Send another link to set up the sign-in",
+    "openOf": "Send another link: {{name}}",
+    "seeOf": "See what can be done: {{name}}",
+    "byUs": "If this Practice Admin can't sign in any more, FilesAcross can reset the sign-in after a call to your practice.",
+    "byUsStaff": "This person was a Practice Admin within the last 7 days. If they can't sign in any more, FilesAcross can reset the sign-in after a call to your practice. After those 7 days, a Practice Admin can do it here.",
+    "title": "Reset this sign-in?",
+    "titleAgain": "Send another link?",
+    "titleCall": "Reset the sign-in of a Practice Admin",
+    "help": "The person is signed out on every computer at once. The password, the authenticator app, the recovery codes and the remembered computers stop working. The person gets an email with a link to set them up again. The role stays the same. The Practice Admins of the practice are told by email.",
+    "helpInvitations": "Invitations that this person was the last to send, and that nobody has used yet, are cancelled.",
+    "helpAgain": "The person gets a new link by email, and the earlier one stops working at once.",
+    "submit": "Reset the sign-in",
+    "sendAgain": "Send another link",
+    "sending": "Sending…",
+    "done": {
+      "reset": "The sign-in of {{name}} is reset. The link for {{email}} is on its way.",
+      "reset-already": "The sign-in of {{name}} was reset already, so nothing more was sent.",
+      "set-up-already": "{{name}} has set up the sign-in again already, so nothing was sent."
+    },
+    "why": {
+      "NOT_SENT": "The email with the link is not sent yet. That takes a minute at most.",
+      "TRYING_AGAIN": "The email with the link could not be sent yet. It is tried again by itself, but only as long as the link works.",
+      "SENT": "The email with the link was sent. The person hasn't set up the sign-in yet.",
+      "DELIVERED": "The email with the link arrived. The person hasn't set up the sign-in yet. It may be in the spam folder.",
+      "DELAYED": "The email with the link hasn't arrived yet. It is still being tried, so wait a little.",
+      "RETURNED": "The email with the link came back. The mailbox may be full, or its provider refused the email. Ask the person, then send another link.",
+      "NO_MAILBOX": "The email with the link came back, because there is no such mailbox, so no other link can be sent there. If the person has another address, remove them and invite them with that one.",
+      "COMPLAINT": "The email with the link was marked as spam, so no other link can be sent to this address. Talk to the person. If they have another address, remove them and invite them with that one.",
+      "FAILED": "The email with the link could not be sent. Send another one.",
+      "EXPIRED": "The link doesn't work any more. Send another one."
+    },
+    "whyCall": {
+      "NO_MAILBOX": "The email with the link came back, because there is no such mailbox, so no other link can be sent there. Invite another Practice Admin at the right address, who can then remove this one.",
+      "COMPLAINT": "The email with the link was marked as spam, so no other link can be sent to this address. Invite another Practice Admin at the right address, who can then remove this one."
+    },
+    "loading": "Loading what is needed for a reset",
+    "load-failed": "This can't be shown, because the server didn't answer.",
+    "old": "What is shown here may be out of date, because the server didn't answer.",
+    "phoneChanged": "The practice has given another phone number since, which nobody has checked. That can be a sign that somebody has taken over an account there. Call only the checked number, and ask about the new one too.",
+    "callFor": "The reset is for {{name}}, {{email}}.",
+    "callHelp": "Before the reset, call {{phone}} and ask whether this person needs it. That is the checked number of the practice. Don't use a number from an email or from the person who asked for the reset.",
+    "confirmed": "Somebody at the practice confirmed that this person needs the reset",
+    "callCounts": "The call is recorded. It counts for one reset of this person until {{time}}.",
+    "toChecks": "Go to the checks of this practice",
+    "wrong": {
+      "NUMBER_WRONG": "This is not a complete Australian phone number. Enter it with its area code, such as (02) 5550 1234, or a mobile, 13, 1300 or 1800 number.",
+      "NUMBER_DIFFERENT": "This is not the checked phone number of the practice, so the call proves nothing. Call the checked number.",
+      "NOT_CONFIRMED": "Tick this only when it is true. Without it, the call can't be recorded."
+    },
+    "call-needed": "Nothing was reset, because no recorded call counts now. Call the practice and record it first.",
+    "number-not-checked": "This practice has no checked phone number, so nobody can be sure who asks for the reset. Record the three checks of the practice first.",
+    "address-hopeless": "Nothing was sent, because the last email to this address found no mailbox or was marked as spam. If the person has another address, remove them and invite them with that one.",
+    "address-hopelessCall": "Nothing was sent, because the last email to this address found no mailbox or was marked as spam. Invite another Practice Admin at the right address, who can then remove this one.",
+    "not-allowed": "Nothing was changed. This person is a Practice Admin or was one within the last 7 days, so only FilesAcross can reset the sign-in, or your own role is another one by now. Go back to the people to see it.",
+    "not-allowedCall": "Nothing was changed, because this person is Staff, and was no Practice Admin within the last 7 days. A Practice Admin of the practice can reset the sign-in.",
+    "not-found": "Nothing was changed, because this person doesn't belong to the practice any more. Go back to the people to see who does.",
+    "practice-suspended": "Nothing was changed, because your practice is suspended.",
+    "temporarily-unavailable": "Nothing was changed this time. Please try again in a moment.",
+    "limit": "Nothing was sent, because there were too many links within 24 hours. The next one can be sent at {{time}} on {{date}}.",
     "problem": "There is a problem, and it may have worked although no answer came. Try again: nothing is done twice."
   },
   "settings": {

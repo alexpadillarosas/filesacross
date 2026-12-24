@@ -55,9 +55,18 @@ public class Passwords {
     return normal(password).codePointCount(0, normal(password).length());
   }
 
+  static boolean isTooShort(String password) {
+    return lengthOf(password) < SHORTEST;
+  }
+
   static boolean isTooLong(String password) {
     // The first check is cheap, and nothing that long can become short enough.
     return password.length() > 8 * LONGEST || lengthOf(password) > LONGEST;
+  }
+
+  /** Whether two typed ones are the same, whatever the keyboard made of their letters. */
+  static boolean areSame(String one, String other) {
+    return normal(one).equals(normal(other));
   }
 
   public String hash(String password) {

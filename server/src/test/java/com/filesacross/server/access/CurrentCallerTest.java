@@ -18,6 +18,7 @@ class CurrentCallerTest {
     assertThatIllegalStateException().isThrownBy(caller::session);
     assertThatIllegalStateException().isThrownBy(caller::token);
     assertThatIllegalStateException().isThrownBy(caller::id);
+    assertThatIllegalStateException().isThrownBy(caller::signedIn);
     assertThatIllegalStateException().isThrownBy(caller::isUnfinished);
     assertThatIllegalStateException().isThrownBy(caller::scope);
   }
@@ -25,7 +26,7 @@ class CurrentCallerTest {
   @Test
   void aCallerWithoutAnAccountIsNobody() {
     caller.set(
-        new Sessions.Found(new Caller.Visitor(), Instant.EPOCH, PracticeScope.NONE, null),
+        new Sessions.Found(new Caller.Visitor(), Instant.EPOCH, PracticeScope.NONE, null, null),
         "invented");
     assertThatIllegalStateException().isThrownBy(caller::id);
   }

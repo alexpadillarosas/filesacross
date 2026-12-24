@@ -83,7 +83,10 @@ class CleanUpTest {
     assertThat(rowsOf("session")).containsExactly("0", "0");
   }
 
-  /** Also the secret of an app that somebody began to connect. Links for people stay. */
+  /**
+   * Also the secret of an app that somebody began to connect. Those of people stay here, because
+   * they work for a day.
+   */
   @Test
   void linksOfInvitationsThatCannotBeUsedAreRemoved() {
     helper.asAdministrator(
@@ -110,6 +113,19 @@ class CleanUpTest {
                 WHERE invitation_id IS NOT NULL\
                 """))
         .containsExactly("2 2");
+  }
+
+  /** After a reset (Story 1.10). Nobody can use them any more, and the reset stays open. */
+  @Test
+  void linksOfPeopleThatCannotBeUsedAreRemoved() {
+    helper.asAdministrator(
+        "UPDATE core.set_up_link SET authenticator_secret = '\\x01' WHERE person_id IS NOT NULL");
+    clock.forward(Duration.ofDays(1).minusSeconds(1));
+    cleanUp.runDue();
+    assertThat(rowsOf("set_up_link")).containsExactly("2", "2");
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    assertThat(rowsOf("set_up_link")).containsExactly("0", "0");
   }
 
   /** Somebody ends several links at this moment, so the clean-up leaves them for the next run. */

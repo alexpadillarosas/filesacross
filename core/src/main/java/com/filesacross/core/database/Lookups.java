@@ -22,6 +22,20 @@ public final class Lookups {
     return find(connection, "SELECT found_practice_id FROM core.find_session(?)", tokenHash);
   }
 
+  /** Whether this is a complete session of the Super Admin, whose time isn't over. */
+  public static boolean isSuperAdmin(
+      Connection connection, byte[] tokenHash, UUID person, Instant now) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT found_id FROM core.find_super_admin(?, ?, ?)")) {
+      question.setBytes(1, tokenHash);
+      question.setObject(2, person);
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
   public static Optional<PracticeScope> setUpLink(Connection connection, byte[] tokenHash)
       throws SQLException {
     return find(connection, "SELECT found_practice_id FROM core.find_set_up_link(?)", tokenHash);

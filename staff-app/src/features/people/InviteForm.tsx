@@ -13,7 +13,7 @@ import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
-import { useLimitText } from './useLimitText';
+import { useLimitText } from '../../shared/useLimitText';
 
 interface InviteFormProps {
   place: Place;
@@ -25,7 +25,7 @@ interface InviteFormProps {
 /** A new Practice Admin, or somebody with either role. The server decides about every field. */
 export function InviteForm({ place, onSent, onSessionChanged, onBack }: InviteFormProps) {
   const { t } = useTranslation();
-  const limitText = useLimitText();
+  const limitText = useLimitText('invite.limit');
   const [form] = useState(() => crypto.randomUUID());
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');

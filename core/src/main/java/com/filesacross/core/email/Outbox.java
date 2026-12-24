@@ -6,7 +6,9 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -29,13 +31,16 @@ public class Outbox {
   public record Subject(Kind kind, UUID id) {
 
     private enum Kind {
-      INVITATION("invitation_id"),
-      ACCESS_CODE("access_code_id"),
-      CHECKED_DETAILS("practice_identity_id");
+      INVITATION(Template.INVITATION, "invitation_id"),
+      ACCESS_CODE(Template.REPLY_INBOX_CODE, "access_code_id"),
+      CHECKED_DETAILS(Template.PRACTICE_CHANGED, "practice_identity_id"),
+      SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
 
+      private final Template template;
       private final String column;
 
-      Kind(String column) {
+      Kind(Template template, String column) {
+        this.template = template;
         this.column = column;
       }
     }
@@ -48,11 +53,19 @@ public class Outbox {
       return new Subject(Kind.ACCESS_CODE, id);
     }
 
+    /** Of this person, who gets the link. */
+    public static Subject signInReset(UUID person) {
+      return new Subject(Kind.SIGN_IN_RESET, person);
+    }
+
     /** The details of a practice as they were checked. */
     public static Subject checkedDetails(UUID id) {
       return new Subject(Kind.CHECKED_DETAILS, id);
     }
   }
+
+  /** Nobody needs to hear of it later. The last try comes long before. */
+  private static final Duration NEWS = Duration.ofDays(1);
 
   private final SecretBox secretBox;
   private final Clock clock;
@@ -86,7 +99,49 @@ public class Outbox {
     if (letter.template().secret() == null) {
       throw new IllegalArgumentException(letter.template() + " holds no secret");
     }
-    insert(connection, secret.email(), subject, letter, recipient, secret.closed(), validUntil);
+    insert(
+        connection,
+        secret.email(),
+        subject.kind().column,
+        subject.id(),
+        subject.kind() == Subject.Kind.SIGN_IN_RESET ? subject.id() : null,
+        letter,
+        recipient,
+        secret.closed(),
+        validUntil,
+        clock.instant());
+  }
+
+  /**
+   * Tells somebody what happened to a sign-in, the own one or that of another person, without a
+   * link. It takes the place of an earlier email of the same kind about the same person, so there
+   * is never more than one for each reader.
+   */
+  public static void tell(
+      Connection connection, UUID person, UUID reader, String recipient, Letter letter, Instant now)
+      throws SQLException {
+    if (letter.template().secret() != null) {
+      throw new IllegalArgumentException(letter.template() + " holds a secret");
+    }
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.email WHERE person_id = ? AND reader_id = ? AND template = ?")) {
+      change.setObject(1, person);
+      change.setObject(2, reader);
+      change.setString(3, letter.template().name());
+      change.executeUpdate();
+    }
+    insert(
+        connection,
+        Ids.next(now),
+        Subject.Kind.SIGN_IN_RESET.column,
+        person,
+        reader,
+        letter,
+        recipient,
+        null,
+        now.plus(NEWS),
+        now);
   }
 
   /**
@@ -101,35 +156,60 @@ public class Outbox {
     if (letter.template().audience() != Audience.SUPER_ADMIN) {
       throw new IllegalArgumentException(letter.template() + " is for somebody else");
     }
-    insert(connection, Ids.next(clock.instant()), subject, letter, null, null, validUntil);
+    var now = clock.instant();
+    insert(
+        connection,
+        Ids.next(now),
+        subject.kind().column,
+        subject.id(),
+        null,
+        letter,
+        null,
+        null,
+        validUntil,
+        now);
   }
 
-  private void insert(
+  private static void insert(
       Connection connection,
       UUID id,
-      Subject subject,
+      String column,
+      UUID about,
+      UUID reader,
       Letter letter,
       String recipient,
       byte[] closed,
-      Instant validUntil)
+      Instant validUntil,
+      Instant now)
       throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             INSERT INTO core.email (id, template, %s, recipient, subject, body,
-              closed_link, valid_until, due_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\
+              closed_link, valid_until, due_at, reader_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
             """
-                .formatted(subject.kind().column))) {
+                .formatted(column))) {
       change.setObject(1, id);
       change.setString(2, letter.template().name());
-      change.setObject(3, subject.id());
+      change.setObject(3, about);
       change.setString(4, recipient);
       change.setString(5, letter.subject());
       change.setString(6, letter.body());
       change.setBytes(7, closed);
       change.setObject(8, validUntil.atOffset(ZoneOffset.UTC));
-      change.setObject(9, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setObject(9, now.atOffset(ZoneOffset.UTC));
+      change.setObject(10, reader, Types.OTHER);
+      change.executeUpdate();
+    }
+  }
+
+  /** Whoever left the practice, or is Staff now, hears nothing more of the others in it. */
+  public static void removeNewsTo(Connection connection, UUID reader) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.email WHERE reader_id = ? AND person_id <> reader_id")) {
+      change.setObject(1, reader);
       change.executeUpdate();
     }
   }
@@ -138,8 +218,10 @@ public class Outbox {
   public static void remove(Connection connection, Subject subject) throws SQLException {
     try (var change =
         connection.prepareStatement(
-            "DELETE FROM core.email WHERE %s = ?".formatted(subject.kind().column))) {
+            "DELETE FROM core.email WHERE %s = ? AND template = ?"
+                .formatted(subject.kind().column))) {
       change.setObject(1, subject.id());
+      change.setString(2, subject.kind().template.name());
       change.executeUpdate();
     }
   }

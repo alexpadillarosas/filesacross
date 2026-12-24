@@ -58,7 +58,7 @@ public class SignInHelper {
         "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
             + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
             + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
-            + " core.practice_identity, core.practice_check");
+            + " core.practice_identity, core.practice_check, core.reset_call");
     asAdministrator("TRUNCATE core.history");
     SentEmails.clear();
     clock.stopAt(START);

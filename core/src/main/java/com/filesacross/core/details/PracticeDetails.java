@@ -16,9 +16,11 @@ import com.filesacross.core.names.TypedName;
 import com.filesacross.core.practices.Abn;
 import com.filesacross.core.practices.PhoneNumber;
 import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.signin.SignedIn;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -51,13 +53,19 @@ public class PracticeDetails {
   private final AccessCodes codes;
   private final Identities identities;
   private final History history;
+  private final Clock clock;
 
   public PracticeDetails(
-      Transactions transactions, AccessCodes codes, Identities identities, History history) {
+      Transactions transactions,
+      AccessCodes codes,
+      Identities identities,
+      History history,
+      Clock clock) {
     this.transactions = transactions;
     this.codes = codes;
     this.identities = identities;
     this.history = history;
+    this.clock = clock;
   }
 
   /** Another practice doesn't exist for its people. */
@@ -66,7 +74,7 @@ public class PracticeDetails {
   }
 
   /** All of it is saved, or nothing when something is wrong. */
-  public DetailsResult save(PracticeScope own, UUID person, UUID practice, Typed typed) {
+  public DetailsResult save(PracticeScope own, SignedIn who, UUID practice, Typed typed) {
     var wrong = new ArrayList<WrongDetail>();
     var name = TypedName.clean(typed.name());
     addWhen(TypedName.isMissing(name), wrong, WrongDetail.NAME_MISSING);
@@ -97,7 +105,7 @@ public class PracticeDetails {
     return transactions.run(
         own,
         connection -> {
-          PracticeLock.hold(connection, person, Action.CHANGE_PRACTICE_DETAILS);
+          PracticeLock.hold(connection, clock, who, Action.CHANGE_PRACTICE_DETAILS);
           var before = read(connection, practice);
           if (before.isEmpty()) {
             return new DetailsResult.NotFound();
@@ -110,13 +118,13 @@ public class PracticeDetails {
             return new DetailsResult.ChangedMeanwhile();
           }
           if (changesIdentity(before.get().details(), wanted)) {
-            identities.beforeChange(connection, person, practice);
+            identities.beforeChange(connection, who.person(), practice);
           }
           store(connection, practice, wanted);
           history.record(
               connection,
               HistoryEvent.PRACTICE_DETAILS_CHANGED,
-              Actor.person(person),
+              Actor.person(who.person()),
               practice,
               changes(before.get().details(), wanted));
           return new DetailsResult.Done(read(connection, practice).orElseThrow());

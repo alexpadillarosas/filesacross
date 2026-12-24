@@ -3,7 +3,7 @@ package com.filesacross.core.gate;
 /** Everything that can be done, who may do it, and what kind of work it is for a practice. */
 public enum Action implements Gate.Rule {
   SEE_SYSTEM_STATUS(Who.ANYONE),
-  /** With the link of the private command or of an invitation, which is checked too. */
+  /** With the link of the private command, an invitation or a reset, which is checked too. */
   SET_UP_OWN_ACCOUNT(Who.ANYONE),
   SIGN_IN(Who.ANYONE),
   /** Whether this browser holds a token that makes the code needless. */
@@ -15,6 +15,8 @@ public enum Action implements Gate.Rule {
   MAKE_NEW_RECOVERY_CODES(Who.SIGNED_IN),
   CONFIRM_RECOVERY_CODES(Who.SAVING_CODES_OR_SIGNED_IN),
   FORGET_COMPUTERS(Who.SIGNED_IN),
+  /** With the password so far and a code. */
+  CHANGE_OWN_PASSWORD(Who.SIGNED_IN),
   LIST_PRACTICES(Who.SUPER_ADMIN),
   CREATE_PRACTICE(Who.SUPER_ADMIN),
   LIST_PEOPLE_OF_PRACTICE(Who.SUPER_ADMIN),
@@ -26,6 +28,12 @@ public enum Action implements Gate.Rule {
   /** To the same address, or to a corrected one. */
   SEND_INVITATION_AGAIN(Who.SUPER_ADMIN),
   CANCEL_INVITATION(Who.SUPER_ADMIN),
+  /** Whether a Practice Admin can be reset now, and which number to call before. */
+  SEE_RESET_OF_PRACTICE_ADMIN(Who.SUPER_ADMIN),
+  /** A call to the checked number of the practice, which confirmed that a reset is wanted. */
+  RECORD_RESET_CALL(Who.SUPER_ADMIN),
+  /** Only after such a call. Another Practice Admin can never do it. */
+  RESET_PRACTICE_ADMIN(Who.SUPER_ADMIN),
   SEE_OWN_PRACTICE(Who.PERSON_OF_PRACTICE),
   SEE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN),
   /** Not while the practice is suspended, which freezes everything (FR-1). */
@@ -43,6 +51,8 @@ public enum Action implements Gate.Rule {
   CHANGE_ROLE(Who.PRACTICE_ADMIN, Work.OPEN),
   /** From the own practice, also oneself. */
   REMOVE_PERSON(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** Of the own practice. */
+  RESET_STAFF(Who.PRACTICE_ADMIN, Work.OPEN),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** By the platform to somebody of a practice, whatever its condition. */
@@ -51,6 +61,8 @@ public enum Action implements Gate.Rule {
   EMAIL_REPLY_INBOX_CODE(Who.WORKER, Work.OPEN),
   /** To the Super Admin, whatever the condition of the practice. */
   EMAIL_PRACTICE_CHANGED(Who.WORKER),
+  /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */
+  EMAIL_ABOUT_SIGN_IN(Who.WORKER),
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
   RESET_SUPER_ADMIN(Who.SERVER_COMMAND);

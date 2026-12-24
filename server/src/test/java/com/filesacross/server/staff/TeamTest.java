@@ -779,6 +779,7 @@ class TeamTest {
     CANCEL,
     CHANGE_ROLE,
     REMOVE,
+    RESET,
     SAVE_DETAILS,
     SAVE_REPLY_INBOX,
     WITHDRAW_REPLY_INBOX,
@@ -795,6 +796,11 @@ class TeamTest {
           case CANCEL -> cancel(session, both.one().invitation());
           case CHANGE_ROLE -> changeRole(session, staff.id(), ADMIN);
           case REMOVE -> remove(session, staff.id());
+          case RESET ->
+              postIn(
+                  session,
+                  path("/people/%s/reset".formatted(staff.id())),
+                  Map.of("timesSent", 0, "open", false));
           case SAVE_DETAILS ->
               postIn(session, own + "/details", Map.of("version", 1, "name", "Invented Other"));
           case SAVE_REPLY_INBOX ->
@@ -824,6 +830,18 @@ class TeamTest {
   void whoIsRemovedWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(
         what, "removed_at = now()", 401, "not-signed-in", "DELETE FROM core.session");
+  }
+
+  /** The person still has the role, and only the session is gone (Story 1.10). */
+  @ParameterizedTest
+  @EnumSource(Waiting.class)
+  void whoIsResetWhileWaitingChangesNothing(Waiting what) throws Exception {
+    assertRefusedAfter(
+        what,
+        "reset_at = now(), reset_links = 1",
+        401,
+        "not-signed-in",
+        "DELETE FROM core.session");
   }
 
   @ParameterizedTest
@@ -1014,5 +1032,29 @@ class TeamTest {
                 """
                     .formatted(person.id())))
         .isEmpty();
+  }
+
+  /** Between two questions of the same request: an invitation is not sent to a member. */
+  @Test
+  void whoJoinsWhileItIsSentAgainHasNoInvitationAnyMore() throws Exception {
+    var invitation = invited(session, GUEST, STAFF);
+    var answer =
+        helper.whileOneWaits(
+            "LOCK TABLE core.email IN ACCESS EXCLUSIVE MODE",
+            () -> sendAgain(session, invitation, GUEST, 7),
+            () -> {
+              helper.asAdministrator(
+                  "UPDATE core.invitation SET state = 'JOINED' WHERE id = '%s'"
+                      .formatted(invitation));
+              helper.asAdministrator(
+                  """
+                  INSERT INTO core.person (id, name, email, role, created_at, practice_id)
+                  SELECT id, name, email, role, sent_at, practice_id FROM core.invitation
+                  WHERE id = '%s'\
+                  """
+                      .formatted(invitation));
+            });
+    assertRefused(answer, 409, "invitation-ended");
+    assertThat(entries("INVITATION_SENT_AGAIN")).isEmpty();
   }
 }

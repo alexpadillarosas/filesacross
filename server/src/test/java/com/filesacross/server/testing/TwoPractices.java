@@ -24,7 +24,8 @@ public class TwoPractices {
   /**
    * @param invitation an open one, whose email was sent
    * @param replyInbox one that waits for its code, whose email was sent
-   * @param practiceAdmin whom an old call confirmed. It counts for nothing now
+   * @param practiceAdmin whom an old call confirmed. It counts for nothing now, and neither does an
+   *     old call before a reset
    */
   public record Practice(
       UUID id,
@@ -202,7 +203,64 @@ public class TwoPractices {
         now,
         practice.practiceAdmin(),
         id);
+    run(
+        """
+        INSERT INTO core.reset_call (person_id, phone, called_by, called_at, expires_at, practice_id)
+        VALUES (?, '0255509999', ?, ?, ?, ?)\
+        """,
+        practice.practiceAdmin(),
+        UUID.randomUUID(),
+        now.minusHours(2),
+        now.minusHours(1),
+        id);
     return practice;
+  }
+
+  /** All three checks of the details as they are now, with this phone number. */
+  public void check(Practice practice, String phone) {
+    var checked = UUID.randomUUID();
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)
+        SELECT ?, max(i.version) + 1, max(i.name), max(i.abn), ?, 'checked@clinic.example', p.id
+        FROM core.practice p JOIN core.practice_identity i ON i.practice_id = p.id
+        WHERE p.id = ? GROUP BY p.id\
+        """,
+        checked,
+        remember(phone),
+        practice.id());
+    run(
+        """
+        INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at, register_name,
+          practice_id)
+        VALUES (?, 'ABN', ?, ?, 'Invented Register Name', ?)\
+        """,
+        checked,
+        UUID.randomUUID(),
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at, listing,
+          practice_id)
+        VALUES (?, 'LISTING', ?, ?, 'https://listing.example/invented', ?)\
+        """,
+        checked,
+        UUID.randomUUID(),
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at,
+          practice_admin_id, admin_name, admin_email, practice_id)
+        VALUES (?, 'CALL', ?, ?, ?, 'Invented Person', 'checked@clinic.example', ?)\
+        """,
+        checked,
+        UUID.randomUUID(),
+        now,
+        practice.practiceAdmin(),
+        practice.id());
   }
 
   private static String linkOf(UUID person) {

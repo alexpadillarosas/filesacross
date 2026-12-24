@@ -196,6 +196,7 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
           }}
         />
       )}
+      <p className="text-sm text-soft">{t('signIn.passwordLost')}</p>
     </form>
   );
 }

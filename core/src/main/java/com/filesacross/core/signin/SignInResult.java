@@ -13,8 +13,8 @@ public sealed interface SignInResult {
   record SignedIn(String token, Optional<Remembered> computer) implements SignInResult {}
 
   /** One answer for every reason, so that it reveals none. */
-  record Refused() implements SignInResult, NewCodesResult {}
+  record Refused() implements SignInResult, NewCodesResult, NewPasswordResult {}
 
   /** Too many wrong tries from this address, for whatever accounts. Says nothing about any. */
-  record AddressBlocked() implements SignInResult, NewCodesResult {}
+  record AddressBlocked() implements SignInResult, NewCodesResult, NewPasswordResult {}
 }

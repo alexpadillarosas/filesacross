@@ -33,8 +33,10 @@ public class Sessions {
    * @param caller a person, or somebody whose sign-in still misses a step
    * @param scope the practice of that person, for everything the request does
    * @param timeZone of that practice, or null when there is none
+   * @param email of that person
    */
-  public record Found(Caller caller, Instant endsAt, PracticeScope scope, String timeZone) {}
+  public record Found(
+      Caller caller, Instant endsAt, PracticeScope scope, String timeZone, String email) {}
 
   /**
    * @param untilWarning zero when the warning is due
@@ -68,7 +70,7 @@ public class Sessions {
           try (var question =
               connection.prepareStatement(
                   """
-                  SELECT p.id, p.role, s.step, s.expires_at, o.time_zone
+                  SELECT p.id, p.role, s.step, s.expires_at, o.time_zone, p.email
                   FROM core.session s JOIN core.person p ON p.id = s.person_id
                     LEFT JOIN core.practice o ON o.id = p.practice_id
                   WHERE s.token_hash = ? AND p.removed_at IS NULL\
@@ -93,10 +95,39 @@ public class Sessions {
                           : new Caller.Unfinished(person, role, Step.valueOf(step)),
                       endsAt,
                       scope,
-                      answer.getString(5)));
+                      answer.getString(5),
+                      answer.getString(6)));
             }
           }
         });
+  }
+
+  /**
+   * Who somebody is at this moment, or a visitor when that session has ended or still misses a
+   * step. A transaction for a practice can't see the Super Admin, so there a lookup asks the same.
+   */
+  public static Caller callerNow(Connection connection, SignedIn who, Instant now)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT p.role FROM core.session s JOIN core.person p ON p.id = s.person_id
+            WHERE s.token_hash = ? AND p.id = ? AND s.step IS NULL AND p.removed_at IS NULL
+              AND s.expires_at > ?\
+            """)) {
+      question.setBytes(1, who.session());
+      question.setObject(2, who.person());
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        if (answer.next()) {
+          var role = Role.valueOf(answer.getString(1));
+          return new Caller.Person(who.person(), role, PracticeStates.current(connection));
+        }
+      }
+    }
+    return Lookups.isSuperAdmin(connection, who.session(), who.person(), now)
+        ? new Caller.Person(who.person(), Role.SUPER_ADMIN, null)
+        : new Caller.Visitor();
   }
 
   /** Without a session, nothing can be seen. */
@@ -148,6 +179,17 @@ public class Sessions {
             "DELETE FROM core.session WHERE person_id = ? AND token_hash IS DISTINCT FROM ?")) {
       change.setObject(1, person);
       change.setBytes(2, token == null ? null : SecretToken.hash(token));
+      return change.executeUpdate();
+    }
+  }
+
+  /** Ends every session of a person except the one of this request. */
+  static int endOthers(Connection connection, SignedIn who) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.session WHERE person_id = ? AND token_hash <> ?")) {
+      change.setObject(1, who.person());
+      change.setBytes(2, who.session());
       return change.executeUpdate();
     }
   }

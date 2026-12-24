@@ -69,7 +69,8 @@ final class Accounts {
   /**
    * Holds a person until the transaction ends. Everything that changes how somebody signs in takes
    * its locks in this order, so that two never wait for each other: tries, set-up link, invitation,
-   * email, person, remembered computers, recovery codes, sessions.
+   * email, person, remembered computers, recovery codes, sessions. An email that only tells
+   * somebody what happened comes last.
    */
   static void hold(Connection connection, UUID id) throws SQLException {
     try (var question =
@@ -196,15 +197,50 @@ final class Accounts {
     }
   }
 
-  /** Nothing is left to sign in with. The row stays, with the name. */
-  static void remove(Connection connection, UUID id, Instant now) throws SQLException {
+  /** Nothing is left to sign in with. */
+  static void clear(Connection connection, UUID id) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE core.person SET removed_at = ?, password_hash = NULL,
-              authenticator_secret = NULL, authenticator_last_step = NULL, set_up_at = NULL
+            UPDATE core.person SET password_hash = NULL, authenticator_secret = NULL,
+              authenticator_last_step = NULL, set_up_at = NULL, reset_at = NULL
             WHERE id = ?\
             """)) {
+      change.setObject(1, id);
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * For somebody who is {@link #clear} and waits for a new set-up, with one more link by email.
+   *
+   * @param since when the reset began, also when this is a later link of it
+   */
+  static void waitForSetUp(Connection connection, UUID id, Instant since) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.person SET reset_at = ?, reset_links = reset_links + 1 WHERE id = ?")) {
+      change.setObject(1, since.atOffset(ZoneOffset.UTC));
+      change.setObject(2, id);
+      change.executeUpdate();
+    }
+  }
+
+  /** Changes the password of a person who is held. */
+  static void changePassword(Connection connection, UUID id, String passwordHash)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement("UPDATE core.person SET password_hash = ? WHERE id = ?")) {
+      change.setString(1, passwordHash);
+      change.setObject(2, id);
+      change.executeUpdate();
+    }
+  }
+
+  /** For somebody who is {@link #clear}. The row stays, with the name. */
+  static void remove(Connection connection, UUID id, Instant now) throws SQLException {
+    try (var change =
+        connection.prepareStatement("UPDATE core.person SET removed_at = ? WHERE id = ?")) {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
       change.setObject(2, id);
       change.executeUpdate();
@@ -223,7 +259,7 @@ final class Accounts {
         connection.prepareStatement(
             """
             UPDATE core.person SET password_hash = ?, authenticator_secret = ?,
-              authenticator_last_step = ?, set_up_at = ?
+              authenticator_last_step = ?, set_up_at = ?, reset_at = NULL
             WHERE id = ?\
             """)) {
       change.setString(1, passwordHash);

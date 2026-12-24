@@ -25,8 +25,9 @@ import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.EmailAddress;
-import com.filesacross.core.signin.InvitationLinks;
 import com.filesacross.core.signin.RunningTries;
+import com.filesacross.core.signin.SetUpLinks;
+import com.filesacross.core.signin.SignedIn;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -53,6 +54,10 @@ public class Invitations {
 
   public enum InvitationState {
     JOINED,
+    /** Joined, and reset since. For the person to use the link, whatever happened to its email. */
+    RESET,
+    /** The same, and the link is too old. */
+    RESET_EXPIRED,
     /** For the person to use the link, whatever happened to the email. */
     WAITING,
     /** The link is too old. */
@@ -61,8 +66,11 @@ public class Invitations {
 
   /**
    * @param id the same before and after joining
-   * @param emailState null for whoever joined, and when nothing is left of the email
-   * @param timesSent how often the invitation was sent, or 0 for whoever joined
+   * @param emailState of the invitation, or of an open reset. Null when nothing is left of the
+   *     email
+   * @param timesSent how often the invitation was sent, or every link after a reset
+   * @param resetNeedsCall whether only the Super Admin can reset this person, after a call: a
+   *     Practice Admin, also one who was made Staff a short time ago
    */
   public record Person(
       UUID id,
@@ -71,7 +79,8 @@ public class Invitations {
       Role role,
       InvitationState state,
       EmailState emailState,
-      int timesSent) {}
+      int timesSent,
+      boolean resetNeedsCall) {}
 
   /** A practice with everybody in it, by name. */
   public record People(UUID practice, String practiceName, List<Person> people) {}
@@ -89,11 +98,20 @@ public class Invitations {
    *
    * @param ofThePractice false for the Super Admin
    */
-  private record Inviter(UUID id, PracticeScope scope, boolean ofThePractice) {
+  private record Inviter(SignedIn who, PracticeScope scope, boolean ofThePractice) {
+
+    UUID id() {
+      return who.person();
+    }
+
+    /** The rule of the gate for this one. */
+    Action allowed(Action forPracticeAdmin, Action forSuperAdmin) {
+      return ofThePractice ? forPracticeAdmin : forSuperAdmin;
+    }
 
     /** Null for the Super Admin, who belongs to no practice. */
     UUID idInPractice() {
-      return ofThePractice ? id : null;
+      return ofThePractice ? id() : null;
     }
   }
 
@@ -101,6 +119,12 @@ public class Invitations {
   private record NewLink(String token, ClosedSecret closed) {}
 
   private static final Duration DAY = Duration.ofDays(1);
+
+  /**
+   * How long somebody who was made Staff still counts as a Practice Admin for a reset. Otherwise
+   * another Practice Admin could change the role, reset them, and change it back.
+   */
+  private static final Duration STILL_PRACTICE_ADMIN = Duration.ofDays(7);
 
   /** One at a time for each practice, so that many at once leave places for the others. */
   private final RunningTries<PracticeScope> running = new RunningTries<>(1);
@@ -135,13 +159,13 @@ public class Invitations {
   }
 
   /** By the Super Admin. */
-  public InvitationResult invite(UUID superAdmin, UUID practice, NewInvitation typed) {
+  public InvitationResult invite(SignedIn superAdmin, UUID practice, NewInvitation typed) {
     return invite(
         typed, () -> scopeOfPractice(practice).map(scope -> new Inviter(superAdmin, scope, false)));
   }
 
   /** By a Practice Admin, to the practice of the session. */
-  public InvitationResult invite(PracticeScope own, UUID practiceAdmin, NewInvitation typed) {
+  public InvitationResult invite(PracticeScope own, SignedIn practiceAdmin, NewInvitation typed) {
     return invite(typed, () -> Optional.of(new Inviter(practiceAdmin, own, true)));
   }
 
@@ -172,6 +196,7 @@ public class Invitations {
     return withLink(
         inviter.get(),
         Action.INVITE_TO_OWN_PRACTICE,
+        Action.INVITE_PRACTICE_ADMIN,
         (connection, link) -> invite(connection, inviter.get(), clean, link));
   }
 
@@ -221,7 +246,7 @@ public class Invitations {
 
   /** By the Super Admin, in any practice. */
   public InvitationResult sendAgain(
-      UUID superAdmin, UUID invitation, String typedEmail, int timesSent) {
+      SignedIn superAdmin, UUID invitation, String typedEmail, int timesSent) {
     return sendAgain(
         invitation,
         typedEmail,
@@ -231,7 +256,11 @@ public class Invitations {
 
   /** By a Practice Admin. One of another practice is not found. */
   public InvitationResult sendAgain(
-      PracticeScope own, UUID practiceAdmin, UUID invitation, String typedEmail, int timesSent) {
+      PracticeScope own,
+      SignedIn practiceAdmin,
+      UUID invitation,
+      String typedEmail,
+      int timesSent) {
     return sendAgain(
         invitation,
         typedEmail,
@@ -259,6 +288,7 @@ public class Invitations {
     return withLink(
         inviter.get(),
         Action.SEND_OWN_INVITATION_AGAIN,
+        Action.SEND_INVITATION_AGAIN,
         (connection, link) ->
             sendAgain(connection, inviter.get(), invitation, address, timesSent, link));
   }
@@ -291,7 +321,7 @@ public class Invitations {
     if (link == null) {
       return null;
     }
-    InvitationLinks.end(connection, invitation, now);
+    SetUpLinks.end(connection, invitation, now);
     var length = SettingValues.time(connection, Setting.INVITATION);
     try (var change =
         connection.prepareStatement(
@@ -330,14 +360,14 @@ public class Invitations {
   }
 
   /** By the Super Admin, in any practice. */
-  public Cancelled cancel(UUID superAdmin, UUID invitation) {
+  public Cancelled cancel(SignedIn superAdmin, UUID invitation) {
     return scopeOfInvitation(invitation)
         .map(scope -> cancel(new Inviter(superAdmin, scope, false), invitation))
         .orElse(Cancelled.NOT_FOUND);
   }
 
   /** By a Practice Admin. One of another practice is not found. */
-  public Cancelled cancel(PracticeScope own, UUID practiceAdmin, UUID invitation) {
+  public Cancelled cancel(PracticeScope own, SignedIn practiceAdmin, UUID invitation) {
     return cancel(new Inviter(practiceAdmin, own, true), invitation);
   }
 
@@ -345,7 +375,11 @@ public class Invitations {
     return transactions.run(
         inviter.scope(),
         connection -> {
-          hold(connection, inviter, Action.CANCEL_OWN_INVITATION);
+          PracticeLock.hold(
+              connection,
+              clock,
+              inviter.who(),
+              inviter.allowed(Action.CANCEL_OWN_INVITATION, Action.CANCEL_INVITATION));
           if (cancelOpen(connection, invitation, inviter.id())) {
             return Cancelled.DONE;
           }
@@ -384,7 +418,7 @@ public class Invitations {
    */
   private boolean cancelOpen(Connection connection, UUID invitation, UUID actor)
       throws SQLException {
-    InvitationLinks.end(connection, invitation, clock.instant());
+    SetUpLinks.end(connection, invitation, clock.instant());
     try (var change =
         connection.prepareStatement(
             "UPDATE core.invitation SET state = 'CANCELLED' WHERE id = ? AND state = 'OPEN'")) {
@@ -412,7 +446,9 @@ public class Invitations {
    * Prepares a link only when everything else is right, because encryption may call another
    * service. Meanwhile something can change, so with the link everything is checked again.
    */
-  private InvitationResult withLink(Inviter inviter, Action action, Change change) {
+  private InvitationResult withLink(
+      Inviter inviter, Action ofThePractice, Action ofTheSuperAdmin, Change change) {
+    var action = inviter.allowed(ofThePractice, ofTheSuperAdmin);
     // The places for encryption are few, and signing in needs them too.
     return inviter.ofThePractice()
         ? running.run(inviter.scope(), () -> prepareAndApply(inviter, action, change))
@@ -424,7 +460,7 @@ public class Invitations {
     if (withoutLink != null) {
       return withoutLink;
     }
-    var token = InvitationLinks.newToken();
+    var token = SetUpLinks.newToken();
     var link = new NewLink(token, outbox.close(links.toJoin(token)));
     return held(inviter, action, connection -> change.apply(connection, link));
   }
@@ -433,20 +469,10 @@ public class Invitations {
     return transactions.run(
         inviter.scope(),
         connection -> {
-          hold(connection, inviter, action);
+          PracticeLock.hold(connection, clock, inviter.who(), action);
           onlyOneAtATime(connection);
           return work.run(connection);
         });
-  }
-
-  /** The Super Admin can't lose that role, so only a Practice Admin is asked about again. */
-  private static void hold(Connection connection, Inviter inviter, Action action)
-      throws SQLException {
-    if (inviter.ofThePractice()) {
-      PracticeLock.hold(connection, inviter.id(), action);
-    } else {
-      PracticeLock.hold(connection);
-    }
   }
 
   private Optional<PracticeScope> scopeOfPractice(UUID practice) {
@@ -565,12 +591,16 @@ public class Invitations {
         .orElseGet(InvitationResult.FormUsed::new);
   }
 
-  /** Nothing when the invitation has ended. */
+  /**
+   * Nothing when the invitation has ended. One question, because the person can join between two,
+   * and has the same ID then.
+   */
   private Optional<Person> openInvitation(Connection connection, UUID invitation)
       throws SQLException {
     return list(connection).stream()
-        .filter(
-            person -> person.id().equals(invitation) && person.state() != InvitationState.JOINED)
+        .filter(person -> person.id().equals(invitation))
+        .filter(person ->
+            person.state() == InvitationState.WAITING || person.state() == InvitationState.EXPIRED)
         .findFirst();
   }
 
@@ -591,7 +621,7 @@ public class Invitations {
     var length = SettingValues.time(connection, Setting.INVITATION);
     var end = now.plus(length);
     var person = person(connection, invitation);
-    InvitationLinks.add(connection, invitation, link.token(), now, end);
+    SetUpLinks.addForInvitation(connection, invitation, link.token(), now, end);
     outbox.add(
         connection,
         Subject.invitation(invitation),
@@ -617,7 +647,8 @@ public class Invitations {
     }
   }
 
-  private Person person(Connection connection, UUID id) throws SQLException {
+  /** One of this practice, or somebody who is invited. */
+  public Person person(Connection connection, UUID id) throws SQLException {
     return list(connection).stream()
         .filter(person -> person.id().equals(id))
         .findFirst()
@@ -629,19 +660,34 @@ public class Invitations {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, name, email, role, 'JOINED', NULL, 0 FROM core.person
-            WHERE removed_at IS NULL
+            SELECT p.id, p.name, p.email, p.role,
+              CASE WHEN p.reset_at IS NULL THEN 'JOINED'
+                WHEN EXISTS (SELECT FROM core.set_up_link l
+                  WHERE l.person_id = p.id AND l.used_at IS NULL AND l.expires_at > ?) THEN 'RESET'
+                ELSE 'RESET_EXPIRED' END,
+              CASE WHEN p.reset_at IS NOT NULL THEN %s END,
+              p.reset_links,
+              p.role = 'PRACTICE_ADMIN' OR EXISTS (SELECT FROM core.history h
+                WHERE h.subject_id = p.id AND h.type = 'ROLE_CHANGED' AND h.happened_at > ?
+                  AND h.details #>> '{ROLE,OLD}' = 'PRACTICE_ADMIN')
+            FROM core.person p
+              LEFT JOIN core.email e ON e.person_id = p.id AND e.template = 'SIGN_IN_RESET'
+            WHERE p.removed_at IS NULL
             UNION ALL
             SELECT i.id, i.name, i.email, i.role,
               CASE WHEN i.expires_at <= ? THEN 'EXPIRED' ELSE 'WAITING' END,
               %s,
-              i.times_sent
+              i.times_sent,
+              false
             FROM core.invitation i LEFT JOIN core.email e ON e.invitation_id = i.id
             WHERE i.state = 'OPEN'
             ORDER BY 2, 1\
             """
-                .formatted(EmailState.SQL))) {
-      question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+                .formatted(EmailState.SQL, EmailState.SQL))) {
+      var now = clock.instant().atOffset(ZoneOffset.UTC);
+      question.setObject(1, now);
+      question.setObject(2, now.minus(STILL_PRACTICE_ADMIN));
+      question.setObject(3, now);
       try (var answer = question.executeQuery()) {
         var people = new ArrayList<Person>();
         while (answer.next()) {
@@ -654,7 +700,8 @@ public class Invitations {
                   Role.valueOf(answer.getString(4)),
                   InvitationState.valueOf(answer.getString(5)),
                   emailState == null ? null : EmailState.valueOf(emailState),
-                  answer.getInt(7)));
+                  answer.getInt(7),
+                  answer.getBoolean(8)));
         }
         return people;
       }

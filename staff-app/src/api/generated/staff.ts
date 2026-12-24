@@ -68,6 +68,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Password */
+        post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices": {
         parameters: {
             query?: never;
@@ -223,6 +240,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/people/{person}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Practice Admin Reset */
+        get: operations["getPracticeAdminReset"];
+        put?: never;
+        /** Reset Practice Admin */
+        post: operations["resetPracticeAdmin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/people/{person}/reset/call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Reset Call */
+        post: operations["recordResetCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/reply-inbox": {
         parameters: {
             query?: never;
@@ -371,6 +423,23 @@ export interface paths {
         post?: never;
         /** Remove Person */
         delete: operations["removePerson"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/team/people/{person}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Staff */
+        post: operations["resetStaff"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -626,7 +695,7 @@ export interface components {
             nextAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        InvitationState: "JOINED" | "WAITING" | "EXPIRED";
+        InvitationState: "JOINED" | "RESET" | "RESET_EXPIRED" | "WAITING" | "EXPIRED";
         LastChecked: {
             details: components["schemas"]["IdentityAnswer"];
             checkedAt: components["schemas"]["Instant"];
@@ -655,6 +724,11 @@ export interface components {
             form: components["schemas"]["UUID"];
             name: string;
             email: string;
+        };
+        NewPasswordRequest: {
+            password: string;
+            code: string;
+            newPassword: string;
         };
         NewPracticeRequest: {
             form: components["schemas"]["UUID"];
@@ -694,6 +768,13 @@ export interface components {
         };
         /** @enum {string} */
         Part: "NAME" | "ABN" | "PHONE" | "REPLY_INBOX";
+        PasswordLimitProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            nextAt?: components["schemas"]["Instant"];
+        };
         PeopleOfPractice: {
             practiceName: string;
             people: components["schemas"]["PersonOfPractice"][];
@@ -707,6 +788,7 @@ export interface components {
             emailState?: components["schemas"]["EmailState"];
             /** Format: int32 */
             timesSent: number;
+            resetNeedsCall: boolean;
         };
         Practice: {
             id: components["schemas"]["UUID"];
@@ -723,6 +805,13 @@ export interface components {
             id: components["schemas"]["UUID"];
             name?: string;
             email: string;
+        };
+        PracticeAdminReset: {
+            practiceName: string;
+            person: components["schemas"]["PersonOfPractice"];
+            checkedPhone?: string;
+            phoneChanged: boolean;
+            callCountsUntil?: components["schemas"]["Instant"];
         };
         /** @enum {string} */
         PracticeCheck: "ABN" | "LISTING" | "CALL";
@@ -784,6 +873,22 @@ export interface components {
             address: string;
             seen?: components["schemas"]["UUID"];
         };
+        ResetCallRequest: {
+            numberCalled: string;
+            confirmed: boolean;
+        };
+        ResetLimitProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            nextAt: components["schemas"]["Instant"];
+        };
+        ResetRequest: {
+            /** Format: int32 */
+            timesSent: number;
+            open: boolean;
+        };
         /** @enum {string} */
         Role: "SUPER_ADMIN" | "PRACTICE_ADMIN" | "STAFF";
         RoleRequest: {
@@ -802,6 +907,7 @@ export interface components {
             state: components["schemas"]["SessionState"];
             practice?: components["schemas"]["UUID"];
             timeZone?: string;
+            email?: string;
             /** Format: int64 */
             endsInSeconds: number;
             /** Format: int64 */
@@ -847,6 +953,15 @@ export interface components {
         UUID: string;
         WithdrawRequest: {
             inbox: components["schemas"]["UUID"];
+        };
+        /** @enum {string} */
+        WrongCall: "NUMBER_WRONG" | "NUMBER_DIFFERENT" | "NOT_CONFIRMED";
+        WrongCallProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongCall"][];
         };
         /** @enum {string} */
         WrongCheck: "REGISTER_NAME_MISSING" | "REGISTER_NAME_TOO_LONG" | "ABN_NOT_CONFIRMED" | "LISTING_WRONG" | "LISTING_NOT_CONFIRMED" | "NUMBER_WRONG" | "NUMBER_DIFFERENT" | "PRACTICE_ADMIN_MISSING" | "PRACTICE_ADMIN_NOT_CONFIRMED" | "REPLY_INBOX_NOT_CONFIRMED";
@@ -1148,6 +1263,82 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description temporarily-unavailable or database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Changed. This session stays, and every other one has ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description sign-in-refused, whatever the reason, or not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description password-too-short, password-too-long or password-same, about the new one */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-tries from this address, or password-limit, when this person changed it too often within a day */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PasswordLimitProblem"];
                 };
             };
             /** @description temporarily-unavailable or database-unavailable */
@@ -1963,6 +2154,245 @@ export interface operations {
             };
         };
     };
+    getPracticeAdminReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Which number to call, and whether a call was recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAdminReset"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, also when the person is Staff, and was no Practice Admin within the last 7 days */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resetPracticeAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Everything that the person could sign in with has ended, and the email with the link waits to be sent. Also when somebody did the same since the page was shown */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonOfPractice"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, also when the person is Staff, and was no Practice Admin within the last 7 days */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description number-not-checked, call-needed, when no call for this reset counts any more, or address-hopeless, when the last email of this reset found no mailbox or was marked as spam. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description reset-limit, and nothing was sent or changed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ResetLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable, when this request changed nothing */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordResetCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetCallRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded now, or before when that call still counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAdminReset"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, also when the person is Staff, and was no Practice Admin within the last 7 days */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description number-not-checked. Nothing was recorded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description call-wrong, with everything that must be corrected. Nothing was recorded */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongCallProblem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     saveReplyInbox: {
         parameters: {
             query?: never;
@@ -2715,6 +3145,96 @@ export interface operations {
             };
         };
     };
+    resetStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Everything that the person could sign in with has ended, and the email with the link waits to be sent. Also when somebody did the same since the page was shown */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonOfPractice"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, also for a Practice Admin and for somebody who was one within the last 7 days, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for what belongs to another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description address-hopeless, when the last email of this reset found no mailbox or was marked as spam. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description reset-limit, and nothing was sent or changed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ResetLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable, when this request changed nothing */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     changeRole: {
         parameters: {
             query?: never;
@@ -2774,7 +3294,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description last-practice-admin. Nothing was changed */
+            /** @description last-practice-admin, or reset-open, when Staff who were reset haven't set up the sign-in again. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;

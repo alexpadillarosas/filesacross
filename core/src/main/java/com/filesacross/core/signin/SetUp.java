@@ -21,7 +21,8 @@ import java.util.UUID;
 
 /**
  * Finishes an account with a password and an authenticator app: the one that the private command
- * created, or the one of an invited person, who only then becomes a person of the practice.
+ * created or reset, the one of an invited person, who only then becomes a person of the practice,
+ * or the one of a person who was reset.
  */
 @ApplicationScoped
 public class SetUp {
@@ -120,7 +121,7 @@ public class SetUp {
     if (link.isEmpty() || link.get().closedSecret() == null) {
       return new Answer(Result.LINK_REFUSED);
     }
-    if (password == null || !Passwords.isTooLong(password) && isTooShort(password)) {
+    if (password == null || !Passwords.isTooLong(password) && Passwords.isTooShort(password)) {
       return new Answer(Result.PASSWORD_TOO_SHORT);
     }
     if (Passwords.isTooLong(password)) {
@@ -159,6 +160,8 @@ public class SetUp {
             Outbox.remove(connection, Outbox.Subject.invitation(person));
             history.record(
                 connection, HistoryEvent.INVITATION_ACCEPTED, Actor.person(person), person);
+          } else {
+            Outbox.remove(connection, Outbox.Subject.signInReset(person));
           }
           Accounts.finish(connection, person, hash, link.closedSecret(), step, now);
           // Wrong tries from before the account could be used must not lock it now.
@@ -167,10 +170,6 @@ public class SetUp {
           return new Answer(
               Result.FINISHED, sessions.start(connection, person, Step.SAVE_CODES, now));
         });
-  }
-
-  private static boolean isTooShort(String password) {
-    return Passwords.lengthOf(password) < Passwords.SHORTEST;
   }
 
   private Optional<Link> find(String token) {

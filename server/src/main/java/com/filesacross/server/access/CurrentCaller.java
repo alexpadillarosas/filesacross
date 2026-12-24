@@ -3,6 +3,7 @@ package com.filesacross.server.access;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.signin.Sessions;
+import com.filesacross.core.signin.SignedIn;
 import jakarta.enterprise.context.RequestScoped;
 import java.util.UUID;
 
@@ -30,6 +31,11 @@ public class CurrentCaller {
   public String token() {
     session();
     return token;
+  }
+
+  /** For a change that asks again, when its turn comes, whether this session is still there. */
+  public SignedIn signedIn() {
+    return SignedIn.with(id(), token());
   }
 
   /** The practice of the session, for every transaction of this request. */

@@ -39,12 +39,42 @@ public enum Setting {
    */
   INVITATION(
       "invitation.length", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /** For the link after a reset. The clock starts when it is sent, and again with each next one. */
+  RESET_LINK(
+      "reset-link.length", Type.HOURS, 24, 1, 72, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /**
+   * How long after a call to the practice the Super Admin can reset the Practice Admin that it was
+   * about. The clock starts when the call is recorded.
+   */
+  RESET_CALL(
+      "reset-call.length",
+      Type.MINUTES,
+      60,
+      15,
+      240,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** Links to one person. Those of the practice and those of the Super Admin are counted apart. */
+  RESET_LINKS_PER_PERSON(
+      "reset-link.per-person-per-day", Type.COUNT, 5, 2, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** Links that the people of one practice send. The Super Admin isn't limited by it. */
+  RESET_LINKS_PER_PRACTICE(
+      "reset-link.per-practice-per-day",
+      Type.COUNT,
+      30,
+      10,
+      200,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
   /**
    * What the people of one practice send, again too, and what is refused because somebody has the
    * address. The Super Admin isn't limited.
    */
   INVITATION_EMAILS_PER_DAY(
       "invitation.emails-per-day", Type.COUNT, 30, 10, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** By the person, each with an email about it. */
+  PASSWORD_CHANGES_PER_DAY(
+      "password-change.per-day", Type.COUNT, 5, 3, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** For a code that is emailed. The clock starts when somebody asks for it. */
   EMAILED_CODE(
       "emailed-code.length",

@@ -10,7 +10,17 @@ public enum HistoryEvent {
   EMAIL_CHANGED,
   SET_UP_LINK_MADE,
   SET_UP_FINISHED,
+  /** Everything that the person could sign in with ended, and a link was made. */
   SIGN_IN_RESET,
+  /** Another link for the same reset. The one before stopped working. */
+  RESET_LINK_SENT_AGAIN,
+  /**
+   * The Super Admin called the checked number of the practice, which is a detail, before resetting
+   * the person that it is about.
+   */
+  RESET_CALL_RECORDED,
+  /** By the person, with the password before and a code. The other sessions ended with it. */
+  PASSWORD_CHANGED,
   SIGNED_IN,
   SIGN_IN_REFUSED,
   /** Too many wrong tries for one account. Later tries are refused until the lock ends. */

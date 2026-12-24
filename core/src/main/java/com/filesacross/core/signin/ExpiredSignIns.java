@@ -17,7 +17,7 @@ public class ExpiredSignIns {
 
   /** Every link, session and remembered computer of this practice whose time is over. */
   public void remove(Connection connection, Instant now) throws SQLException {
-    InvitationLinks.deleteOld(connection, now);
+    SetUpLinks.deleteOld(connection, now);
     RememberedComputers.deleteOld(connection, now);
     sessions.deleteOld(connection, now);
   }

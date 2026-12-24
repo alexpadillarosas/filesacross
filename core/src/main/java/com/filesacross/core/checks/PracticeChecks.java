@@ -9,6 +9,7 @@ import com.filesacross.core.details.PracticeDetails;
 import com.filesacross.core.details.PracticeOverview;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Outbox.Subject;
+import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.PracticeCheck;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
@@ -20,6 +21,7 @@ import com.filesacross.core.ids.Ids;
 import com.filesacross.core.names.TypedName;
 import com.filesacross.core.practices.PhoneNumber;
 import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.signin.SignedIn;
 import com.filesacross.core.signin.SuperAdminAccount;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
@@ -107,7 +109,7 @@ public class PracticeChecks {
 
   /** The register shows the ABN as active, and for this practice. */
   public CheckResult recordAbn(
-      UUID superAdmin, UUID practice, Seen seen, String typedName, boolean confirmed) {
+      SignedIn superAdmin, UUID practice, Seen seen, String typedName, boolean confirmed) {
     var name = TypedName.clean(typedName);
     return record(
         superAdmin,
@@ -124,7 +126,7 @@ public class PracticeChecks {
 
   /** A public page shows the practice with the same name and phone number. */
   public CheckResult recordListing(
-      UUID superAdmin, UUID practice, Seen seen, String typedAddress, boolean confirmed) {
+      SignedIn superAdmin, UUID practice, Seen seen, String typedAddress, boolean confirmed) {
     var address = ListingAddress.of(typedAddress);
     return record(
         superAdmin,
@@ -139,7 +141,7 @@ public class PracticeChecks {
   }
 
   /** Somebody at the listed number confirmed the Practice Admin and the Reply Inbox. */
-  public CheckResult recordCall(UUID superAdmin, UUID practice, Seen seen, Call call) {
+  public CheckResult recordCall(SignedIn superAdmin, UUID practice, Seen seen, Call call) {
     var number = PhoneNumber.of(call.number()).map(PhoneNumber::digits);
     return record(
         superAdmin,
@@ -170,7 +172,7 @@ public class PracticeChecks {
   }
 
   private CheckResult record(
-      UUID superAdmin, UUID practice, PracticeCheck kind, Seen seen, Comparison comparison) {
+      SignedIn superAdmin, UUID practice, PracticeCheck kind, Seen seen, Comparison comparison) {
     var scope = scopeOf(practice);
     if (scope.isEmpty()) {
       return new CheckResult.NotFound();
@@ -179,7 +181,7 @@ public class PracticeChecks {
     return transactions.run(
         scope.get(),
         connection -> {
-          PracticeLock.hold(connection);
+          PracticeLock.hold(connection, clock, superAdmin, Action.RECORD_PRACTICE_CHECK);
           var before = details.read(connection, practice);
           if (before.isEmpty()) {
             return new CheckResult.NotFound();
@@ -219,7 +221,7 @@ public class PracticeChecks {
               new Row(
                   identity,
                   kind,
-                  superAdmin,
+                  superAdmin.person(),
                   now,
                   timesRecorded + 1,
                   found.registerName(),
@@ -228,14 +230,17 @@ public class PracticeChecks {
           history.record(
               connection,
               HistoryEvent.PRACTICE_CHECK_RECORDED,
-              Actor.person(superAdmin),
+              Actor.person(superAdmin.person()),
               practice,
               Detail.of(Detail.Name.CHECK, kind),
               change(kind, earlier.map(Found::of).orElse(Found.NOTHING), found));
           var after = details.read(connection, practice).orElseThrow();
           if (after.standing().isChecked() && !standing.isChecked()) {
             history.record(
-                connection, HistoryEvent.PRACTICE_CHECKED, Actor.person(superAdmin), practice);
+                connection,
+                HistoryEvent.PRACTICE_CHECKED,
+                Actor.person(superAdmin.person()),
+                practice);
             if (standing.lastChecked() != null) {
               Outbox.remove(connection, Subject.checkedDetails(standing.lastChecked().id()));
             }

@@ -3,6 +3,7 @@ package com.filesacross.server.staff;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.invitations.Invitations;
+import com.filesacross.core.people.SignInResets;
 import com.filesacross.core.people.Team;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
@@ -68,11 +69,13 @@ public class TeamResource {
 
   private final Team team;
   private final Invitations invitations;
+  private final SignInResets resets;
   private final CurrentCaller caller;
 
-  TeamResource(Team team, Invitations invitations, CurrentCaller caller) {
+  TeamResource(Team team, Invitations invitations, SignInResets resets, CurrentCaller caller) {
     this.team = team;
     this.invitations = invitations;
+    this.resets = resets;
     this.caller = caller;
   }
 
@@ -194,7 +197,7 @@ public class TeamResource {
     return InvitationAnswer.of(
         invitations.invite(
             caller.scope(),
-            caller.id(),
+            caller.signedIn(),
             new Invitations.NewInvitation(form, typed.name(), typed.email(), role)));
   }
 
@@ -274,7 +277,8 @@ public class TeamResource {
     var typed = ProblemException.unlessPresent(request);
     var timesSent = ProblemException.unlessPresent(typed.timesSent());
     return InvitationAnswer.of(
-        invitations.sendAgain(caller.scope(), caller.id(), invitation, typed.email(), timesSent));
+        invitations.sendAgain(
+            caller.scope(), caller.signedIn(), invitation, typed.email(), timesSent));
   }
 
   @DELETE
@@ -321,7 +325,7 @@ public class TeamResource {
   public void cancelTeamInvitation(
       @PathParam("practice") UUID practice, @PathParam("invitation") UUID invitation) {
     onlyOwn(practice);
-    InvitationAnswer.check(invitations.cancel(caller.scope(), caller.id(), invitation));
+    InvitationAnswer.check(invitations.cancel(caller.scope(), caller.signedIn(), invitation));
   }
 
   @POST
@@ -362,7 +366,8 @@ public class TeamResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "409",
-      description = "last-practice-admin. Nothing was changed",
+      description =
+          "last-practice-admin, or reset-open, when Staff who were reset haven't set up the sign-in again. Nothing was changed",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -378,7 +383,79 @@ public class TeamResource {
       @PathParam("practice") UUID practice, @PathParam("person") UUID person, RoleRequest request) {
     onlyOwn(practice);
     var wanted = ProblemException.unlessPresent(ProblemException.unlessPresent(request).role());
-    check(team.changeRole(caller.scope(), caller.id(), person, wanted.role));
+    check(team.changeRole(caller.scope(), caller.signedIn(), person, wanted.role));
+  }
+
+  /** The account holder gets the link, and nobody else. */
+  @POST
+  @Path("people/{person}/reset")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.RESET_STAFF, signIn = SignIn.PRACTICE_ADMIN)
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "Everything that the person could sign in with has ended, and the email with the link waits to be sent. Also when somebody did the same since the page was shown",
+      content = @Content(schema = @Schema(implementation = PersonAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description =
+          "not-allowed, also for a Practice Admin and for somebody who was one within the last 7 days, or practice-suspended",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for what belongs to another practice",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "address-hopeless, when the last email of this reset found no mailbox or was marked as spam. Nothing was changed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "429",
+      description = "reset-limit, and nothing was sent or changed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = ResetAnswer.ResetLimitProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable, when this request changed nothing",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response resetStaff(
+      @PathParam("practice") UUID practice,
+      @PathParam("person") UUID person,
+      ResetAnswer.ResetRequest request) {
+    onlyOwn(practice);
+    return ResetAnswer.of(
+        resets.reset(caller.scope(), caller.signedIn(), person, ResetAnswer.seen(request)));
   }
 
   @DELETE
@@ -425,7 +502,7 @@ public class TeamResource {
               schema = @Schema(implementation = Problem.class)))
   public void removePerson(@PathParam("practice") UUID practice, @PathParam("person") UUID person) {
     onlyOwn(practice);
-    check(team.remove(caller.scope(), caller.id(), person));
+    check(team.remove(caller.scope(), caller.signedIn(), person));
   }
 
   private static void check(Team.Result result) {
@@ -435,6 +512,7 @@ public class TeamResource {
       }
       case NOT_FOUND -> throw new ProblemException(ProblemCode.NOT_FOUND);
       case LAST_PRACTICE_ADMIN -> throw new ProblemException(ProblemCode.LAST_PRACTICE_ADMIN);
+      case RESET_OPEN -> throw new ProblemException(ProblemCode.RESET_OPEN);
     }
   }
 

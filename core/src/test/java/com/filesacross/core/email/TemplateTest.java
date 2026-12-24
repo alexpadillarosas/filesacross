@@ -68,7 +68,14 @@ class TemplateTest {
             Stream.concat(
                     Stream.of(Template.values())
                         .flatMap(template -> Stream.of(template + ".subject", template + ".body")),
-                    Stream.of("ROLE.PRACTICE_ADMIN", "ROLE.STAFF"))
+                    Stream.of(
+                        "ROLE.PRACTICE_ADMIN",
+                        "ROLE.STAFF",
+                        "RESET_BY.PRACTICE_ADMIN",
+                        "RESET_BY.SUPER_ADMIN",
+                        "HELP.PRACTICE_ADMIN",
+                        "HELP.STAFF",
+                        "HELP.SUPER_ADMIN"))
                 .toList());
   }
 
@@ -178,6 +185,42 @@ class TemplateTest {
         .contains("The practice can't send anything until you check it again.");
   }
 
+  /** Of all the emails about a reset, only the one to the account holder has a link. */
+  @Test
+  void theEmailsAboutAResetReadWell() {
+    var reset =
+        Letter.of(
+            Template.SIGN_IN_RESET,
+            java.util.Map.of(
+                Field.PRACTICE_NAME, "Invented Practice", Field.HOURS, Letter.hours(24)));
+    assertThat(Letter.withSecret(Template.SIGN_IN_RESET, reset.body(), LINKS.toSetUpAgain("abc")))
+        .contains("Your sign-in for Invented Practice was reset.")
+        .contains("\n\nhttps://app.filesacross.com/reset#abc\n\n")
+        .contains("It works once, for 24 hours.")
+        .contains("and the one of a Practice Admin by FilesAcross, after a call to the practice.");
+    assertThat(Letter.hours(1)).isEqualTo("1 hour");
+
+    var colleague =
+        Letter.of(
+            Template.COLLEAGUE_RESET,
+            java.util.Map.of(
+                Field.ROLE,
+                Letter.role(Role.STAFF),
+                Field.RESET_BY,
+                Letter.resetBy(Role.PRACTICE_ADMIN),
+                Field.PRACTICE_NAME,
+                "Invented Practice"));
+    assertThat(colleague.body())
+        .contains(
+            "The sign-in of another person at Invented Practice was reset by a Practice Admin of the practice.")
+        .contains("This person is Staff.");
+    assertThat(Template.values())
+        .filteredOn(template -> template.action() == Action.EMAIL_ABOUT_SIGN_IN)
+        .hasSize(4)
+        .filteredOn(template -> template.secret() != null)
+        .containsExactly(Template.SIGN_IN_RESET);
+  }
+
   /** What waits in the outbox names its secret, and never holds it. */
   @ParameterizedTest
   @EnumSource(Template.class)
@@ -229,5 +272,18 @@ class TemplateTest {
     assertThat(SendingAddress.isOurs(address)).isFalse();
     assertThatIllegalArgumentException().isThrownBy(() -> new SendingAddress(address));
     assertThat(SendingAddress.isOurs("no-reply@filesacross.com")).isTrue();
+  }
+
+  /** Whoever reads it hears what they can do themselves. */
+  @ParameterizedTest
+  @CsvSource({
+    "STAFF,Ask a Practice Admin of your practice to do that.",
+    "PRACTICE_ADMIN,Ask FilesAcross to do that.",
+    "SUPER_ADMIN,Use the private command on the server for that."
+  })
+  void aChangedPasswordSaysWhoCanHelp(Role role, String words) {
+    var letter =
+        Letter.of(Template.PASSWORD_CHANGED, java.util.Map.of(Field.HELP, Letter.help(role)));
+    assertThat(letter.body()).contains("your sign-in must be reset at once. " + words);
   }
 }

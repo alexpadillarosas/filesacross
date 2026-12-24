@@ -46,7 +46,9 @@ public final class Detail {
     REGISTER_NAME,
     LISTING,
     /** The ID of the person who was confirmed. */
-    PRACTICE_ADMIN
+    PRACTICE_ADMIN,
+    /** The checked number of the practice. */
+    NUMBER_CALLED
   }
 
   private final Enum<?> name;

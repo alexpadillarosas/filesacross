@@ -24,7 +24,21 @@ public enum Template {
       EnumSet.of(Field.MINUTES, Field.CODE)),
   /** A checked practice has other details now, so it can't send until it is checked again. */
   PRACTICE_CHANGED(
-      Audience.SUPER_ADMIN, Action.EMAIL_PRACTICE_CHANGED, EnumSet.of(Field.PRACTICE_NAME));
+      Audience.SUPER_ADMIN, Action.EMAIL_PRACTICE_CHANGED, EnumSet.of(Field.PRACTICE_NAME)),
+  /** To whoever was reset. Of all the emails about a reset, only this one has a link. */
+  SIGN_IN_RESET(
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Action.EMAIL_ABOUT_SIGN_IN,
+      EnumSet.of(Field.PRACTICE_NAME, Field.HOURS, Field.LINK)),
+  /** To the other Practice Admins. It doesn't name the person, because somebody typed that name. */
+  COLLEAGUE_RESET(
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Action.EMAIL_ABOUT_SIGN_IN,
+      EnumSet.of(Field.ROLE, Field.RESET_BY, Field.PRACTICE_NAME)),
+  /** The private command shows the link in its terminal, so this email only says what happened. */
+  SUPER_ADMIN_RESET(
+      Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  PASSWORD_CHANGED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.of(Field.HELP));
 
   private final Audience audience;
   private final Action action;

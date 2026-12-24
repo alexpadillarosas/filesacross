@@ -3,6 +3,7 @@ package com.filesacross.core.practices;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailState;
+import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.PracticeCheck;
 import com.filesacross.core.gate.Product;
 import com.filesacross.core.history.Actor;
@@ -13,6 +14,7 @@ import com.filesacross.core.identity.Identities;
 import com.filesacross.core.identity.Standing;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.names.TypedName;
+import com.filesacross.core.signin.SignedIn;
 import com.filesacross.core.signin.SuperAdminAccount;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
@@ -171,7 +173,7 @@ public class Practices {
   }
 
   /** Creates one with record transfers switched on, unless something is wrong with the form. */
-  public NewPracticeResult create(UUID person, NewPractice typed) {
+  public NewPracticeResult create(SignedIn superAdmin, NewPractice typed) {
     var name = TypedName.clean(typed.name());
     if (TypedName.isMissing(name)) {
       return new NewPracticeResult.NameMissing();
@@ -181,11 +183,11 @@ public class Practices {
     }
     return switch (Abn.check(typed.abn())) {
       case AbnCheck.Fault fault -> new NewPracticeResult.AbnWrong(fault);
-      case Abn abn -> create(person, typed, name, abn);
+      case Abn abn -> create(superAdmin, typed, name, abn);
     };
   }
 
-  private NewPracticeResult create(UUID person, NewPractice typed, String name, Abn abn) {
+  private NewPracticeResult create(SignedIn superAdmin, NewPractice typed, String name, Abn abn) {
     // As exact as the database keeps it.
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
     var made =
@@ -205,11 +207,15 @@ public class Practices {
             PracticeScope.of(made.id()),
             connection -> {
               onlyOneAtATime(connection);
+              PracticeLock.check(connection, clock, superAdmin, Action.CREATE_PRACTICE);
               var found = find(connection, typed.form(), abn);
               if (mayCreate(found, typed.shown())) {
                 insert(connection, typed.form(), made);
                 history.record(
-                    connection, HistoryEvent.PRACTICE_CREATED, Actor.person(person), made.id());
+                    connection,
+                    HistoryEvent.PRACTICE_CREATED,
+                    Actor.person(superAdmin.person()),
+                    made.id());
                 return List.<Earlier>of();
               }
               return found;

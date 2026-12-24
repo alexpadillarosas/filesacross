@@ -3,8 +3,14 @@ package com.filesacross.core.signin;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.Field;
+import com.filesacross.core.email.Letter;
+import com.filesacross.core.email.Outbox;
+import com.filesacross.core.email.Template;
 import com.filesacross.core.encryption.SecretBox;
+import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Caller.Step;
+import com.filesacross.core.gate.RefusedException;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
@@ -26,6 +32,9 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
@@ -161,6 +170,25 @@ public class SignIn {
     return running.run(ByteBuffer.wrap(addressKey), () -> makeRecoveryCodes(typed, addressKey));
   }
 
+  /**
+   * Changes the password, after the one so far and a code, also on a remembered computer. Wrong
+   * ones count as in a sign-in, so nobody can guess a password here that the sign-in protects.
+   *
+   * @param own whose request this is. That session stays
+   */
+  public NewPasswordResult changePassword(Confirmation typed, SignedIn own, String newPassword) {
+    if (newPassword == null
+        || !Passwords.isTooLong(newPassword) && Passwords.isTooShort(newPassword)) {
+      return new NewPasswordResult.TooShort();
+    }
+    if (Passwords.isTooLong(newPassword)) {
+      return new NewPasswordResult.TooLong();
+    }
+    var addressKey = Tries.keyOf(typed.address());
+    return running.run(
+        ByteBuffer.wrap(addressKey), () -> changePassword(typed, own, newPassword, addressKey));
+  }
+
   private SignInResult signIn(Attempt attempt, byte[] addressKey) {
     // From here on the History has only the start of the block, and not each try. Its entries stay
     // forever, so otherwise one address could fill it.
@@ -266,6 +294,106 @@ public class SignIn {
           forAccount.forget();
           return new NewCodesResult.Made(recoveryCodes.makeInstead(connection, person, now));
         });
+  }
+
+  private NewPasswordResult changePassword(
+      Confirmation typed, SignedIn own, String newPassword, byte[] addressKey) {
+    if (isBlocked(addressKey)) {
+      return new SignInResult.AddressBlocked();
+    }
+    var person = own.person();
+    var scope = typed.scope();
+    // Before anything expensive, and once more when it is this one's turn.
+    var limit = transactions.run(scope, connection -> waitUntil(connection, person));
+    if (limit.isPresent()) {
+      return new NewPasswordResult.Limit(limit.get());
+    }
+    var account = transactions.run(scope, connection -> Accounts.finished(connection, person));
+    if (account.isEmpty()) {
+      throw sessionEnded(); // reset at this moment
+    }
+    var email = transactions.run(scope, connection -> Accounts.emailOf(connection, person));
+    var checked = check(account, account.get(), typed.password(), typed.code());
+    // Also when something is wrong, so that the time doesn't show what.
+    var hash = passwords.hash(newPassword);
+    return decide(
+        scope,
+        addressKey,
+        email,
+        new SignInResult.AddressBlocked(),
+        (connection, forAccount, fromAddress, now) -> {
+          // Reset, removed or signed out while this waited. Then nothing is counted.
+          if (Sessions.callerNow(connection, own, now) instanceof Caller.Visitor) {
+            throw sessionEnded();
+          }
+          var wait = waitUntil(connection, person);
+          if (wait.isPresent()) {
+            return new NewPasswordResult.Limit(wait.get());
+          }
+          var problem =
+              problemWithCode(connection, checked, problemWithPassword(checked, forAccount));
+          if (problem.isPresent()) {
+            refuse(
+                connection,
+                HistoryEvent.CONFIRMATION_REFUSED,
+                Actor.person(person),
+                problem.get(),
+                person,
+                forAccount,
+                fromAddress);
+            return new SignInResult.Refused();
+          }
+          forAccount.forget();
+          if (Passwords.areSame(newPassword, typed.password())) {
+            return new NewPasswordResult.SameAsBefore();
+          }
+          Accounts.changePassword(connection, person, hash);
+          var ended = Sessions.endOthers(connection, own);
+          history.record(
+              connection,
+              HistoryEvent.PASSWORD_CHANGED,
+              Actor.person(person),
+              person,
+              Detail.of(Detail.Name.SESSIONS, ended));
+          Outbox.tell(
+              connection,
+              person,
+              person,
+              email,
+              Letter.of(
+                  Template.PASSWORD_CHANGED,
+                  Map.of(Field.HELP, Letter.help(checked.account().orElseThrow().role()))),
+              now);
+          return new NewPasswordResult.Changed();
+        });
+  }
+
+  /**
+   * Nothing when the person can change the password now, or else the moment when it is possible.
+   */
+  private Optional<Instant> waitUntil(Connection connection, UUID person) throws SQLException {
+    var day = Duration.ofDays(1);
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at FROM core.history
+            WHERE subject_id = ? AND type = ? AND happened_at > ?
+            ORDER BY happened_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, person);
+      question.setString(2, HistoryEvent.PASSWORD_CHANGED.name());
+      question.setObject(3, clock.instant().minus(day).atOffset(ZoneOffset.UTC));
+      question.setInt(4, SettingValues.count(connection, Setting.PASSWORD_CHANGES_PER_DAY) - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant().plus(day))
+            : Optional.empty();
+      }
+    }
+  }
+
+  private static RefusedException sessionEnded() {
+    return new RefusedException(com.filesacross.core.gate.Decision.NOT_SIGNED_IN);
   }
 
   private boolean isBlocked(byte[] addressKey) {

@@ -36,12 +36,15 @@ public class PracticeResource {
 
   /**
    * @param name missing for somebody who never gave one
-   * @param emailState of an open invitation. Missing when nothing is left of its email
-   * @param timesSent of an open invitation, to send it again
+   * @param emailState of an open invitation or reset. Missing when nothing is left of its email
+   * @param timesSent of an invitation, or how many links after a reset the person ever got. To send
+   *     back with the next one
+   * @param resetNeedsCall whether only the Super Admin can reset this person, after a call: a
+   *     Practice Admin, also one who was made Staff within the last 7 days
    */
   @Schema(
       name = "PersonOfPractice",
-      requiredProperties = {"id", "email", "role", "state", "timesSent"})
+      requiredProperties = {"id", "email", "role", "state", "timesSent", "resetNeedsCall"})
   public record PersonAnswer(
       UUID id,
       String name,
@@ -49,7 +52,8 @@ public class PracticeResource {
       Role role,
       Invitations.InvitationState state,
       EmailState emailState,
-      int timesSent) {
+      int timesSent,
+      boolean resetNeedsCall) {
     static PersonAnswer of(Invitations.Person person) {
       return new PersonAnswer(
           person.id(),
@@ -58,7 +62,8 @@ public class PracticeResource {
           person.role(),
           person.state(),
           person.emailState(),
-          person.timesSent());
+          person.timesSent(),
+          person.resetNeedsCall());
     }
   }
 
@@ -236,7 +241,7 @@ public class PracticeResource {
     var form = ProblemException.unlessPresent(typed.form());
     return InvitationAnswer.of(
         invitations.invite(
-            caller.id(),
+            caller.signedIn(),
             practice,
             new Invitations.NewInvitation(form, typed.name(), typed.email(), Role.PRACTICE_ADMIN)));
   }

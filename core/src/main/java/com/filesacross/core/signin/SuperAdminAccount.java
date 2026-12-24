@@ -2,17 +2,20 @@ package com.filesacross.core.signin;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.Letter;
+import com.filesacross.core.email.Outbox;
+import com.filesacross.core.email.Template;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
-import com.filesacross.core.signin.Tries.Scope;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -99,7 +102,7 @@ public class SuperAdminAccount {
           if (account.isPresent()) {
             person = account.get().id();
             // The link first, as when a set-up finishes, so that they never wait for each other.
-            deleteLinks(connection, person);
+            SetUpLinks.deleteAllOf(connection, person);
             var waiting =
                 update(
                     connection,
@@ -129,10 +132,7 @@ public class SuperAdminAccount {
         });
   }
 
-  /**
-   * Ends the password, authenticator app, recovery codes, remembered computers, sessions and lock
-   * at once, and gives a new link.
-   */
+  /** Ends everything at once, as every reset does, and gives a new link. An email says so. */
   public NewLink reset(Caller caller) {
     check(caller, Action.RESET_SUPER_ADMIN);
     return transactions.run(
@@ -143,22 +143,24 @@ public class SuperAdminAccount {
               Accounts.superAdmin(connection)
                   .orElseThrow(() -> new IllegalStateException("There is no Super Admin yet"));
           var person = account.id();
-          // In the same order as signing in and setting up, so that they never wait for each other.
-          Tries.forget(connection, Scope.ACCOUNT, Tries.keyOf(account.email()));
-          deleteLinks(connection, person);
-          update(
+          var now = clock.instant();
+          var ended = EndedSignIns.end(connection, person, now);
+          history.record(
               connection,
-              """
-              UPDATE core.person SET password_hash = NULL, authenticator_secret = NULL,
-                authenticator_last_step = NULL, set_up_at = NULL
-              WHERE id = ?\
-              """,
-              person);
-          RememberedComputers.deleteAll(connection, person);
-          update(connection, "DELETE FROM core.recovery_code WHERE person_id = ?", person);
-          update(connection, "DELETE FROM core.session WHERE person_id = ?", person);
-          history.record(connection, HistoryEvent.SIGN_IN_RESET, Actor.SERVER_COMMAND, person);
-          return newLink(connection, person, clock.instant());
+              HistoryEvent.SIGN_IN_RESET,
+              Actor.SERVER_COMMAND,
+              person,
+              Detail.of(Detail.Name.COMPUTERS, ended.computers()),
+              Detail.of(Detail.Name.SESSIONS, ended.sessions()));
+          var link = newLink(connection, person, now);
+          Outbox.tell(
+              connection,
+              person,
+              person,
+              account.email(),
+              Letter.of(Template.SUPER_ADMIN_RESET, Map.of()),
+              now);
+          return link;
         });
   }
 
@@ -178,26 +180,12 @@ public class SuperAdminAccount {
   }
 
   private NewLink newLink(Connection connection, UUID person, Instant now) throws SQLException {
-    deleteLinks(connection, person);
-    var token = SecretToken.next();
+    SetUpLinks.deleteAllOf(connection, person);
+    var token = SetUpLinks.newToken();
     var length = SettingValues.time(connection, Setting.SET_UP_LINK);
-    update(
-        connection,
-        """
-        INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)
-        VALUES (?, ?, ?, ?, ?)\
-        """,
-        Ids.next(now),
-        person,
-        SecretToken.hash(token),
-        now.atOffset(ZoneOffset.UTC),
-        now.plus(length).atOffset(ZoneOffset.UTC));
+    SetUpLinks.addForPerson(connection, person, token, now, now.plus(length));
     history.record(connection, HistoryEvent.SET_UP_LINK_MADE, Actor.SERVER_COMMAND, person);
     return new NewLink(token, length);
-  }
-
-  private static void deleteLinks(Connection connection, UUID person) throws SQLException {
-    update(connection, "DELETE FROM core.set_up_link WHERE person_id = ?", person);
   }
 
   private static int update(Connection connection, String sql, Object... values)

@@ -9,9 +9,13 @@ type State =
   | { step: 'opening' | 'problem' | 'link-missing' | 'link-refused' | 'maybe-done' }
   | { step: 'opened'; account: OpenedSetUp };
 
+export type Origin = 'command' | 'invitation' | 'reset';
+
+const TEXTS = { command: 'setUp', invitation: 'join', reset: 'setUpAgain' } as const;
+
 interface SetUpPageProps {
-  /** Of the private command, or of an invitation. */
-  origin: 'command' | 'invitation';
+  /** Of the private command, an invitation, or a reset. */
+  origin: Origin;
   /** From the link. Empty after the page was loaded again. */
   token: string;
   onDone: () => void;
@@ -40,8 +44,8 @@ export function SetUpPage({ origin, token, onDone }: SetUpPageProps) {
     }
   }, [token, open]);
 
-  const isInvited = origin === 'invitation';
-  const title = t(isInvited ? 'join.title' : 'setUp.title');
+  const texts = TEXTS[origin];
+  const title = t(`${texts}.title`);
   switch (state.step) {
     case 'opening':
       return <Page title={title} step={state.step} status={t('setUp.opening')} />;
@@ -58,18 +62,16 @@ export function SetUpPage({ origin, token, onDone }: SetUpPageProps) {
         </Page>
       );
     case 'link-missing':
-      return (
-        <Page title={title} status={t(isInvited ? 'join.linkMissing' : 'setUp.linkMissing')} />
-      );
+      return <Page title={title} status={t(`${texts}.linkMissing`)} />;
     case 'link-refused':
       return (
         <Page
           title={title}
           step={state.step}
-          status={t(isInvited ? 'join.linkRefused' : 'setUp.linkRefused')}
+          status={t(`${texts}.linkRefused`)}
           statusKind="problem"
         >
-          {isInvited && <MainButton label={t('setUp.toSignIn')} onClick={onDone} />}
+          {origin !== 'command' && <MainButton label={t('setUp.toSignIn')} onClick={onDone} />}
         </Page>
       );
     case 'maybe-done':

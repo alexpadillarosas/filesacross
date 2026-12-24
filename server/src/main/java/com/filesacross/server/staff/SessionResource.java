@@ -49,6 +49,7 @@ public class SessionResource {
    * @param practice the ID of the person's practice, only when nothing is missing and there is one
    * @param timeZone of that practice, for every time on a screen, also while something is missing.
    *     Not there until somebody chose it
+   * @param email of the person, only when nothing is missing
    * @param endsInSeconds a length and not a moment, because the clock of a computer can be wrong
    * @param warnInSeconds zero when the warning is due
    */
@@ -60,6 +61,7 @@ public class SessionResource {
       SessionState state,
       UUID practice,
       String timeZone,
+      String email,
       long endsInSeconds,
       long warnInSeconds) {}
 
@@ -121,6 +123,7 @@ public class SessionResource {
               SessionState.SIGNED_IN,
               practice == null ? null : practice.id(),
               session.timeZone(),
+              session.email(),
               ends,
               warns);
       case Caller.Unfinished(_, var role, var step) ->
@@ -132,6 +135,7 @@ public class SessionResource {
               },
               null,
               session.timeZone(),
+              null,
               ends,
               warns);
       case Caller.Visitor _, Caller.ServerCommand _, Caller.Worker _ ->

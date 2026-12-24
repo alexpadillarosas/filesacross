@@ -4,12 +4,18 @@ import java.util.Set;
 
 /** Everything that can be filled in an email. Nothing else can get into one. */
 public enum Field {
-  /** What the reader will be in the practice, in words of ours. */
+  /** What somebody is in the practice, or will be, in words of ours. */
   ROLE(Audience.PEOPLE_OF_A_PRACTICE),
   /** The last checked one, or the one that the Super Admin gave it (AD-9). */
   PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN),
+  /** Who reset a sign-in, in words of ours. */
+  RESET_BY(Audience.PEOPLE_OF_A_PRACTICE),
+  /** Who can reset the sign-in of the reader, in words of ours. */
+  HELP(Audience.ACCOUNT_HOLDER),
   /** How long the link works. */
   DAYS(Audience.PEOPLE_OF_A_PRACTICE),
+  /** How long the link works, when that is a day or so. */
+  HOURS(Audience.PEOPLE_OF_A_PRACTICE),
   /** How long the code works. */
   MINUTES(Audience.PEOPLE_OF_A_PRACTICE),
   /** Never stored readable. It is filled in when the email is sent. */

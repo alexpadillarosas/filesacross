@@ -233,7 +233,7 @@
       },
       "InvitationState" : {
         "type" : "string",
-        "enum" : [ "JOINED", "WAITING", "EXPIRED" ]
+        "enum" : [ "JOINED", "RESET", "RESET_EXPIRED", "WAITING", "EXPIRED" ]
       },
       "LastChecked" : {
         "type" : "object",
@@ -320,6 +320,21 @@
             "type" : "string"
           },
           "email" : {
+            "type" : "string"
+          }
+        }
+      },
+      "NewPasswordRequest" : {
+        "required" : [ "password", "code", "newPassword" ],
+        "type" : "object",
+        "properties" : {
+          "password" : {
+            "type" : "string"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "newPassword" : {
             "type" : "string"
           }
         }
@@ -437,6 +452,25 @@
         "type" : "string",
         "enum" : [ "NAME", "ABN", "PHONE", "REPLY_INBOX" ]
       },
+      "PasswordLimitProblem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
       "PeopleOfPractice" : {
         "required" : [ "practiceName", "people" ],
         "type" : "object",
@@ -454,7 +488,7 @@
       },
       "PersonOfPractice" : {
         "type" : "object",
-        "required" : [ "id", "email", "role", "state", "timesSent" ],
+        "required" : [ "id", "email", "role", "state", "timesSent", "resetNeedsCall" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
@@ -477,6 +511,9 @@
           "timesSent" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "resetNeedsCall" : {
+            "type" : "boolean"
           }
         }
       },
@@ -531,6 +568,27 @@
           },
           "email" : {
             "type" : "string"
+          }
+        }
+      },
+      "PracticeAdminReset" : {
+        "required" : [ "practiceName", "person", "phoneChanged" ],
+        "type" : "object",
+        "properties" : {
+          "practiceName" : {
+            "type" : "string"
+          },
+          "person" : {
+            "$ref" : "#/components/schemas/PersonOfPractice"
+          },
+          "checkedPhone" : {
+            "type" : "string"
+          },
+          "phoneChanged" : {
+            "type" : "boolean"
+          },
+          "callCountsUntil" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -718,6 +776,50 @@
           }
         }
       },
+      "ResetCallRequest" : {
+        "required" : [ "numberCalled", "confirmed" ],
+        "type" : "object",
+        "properties" : {
+          "numberCalled" : {
+            "type" : "string"
+          },
+          "confirmed" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ResetLimitProblem" : {
+        "required" : [ "type", "status", "code", "nextAt" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "ResetRequest" : {
+        "required" : [ "timesSent", "open" ],
+        "type" : "object",
+        "properties" : {
+          "timesSent" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "open" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "Role" : {
         "type" : "string",
         "enum" : [ "SUPER_ADMIN", "PRACTICE_ADMIN", "STAFF" ]
@@ -767,6 +869,9 @@
             "$ref" : "#/components/schemas/UUID"
           },
           "timeZone" : {
+            "type" : "string"
+          },
+          "email" : {
             "type" : "string"
           },
           "endsInSeconds" : {
@@ -896,6 +1001,32 @@
         "properties" : {
           "inbox" : {
             "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "WrongCall" : {
+        "type" : "string",
+        "enum" : [ "NUMBER_WRONG", "NUMBER_DIFFERENT", "NOT_CONFIRMED" ]
+      },
+      "WrongCallProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongCall"
+            }
           }
         }
       },
@@ -1293,6 +1424,90 @@
         "summary" : "Open New App",
         "tags" : [ "New App Resource" ],
         "x-sign-in" : "CONNECTING_APP",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/password" : {
+      "post" : {
+        "operationId" : "changePassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewPasswordRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Changed. This session stays, and every other one has ended"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "sign-in-refused, whatever the reason, or not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "password-too-short, password-too-long or password-same, about the new one",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries from this address, or password-limit, when this person changed it too often within a day",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PasswordLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Change Password",
+        "tags" : [ "Password Resource" ],
+        "x-sign-in" : "SIGNED_IN",
         "x-roles" : [ ]
       }
     },
@@ -2255,6 +2470,312 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/people/{person}/reset" : {
+      "post" : {
+        "operationId" : "resetPracticeAdmin",
+        "parameters" : [ {
+          "name" : "person",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Everything that the person could sign in with has ended, and the email with the link waits to be sent. Also when somebody did the same since the page was shown",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PersonOfPractice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also when the person is Staff, and was no Practice Admin within the last 7 days",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "number-not-checked, call-needed, when no call for this reset counts any more, or address-hopeless, when the last email of this reset found no mailbox or was marked as spam. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "reset-limit, and nothing was sent or changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResetLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable, when this request changed nothing",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Reset Practice Admin",
+        "tags" : [ "Practice Admin Reset Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      },
+      "get" : {
+        "operationId" : "getPracticeAdminReset",
+        "parameters" : [ {
+          "name" : "person",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Which number to call, and whether a call was recorded",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeAdminReset"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also when the person is Staff, and was no Practice Admin within the last 7 days",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Practice Admin Reset",
+        "tags" : [ "Practice Admin Reset Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/people/{person}/reset/call" : {
+      "post" : {
+        "operationId" : "recordResetCall",
+        "parameters" : [ {
+          "name" : "person",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResetCallRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Recorded now, or before when that call still counts",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeAdminReset"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also when the person is Staff, and was no Practice Admin within the last 7 days",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "number-not-checked. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "call-wrong, with everything that must be corrected. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongCallProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Record Reset Call",
+        "tags" : [ "Practice Admin Reset Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/reply-inbox" : {
       "post" : {
         "operationId" : "saveReplyInbox",
@@ -3173,6 +3694,122 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/team/people/{person}/reset" : {
+      "post" : {
+        "operationId" : "resetStaff",
+        "parameters" : [ {
+          "name" : "person",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Everything that the person could sign in with has ended, and the email with the link waits to be sent. Also when somebody did the same since the page was shown",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PersonOfPractice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also for a Practice Admin and for somebody who was one within the last 7 days, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for what belongs to another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "address-hopeless, when the last email of this reset found no mailbox or was marked as spam. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "reset-limit, and nothing was sent or changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResetLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable, when this request changed nothing",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Reset Staff",
+        "tags" : [ "Team Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/team/people/{person}/role" : {
       "post" : {
         "operationId" : "changeRole",
@@ -3246,7 +3883,7 @@
             }
           },
           "409" : {
-            "description" : "last-practice-admin. Nothing was changed",
+            "description" : "last-practice-admin, or reset-open, when Staff who were reset haven't set up the sign-in again. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

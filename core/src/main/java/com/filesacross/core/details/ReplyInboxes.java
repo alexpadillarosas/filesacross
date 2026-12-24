@@ -19,6 +19,7 @@ import com.filesacross.core.ids.Ids;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.EmailAddress;
 import com.filesacross.core.signin.RunningTries;
+import com.filesacross.core.signin.SignedIn;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -78,7 +79,7 @@ public class ReplyInboxes {
    * @param seen the ID of the one that the page showed, or null when it showed none
    */
   public DetailsResult save(
-      PracticeScope own, UUID person, UUID practice, UUID seen, String typedAddress) {
+      PracticeScope own, SignedIn who, UUID practice, UUID seen, String typedAddress) {
     var email = EmailAddress.of(typedAddress);
     if (email.isEmpty()) {
       return new DetailsResult.EmailWrong();
@@ -86,9 +87,9 @@ public class ReplyInboxes {
     var address = email.get().value();
     return withCode(
         own,
-        person,
+        who,
         practice,
-        (connection, code) -> save(connection, person, practice, seen, address, code));
+        (connection, code) -> save(connection, who.person(), practice, seen, address, code));
   }
 
   /**
@@ -98,10 +99,10 @@ public class ReplyInboxes {
    *     was lost or in another window, nothing more is sent
    */
   public DetailsResult sendAgain(
-      PracticeScope own, UUID person, UUID practice, UUID inbox, int codesSent) {
+      PracticeScope own, SignedIn who, UUID practice, UUID inbox, int codesSent) {
     return withCode(
         own,
-        person,
+        who,
         practice,
         (connection, code) -> {
           var ended = unlessWaiting(connection, practice, inbox);
@@ -110,7 +111,7 @@ public class ReplyInboxes {
           }
           var now = details.read(connection, practice).orElseThrow();
           return now.newInbox().codesSent() == codesSent
-              ? sendAnother(connection, person, practice, now.newInbox(), code)
+              ? sendAnother(connection, who.person(), practice, now.newInbox(), code)
               : new DetailsResult.Done(now);
         });
   }
@@ -129,25 +130,25 @@ public class ReplyInboxes {
    * Prepares a code only when everything else is right, because that takes a place which signing in
    * needs too. Meanwhile something can change, so with the code everything is checked again.
    */
-  private DetailsResult withCode(PracticeScope own, UUID person, UUID practice, Change change) {
+  private DetailsResult withCode(PracticeScope own, SignedIn who, UUID practice, Change change) {
     return running.run(
         practice,
         () -> {
-          var withoutCode = locked(own, person, connection -> change.apply(connection, null));
+          var withoutCode = locked(own, who, connection -> change.apply(connection, null));
           if (withoutCode != null) {
             return withoutCode;
           }
           var code = codes.prepare();
-          return locked(own, person, connection -> change.apply(connection, code));
+          return locked(own, who, connection -> change.apply(connection, code));
         });
   }
 
   /** The gate has the same rule for everything here. */
-  private <T> T locked(PracticeScope own, UUID person, Transactions.Work<T> work) {
+  private <T> T locked(PracticeScope own, SignedIn who, Transactions.Work<T> work) {
     return transactions.run(
         own,
         connection -> {
-          PracticeLock.hold(connection, person, Action.CHANGE_REPLY_INBOX);
+          PracticeLock.hold(connection, clock, who, Action.CHANGE_REPLY_INBOX);
           return work.run(connection);
         });
   }
@@ -228,10 +229,10 @@ public class ReplyInboxes {
    * Gives up an address that waits. The one in use stays. Also good when it was given up before,
    * but not when it is in use by now.
    */
-  public DetailsResult withdraw(PracticeScope own, UUID person, UUID practice, UUID inbox) {
+  public DetailsResult withdraw(PracticeScope own, SignedIn who, UUID practice, UUID inbox) {
     return locked(
         own,
-        person,
+        who,
         connection -> {
           var before = details.read(connection, practice);
           var state = InboxRows.stateOf(connection, inbox);
@@ -247,7 +248,7 @@ public class ReplyInboxes {
             history.record(
                 connection,
                 HistoryEvent.REPLY_INBOX_WITHDRAWN,
-                Actor.person(person),
+                Actor.person(who.person()),
                 inbox,
                 Detail.changed(
                     OfPractice.REPLY_INBOX,
@@ -266,29 +267,30 @@ public class ReplyInboxes {
 
   /** The try is counted first, then the code is compared, and only then something changes. */
   public DetailsResult confirm(
-      PracticeScope own, UUID person, UUID practice, UUID inbox, String typedCode) {
+      PracticeScope own, SignedIn who, UUID practice, UUID inbox, String typedCode) {
     var digits = AccessCodes.digitsIn(typedCode);
     return running.run(
         practice,
         () -> {
           var begun =
-              locked(own, person, connection -> begin(connection, person, practice, inbox, digits));
+              locked(
+                  own, who, connection -> begin(connection, who.person(), practice, inbox, digits));
           if (begun.result() != null) {
             return begun.result();
           }
           var right = codes.isRight(begun.counted(), digits.orElseThrow());
           return locked(
               own,
-              person,
+              who,
               connection -> {
                 // The address can have changed while the code was compared.
-                var ended = unlessWaitingForCode(connection, person, practice, inbox);
+                var ended = unlessWaitingForCode(connection, who.person(), practice, inbox);
                 if (ended != null) {
                   return ended;
                 }
                 return right
-                    ? confirm(connection, person, practice, inbox)
-                    : refuseWrong(connection, person, inbox, begun.counted());
+                    ? confirm(connection, who.person(), practice, inbox)
+                    : refuseWrong(connection, who.person(), inbox, begun.counted());
               });
         });
   }
