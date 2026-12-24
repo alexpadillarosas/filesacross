@@ -5,6 +5,9 @@
 *.pem
 *.key
 
+# Planning documents: kept in the private repository filesacross-planning
+/_bmad-output/
+
 # BMAD runtime state
 _bmad/render/
 _bmad/custom/*.user.toml
