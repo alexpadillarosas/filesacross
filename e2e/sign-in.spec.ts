@@ -41,9 +41,9 @@ type Role = 'textbox' | 'button' | 'checkbox' | 'link' | 'combobox';
 async function tabTo(page: Page, role: Role, name: string) {
   const wanted = page.getByRole(role, { name, exact: true });
   const places = page.locator('a, button, input, select, textarea, summary, [tabindex]');
-  // Once through the whole page, also when the browser itself takes a turn.
-  const most = (await places.count()) + 5;
-  for (let i = 0; i < most; i++) {
+  // Once through the whole page, also when the browser itself takes a turn. Counted again each time,
+  // because a list can arrive meanwhile.
+  for (let presses = 0; presses < (await places.count()) + 5; presses++) {
     await page.keyboard.press('Tab');
     if (await wanted.evaluate((element) => element === document.activeElement)) {
       return;
