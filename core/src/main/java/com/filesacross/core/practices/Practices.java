@@ -7,6 +7,7 @@ import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.ids.Ids;
+import com.filesacross.core.names.TypedName;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -18,22 +19,16 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
-/** What the Super Admin does with practices. The gate has already said that this is allowed. */
+/**
+ * What can be seen and done about practices themselves. The gate has already said that this is
+ * allowed.
+ */
 @ApplicationScoped
 public class Practices {
-
-  /** Also in the database. */
-  private static final int LONGEST_NAME = 200;
-
-  /** Characters inside words that nobody can see, such as a soft hyphen. Copied text has them. */
-  private static final Pattern UNSEEN = Pattern.compile("\\p{Cf}+");
-
-  /** Every kind of space and line end. */
-  private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\p{C}]+");
 
   public record Practice(
       UUID id, String name, Abn abn, List<Product> switchedOn, Instant createdAt) {}
@@ -87,24 +82,34 @@ public class Practices {
         });
   }
 
+  /** The name of a practice, for its own people. Another one doesn't exist for them. */
+  public Optional<String> nameOf(PracticeScope own, UUID practice) {
+    return transactions.run(
+        own,
+        connection -> {
+          try (var question =
+              connection.prepareStatement("SELECT name FROM core.practice WHERE id = ?")) {
+            question.setObject(1, practice);
+            try (var answer = question.executeQuery()) {
+              return answer.next() ? Optional.of(answer.getString(1)) : Optional.empty();
+            }
+          }
+        });
+  }
+
   /** Creates one with record transfers switched on, unless something is wrong with the form. */
   public NewPracticeResult create(UUID person, NewPractice typed) {
-    var name = clean(typed.name());
+    var name = TypedName.clean(typed.name());
     if (name.isEmpty()) {
       return new NewPracticeResult.NameMissing();
     }
-    if (name.codePointCount(0, name.length()) > LONGEST_NAME) {
+    if (TypedName.isTooLong(name)) {
       return new NewPracticeResult.NameTooLong();
     }
     return switch (Abn.check(typed.abn())) {
       case AbnCheck.Fault fault -> new NewPracticeResult.AbnWrong(fault);
       case Abn abn -> create(person, typed, name, abn);
     };
-  }
-
-  private static String clean(String typed) {
-    var seen = typed == null ? "" : UNSEEN.matcher(typed).replaceAll("");
-    return SPACES.matcher(seen).replaceAll(" ").strip();
   }
 
   private NewPracticeResult create(UUID person, NewPractice typed, String name, Abn abn) {

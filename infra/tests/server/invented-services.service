@@ -1,0 +1,10 @@
+[Unit]
+Description=Takes the place of Amazon SES, Amazon SQS and AWS KMS for the real AWS command
+
+[Service]
+ExecStartPre=/usr/bin/mkdir -p -m 1777 /run/invented
+ExecStart=/usr/bin/python3 /usr/local/lib/invented-services.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

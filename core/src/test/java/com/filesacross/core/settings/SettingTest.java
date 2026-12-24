@@ -18,6 +18,8 @@ class SettingTest {
     assertRange(Setting.REMEMBERED_COMPUTER, 30, 0, 30);
     assertRange(Setting.REMEMBERED_COMPUTER_OF_SUPER_ADMIN, 7, 0, 30);
     assertRange(Setting.RECOVERY_CODES, 10, 10, 10);
+    assertRange(Setting.INVITATION, 7, 1, 30);
+    assertThat(Setting.INVITATION.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.REMEMBERED_COMPUTER.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.SIGN_IN_LOCK.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.SESSION_LENGTH.type()).isEqualTo(Setting.Type.HOURS);

@@ -1,5 +1,6 @@
 package com.filesacross.server.config;
 
+import com.filesacross.core.email.SendingAddress;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,6 +35,17 @@ public class Settings {
    */
   public static final String AWS_KMS = "aws-kms";
 
+  /**
+   * Where emails go: {@link #AWS_SES}, or a folder on this computer in which each one becomes a
+   * file. Production accepts only the first, and development only the second.
+   */
+  public static final String EMAIL = "FILESACROSS_EMAIL";
+
+  public static final String AWS_SES = "aws-ses";
+
+  /** The one address that every email comes from (AD-9). */
+  public static final String SENDING_ADDRESS = "FILESACROSS_SENDING_ADDRESS";
+
   /** The two roles that infra/database/create-roles.sh creates. */
   static final String APPLICATION_ROLE = "filesacross_app";
 
@@ -58,6 +70,9 @@ public class Settings {
           "([\\d.]+|\\[.*|.*:.*|[^.]+|(.*\\.)?(localhost|local|test|example|invalid|internal)"
               + "|(.*\\.)?example\\.(com|net|org))");
 
+  /** Every link in an email goes there (AD-9). */
+  private static final Pattern OUR_HOST = Pattern.compile("([a-z0-9-]+\\.)*filesacross\\.com");
+
   /**
    * Other names that Quarkus would believe before the checked settings, also with a profile in
    * front. Written with capitals and underscores, as environment variables are.
@@ -77,7 +92,7 @@ public class Settings {
     this.values = Map.copyOf(values);
     this.javaProperties = Set.copyOf(javaProperties);
     this.files = List.copyOf(files);
-    this.production = !BUILDING_PROFILES.contains(profile);
+    this.production = isProduction(profile);
   }
 
   public static Settings fromEnvironment() {
@@ -87,6 +102,24 @@ public class Settings {
         System.getProperties().stringPropertyNames(),
         filesIn(Path.of(System.getProperty("user.dir"))),
         System.getProperty("quarkus.profile", environment.getOrDefault("QUARKUS_PROFILE", "prod")));
+  }
+
+  private static boolean isProduction(String profile) {
+    return !BUILDING_PROFILES.contains(profile);
+  }
+
+  /** Whether emails really leave. Asked again when the server starts, by whatever way. */
+  public static boolean sendsEmail(String email, String profile) {
+    if (email.equals(AWS_SES) != isProduction(profile)) {
+      throw new UnsafeSettingsException(List.of(whyWrong(email)));
+    }
+    return email.equals(AWS_SES);
+  }
+
+  private static String whyWrong(String email) {
+    return email.equals(AWS_SES)
+        ? EMAIL + " must be a folder: development can never send an email"
+        : EMAIL + " must be " + AWS_SES + ": a folder is only for development";
   }
 
   /** The files that Quarkus reads by itself in the folder where the server is started. */
@@ -117,8 +150,17 @@ public class Settings {
     }
     checkDatabase(DB_USER, APPLICATION_ROLE, DB_PASSWORD, problems);
     checkAuthenticatorKey(problems);
+    checkEmail(problems);
     for (var name :
-        List.of(STAFF_ORIGIN, VISITOR_ORIGIN, DB_URL, DB_USER, DB_PASSWORD, AUTHENTICATOR_KEY)) {
+        List.of(
+            STAFF_ORIGIN,
+            VISITOR_ORIGIN,
+            DB_URL,
+            DB_USER,
+            DB_PASSWORD,
+            AUTHENTICATOR_KEY,
+            EMAIL,
+            SENDING_ADDRESS)) {
       if (get(name).contains("${")) {
         problems.add(name + " must not contain ${, which Quarkus would try to fill in");
       }
@@ -153,6 +195,15 @@ public class Settings {
     }
   }
 
+  private void checkEmail(List<String> problems) {
+    if (!missing(EMAIL, problems) && get(EMAIL).equals(AWS_SES) != production) {
+      problems.add(whyWrong(get(EMAIL)));
+    }
+    if (!missing(SENDING_ADDRESS, problems) && !SendingAddress.isOurs(get(SENDING_ADDRESS))) {
+      problems.add(SENDING_ADDRESS + " must be an address at filesacross.com");
+    }
+  }
+
   private void checkVersion(List<String> problems) {
     if (!missing(VERSION, problems) && !RELEASE.matcher(get(VERSION)).matches()) {
       problems.add(VERSION + " must be a version and a full commit");
@@ -167,6 +218,8 @@ public class Settings {
       problems.add(name + " must be a web address without a path, starting with http or https");
     } else if (production && !isPublicHttpsOrigin(get(name))) {
       problems.add(name + " must be a public https address without a path");
+    } else if (production && !OUR_HOST.matcher(URI.create(get(name)).getHost()).matches()) {
+      problems.add(name + " must be at filesacross.com, where every link in an email goes");
     }
   }
 

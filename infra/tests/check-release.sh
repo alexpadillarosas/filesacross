@@ -127,7 +127,8 @@ new_app_password=$(random) new_migration_password=$(random)
 # QUARKUS_PROFILE is a mistake that must have no effect.
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
-  AUTHENTICATOR_KEY=invented-key QUARKUS_PROFILE=dev >"$work/settings"
+  AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
+  QUARKUS_PROFILE=dev >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -155,7 +156,8 @@ part_1() {
     /etc/systemd/system/filesacross-migrate@1.service /etc/systemd/system/caddy.service \
     /etc/systemd/system/filesacross-secret@server.service \
     /etc/systemd/system/filesacross-return.service /etc/systemd/system/filesacross-updates.timer \
-    /etc/systemd/system/filesacross-kms.socket /etc/systemd/system/filesacross-kms@1.service
+    /etc/systemd/system/filesacross-kms.socket /etc/systemd/system/filesacross-kms@1.service \
+    /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service
   check "the size of the logs is looked at every hour" box sh -c \
     'systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* *:00:00" &&
       ! systemctl show -p TimersCalendar logrotate.timer | grep -F "00:00:00"'
@@ -523,9 +525,143 @@ END
   closed=$(kms_one "encrypt $one c2VjcmV0" | sed -n 's/^ok //p')
   check "it decrypts the secret of a person" test "$(kms_one "decrypt $one $closed")" = "ok c2VjcmV0"
   check "but not for another person" test "$(kms_one "decrypt $other $closed")" = failed
+  box touch /run/invented/real-kms
+  check "the real AWS command decrypts it too" test "$(kms_one "decrypt $one $closed")" = "ok c2VjcmV0"
+  check "and gives the same when it encrypts" test "$(kms_one "encrypt $one c2VjcmV0")" = "ok $closed"
+  check "but not for another person" test "$(kms_one "decrypt $other $closed")" = failed
+  code=$(code 0)
+  check "a sign-in works with it" enters_with "\"code\":\"$code\",\"remember\":false" true
+  codes="$codes|$code"
+  check_not "no secret was ever in an argument" box grep -E "c2VjcmV0|$closed" /run/invented/arguments
+  box rm /run/invented/real-kms
+  say "" "Emails"
+  check "only the server can ask for emails" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-email.sock)" = "filesacross 600" ]'
+  check "the Super Admin saves the new codes" saves_codes
+  check "and creates a practice" answers 201 POST practices \
+    '{"form":"0190c1a0-0000-7000-8000-00000000000c","name":"Invented Practice","abn":"51824753556","sharesAbnWith":[]}' \
+    -H "Cookie: $session"
+  local practice invited=sam@practice.example joining
+  practice=$(sed -n 's/.*"id":"\([0-9a-f-]*\)".*/\1/p' "$answer")
+  check "and invites a person" answers 200 POST "practices/$practice/invitations" \
+    "{\"form\":\"0190c1a0-0000-7000-8000-00000000000d\",\"name\":\"Sam Invented\",\"email\":\"$invited\"}" \
+    -H "Cookie: $session"
+  # $1: what happened to the email
+  email_is() {
+    answers 200 GET "practices/$practice/people" "" -H "Cookie: $session" &&
+      grep -q "\"emailState\":\"$1\"" "$answer"
+  }
+  has_email() { box grep -q "$invited" /run/invented/email; }
+  check "the server sends the email, through the narrow way and the real AWS command" wait_until has_email
+  joining=$(box cat /run/invented/email |
+    sed -n 's|.*https://app.filesacross.com/join#\([A-Za-z0-9_-]\{43\}\).*|\1|p')
+  check "the link in it works" answers 200 POST set-up/open "{\"token\":\"$joining\"}"
+  check "the email is shown as sent" wait_until email_is SENT
+  box sh -c 'printf "\"Bounce/Permanent/NoEmail 0108-invented-000000\"\tcmVjZWlwdA==\n\"Something else\"\tb3RoZXI=\n" >/run/invented/queue
+    systemctl restart filesacross'
+  check "a returned email is shown beside the name" wait_until email_is NO_MAILBOX
+  check "and nothing stays in the queue" wait_until box sh -c '[ ! -s /run/invented/queue ]'
+
+  # The program behind it, with questions that the server never asks.
+  local complaint="$work/complaint"
+  email_one() {
+    docker exec -i --env AWS_REGION=invented --env SENDING_ADDRESS=no-reply@filesacross.com \
+      --env EMAIL_REPORTS=invented-queue "$BOX" /usr/local/lib/filesacross/email-one <<<"$1" 2>"$complaint"
+  }
+  in_base64() { printf %b "$1" | base64 | tr -d '\n'; }
+  # $1: address, $2: subject, $3: text. "\n" is a line break.
+  sending() { echo "send $(in_base64 "$1") $(in_base64 "$2") $(in_base64 "$3")"; }
+  local good before asked
+  good=$(sending "$invited" Invented Invented)
+  before=$(box wc -l /run/invented/emails)
+  while IFS= read -r question; do
+    asked=$(email_one "$question")
+    check "it refuses: ${question:0:60}" test "$asked" = failed
+  done <<END
+
+next --debug
+done
+done --debug
+done cmVjZWlwdA== other
+purge-queue
+END
+  while IFS= read -r question; do
+    asked=$(email_one "$question")
+    check "it never sends: ${question:0:60}" test "$asked" = refused
+  done <<END
+send
+send not-base64
+send c2VjcmV0
+$good $(in_base64 '{"ReplyToAddresses":["other@clinic.example"]}')
+$good --reply-to-addresses other@clinic.example
+send $(in_base64 '{"Destination":{"ToAddresses":["kim@clinic.example"]},"Content":{"Raw":{"Data":""}}}')
+$(sending "$invited,other@clinic.example" Invented Invented)
+$(sending "$invited other@clinic.example" Invented Invented)
+$(sending "$invited\nBcc: other@clinic.example" Invented Invented)
+$(sending "$invited\n" Invented Invented)
+$(sending "Kim <$invited>" Invented Invented)
+$(sending "$invited" 'Invented\nBcc: other@clinic.example' Invented)
+$(sending "$invited" 'Invented\rBcc: other@clinic.example' Invented)
+END
+  check "and AWS was never asked" test "$(box wc -l /run/invented/emails)" = "$before"
+
+  # Every kind of character, and texts that look like a part of the request.
+  # shellcheck disable=SC2016
+  local subject='A "quoted" {subject}, \\ Zoë 你好 👋 $(id) `id` %s'
+  local text='First "line"\n\n","Html":{"Data":"x"},"\tTab \\ \x01 é 👋\n--reply-to-addresses other@clinic.example\n'
+  check "an email with every kind of character is sent" \
+    test "$(email_one "$(sending "$invited" "$subject" "$text")")" = "ok 0108-invented-000000"
+  box cat /run/invented/email >"$work/email"
+  check "and SES gets exactly that, and nothing else" node -e '
+    const [, file, address, subject, text] = process.argv;
+    const words = (data) => ({ Data: Buffer.from(data, "base64").toString(), Charset: "UTF-8" });
+    require("node:assert").deepStrictEqual(JSON.parse(require("node:fs").readFileSync(file, "utf8")), {
+      FromEmailAddress: "no-reply@filesacross.com",
+      ConfigurationSetName: "filesacross",
+      Destination: { ToAddresses: [address] },
+      Content: { Simple: { Subject: words(subject), Body: { Text: words(text) } } },
+    });' "$work/email" "$invited" "$(in_base64 "$subject")" "$(in_base64 "$text")"
+
+  box touch /run/invented/warns
+  check "a warning beside a good answer changes nothing" test "$(email_one "$good")" = "ok 0108-invented-000000"
+  box sh -c 'printf "\"Delivery one\"\tb25l\n\"Complaint two\"\tdHdv\n" >/run/invented/queue'
+  check "nor beside reports" test "$(email_one next | xargs)" = "Delivery one b25l Complaint two dHdv ok"
+  check "nor when one is removed" test "$(email_one "done b25l")" = ok
+  check "which leaves the other one" test "$(email_one next | xargs)" = "Complaint two dHdv ok"
+  box sh -c 'rm /run/invented/warns && : >/run/invented/queue'
+  check "an empty queue has no reports" test "$(email_one next)" = ok
+
+  # $1: status and name of the problem, $2: message, $3: the answer, $4: what the log gets
+  says_no() {
+    printf '%s\n%s' "$1" "$2" | docker exec -i "$BOX" sh -c 'cat >/run/invented/problem'
+    asked=$(email_one "$good")
+    check "SES says ${1#* }: $3" test "$asked" = "$3"
+    check "and the log gets only the name of the problem" test "$(cat "$complaint")" = "$4"
+  }
+  says_no "400 MessageRejected" "Invented: {}" refused "Amazon SES refused an email (MessageRejected)"
+  says_no "400 BadRequestException" "Illegal address: {}" refused "Amazon SES refused an email (BadRequestException)"
+  # What a set-up of ours that isn't complete gives. The email itself is good.
+  says_no "400 MessageRejected" "Email address is not verified. The following identities failed: {}" failed \
+    "Amazon SES could not send (MessageRejected) not verified"
+  says_no "403 AccessDeniedException" "Not authorized to send to {}" failed "Amazon SES could not send (AccessDeniedException)"
+  says_no "404 NotFoundException" "Configuration set doesn't exist" failed "Amazon SES could not send (NotFoundException)"
+  says_no "429 TooManyRequestsException" "" failed "Amazon SES could not send (TooManyRequestsException)"
+  box rm /run/invented/problem
+  check_not "no address, text or link was ever in an argument" \
+    box grep -E "$invited|example|join#|Invented" /run/invented/arguments
+  box sh -c 'mkdir -p /run/systemd/system/filesacross-email@.service.d &&
+    printf "[Service]\nExecStart=\nExecStart=/bin/sleep 60\n" \
+      >/run/systemd/system/filesacross-email@.service.d/slow.conf && systemctl daemon-reload'
+  check "a question that takes too long is ended after 16 seconds" box sh -c '
+    began=$(date +%s%N)
+    runuser -u filesacross -- curl -s --max-time 30 --unix-socket /run/filesacross-email.sock http://localhost/
+    took=$((($(date +%s%N) - began) / 1000000))
+    echo "$took ms" && [ "$took" -ge 15000 ] && [ "$took" -lt 18000 ]'
+  box sh -c 'rm -r /run/systemd/system/filesacross-email@.service.d && systemctl daemon-reload'
+
   check "no password is left in /run" box sh -c '[ -z "$(ls -A /run/filesacross)" ]'
-  local known="$email|$password|$links|$keys$recovery$tokens|$app_password|$migration_password"
-  check_not "the email, password, links, keys, recovery codes, tokens and passwords are on no disk and in no log" sh -c \
+  local known="$email|$password|$invited|$joining|$links|$keys$recovery$tokens|$app_password|$migration_password"
+  check_not "the emails, password, links, keys, recovery codes, tokens and passwords are on no disk and in no log" sh -c \
     "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$known' ||
       grep -rlE '$known' /etc /opt /var /root /home /usr/local /tmp\""
   check_not "nor are the codes in a log" sh -c \

@@ -6,5 +6,7 @@ public enum Decision {
   NOT_SIGNED_IN,
   NOT_ALLOWED,
   PRACTICE_SUSPENDED,
-  PRODUCT_OFF
+  PRODUCT_OFF,
+  /** Nobody confirmed that the practice is genuine. */
+  PRACTICE_NOT_CHECKED
 }

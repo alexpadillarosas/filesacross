@@ -10,12 +10,14 @@ type State =
   | { step: 'opened'; account: OpenedSetUp };
 
 interface SetUpPageProps {
-  /** From the link of the private command. Empty after the page was loaded again. */
+  /** Of the private command, or of an invitation. */
+  origin: 'command' | 'invitation';
+  /** From the link. Empty after the page was loaded again. */
   token: string;
   onDone: () => void;
 }
 
-export function SetUpPage({ token, onDone }: SetUpPageProps) {
+export function SetUpPage({ origin, token, onDone }: SetUpPageProps) {
   const { t } = useTranslation();
   const [state, setState] = useState<State>({ step: token ? 'opening' : 'link-missing' });
   // Each opening makes a new key, and only the last one works. React runs effects twice in
@@ -38,17 +40,14 @@ export function SetUpPage({ token, onDone }: SetUpPageProps) {
     }
   }, [token, open]);
 
+  const isInvited = origin === 'invitation';
+  const title = t(isInvited ? 'join.title' : 'setUp.title');
   switch (state.step) {
     case 'opening':
-      return <Page title={t('setUp.title')} step={state.step} status={t('setUp.opening')} />;
+      return <Page title={title} step={state.step} status={t('setUp.opening')} />;
     case 'problem':
       return (
-        <Page
-          title={t('setUp.title')}
-          step={state.step}
-          status={t('status.problem')}
-          statusKind="problem"
-        >
+        <Page title={title} step={state.step} status={t('status.problem')} statusKind="problem">
           <MainButton
             label={t('setUp.again')}
             onClick={() => {
@@ -59,15 +58,19 @@ export function SetUpPage({ token, onDone }: SetUpPageProps) {
         </Page>
       );
     case 'link-missing':
-      return <Page title={t('setUp.title')} status={t('setUp.linkMissing')} />;
+      return (
+        <Page title={title} status={t(isInvited ? 'join.linkMissing' : 'setUp.linkMissing')} />
+      );
     case 'link-refused':
       return (
         <Page
-          title={t('setUp.title')}
+          title={title}
           step={state.step}
-          status={t('setUp.linkRefused')}
+          status={t(isInvited ? 'join.linkRefused' : 'setUp.linkRefused')}
           statusKind="problem"
-        />
+        >
+          {isInvited && <MainButton label={t('setUp.toSignIn')} onClick={onDone} />}
+        </Page>
       );
     case 'maybe-done':
       return (
@@ -78,7 +81,7 @@ export function SetUpPage({ token, onDone }: SetUpPageProps) {
       );
     case 'opened':
       return (
-        <Page title={t('setUp.title')} step={state.step}>
+        <Page title={title} step={state.step}>
           <SetUpForm
             token={token}
             account={state.account}

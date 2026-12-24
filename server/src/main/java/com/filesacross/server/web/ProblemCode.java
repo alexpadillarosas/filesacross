@@ -8,6 +8,8 @@ public enum ProblemCode {
   PRACTICE_SUSPENDED(403, "practice-suspended"),
   /** The practice has the product of this action switched off. */
   PRODUCT_OFF(403, "product-off"),
+  /** Nobody confirmed yet that the practice is genuine, so it can't send Requests. */
+  PRACTICE_NOT_CHECKED(403, "practice-not-checked"),
   SIGN_IN_REFUSED(403, "sign-in-refused"),
   LINK_REFUSED(403, "link-refused"),
   ORIGIN_NOT_ALLOWED(403, "origin-not-allowed"),
@@ -22,11 +24,16 @@ public enum ProblemCode {
   NAME_TOO_LONG(422, "name-too-long"),
   ABN_NOT_11_DIGITS(422, "abn-not-11-digits"),
   ABN_WRONG(422, "abn-wrong"),
+  EMAIL_WRONG(422, "email-wrong"),
+  /** A person or an open invitation has it, in any practice. Only the Super Admin hears this. */
+  EMAIL_TAKEN(409, "email-taken"),
+  /** The person has joined, or the invitation was cancelled. */
+  INVITATION_ENDED(409, "invitation-ended"),
   CODES_REPLACED(409, "codes-replaced"),
   KEY_REPLACED(409, "key-replaced"),
   /** Another practice has it. The names of those are in the answer. */
   ABN_IN_USE(409, "abn-in-use"),
-  /** The same form created a practice with other details. Its name is in the answer. */
+  /** The same form was sent before with other details, which were used. */
   FORM_USED(409, "form-used"),
   TOO_MANY_TRIES(429, "too-many-tries"),
   INTERNAL_ERROR(500, "internal-error"),

@@ -10,8 +10,12 @@ public enum SignIn {
   CONNECTING_APP,
   /** Only a session that waits until the recovery codes are saved. */
   SAVING_CODES,
-  /** That one, or the complete session of the Super Admin. */
-  SAVING_CODES_OR_SUPER_ADMIN,
+  /** That one, or any complete session. */
+  SAVING_CODES_OR_SIGNED_IN,
+  /** Any complete session. */
+  SIGNED_IN,
+  /** The complete session of a person who belongs to a practice. */
+  PERSON_OF_PRACTICE,
   /** The complete session of the Super Admin. */
   SUPER_ADMIN
 }

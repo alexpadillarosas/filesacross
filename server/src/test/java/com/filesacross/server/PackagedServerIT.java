@@ -327,6 +327,8 @@ class PackagedServerIT {
                 "Australia/Sydney"));
     settings.put("FILESACROSS_VERSION", VERSION);
     settings.put("FILESACROSS_AUTHENTICATOR_KEY", "aws-kms");
+    settings.put("FILESACROSS_EMAIL", "aws-ses");
+    settings.put("FILESACROSS_SENDING_ADDRESS", "no-reply@filesacross.com");
     return settings;
   }
 
@@ -341,7 +343,7 @@ class PackagedServerIT {
     return builder(startFolder, output, settings, arguments).start();
   }
 
-  private static ProcessBuilder builder(
+  static ProcessBuilder builder(
       Path startFolder, Path output, Map<String, String> settings, String... arguments) {
     var command =
         new ArrayList<>(

@@ -1,6 +1,6 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expectAccessible, setting } from './apps';
 import { codeOf, untilCodeLasts } from './authenticator';
 
@@ -26,12 +26,39 @@ function newLink(...options: string[]): string {
   return link;
 }
 
-/** Lets every session end soon, as if it had been open for hours. */
-function endSessionsIn(seconds: number) {
-  const change = `UPDATE core.session SET expires_at = now() + interval '${String(seconds)} seconds'`;
+/** Changes what no screen can change. */
+function inDatabase(change: string) {
   const project = setting('FILESACROSS_COMPOSE_PROJECT');
   const psql = ['psql', '-qU', 'postgres', '-d', 'filesacross', '-c', change];
   execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'database', ...psql]);
+}
+
+/** Lets every session end soon, as if it had been open for hours. */
+function endSessionsIn(seconds: number) {
+  inDatabase(`UPDATE core.session SET expires_at = now() + interval '${String(seconds)} seconds'`);
+}
+
+/** The link in the newest email to this address, once the server has written it. */
+async function invitationFor(email: string, earlier?: string): Promise<string> {
+  const folder = setting('FILESACROSS_EMAIL');
+  let link = '';
+  await expect
+    .poll(
+      () => {
+        const files = existsSync(folder) ? readdirSync(folder) : [];
+        const links = files
+          .filter((name) => name.endsWith('.txt'))
+          .map((name) => readFileSync(`${folder}/${name}`, 'utf8'))
+          .filter((text) => text.includes(`\nTo: ${email}\n`))
+          .map((text) => /^http\S+\/join#\S+$/m.exec(text)?.[0] ?? '');
+        link = links.find((one) => one !== earlier) ?? '';
+        return link;
+      },
+      { timeout: 20_000 },
+    )
+    .not.toBe('');
+  secret(link.split('#')[1] ?? '');
+  return link;
 }
 
 type Role = 'textbox' | 'button' | 'checkbox' | 'link';
@@ -138,6 +165,88 @@ async function addPractices(page: Page, scheme: string, abn: string) {
   await expectHeading(page, 'Home');
 }
 
+/** From the list of practices to a Practice Admin who joined, in another browser. */
+async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'dark') {
+  const practice = `Invented ${scheme} Clinic`;
+  const name = secret(`Kim ${scheme} Guest`);
+  const wrong = secret(`${scheme}.wrong@clinic.example`);
+  const right = secret(`${scheme}.right@clinic.example`);
+  await press(page, 'Practices', 'link');
+  await expect(page.getByRole('link', { name: `People of ${practice}` })).toBeVisible();
+  await press(page, `People of ${practice}`, 'link');
+  await expectHeading(page, 'People');
+  await expect(page.getByText('Nobody belongs to this practice yet')).toBeVisible();
+  await expectAccessible(page);
+
+  await press(page, 'Invite a Practice Admin');
+  await expectHeading(page, 'Invite a Practice Admin');
+  await fill(page, 'Name of the person', name);
+  await fill(page, 'Email address', EMAIL);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('One address belongs to one practice')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Email address' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(wrong);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status')).toHaveText(`The invitation for ${wrong} is on its way.`);
+  await expect(page.getByRole('listitem')).toContainText('Invited, waiting for the person');
+  await expectAccessible(page);
+
+  // What the email provider reports, which no computer without AWS can do.
+  const dead = await invitationFor(wrong);
+  await expect(() => {
+    inDatabase(
+      "DO $$ BEGIN UPDATE core.email SET report = 'NO_MAILBOX' WHERE state = 'SENT';" +
+        " IF NOT FOUND THEN RAISE 'not sent yet'; END IF; END $$",
+    );
+  }).toPass({ timeout: 10_000 });
+  await page.reload();
+  await expect(page.getByRole('listitem')).toContainText('Email: came back, no such mailbox');
+  await expectAccessible(page);
+  await press(page, `Send again or cancel: ${name}`);
+  await expectHeading(page, 'Change an invitation');
+  await expectAccessible(page);
+  await fill(page, 'Email address', right);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status')).toHaveText(`The invitation for ${right} is on its way.`);
+
+  const guests = await browser.newContext({ colorScheme: scheme });
+  const guest = await guests.newPage();
+  await guest.goto(dead);
+  await expect(guest.getByRole('status')).toContainText("This invitation can't be used");
+  await expect(guest.locator('body')).not.toContainText(name);
+  await expect(guest.locator('body')).not.toContainText(practice);
+  await expectAccessible(guest);
+
+  await guest.goto(await invitationFor(right));
+  await expectHeading(guest, 'Join FilesAcross');
+  await expect(guest.getByText(`For ${right}`)).toBeVisible();
+  expect(guest.url()).toBe(`${STAFF}/join`);
+  await expectAccessible(guest);
+  const key = secret((await guest.locator('code').innerText()).replace(/\s/g, ''));
+  await untilCodeLasts();
+  await fill(guest, 'New password', secret(`another ${scheme} password`));
+  await fill(guest, '6-digit code', secret(codeOf(key)));
+  await guest.keyboard.press('Enter');
+  await expectHeading(guest, 'Save your recovery codes');
+  await expect(guest.locator('body')).not.toContainText(practice);
+  await press(guest, 'Show my codes');
+  await saveCodes(guest);
+  await expectHeading(guest, 'Home');
+  await expect(guest.getByRole('heading', { name: practice })).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Practices' })).toHaveCount(0);
+  await expectAccessible(guest);
+  await guests.close();
+
+  await page.reload();
+  await expect(page.getByRole('listitem')).toContainText('Joined');
+  await press(page, 'Back to the practices', 'link');
+  await expectHeading(page, 'Practices');
+  await press(page, 'Back to Home', 'link');
+  await expectHeading(page, 'Home');
+}
+
 /** The value of a cookie that no script can read. */
 async function cookieOf(context: BrowserContext, name: string) {
   const cookie = (await context.cookies()).find((one) => one.name === name);
@@ -157,8 +266,12 @@ for (const [colorScheme, option, abn] of [
   ['light', [], '47 999 999 901'],
   ['dark', ['--reset'], '28 999 999 902'],
 ] as const) {
-  test(`every step of an account by keyboard in ${colorScheme}`, async ({ page, context }) => {
-    test.setTimeout(150_000);
+  test(`every step of an account by keyboard in ${colorScheme}`, async ({
+    page,
+    context,
+    browser,
+  }) => {
+    test.setTimeout(240_000);
     const complaints: string[] = [];
     page.on('console', (message) => complaints.push(message.text()));
     page.on('pageerror', (error) => complaints.push(error.message));
@@ -290,6 +403,7 @@ for (const [colorScheme, option, abn] of [
       await expectHeading(page, 'Home');
     }
     await addPractices(page, colorScheme, abn);
+    await inviteAndJoin(page, browser, colorScheme);
 
     // The end of the time, in two tabs, which nobody touches.
     await second.goto(`${STAFF}/security`);

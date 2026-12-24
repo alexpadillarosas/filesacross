@@ -1,0 +1,164 @@
+package com.filesacross.core.email;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Decision;
+import com.filesacross.core.gate.Gate;
+import com.filesacross.core.gate.PracticeState;
+import java.io.IOException;
+import java.net.URI;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** The rules of AD-9, for every email that exists now or later. */
+class TemplateTest {
+
+  private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
+
+  /** Everything that a mail program could make a link of: "http://", "www." or "word.word". */
+  private static final Pattern LINK_LIKE = Pattern.compile("\\S*(://|\\w\\.+\\w)\\S*");
+
+  private static final Links LINKS = new Links("https://app.filesacross.com");
+
+  @ParameterizedTest
+  @EnumSource(Template.class)
+  void theWordsUseExactlyTheDeclaredFields(Template template) {
+    var used = new TreeSet<String>();
+    for (var part : List.of("subject", "body")) {
+      var words = Letter.words(template, part);
+      assertThat(words).isNotBlank();
+      FIELD.matcher(words).results().forEach(field -> used.add(field.group(1)));
+    }
+    assertThat(used)
+        .containsExactlyInAnyOrderElementsOf(template.fields().stream().map(Field::name).toList());
+    assertThat(Letter.words(template, "subject")).doesNotContain("{", "\n");
+  }
+
+  @ParameterizedTest
+  @EnumSource(Template.class)
+  void theReadersMaySeeEveryField(Template template) {
+    assertThat(template.fields()).allMatch(field -> field.isFor(template.audience()));
+  }
+
+  @Test
+  void noWordsBelongToNoTemplate() throws IOException {
+    var words = new Properties();
+    try (var file = Letter.class.getResourceAsStream("en-AU.properties")) {
+      words.load(file);
+    }
+    assertThat(words.stringPropertyNames())
+        .containsExactlyInAnyOrderElementsOf(
+            Stream.of(Template.values())
+                .flatMap(template -> Stream.of(template + ".subject", template + ".body"))
+                .toList());
+  }
+
+  /** Whatever somebody typed as a name, and also in words that somebody writes later. */
+  @ParameterizedTest
+  @EnumSource(Template.class)
+  void everyLinkGoesToOurOwnAddress(Template template) {
+    for (var typed :
+        List.of(
+            "Dr. Invented",
+            "https://evil.example/x",
+            "www.evil.example",
+            "{LINK}",
+            "a.b@c.d",
+            "evil\u3002example",
+            "evil\uFF0Eexample",
+            "evil\uFF61example",
+            "evil\u2024example",
+            "evil\uFE52example",
+            "evil\u2026example",
+            "https\uFF1A\uFF0F\uFF0Fevil")) {
+      var letter = letter(template, typed);
+      var text = Letter.withLink(letter.body(), LINKS.toJoin("token"));
+      var found = new ArrayList<String>();
+      for (var part : List.of(letter.subject(), text)) {
+        // As a mail program may read it, with every wide or foreign dot as a plain one.
+        var read = Normalizer.normalize(part, Normalizer.Form.NFKC).replace('\u3002', '.');
+        LINK_LIKE.matcher(read).results().forEach(link -> found.add(link.group()));
+      }
+      assertThat(found).hasSize(template.fields().contains(Field.LINK) ? 1 : 0);
+      assertThat(found)
+          .allSatisfy(link ->
+              assertThat(URI.create(link).getHost()).matches("([a-z0-9-]+\\.)*filesacross\\.com"));
+    }
+  }
+
+  private static Letter letter(Template template, String typed) {
+    var values = new EnumMap<Field, String>(Field.class);
+    template.fields().stream()
+        .filter(field -> field != Field.LINK)
+        .forEach(field -> values.put(field, typed));
+    return Letter.of(template, values);
+  }
+
+  @Test
+  void aLetterNeedsExactlyItsFields() {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PERSON_NAME, "Kim Invented");
+    assertThatIllegalArgumentException().isThrownBy(() -> Letter.of(Template.INVITATION, values));
+  }
+
+  @Test
+  void theInvitationReadsWell() {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PERSON_NAME, "Dr. Kim Invented");
+    values.put(Field.PRACTICE_NAME, "Invented $1 Practice");
+    values.put(Field.DAYS, Letter.days(7));
+    var letter = Letter.of(Template.INVITATION, values);
+
+    assertThat(letter.subject()).isEqualTo("Your invitation to FilesAcross");
+    assertThat(Letter.withLink(letter.body(), LINKS.toJoin("abc")))
+        .startsWith("Hello Dr. Kim Invented,\n\nYou are invited to FilesAcross")
+        .contains("as the Practice Admin of Invented $1 Practice.")
+        .contains("\n\nhttps://app.filesacross.com/join#abc\n\n")
+        .contains("It works once, for 7 days.");
+    assertThat(Letter.days(1)).isEqualTo("1 day");
+  }
+
+  /** Before each email the gate is asked, and it lets only the worker send. */
+  @ParameterizedTest
+  @EnumSource(Template.class)
+  void onlyTheWorkerSends(Template template) {
+    assertThat(template.action().who()).isEqualTo(Action.Who.WORKER);
+    var practice = new PracticeState(UUID.randomUUID(), true, false, Set.of());
+    assertThat(new Gate().decide(new Caller.Worker(practice), template.action()))
+        .isEqualTo(Decision.ALLOWED);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "no-reply@evil.example",
+        "no-reply@filesacross.com.evil.example",
+        "no-reply@mail.filesacross.com",
+        "no-reply@evilfilesacross.com",
+        "FilesAcross <no-reply@filesacross.com>",
+        "a@b@filesacross.com",
+        "@filesacross.com",
+        "no-reply@filesacross.com\nBcc: a@evil.example",
+        ""
+      })
+  void everyEmailComesFromOurOwnAddress(String address) {
+    assertThat(SendingAddress.isOurs(address)).isFalse();
+    assertThatIllegalArgumentException().isThrownBy(() -> new SendingAddress(address));
+    assertThat(SendingAddress.isOurs("no-reply@filesacross.com")).isTrue();
+  }
+}

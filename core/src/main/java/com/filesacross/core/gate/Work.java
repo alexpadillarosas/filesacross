@@ -9,6 +9,8 @@ public enum Work {
   NOT_OF_A_PRACTICE(Decision.ALLOWED, Decision.ALLOWED),
   /** Starting something new. */
   NEW(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
+  /** Letting it leave the practice, which needs a practice that somebody has checked. */
+  SENDING(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
   /** Going on with what was started. */
   OPEN(Decision.PRACTICE_SUSPENDED, Decision.ALLOWED),
   CLEAN_UP(Decision.ALLOWED, Decision.ALLOWED);
@@ -32,6 +34,11 @@ public enum Work {
       return whenSuspended;
     }
     // TRANSFERS is the only product so far.
-    return practice.switchedOn().contains(Product.TRANSFERS) ? Decision.ALLOWED : whenSwitchedOff;
+    if (!practice.switchedOn().contains(Product.TRANSFERS)) {
+      return whenSwitchedOff;
+    }
+    return this == SENDING && !practice.checked()
+        ? Decision.PRACTICE_NOT_CHECKED
+        : Decision.ALLOWED;
   }
 }

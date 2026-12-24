@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { listPractices, type Practice } from '../../api/practices';
 import { groupAbn } from '../../shared/abn';
 import { MainButton } from '../../shared/MainButton';
@@ -76,6 +77,12 @@ export function PracticeList({ onAdd, onSessionChanged }: PracticeListProps) {
                     : 'practices.transfersOff',
                 )}
               </p>
+              <Link
+                to={`/people/${id}`}
+                className="justify-self-start rounded py-1 text-act underline"
+              >
+                {t('practices.people', { name })}
+              </Link>
             </li>
           ))}
         </ul>

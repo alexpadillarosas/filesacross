@@ -141,14 +141,17 @@ class PeopleOfPracticesTest {
             Caller.Person.class,
             person ->
                 assertThat(person.practice())
-                    .isEqualTo(new PracticeState(other.id(), false, Set.of(Product.TRANSFERS))));
+                    .isEqualTo(
+                        new PracticeState(other.id(), false, false, Set.of(Product.TRANSFERS))));
   }
 
   private void assertCondition(String session, boolean suspended, Set<Product> switchedOn) {
     assertThat(sessions.find(session).orElseThrow().caller())
         .isEqualTo(
             new Caller.Person(
-                kim.id(), Role.STAFF, new PracticeState(practice.id(), suspended, switchedOn)));
+                kim.id(),
+                Role.STAFF,
+                new PracticeState(practice.id(), suspended, false, switchedOn)));
   }
 
   @Test

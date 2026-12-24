@@ -1,0 +1,110 @@
+package com.filesacross.core.email;
+
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Properties;
+import java.util.regex.Pattern;
+
+/**
+ * An email with everything filled in except its link, which is only added when it is sent.
+ *
+ * @param body plain text, with "{LINK}" where the link comes
+ */
+public record Letter(Template template, String subject, String body) {
+
+  private static final Properties WORDS = read();
+  private static final Pattern PLACE = Pattern.compile("\\{([A-Z_]+)}");
+
+  /** Also as a wide or small character, which a mail program could read as the same. */
+  private static final Pattern LINK_START = Pattern.compile("[:\uFE13\uFE55\uFF1A][/\uFF0F]{2}");
+
+  /**
+   * @param values exactly the fields of the template, without the link
+   */
+  public static Letter of(Template template, Map<Field, String> values) {
+    var wanted = EnumSet.copyOf(template.fields());
+    wanted.remove(Field.LINK);
+    if (!wanted.equals(values.keySet())) {
+      throw new IllegalArgumentException(template + " needs " + wanted);
+    }
+    var harmless = new EnumMap<Field, String>(Field.class);
+    values.forEach((field, value) -> harmless.put(field, withoutLinks(value)));
+    harmless.put(Field.LINK, "{LINK}");
+    return new Letter(
+        template,
+        fill(words(template, "subject"), harmless),
+        fill(words(template, "body"), harmless));
+  }
+
+  /**
+   * Somebody typed it, and every link in our emails must be one of ours. Mail programs make a link
+   * of "word.word" by themselves, also without "http", so a space follows each dot.
+   */
+  private static String withoutLinks(String value) {
+    var typed = LINK_START.matcher(value.replaceAll("[{}]", "")).replaceAll(" ").codePoints();
+    var harmless = new StringBuilder();
+    var afterDot = false;
+    for (var character : typed.toArray()) {
+      if (afterDot && !Character.isSpaceChar(character)) {
+        harmless.append(' ');
+      }
+      harmless.appendCodePoint(character);
+      afterDot = isLikeADot(character);
+    }
+    return harmless.toString();
+  }
+
+  /** Every character that stands for a dot, or holds one, such as those of other languages. */
+  private static boolean isLikeADot(int character) {
+    var plain = Normalizer.normalize(Character.toString(character), Normalizer.Form.NFKC);
+    return plain.contains(".") || plain.contains("\u3002");
+  }
+
+  static String withLink(String body, String link) {
+    return body.replace("{LINK}", link);
+  }
+
+  /** "1 day" or "7 days". */
+  public static String days(long number) {
+    return number + (number == 1 ? " day" : " days");
+  }
+
+  static String words(Template template, String part) {
+    var words = WORDS.getProperty(template + "." + part);
+    if (words == null) {
+      throw new IllegalStateException(template + " has no " + part);
+    }
+    return words;
+  }
+
+  private static String fill(String words, Map<Field, String> values) {
+    // One pass, so that nothing in a value is taken for a field.
+    return PLACE
+        .matcher(words)
+        .replaceAll(place -> {
+          var value = values.get(Field.valueOf(place.group(1)));
+          if (value == null) {
+            throw new IllegalStateException(place.group() + " is not declared");
+          }
+          return java.util.regex.Matcher.quoteReplacement(value);
+        });
+  }
+
+  private static Properties read() {
+    var words = new Properties();
+    try (var file =
+        new InputStreamReader(
+            Letter.class.getResourceAsStream("en-AU.properties"), StandardCharsets.UTF_8)) {
+      words.load(file);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return words;
+  }
+}

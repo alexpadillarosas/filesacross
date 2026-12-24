@@ -20,7 +20,10 @@ import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
-/** Finishing an account with the link of the private command. Nothing here can create one. */
+/**
+ * Finishing an account with the link of the private command or of an invitation. Without a link,
+ * nothing here can create one.
+ */
 @Path("/api/staff/set-up")
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class SetUpResource {

@@ -1,8 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import type { NewCodes } from './api/recoveryCodes';
+import { OwnPractice } from './features/home/OwnPractice';
 import { SignOut } from './features/home/SignOut';
+import type { Person } from './api/people';
+import { InvitationForm } from './features/people/InvitationForm';
+import { InviteForm } from './features/people/InviteForm';
+import { PeopleList } from './features/people/PeopleList';
 import { NewPracticeForm } from './features/practices/NewPracticeForm';
 import { PracticeList } from './features/practices/PracticeList';
 import { FirstCodes } from './features/security/FirstCodes';
@@ -23,7 +28,9 @@ export function App() {
       <Route path="/" element={<Start screen="home" />} />
       <Route path="/security" element={<Start screen="security" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
-      <Route path="/set-up" element={<SetUp />} />
+      <Route path="/people/:practice" element={<Start screen="people" />} />
+      <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
+      <Route path="/join" element={<SetUp key="join" address="/join" origin="invitation" />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
@@ -35,9 +42,9 @@ interface Status {
 }
 
 /** What is shown depends only on what the server says, never on where the browser has been. */
-function Start({ screen }: { screen: 'home' | 'security' | 'practices' }) {
+function Start({ screen }: { screen: 'home' | 'security' | 'practices' | 'people' }) {
   const { t, i18n } = useTranslation();
-  const { session, isSuperAdmin, problem, endsAt, checkAgain, signedOut } = useSession();
+  const { session, isSuperAdmin, practice, problem, endsAt, checkAgain, signedOut } = useSession();
   const time = endsAt?.toLocaleTimeString(i18n.language, { hour: 'numeric', minute: '2-digit' });
   const news = [
     ...(problem ? [t('status.problem')] : []),
@@ -85,6 +92,9 @@ function Start({ screen }: { screen: 'home' | 'security' | 'practices' }) {
       if (screen === 'practices' && isSuperAdmin) {
         return <Practices status={status} onSessionChanged={checkAgain} />;
       }
+      if (screen === 'people' && isSuperAdmin) {
+        return <People status={status} onSessionChanged={checkAgain} />;
+      }
       return (
         <Page key="home" title={t('home.title')} {...status}>
           {isSuperAdmin ? (
@@ -92,7 +102,10 @@ function Start({ screen }: { screen: 'home' | 'security' | 'practices' }) {
               {t('practices.title')}
             </Link>
           ) : (
-            <p>{t('home.empty')}</p>
+            // Another one after signing in as somebody else in another tab: never with the earlier name.
+            practice && (
+              <OwnPractice key={practice} practice={practice} onSessionChanged={checkAgain} />
+            )
           )}
           <Link to="/security" className={LINK}>
             {t('home.security')}
@@ -166,6 +179,67 @@ function Practices({ status, onSessionChanged }: SignedInProps) {
   );
 }
 
+/** Nothing of one practice stays on the page of another. */
+function People(props: SignedInProps) {
+  const { practice = '' } = useParams();
+  return <PeopleOf key={practice} practice={practice} {...props} />;
+}
+
+/** The people of one practice, a new invitation, or one that was sent before. */
+function PeopleOf({ practice, status, onSessionChanged }: SignedInProps & { practice: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState<'new' | Person>();
+  const [news, setNews] = useState<string>();
+  const backToList = (text?: string) => {
+    setOpen(undefined);
+    setNews(text);
+  };
+  const ways = {
+    onSent: (email: string) => {
+      backToList(t('people.sent', { email }));
+    },
+    onSessionChanged,
+    onBack: () => {
+      backToList();
+    },
+  };
+  if (open === 'new') {
+    return (
+      <Page key="new" title={t('invite.title')} {...status}>
+        <InviteForm practice={practice} {...ways} />
+      </Page>
+    );
+  }
+  if (open) {
+    return (
+      <Page key="invitation" title={t('invitation.title')} {...status}>
+        <InvitationForm
+          invitation={open}
+          onCancelled={() => {
+            backToList(t('people.cancelled', { name: open.name }));
+          }}
+          {...ways}
+        />
+      </Page>
+    );
+  }
+  return (
+    <Page key="list" title={t('people.title')} {...(status.status ? status : { status: news })}>
+      <PeopleList
+        practice={practice}
+        onInvite={() => {
+          setOpen('new');
+        }}
+        onOpen={setOpen}
+        onSessionChanged={onSessionChanged}
+      />
+      <Link to="/practices" className={LINK}>
+        {t('people.toPractices')}
+      </Link>
+    </Page>
+  );
+}
+
 function Security({ status, onSessionChanged }: SignedInProps) {
   const { t } = useTranslation();
   const [made, setMade] = useState<NewCodes>();
@@ -212,7 +286,7 @@ function Security({ status, onSessionChanged }: SignedInProps) {
 }
 
 /** The part of the link after "#" is a secret, so it leaves the address and the history at once. */
-function SetUp() {
+function SetUp({ address, origin }: { address: string; origin: 'command' | 'invitation' }) {
   const { hash } = useLocation();
   const navigate = useNavigate();
   const [token, setToken] = useState(hash.slice(1));
@@ -222,10 +296,15 @@ function SetUp() {
   }
   useEffect(() => {
     if (hash) {
-      void navigate('/set-up', { replace: true });
+      void navigate(address, { replace: true });
     }
-  }, [hash, navigate]);
+  }, [hash, navigate, address]);
   return (
-    <SetUpPage key={token} token={token} onDone={() => void navigate('/', { replace: true })} />
+    <SetUpPage
+      key={token}
+      origin={origin}
+      token={token}
+      onDone={() => void navigate('/', { replace: true })}
+    />
   );
 }

@@ -3,6 +3,7 @@ package com.filesacross.core.signin;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.Outbox;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.gate.Caller.Step;
 import com.filesacross.core.history.Actor;
@@ -18,7 +19,10 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Finishes an account that the private command created: a password and an authenticator app. */
+/**
+ * Finishes an account with a password and an authenticator app: the one that the private command
+ * created, or the one of an invited person, who only then becomes a person of the practice.
+ */
 @ApplicationScoped
 public class SetUp {
 
@@ -48,9 +52,24 @@ public class SetUp {
     }
   }
 
-  /** A link that works now. The secret is null until somebody opens it. */
+  /**
+   * A link that works now.
+   *
+   * @param person also of somebody invited, whose ID is the one of the invitation
+   * @param closedSecret null until somebody opens it
+   */
   private record Link(
-      PracticeScope scope, UUID id, UUID person, String email, byte[] closedSecret) {}
+      PracticeScope scope,
+      UUID id,
+      UUID person,
+      String email,
+      boolean invited,
+      byte[] closedSecret) {}
+
+  /** Undoes everything, so that the link still works when the Super Admin has corrected this. */
+  private static class AddressTakenException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+  }
 
   private final Transactions transactions;
   private final SecretBox secretBox;
@@ -113,20 +132,35 @@ public class SetUp {
       return new Answer(Result.WRONG_CODE);
     }
     var hash = passwords.hash(password);
+    try {
+      return finish(link.get(), hash, step.getAsLong());
+    } catch (AddressTakenException e) {
+      return new Answer(Result.LINK_REFUSED);
+    }
+  }
+
+  private Answer finish(Link link, String hash, long step) {
     return transactions.run(
-        link.get().scope(),
+        link.scope(),
         connection -> {
           var now = clock.instant();
-          // Tries, link, person: in the same order as a reset, so that they never wait for each
-          // other.
-          var key = Tries.keyOf(link.get().email());
+          // Tries, link, invitation, email, person: in the same order as a reset, so that they
+          // never wait for each other.
+          var key = Tries.keyOf(link.email());
           Tries.hold(connection, Scope.ACCOUNT, key, now);
-          if (!useUp(connection, link.get(), now)) {
+          if (!useUp(connection, link, now)) {
             return new Answer(Result.LINK_REFUSED);
           }
-          var person = link.get().person();
-          Accounts.finish(
-              connection, person, hash, link.get().closedSecret(), step.getAsLong(), now);
+          var person = link.person();
+          if (link.invited()) {
+            if (!Accounts.join(connection, person, now)) {
+              throw new AddressTakenException();
+            }
+            Outbox.remove(connection, person);
+            history.record(
+                connection, HistoryEvent.INVITATION_ACCEPTED, Actor.person(person), person);
+          }
+          Accounts.finish(connection, person, hash, link.closedSecret(), step, now);
           // Wrong tries from before the account could be used must not lock it now.
           Tries.forget(connection, Scope.ACCOUNT, key);
           history.record(connection, HistoryEvent.SET_UP_FINISHED, Actor.person(person), person);
@@ -155,8 +189,10 @@ public class SetUp {
           try (var question =
               connection.prepareStatement(
                   """
-                  SELECT l.id, p.id, p.email, l.authenticator_secret
-                  FROM core.set_up_link l JOIN core.person p ON p.id = l.person_id
+                  SELECT l.id, coalesce(p.id, i.id), coalesce(p.email, i.email), i.id IS NOT NULL,
+                    l.authenticator_secret
+                  FROM core.set_up_link l LEFT JOIN core.person p ON p.id = l.person_id
+                    LEFT JOIN core.invitation i ON i.id = l.invitation_id
                   WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > ?\
                   """)) {
             question.setBytes(1, SecretToken.hash(token));
@@ -169,7 +205,8 @@ public class SetUp {
                           answer.getObject(1, UUID.class),
                           answer.getObject(2, UUID.class),
                           answer.getString(3),
-                          answer.getBytes(4)))
+                          answer.getBoolean(4),
+                          answer.getBytes(5)))
                   : Optional.empty();
             }
           }

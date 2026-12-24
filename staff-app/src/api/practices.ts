@@ -22,6 +22,24 @@ export async function listPractices(signal: AbortSignal): Promise<Practice[] | '
   throw new Error('No useful answer');
 }
 
+/** For a person of a practice. Rejects when the server didn't answer. */
+export async function findOwnPractice(
+  practice: string,
+  signal: AbortSignal,
+): Promise<{ name: string } | 'session-changed'> {
+  const { data, error } = await api.GET('/api/staff/practices/{practice}', {
+    params: { path: { practice } },
+    signal,
+  });
+  if (data?.name) {
+    return data;
+  }
+  if (sessionChanged(error)) {
+    return 'session-changed';
+  }
+  throw new Error('No useful answer');
+}
+
 export interface NewPractice {
   /** The same each time that this form is sent, so that a lost answer creates nothing twice. */
   form: string;

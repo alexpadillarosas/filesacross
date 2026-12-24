@@ -6,6 +6,10 @@
         "type" : "string",
         "enum" : [ "NOT_CHECKED" ]
       },
+      "EmailState" : {
+        "type" : "string",
+        "enum" : [ "NOT_SENT", "TRYING_AGAIN", "SENT", "DELIVERED", "DELAYED", "RETURNED", "NO_MAILBOX", "COMPLAINT", "FAILED" ]
+      },
       "FinishNewAppRequest" : {
         "required" : [ "code" ],
         "type" : "object",
@@ -64,6 +68,21 @@
             "$ref" : "#/components/schemas/UUID"
           },
           "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "NewInvitationRequest" : {
+        "required" : [ "form", "name", "email" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "email" : {
             "type" : "string"
           }
         }
@@ -133,6 +152,58 @@
           },
           "key" : {
             "type" : "string"
+          }
+        }
+      },
+      "OwnPractice" : {
+        "required" : [ "name" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PeopleOfPractice" : {
+        "required" : [ "practiceName", "people" ],
+        "type" : "object",
+        "properties" : {
+          "practiceName" : {
+            "type" : "string"
+          },
+          "people" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PersonOfPractice"
+            }
+          }
+        }
+      },
+      "PersonOfPractice" : {
+        "type" : "object",
+        "required" : [ "id", "email", "role", "state", "timesSent" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "role" : {
+            "$ref" : "#/components/schemas/Role"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/State"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/EmailState"
+          },
+          "timesSent" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -230,6 +301,19 @@
           }
         }
       },
+      "SendAgainRequest" : {
+        "required" : [ "email", "timesSent" ],
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "timesSent" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "Session" : {
         "required" : [ "role", "state", "endsInSeconds", "warnInSeconds" ],
         "type" : "object",
@@ -239,6 +323,9 @@
           },
           "state" : {
             "$ref" : "#/components/schemas/SessionState"
+          },
+          "practice" : {
+            "$ref" : "#/components/schemas/UUID"
           },
           "endsInSeconds" : {
             "type" : "integer",
@@ -277,6 +364,10 @@
       },
       "State" : {
         "type" : "string",
+        "enum" : [ "JOINED", "WAITING", "EXPIRED" ]
+      },
+      "State1" : {
+        "type" : "string",
         "enum" : [ "running" ]
       },
       "SystemStatus" : {
@@ -284,7 +375,7 @@
         "type" : "object",
         "properties" : {
           "status" : {
-            "$ref" : "#/components/schemas/State"
+            "$ref" : "#/components/schemas/State1"
           }
         }
       },
@@ -305,6 +396,187 @@
     }
   },
   "paths" : {
+    "/api/staff/invitations/{invitation}" : {
+      "delete" : {
+        "operationId" : "cancelInvitation",
+        "parameters" : [ {
+          "name" : "invitation",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The link doesn't work any more. Also when it was cancelled before"
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "invitation-ended, when the person has joined",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Cancel Invitation",
+        "tags" : [ "Invitation Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/invitations/{invitation}/send-again" : {
+      "post" : {
+        "operationId" : "sendInvitationAgain",
+        "parameters" : [ {
+          "name" : "invitation",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SendAgainRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "An email with a new link waits to be sent. The link before stopped working. Also when the same request was sent before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PersonOfPractice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "email-taken, by a person or an open invitation of any practice, invitation-ended, when the person joined or it was cancelled, or form-used, when it was sent to another address since",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "email-wrong",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable or temporarily-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Send Invitation Again",
+        "tags" : [ "Invitation Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/new-app/finish" : {
       "post" : {
         "operationId" : "finishNewApp",
@@ -580,6 +852,253 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}" : {
+      "get" : {
+        "operationId" : "getOwnPractice",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The practice of the person who asks",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OwnPractice"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Own Practice",
+        "tags" : [ "Practice Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/invitations" : {
+      "post" : {
+        "operationId" : "invitePracticeAdmin",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewInvitationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The email with the link waits to be sent. Also when the same form was sent before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PersonOfPractice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "email-taken, by a person or an open invitation of any practice, or form-used, when this form was sent before with other details",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "name-missing, name-too-long or email-wrong",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable or temporarily-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Invite Practice Admin",
+        "tags" : [ "Practice Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/people" : {
+      "get" : {
+        "operationId" : "listPeople",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Everybody who joined, and every open invitation, by name",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PeopleOfPractice"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List People",
+        "tags" : [ "Practice Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/recovery-codes" : {
       "post" : {
         "operationId" : "makeNewRecoveryCodes",
@@ -657,7 +1176,7 @@
         },
         "summary" : "Make New Recovery Codes",
         "tags" : [ "Recovery Codes Resource" ],
-        "x-sign-in" : "SUPER_ADMIN",
+        "x-sign-in" : "SIGNED_IN",
         "x-roles" : [ ]
       }
     },
@@ -782,7 +1301,7 @@
         },
         "summary" : "Confirm Recovery Codes",
         "tags" : [ "Recovery Codes Resource" ],
-        "x-sign-in" : "SAVING_CODES_OR_SUPER_ADMIN",
+        "x-sign-in" : "SAVING_CODES_OR_SIGNED_IN",
         "x-roles" : [ ]
       }
     },
@@ -855,7 +1374,7 @@
         },
         "summary" : "Forget Computers",
         "tags" : [ "Remembered Computers Resource" ],
-        "x-sign-in" : "SUPER_ADMIN",
+        "x-sign-in" : "SIGNED_IN",
         "x-roles" : [ ]
       }
     },

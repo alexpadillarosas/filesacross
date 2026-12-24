@@ -25,22 +25,35 @@ public class Gate {
     if (decision != Decision.ALLOWED) {
       return decision;
     }
-    // Whoever isn't a person of a practice can only do what belongs to none.
-    return rule.work().decide(caller instanceof Caller.Person person ? person.practice() : null);
+    // Whoever works for no practice can only do what belongs to none.
+    return rule.work()
+        .decide(
+            switch (caller) {
+              case Caller.Person person -> person.practice();
+              case Caller.Worker worker -> worker.practice();
+              case Caller.Visitor _, Caller.Unfinished _, Caller.ServerCommand _ -> null;
+            });
   }
 
   private static Decision decideWho(Caller caller, Action.Who who) {
     return switch (who) {
-      case ANYONE -> allowedWhen(!(caller instanceof Caller.ServerCommand));
+      case ANYONE -> allowedWhen(!isTheServer(caller));
       case SERVER_COMMAND -> allowedWhen(caller instanceof Caller.ServerCommand);
       case ANY_SESSION ->
           withSession(caller, hasARole(caller) || caller instanceof Caller.Unfinished);
       case CONNECTING_APP -> withSession(caller, misses(Step.NEW_APP, caller));
       case SAVING_CODES -> withSession(caller, misses(Step.SAVE_CODES, caller));
-      case SAVING_CODES_OR_SUPER_ADMIN ->
-          withSession(caller, isSuperAdmin(caller) || misses(Step.SAVE_CODES, caller));
+      case SAVING_CODES_OR_SIGNED_IN ->
+          withSession(caller, hasARole(caller) || misses(Step.SAVE_CODES, caller));
+      case SIGNED_IN -> withSession(caller, hasARole(caller));
+      case PERSON_OF_PRACTICE -> withSession(caller, hasARole(caller) && !isSuperAdmin(caller));
       case SUPER_ADMIN -> withSession(caller, isSuperAdmin(caller));
+      case WORKER -> allowedWhen(caller instanceof Caller.Worker);
     };
+  }
+
+  private static boolean isTheServer(Caller caller) {
+    return caller instanceof Caller.ServerCommand || caller instanceof Caller.Worker;
   }
 
   private static boolean hasARole(Caller caller) {

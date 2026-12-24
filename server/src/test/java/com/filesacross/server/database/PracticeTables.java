@@ -38,7 +38,7 @@ final class PracticeTables {
    * <ul>
    *   <li>history: an entry stays when what it is about is deleted
    *   <li>recovery_code.set_id: a set has no row of its own
-   *   <li>practice.form_id: made by the browser for one form
+   *   <li>practice.form_id, invitation.form_id: made by the browser for one form
    * </ul>
    */
   static final Set<String> WITHOUT_LINK =
@@ -47,7 +47,8 @@ final class PracticeTables {
           "core.history.subject_id",
           "core.history.practice_id",
           "core.recovery_code.set_id",
-          "core.practice.form_id");
+          "core.practice.form_id",
+          "core.invitation.form_id");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

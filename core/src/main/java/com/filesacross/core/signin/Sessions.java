@@ -5,26 +5,23 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Caller.Step;
-import com.filesacross.core.gate.PracticeState;
-import com.filesacross.core.gate.Product;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.ids.Ids;
+import com.filesacross.core.practices.PracticeStates;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.EnumSet;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -70,10 +67,8 @@ public class Sessions {
           try (var question =
               connection.prepareStatement(
                   """
-                  SELECT p.id, p.role, s.step, s.expires_at, r.id, r.status = 'SUSPENDED',
-                    ARRAY(SELECT o.product FROM core.practice_product o WHERE o.switched_on)
+                  SELECT p.id, p.role, s.step, s.expires_at
                   FROM core.session s JOIN core.person p ON p.id = s.person_id
-                    LEFT JOIN core.practice r ON r.id = p.practice_id
                   WHERE s.token_hash = ?\
                   """)) {
             question.setBytes(1, SecretToken.hash(token));
@@ -92,7 +87,7 @@ public class Sessions {
               return Optional.of(
                   new Found(
                       step == null
-                          ? new Caller.Person(person, role, practiceIn(answer))
+                          ? new Caller.Person(person, role, PracticeStates.current(connection))
                           : new Caller.Unfinished(person, role, Step.valueOf(step)),
                       endsAt,
                       scope));
@@ -106,19 +101,6 @@ public class Sessions {
     return transactions
         .run(PracticeScope.NONE, connection -> Lookups.session(connection, SecretToken.hash(token)))
         .orElse(PracticeScope.NONE);
-  }
-
-  /** Null for the Super Admin. */
-  private static PracticeState practiceIn(ResultSet answer) throws SQLException {
-    var id = answer.getObject(5, UUID.class);
-    if (id == null) {
-      return null;
-    }
-    var switchedOn = EnumSet.noneOf(Product.class);
-    for (var product : (String[]) answer.getArray(7).getArray()) {
-      switchedOn.add(Product.valueOf(product));
-    }
-    return new PracticeState(id, answer.getBoolean(6), switchedOn);
   }
 
   public TimeLeft timeLeft(Instant endsAt) {
@@ -294,7 +276,7 @@ public class Sessions {
    * Only those of this practice. Skips what another request holds, so that two never wait for each
    * other.
    */
-  private void deleteOld(Connection connection, Instant now) throws SQLException {
+  void deleteOld(Connection connection, Instant now) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """

@@ -3,7 +3,10 @@ package com.filesacross.core.history;
 /** What the History can record. A name never changes its meaning, because entries stay forever. */
 public enum HistoryEvent {
   ACCOUNT_CREATED,
-  /** Before the set-up was finished. The addresses themselves are not in the History. */
+  /**
+   * Before the set-up was finished, or in an invitation. The addresses themselves are not in the
+   * History.
+   */
   EMAIL_CHANGED,
   SET_UP_LINK_MADE,
   SET_UP_FINISHED,
@@ -33,5 +36,12 @@ public enum HistoryEvent {
   /** All of them, with the other sessions, because the person asked for it. */
   ALL_COMPUTERS_FORGOTTEN,
   /** By the Super Admin. It is the first entry of that practice. */
-  PRACTICE_CREATED
+  PRACTICE_CREATED,
+  /** Its subject is the ID that the person gets with joining. */
+  INVITATION_SENT,
+  /** With a new link. The one before stopped working. */
+  INVITATION_SENT_AGAIN,
+  INVITATION_CANCELLED,
+  /** The person finished the set-up, and belongs to the practice from then on. */
+  INVITATION_ACCEPTED
 }

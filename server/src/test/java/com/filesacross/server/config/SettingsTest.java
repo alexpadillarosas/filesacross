@@ -1,5 +1,6 @@
 package com.filesacross.server.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -19,16 +20,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 class SettingsTest {
 
   private static final Map<String, String> GOOD =
-      Map.of(
-          Settings.AUTHENTICATOR_KEY, Settings.AWS_KMS,
-          Settings.VERSION, "1.0.0-0123456789abcdef0123456789abcdef01234567",
-          Settings.STAFF_ORIGIN, "https://app.filesacross.com",
-          Settings.VISITOR_ORIGIN, "https://secure.filesacross.com",
-          Settings.DB_URL, "jdbc:postgresql://127.0.0.1:5432/filesacross",
-          Settings.DB_USER, "filesacross_app",
-          Settings.DB_PASSWORD, "invented-value-for-this-test",
-          Settings.MIGRATION_DB_USER, "filesacross_migrator",
-          Settings.MIGRATION_DB_PASSWORD, "invented-value-for-this-test");
+      Map.ofEntries(
+          Map.entry(Settings.EMAIL, Settings.AWS_SES),
+          Map.entry(Settings.SENDING_ADDRESS, "no-reply@filesacross.com"),
+          Map.entry(Settings.AUTHENTICATOR_KEY, Settings.AWS_KMS),
+          Map.entry(Settings.VERSION, "1.0.0-0123456789abcdef0123456789abcdef01234567"),
+          Map.entry(Settings.STAFF_ORIGIN, "https://app.filesacross.com"),
+          Map.entry(Settings.VISITOR_ORIGIN, "https://secure.filesacross.com"),
+          Map.entry(Settings.DB_URL, "jdbc:postgresql://127.0.0.1:5432/filesacross"),
+          Map.entry(Settings.DB_USER, "filesacross_app"),
+          Map.entry(Settings.DB_PASSWORD, "invented-value-for-this-test"),
+          Map.entry(Settings.MIGRATION_DB_USER, "filesacross_migrator"),
+          Map.entry(Settings.MIGRATION_DB_PASSWORD, "invented-value-for-this-test"));
 
   @Test
   void acceptsCompleteProductionSettings() {
@@ -47,7 +50,9 @@ class SettingsTest {
         Settings.DB_URL,
         Settings.DB_USER,
         Settings.DB_PASSWORD,
-        Settings.AUTHENTICATOR_KEY
+        Settings.AUTHENTICATOR_KEY,
+        Settings.EMAIL,
+        Settings.SENDING_ADDRESS
       })
   void namesAMissingSettingInEveryProfile(String name) {
     for (var profile : List.of("prod", "dev", "test")) {
@@ -204,7 +209,8 @@ class SettingsTest {
   void refusesAJavaPropertyThatWouldReplaceACheckedSetting(String name) {
     assertThatThrownBy(() -> new Settings(GOOD, Set.of(name), List.of(), "prod").checkForServer())
         .hasMessageContaining("-D" + name + " must not be set");
-    assertThatCode(() -> new Settings(GOOD, Set.of(name), List.of(), "test").checkForServer())
+    assertThatCode(
+            () -> new Settings(inDevelopment(), Set.of(name), List.of(), "test").checkForServer())
         .doesNotThrowAnyException();
   }
 
@@ -220,7 +226,7 @@ class SettingsTest {
         .hasMessageContaining(".env must not exist")
         .hasMessageContaining("config/application-prod.properties must not exist")
         .hasMessageNotContaining("other.txt");
-    assertThatCode(() -> new Settings(GOOD, Set.of(), files, "dev").checkForServer())
+    assertThatCode(() -> new Settings(inDevelopment(), Set.of(), files, "dev").checkForServer())
         .doesNotThrowAnyException();
   }
 
@@ -293,8 +299,55 @@ class SettingsTest {
             Settings.DB_PASSWORD);
   }
 
-  private static Settings with(String name, String value, String profile) {
+  /** Development can never send, however it is started, and production always really sends. */
+  @Test
+  void onlyProductionSendsEmailsAndItNeverRecordsThem() {
+    assertThatThrownBy(() -> with(Settings.EMAIL, "/tmp/emails", "prod").checkForServer())
+        .hasMessageContaining(Settings.EMAIL + " must be aws-ses")
+        .hasMessageNotContaining("/tmp/emails");
+    for (var profile : List.of("dev", "test")) {
+      assertThatThrownBy(() -> with(Settings.EMAIL, "aws-ses", profile).checkForServer())
+          .hasMessageContaining("development can never send an email");
+      assertThatThrownBy(() -> Settings.sendsEmail("aws-ses", profile))
+          .isInstanceOf(UnsafeSettingsException.class);
+      assertThat(Settings.sendsEmail("/tmp/emails", profile)).isFalse();
+    }
+    for (var profile : List.of("prod", "dev,prod", "other")) {
+      assertThatThrownBy(() -> Settings.sendsEmail("/tmp/emails", profile))
+          .isInstanceOf(UnsafeSettingsException.class);
+      assertThat(Settings.sendsEmail("aws-ses", profile)).isTrue();
+    }
+  }
+
+  @Test
+  void theSendingAddressIsOursInEveryProfile() {
+    for (var profile : List.of("prod", "dev", "test")) {
+      assertThatThrownBy(
+              () -> with(Settings.SENDING_ADDRESS, "a@evil.example", profile).checkForServer())
+          .hasMessageContaining(Settings.SENDING_ADDRESS + " must be an address at filesacross.com")
+          .hasMessageNotContaining("evil");
+    }
+  }
+
+  /** Every link in an email goes to these addresses (AD-9). */
+  @ParameterizedTest
+  @ValueSource(strings = {"https://app.other-company.com", "https://evilfilesacross.com"})
+  void productionRunsOnlyAtOurOwnAddresses(String address) {
+    for (var name : List.of(Settings.STAFF_ORIGIN, Settings.VISITOR_ORIGIN)) {
+      assertThatThrownBy(() -> with(name, address, "prod").checkForServer())
+          .hasMessageContaining(name + " must be at filesacross.com")
+          .hasMessageNotContaining(address);
+    }
+  }
+
+  private static HashMap<String, String> inDevelopment() {
     var values = new HashMap<>(GOOD);
+    values.put(Settings.EMAIL, "/invented/emails");
+    return values;
+  }
+
+  private static Settings with(String name, String value, String profile) {
+    var values = Set.of("dev", "test").contains(profile) ? inDevelopment() : new HashMap<>(GOOD);
     if (value == null) {
       values.remove(name);
     } else {

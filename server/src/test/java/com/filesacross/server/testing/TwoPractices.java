@@ -23,7 +23,11 @@ public class TwoPractices {
 
   public static final String OTHER_ABN = remember("28999999902");
 
-  public record Practice(UUID id, String name, UUID formId, UUID recoveryCodes) {}
+  /**
+   * @param invitation an open one, whose email was sent
+   */
+  public record Practice(
+      UUID id, String name, UUID formId, UUID recoveryCodes, UUID invitation, UUID inviteForm) {}
 
   /**
    * @param link the token of an open set-up link
@@ -48,7 +52,14 @@ public class TwoPractices {
 
   /** Active, with record transfers switched on and one person of each role. */
   public Practice add(String name, String abn) {
-    var practice = new Practice(UUID.randomUUID(), name, UUID.randomUUID(), UUID.randomUUID());
+    var practice =
+        new Practice(
+            UUID.randomUUID(),
+            name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID());
     var id = practice.id();
     var now = clock.instant().atOffset(ZoneOffset.UTC);
     var later = now.plusDays(1);
@@ -69,11 +80,40 @@ public class TwoPractices {
         now,
         id,
         id);
+    run(
+        """
+        INSERT INTO core.invitation (id, form_id, name, email, sent_at, expires_at, practice_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)\
+        """,
+        practice.invitation(),
+        practice.inviteForm(),
+        remember("Invented Guest " + practice.invitation()),
+        remember(practice.invitation() + "@clinic.example"),
+        now,
+        later,
+        id);
+    run(
+        """
+        INSERT INTO core.email (id, template, invitation_id, state, valid_until, due_at, message_id,
+          practice_id)
+        VALUES (?, 'INVITATION', ?, 'SENT', ?, ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.invitation(),
+        later,
+        now,
+        "invented-" + practice.invitation(),
+        id);
+    run("INSERT INTO core.job (type, due_at, practice_id) VALUES ('CLEAN_UP', ?, ?)", later, id);
     for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
       var person = UUID.randomUUID();
       run(
-          "INSERT INTO core.person (id, email, role, created_at, practice_id) VALUES (?, ?, ?, ?, ?)",
+          """
+          INSERT INTO core.person (id, name, email, role, created_at, practice_id)
+          VALUES (?, ?, ?, ?, ?, ?)\
+          """,
           person,
+          remember("Invented Person " + person),
           remember(person + "@clinic.example"),
           role,
           now,

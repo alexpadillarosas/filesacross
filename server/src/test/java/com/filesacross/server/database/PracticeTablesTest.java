@@ -325,9 +325,17 @@ class PracticeTablesTest {
         .contains("more() -> integer");
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
+            "core.find_due_clean_ups(timestamp with time zone) -> TABLE(found_practice_id uuid)",
+            "core.find_due_emails(timestamp with time zone)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_invitation(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_open_invitations(text,timestamp with time zone)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_person(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_practices(uuid,text) -> TABLE(found_practice_id uuid, same_form boolean)",
+            "core.find_practice(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_remembered_computer(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_sent_email(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_set_up_link(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.list_practices() -> TABLE(found_practice_id uuid, found_name text, found_abn text,"
@@ -361,6 +369,9 @@ class PracticeTablesTest {
         .contains("public.more SELECT id");
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
+            "core.email SELECT due_at id message_id practice_id state",
+            "core.invitation SELECT email expires_at id practice_id state",
+            "core.job SELECT due_at practice_id type",
             "core.person SELECT email id practice_id",
             "core.practice SELECT abn created_at form_id id name",
             "core.practice_product SELECT practice_id product switched_on",

@@ -54,8 +54,10 @@ public class SignInHelper {
   public void startEmpty() {
     asAdministrator(
         "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
-            + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product");
+            + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
+            + " core.invitation, core.email, core.job");
     asAdministrator("TRUNCATE core.history");
+    SentEmails.clear();
     clock.stopAt(START);
   }
 
@@ -288,6 +290,18 @@ public class SignInHelper {
 
   public static Response post(String path, Object body) {
     return postIn("", path, body);
+  }
+
+  /** In a session. */
+  public static Response getIn(String session, String path) {
+    return Sites.on(STAFF_HOST).header("Cookie", COOKIE + "=" + session).get(path);
+  }
+
+  public static Response deleteIn(String session, String path) {
+    return Sites.on(STAFF_HOST)
+        .header("Origin", STAFF_ORIGIN)
+        .header("Cookie", COOKIE + "=" + session)
+        .delete(path);
   }
 
   /** In a session. */

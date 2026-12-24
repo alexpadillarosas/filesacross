@@ -70,13 +70,13 @@ class EndpointTest {
   @MethodSource("endpoints")
   void isNotFoundOnTheOtherAddress(Endpoints.Endpoint endpoint) {
     on(hostOf(endpoint.path()))
-        .request(endpoint.method(), endpoint.path())
+        .request(endpoint.method(), endpoint.anyPath())
         .then()
         .statusCode(not(equalTo(404)));
 
     for (var host : List.of(otherHost(endpoint.path()), "localhost", "elsewhere.example")) {
       on(host)
-          .request(endpoint.method(), endpoint.path())
+          .request(endpoint.method(), endpoint.anyPath())
           .then()
           .statusCode(404)
           .contentType(Problem.MEDIA_TYPE)

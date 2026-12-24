@@ -55,12 +55,25 @@ class RightsTest {
     assertThat(helper.history()).containsExactly("SIGN_IN_REFUSED VISITOR");
   }
 
-  /** No page can create an account, because the server itself can't. */
+  /**
+   * The server can make only what joining needs: a person of a practice, never the Super Admin, and
+   * a link for an invitation, never one for a person who exists.
+   */
   @ParameterizedTest
   @ValueSource(
       strings = {
         "INSERT INTO core.person (id, email, role, created_at)"
             + " VALUES (gen_random_uuid(), 'a@b.example', 'SUPER_ADMIN', now())",
+        "INSERT INTO core.person (id, email, role, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', 'STAFF', now())",
+        "INSERT INTO core.person (id, email, practice_id, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', gen_random_uuid(), now())",
+        "UPDATE core.invitation SET id = gen_random_uuid()",
+        "UPDATE core.invitation SET name = 'A'",
+        "DELETE FROM core.invitation",
+        "UPDATE core.email SET invitation_id = gen_random_uuid()",
+        "UPDATE core.email SET valid_until = now()",
+        "DELETE FROM core.job",
         "UPDATE core.person SET email = 'a@b.example'",
         "UPDATE core.person SET role = 'SUPER_ADMIN'",
         "DELETE FROM core.person",
@@ -81,7 +94,7 @@ class RightsTest {
         "UPDATE core.session SET practice_id = NULL",
         "SET ROLE filesacross_lookup"
       })
-  void theApplicationCannotCreateAnAccountOrALinkOrChangeAPractice(String statement) {
+  void theApplicationCannotMakeASuperAdminOrALinkForAPersonOrChangeAPractice(String statement) {
     assertRefused(statement);
   }
 
@@ -104,22 +117,58 @@ class RightsTest {
           + PracticeTables.OUR_SCHEMAS
           + " GROUP BY nspname, table_name ORDER BY 1";
 
+  private static final String ADDED_COLUMNS =
+      """
+      SELECT nspname || '.' || table_name || ' ' || string_agg(column_name, ' ' ORDER BY column_name)
+      FROM information_schema.column_privileges c JOIN pg_namespace ON nspname = table_schema
+      WHERE grantee IN ('filesacross_app', 'PUBLIC') AND privilege_type = 'INSERT'
+        AND NOT EXISTS (SELECT FROM information_schema.role_table_grants t
+          WHERE (t.table_schema, t.table_name, t.grantee, t.privilege_type)
+            = (c.table_schema, c.table_name, c.grantee, c.privilege_type)) AND \
+      """
+          + PracticeTables.OUR_SCHEMAS
+          + " GROUP BY nspname, table_name ORDER BY 1";
+
+  /** Without a practice, the only role that it can give is refused by the table. */
+  @Test
+  void theApplicationMakesNoPersonOutsideAPractice() {
+    assertThatThrownBy(() ->
+            run(
+                transactions,
+                "INSERT INTO core.person (id, email, created_at)"
+                    + " VALUES (gen_random_uuid(), 'a@b.example', now())"))
+        .cause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23514"));
+  }
+
   @Test
   void theApplicationHasExactlyTheseRights() {
     assertThat(helper.asAdministrator(TABLE_RIGHTS))
         .containsExactly(
+            "core.email DELETE INSERT SELECT",
             "core.history INSERT SELECT",
+            "core.invitation INSERT SELECT",
+            "core.job INSERT SELECT",
             "core.person SELECT",
             "core.practice INSERT SELECT",
             "core.practice_product INSERT SELECT",
             "core.recovery_code DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
             "core.session DELETE INSERT SELECT",
-            "core.set_up_link SELECT",
+            "core.set_up_link DELETE SELECT",
             "core.setting SELECT",
             "core.sign_in_try DELETE INSERT SELECT UPDATE");
+    // Where the whole table has no such right.
+    assertThat(helper.asAdministrator(ADDED_COLUMNS))
+        .containsExactly(
+            "core.person created_at email id name",
+            "core.set_up_link expires_at id invitation_id made_at token_hash");
     assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
+            "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
+            "core.invitation email expires_at sent_at state times_sent",
+            "core.job done_at due_at",
             "core.person authenticator_last_step authenticator_secret password_hash set_up_at",
             "core.recovery_code saved_at used_at",
             "core.remembered_computer token_hash",
@@ -181,7 +230,20 @@ class RightsTest {
             + " VALUES ('00000000-0000-0000-0000-000000000000', 'A', '47999999901',"
             + " gen_random_uuid(), now())",
         "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'TRANSFERS', true)",
-        "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'OTHER', true)"
+        "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'OTHER', true)",
+        "INSERT INTO core.set_up_link (id, token_hash, made_at, expires_at)"
+            + " VALUES (gen_random_uuid(), sha256('a'), now(), now() + interval '1 hour')",
+        "INSERT INTO core.set_up_link (id, person_id, invitation_id, token_hash, made_at, expires_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'), now(),"
+            + " now() + interval '1 hour')",
+        "INSERT INTO core.invitation (id, practice_id, form_id, name, email, sent_at, expires_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'A', 'Not one', now(),"
+            + " now() + interval '1 day')",
+        // Nothing of an email stays when it was sent.
+        "INSERT INTO core.email (id, practice_id, template, invitation_id, state, message_id, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'INVITATION',"
+            + " gen_random_uuid(), 'SENT', 'a', 'b', now(), now())",
+        "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())"
       })
   void theDatabaseRefusesInvalidValues(String statement) {
     var strongest = new Transactions(helper.administratorDatabase());

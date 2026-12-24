@@ -11,6 +11,8 @@ public class ServerTestResource implements QuarkusTestResourceLifecycleManager {
   public Map<String, String> start() {
     database.start().migrate();
     return Map.of(
+        "filesacross.email", SentEmails.FOLDER.toString(),
+        "filesacross.sending-address", SentEmails.FROM,
         "filesacross.staff-origin", Sites.STAFF_ORIGIN,
         "filesacross.visitor-origin", Sites.VISITOR_ORIGIN,
         "filesacross.db.url", database.url(),

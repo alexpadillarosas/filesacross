@@ -52,12 +52,33 @@ final class EndpointRegistry {
 
   /** Fields of a body that name nothing stored. Any other field must be one of the IDs. */
   static final Set<String> NO_IDS =
-      Set.of("abn", "code", "email", "name", "password", "recoveryCode", "remember", "token");
+      Set.of(
+          "abn",
+          "code",
+          "email",
+          "name",
+          "password",
+          "recoveryCode",
+          "remember",
+          "timesSent",
+          "token");
 
   private static final Separation NOTHING = new NamesNothing();
 
   static final List<Entry> ENTRIES =
       List.of(
+          // As for a new practice: only the role is proved here. What the IDs do is in
+          // InvitationsTest.
+          entry(
+              "DELETE",
+              "/api/staff/invitations/{invitation}",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("invitation", Practice::invitation)), 403)),
+          entry(
+              "POST",
+              "/api/staff/invitations/{invitation}/send-again",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("invitation", Practice::invitation)), 403)),
           entry("POST", "/api/staff/new-app/finish", SignIn.CONNECTING_APP, NOTHING),
           entry("POST", "/api/staff/new-app/open", SignIn.CONNECTING_APP, NOTHING),
           entry("GET", "/api/staff/practices", SignIn.SUPER_ADMIN, NOTHING),
@@ -72,16 +93,33 @@ final class EndpointRegistry {
                       new Id("form", Practice::formId),
                       new Id("sharesAbnWith", practice -> List.of(practice.id()))),
                   403)),
-          entry("POST", "/api/staff/recovery-codes", SignIn.SUPER_ADMIN, NOTHING),
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}",
+              SignIn.PERSON_OF_PRACTICE,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          entry(
+              "POST",
+              "/api/staff/practices/{practice}/invitations",
+              SignIn.SUPER_ADMIN,
+              new Names(
+                  List.of(new Id("practice", Practice::id), new Id("form", Practice::inviteForm)),
+                  403)),
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/people",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 403)),
+          entry("POST", "/api/staff/recovery-codes", SignIn.SIGNED_IN, NOTHING),
           entry("POST", "/api/staff/recovery-codes/first", SignIn.SAVING_CODES, NOTHING),
           // Codes that aren't there any more were replaced by newer ones, and the app says so.
           entry(
               "POST",
               "/api/staff/recovery-codes/saved",
-              SignIn.SAVING_CODES_OR_SUPER_ADMIN,
+              SignIn.SAVING_CODES_OR_SIGNED_IN,
               new Names(List.of(new Id("set", Practice::recoveryCodes)), 409)),
           entry("GET", "/api/staff/remembered-computers", SignIn.NONE, NOTHING),
-          entry("DELETE", "/api/staff/remembered-computers", SignIn.SUPER_ADMIN, NOTHING),
+          entry("DELETE", "/api/staff/remembered-computers", SignIn.SIGNED_IN, NOTHING),
           entry("GET", "/api/staff/session", SignIn.ANY_SESSION, NOTHING),
           entry("POST", "/api/staff/session", SignIn.NONE, NOTHING),
           entry("DELETE", "/api/staff/session", SignIn.ANY_SESSION, NOTHING),

@@ -2,6 +2,10 @@ package com.filesacross.core.database;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,6 +38,61 @@ public final class Lookups {
   public static Optional<PracticeScope> person(Connection connection, String email)
       throws SQLException {
     return find(connection, "SELECT found_practice_id FROM core.find_person(?)", email);
+  }
+
+  /**
+   * @param id can be null, and then nothing is found
+   */
+  public static Optional<PracticeScope> practice(Connection connection, UUID id)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_practice(?)", id);
+  }
+
+  /**
+   * @param id can be null, and then nothing is found
+   */
+  public static Optional<PracticeScope> invitation(Connection connection, UUID id)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_invitation(?)", id);
+  }
+
+  /**
+   * @param messageId of the provider
+   */
+  public static Optional<PracticeScope> sentEmail(Connection connection, String messageId)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_sent_email(?)", messageId);
+  }
+
+  /** Something in a practice that waits for a worker. */
+  public record Due(UUID id, PracticeScope scope) {}
+
+  public static List<Due> dueEmails(Connection connection, Instant now) throws SQLException {
+    return due(connection, "SELECT found_id, found_practice_id FROM core.find_due_emails(?)", now);
+  }
+
+  /** The practices whose expired rows should be removed. The ID is the one of the practice. */
+  public static List<Due> dueCleanUps(Connection connection, Instant now) throws SQLException {
+    return due(
+        connection,
+        "SELECT found_practice_id, found_practice_id FROM core.find_due_clean_ups(?)",
+        now);
+  }
+
+  private static List<Due> due(Connection connection, String sql, Instant now) throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<Due>();
+        while (answer.next()) {
+          found.add(
+              new Due(
+                  answer.getObject(1, UUID.class),
+                  PracticeScope.of(answer.getObject(2, UUID.class))));
+        }
+        return found;
+      }
+    }
   }
 
   private static Optional<PracticeScope> find(Connection connection, String sql, Object wanted)

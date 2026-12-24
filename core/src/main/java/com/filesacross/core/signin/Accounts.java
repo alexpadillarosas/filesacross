@@ -68,8 +68,8 @@ final class Accounts {
 
   /**
    * Holds a person until the transaction ends. Everything that changes how somebody signs in takes
-   * its locks in this order, so that two never wait for each other: tries, set-up link, person,
-   * remembered computers, recovery codes, sessions.
+   * its locks in this order, so that two never wait for each other: tries, set-up link, invitation,
+   * email, person, remembered computers, recovery codes, sessions.
    */
   static void hold(Connection connection, UUID id) throws SQLException {
     try (var question =
@@ -154,6 +154,35 @@ final class Accounts {
       change.setLong(2, step);
       change.setObject(3, id);
       change.executeUpdate();
+    }
+  }
+
+  /**
+   * Makes the person of an open invitation, as its Practice Admin and without a password yet. False
+   * when the invitation has ended, or when somebody else has the email address by now.
+   */
+  static boolean join(Connection connection, UUID invitation, Instant now) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.invitation SET state = 'JOINED' WHERE id = ? AND state = 'OPEN'
+              AND NOT EXISTS (SELECT FROM core.find_person(email))\
+            """)) {
+      change.setObject(1, invitation);
+      if (change.executeUpdate() == 0) {
+        return false;
+      }
+    }
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO core.person (id, email, name, created_at)
+            SELECT id, email, name, ? FROM core.invitation WHERE id = ?\
+            """)) {
+      change.setObject(1, now.atOffset(ZoneOffset.UTC));
+      change.setObject(2, invitation);
+      change.executeUpdate();
+      return true;
     }
   }
 

@@ -10,6 +10,7 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 | `backup.yaml`              | Step 3: the store of the encrypted backups, its key, and the server's rights there               |
 | `server.yaml`              | Step 4: network, server, disks, address, logs and the store of release packages                  |
 | `github-release.yaml`      | Step 7: lets GitHub install a release, and nothing else                                          |
+| `email.yaml`               | Step 9: emails from our domain, and what happened to them                                        |
 | `server/`                  | What the server runs: set-up, services, and the commands for releases, backups and switching off |
 | `caddy/Caddyfile`          | The web proxy: HTTPS, security headers, visitor address, logs                                    |
 | `database/create-roles.sh` | The three database roles                                                                         |
@@ -17,7 +18,7 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 
 ## Set it up
 
-Do the steps in this order. Each one says what it creates, and what can't be undone. The four files are uploaded in the AWS console under **CloudFormation**, **Create stack**, **With new resources**, always in the region **Asia Pacific (Sydney), ap-southeast-2**. Before anything is created, the console lists it.
+Do the steps in this order. Each one says what it creates, and what can't be undone. The five files are uploaded in the AWS console under **CloudFormation**, **Create stack**, **With new resources**, always in the region **Asia Pacific (Sydney), ap-southeast-2**. Before anything is created, the console lists it.
 
 Never put an account number, a password or a price in this repository. It is public.
 
@@ -62,6 +63,7 @@ Upload `server.yaml`, name the stack `filesacross-server`, and enter:
 | Parameter                  | Value                                              |
 | -------------------------- | -------------------------------------------------- |
 | `StaffHost`, `VisitorHost` | `app.filesacross.com` and `secure.filesacross.com` |
+| `SendingAddress`           | `no-reply@filesacross.com`                         |
 | `GitHubRepository`         | The name of this repository, as owner/name         |
 | `SetupCommit`              | The full commit on `main` that you want to use     |
 | `ImageId`                  | The value that you copied                          |
@@ -69,8 +71,8 @@ Upload `server.yaml`, name the stack `filesacross-server`, and enter:
 
 - **Creates:** a network, a server, an encrypted system disk, an encrypted database disk, a fixed address, a store for release packages, four logs that keep 90 days, a key for the authenticator apps, and the server's own access rights. **From here on it costs money**, also while the server is switched off: the disks, the address and the key are still charged.
 - **Can't be undone:** the database disk can grow but never shrink. Deleting the database disk or a stored password loses it. **Never delete the key `FilesAcross authenticator apps` in KMS:** without it nobody can sign in, until each account is [set up again](#create-or-reset-the-super-admin).
-- **To undo:** delete the stack `filesacross-github` first if it exists, because it uses this one. Write down `DataDiskId` from the **Outputs**, then delete this stack. The database disk, the store, the key and the logs stay on purpose, and are charged until you delete them by hand.
-- **To create it again with the same data:** enter that disk as `ExistingDataDisk` and set `CreateLogs` to `no` while the four logs still exist. Then do step 7 again, because the store is a new one. The key is a new one too, so [reset the Super Admin](#create-or-reset-the-super-admin).
+- **To undo:** delete the stacks `filesacross-email` and `filesacross-github` first if they exist, because they use this one. Write down `DataDiskId` from the **Outputs**, then delete this stack. The database disk, the store, the key and the logs stay on purpose, and are charged until you delete them by hand.
+- **To create it again with the same data:** enter that disk as `ExistingDataDisk` and set `CreateLogs` to `no` while the four logs still exist. Then do steps 7 and 9 again, because the store and the server's rights are new. The key is a new one too, so [reset the Super Admin](#create-or-reset-the-super-admin).
 
 The server prepares itself in about 15 minutes and then reports to CloudFormation, so `CREATE_COMPLETE` means that the set-up worked. If it fails, or says nothing for 45 minutes, AWS undoes the stack. To see the reason, create it again with **Preserve successfully provisioned resources**, open the server as in [Work on the server](#work-on-the-server), and read `/var/log/cloud-init-output.log`.
 
@@ -119,6 +121,53 @@ Then add two **environment secrets** to `production` in GitHub. They are not pas
 In GitHub, **Actions**, **Release**, **Run workflow**, on `main`. It runs every check, builds the package, and then waits for your approval. After that, open both addresses.
 
 Then [create the Super Admin](#create-or-reset-the-super-admin).
+
+### 9. Emails
+
+Until this step is done, invitations can't be sent. The server tries each email for about 9 hours and then shows that it could not be sent. So invite nobody before this.
+
+**Read this first.** Checked against the pages of AWS on 25 December 2026. Look again before you start, because AWS changes its terms.
+
+- **Costs:** Amazon SES charges a small amount for each email. The plan **Essentials**, which new accounts get, has no fixed monthly fee. **Never choose Pro, Enterprise, dedicated IP addresses, Mail Manager, Virtual Deliverability Manager or Global Endpoints.** Each has a fee of its own, some every month even when nothing is sent, and an upgrade starts at once. The events and the queue are charged by use, which is next to nothing for this few emails.
+- **Credits:** SES has no free number of emails any more on its price page. If your AWS account has credits, they also pay for SES. See **Billing**, **Credits**, for the amount and the last day. Nothing in this step uses them up faster or ends them. If the account is on the free plan of AWS, look first whether SES is included in it, and don't upgrade the account only because a page offers it.
+- **Can't be undone:** an email that was sent. A request for production access can't be changed while AWS looks at it. When many emails come back or are marked as spam, AWS can stop all sending, so invite only people who expect it.
+- **Everything else can be undone** by deleting the stack and the DNS records.
+
+**A. Ask AWS where the data stays.** No page of AWS that we found answers this. In the AWS console, **Support**, **Create case**, choose **Account and billing**. That needs no paid support plan, and don't buy one for this. Ask:
+
+> We send with Amazon SES in Asia Pacific (Sydney) only, without Global Endpoints. Does all message data stay in Australia until SES hands the message to the recipient's mail server? This includes the content, subject, recipient addresses, delivery events, logs, the suppression lists, and the content that is scanned for spam and viruses. If anything is stored or processed elsewhere, please say what, where and for how long.
+
+Keep the written answer in a private place. **Until AWS has confirmed it, invite only yourself or invented people.** Once SES has handed an email over, the provider of the recipient decides where it is stored. That is the reason why our emails hold no information about patients.
+
+**B. Create the stack.** Don't use the button **Get started** of Amazon SES. It creates the domain by itself, and this stack would then fail.
+
+Upload `email.yaml` and name the stack `filesacross-email`. It has no parameters.
+
+- **Creates:** our domain in SES, a queue for reports about sent emails, a rule that fills it, and the server's right to send from addresses at `filesacross.com`. The server itself uses only the one of step 4.
+- **To undo:** delete the stack. Do that before you delete `filesacross-server`.
+
+**C. Add the DNS records.** The **Outputs** of the stack show three names and three targets. In Cloudflare, **DNS**, add three **CNAME** records with them, each set to **DNS only** (grey cloud). Cloudflare adds `filesacross.com` to the name by itself, so check that it isn't there twice.
+
+Then look for a **TXT** record with the name `_dmarc`. If there is none, add one with the content `v=DMARC1; p=none`. If there is one, leave it as it is. Don't change any **MX** record: those are for the emails that you receive.
+
+In **Amazon SES**, **Identities**, `filesacross.com` must become **Verified**. Mostly that takes minutes, and at most 72 hours.
+
+- **To undo:** delete the records. Emails then stop.
+
+**D. Ask for production access.** A new account can send only to checked addresses, and 200 emails a day. Do this only after C, because AWS decides faster when the domain is verified. In **Amazon SES**, check that the region is **Sydney**, then **Account dashboard**, **View Get set up page**, **Request production access**:
+
+| Question            | Answer                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| Mail type           | **Transactional**                                                                               |
+| Website URL         | `https://filesacross.com`. It must show what the product is, because AWS looks at it            |
+| Additional contacts | Your own address                                                                                |
+| Acknowledgement     | Tick it only if it is true: you invite only people who expect it, and you look at returned ones |
+
+AWS answers within 96 hours, and may first ask more by email. If so, say that each email is an invitation or a message about somebody's own account, that nothing is advertising, and that returned emails are shown to the person who sent them. If AWS refuses, nothing is lost: answer in the same case with what was missing.
+
+**E. Try it.** AWS has addresses that only pretend. Create an invented practice and invite `success@simulator.amazonses.com` and `bounce@simulator.amazonses.com`. After about two minutes the first one must be shown as delivered, and the second one as returned. `complaint@simulator.amazonses.com` must be shown as marked as spam. Then invite an address of your own, open the link, and look at the email: it must not be in the spam folder. Cancel the invented invitations.
+
+When an email isn't sent, `journalctl -t email-one` on the server shows the name of the problem.
 
 ## What a release does
 
@@ -171,7 +220,18 @@ It asks for the email address and shows a link that works once, for 30 minutes. 
 - **The link is a secret until it is used.** The log `/filesacross/administration` keeps everything that the terminal shows, so it keeps the link and the email address too. Whoever can read that log could use the link before you. Use it at once. If it says that it can't be used although you never opened it, run the command with `--reset` immediately.
 - After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details.
 
-The secret of the authenticator app is encrypted with its own key in AWS KMS. The Java server has no way to AWS, so it asks a small program on the same server, which can only do that: `filesacross-kms.socket`. If AWS KMS can't be reached, nobody can sign in, but whoever is signed in stays so. `journalctl -t kms-one` shows why.
+The secret of the authenticator app is encrypted with its own key in AWS KMS. The Java server has no way to AWS, so it asks a small program on the same server, which can only do that: `filesacross-kms.socket`. The link in an email that still waits is encrypted with the same key. If AWS KMS can't be reached, nobody can sign in, but whoever is signed in stays so. `journalctl -t kms-one` shows why.
+
+### When an email comes back
+
+The list of people shows it beside the name:
+
+- **"No such mailbox":** correct the address there and send it again.
+- **"Came back":** the address may be right. The mailbox may be full, or its provider refused the email. Or Amazon SES blocks the address, because an earlier email to it came back or was marked as spam, and then returns every later one at once. When the mailbox exists and accepts emails now, remove the address in **Amazon SES**, **Suppression list**, and then send again.
+- **"Marked as spam":** talk to the person before you send another one. Too many of these, and AWS stops all sending.
+- **"Could not be sent":** Amazon SES refused this one email, or could not be reached for about 9 hours. `journalctl -t email-one` on the server shows the name of the problem.
+
+A report can get lost: AWS doesn't promise every one. "Sent" therefore proves neither that an email arrived nor that it didn't.
 
 ### Replace a database password
 
@@ -271,7 +331,7 @@ This gives a new, clean server with the same database, address and packages. The
 3. Update it again with `CreateServer` set to `yes`, the newest `ImageId`, and the `SetupCommit` you want.
 4. When the update is complete, run `sudo filesacross-release <version>` on it, with the version that ran before.
 
-Change `ImageId`, `SetupCommit`, `StaffHost` or `VisitorHost` only in this way. With a new image, AWS would otherwise build the second server while the first still holds the disk, and fail. The other three would restart the server and change nothing else, because it reads them only when it is new.
+Change `ImageId`, `SetupCommit`, `StaffHost`, `VisitorHost` or `SendingAddress` only in this way. With a new image, AWS would otherwise build the second server while the first still holds the disk, and fail. The others would restart the server and change nothing else, because it reads them only when it is new. No other stack has to change with `SendingAddress`.
 
 ## Make the database disk larger
 
@@ -283,8 +343,9 @@ Tested on a developer's computer, by `./check.sh`:
 
 - The CloudFormation files with cfn-lint, and their promises in `tests/templates.test.mjs`: only ports 80 and 443, IMDSv2, encrypted disks, a kept database disk, narrow access.
 - `Caddyfile` in the real Caddy: both sites, the security headers, invented visitor addresses, unknown hosts, limits for size and slow visitors, compression, and logs without tokens or whole addresses.
-- `setup.sh`, the services and the release command on a throwaway Amazon Linux with the real PostgreSQL, Caddy and server: good, crashing, silent, half-working and interrupted releases, a wrong package, bad input, older versions, replaced passwords, a restart and a power failure. AWS is replaced by a small stand-in there, the certificates are invented, and the processor is the computer's own, not always ARM.
-- The command for the Super Admin with the real package: set-up, sign-in, a remembered computer, a recovery code with a new app, and reset, and that the link, email address, passwords, codes and tokens are in no log of the server. The key in AWS KMS is replaced by a small stand-in there.
+- `setup.sh`, the services and the release command on a throwaway Amazon Linux with the real PostgreSQL, Caddy and server: good, crashing, silent, half-working and interrupted releases, a wrong package, bad input, older versions, replaced passwords, a restart and a power failure. AWS is replaced by small stand-ins there, the certificates are invented, and the processor is the computer's own, not always ARM.
+- The command for the Super Admin with the real package: set-up, sign-in, a remembered computer, a recovery code with a new app, and reset, and that the link, email address, passwords, codes and tokens are in no log of the server. The key in AWS KMS is replaced by a small stand-in there. One sign-in also goes through the real AWS command, with a stand-in for the service behind it.
+- Emails with the real package and the real AWS command of Amazon Linux: an invitation goes from the server through `filesacross-email.socket` to stand-ins for Amazon SES and SQS on the same computer, its link works, and a returned email is shown beside the name. Also refused questions, every kind of character, warnings of the command, a service that refuses or doesn't answer, and that addresses and links are in no argument, on no disk and in no log.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
 - The weekly update with stand-ins for the package manager and the restart.
@@ -292,17 +353,18 @@ Tested on a developer's computer, by `./check.sh`:
 
 **Not tested, because it needs AWS or the live addresses:**
 
-- Creating the four stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
+- Creating the five stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
 - Connecting, formatting and mounting the real database disk, making it larger, connecting a kept one, and rebuilding the server.
 - Real certificates, and opening the sites from the internet.
-- The release workflow as a whole, GitHub's access to AWS, and the real AWS command.
+- The release workflow as a whole, GitHub's access to AWS, and the real AWS command for the package, the passwords and Session Manager. For emails, their reports and the key it was tested, but only with stand-ins for the services.
 - Backups in the real S3: the key, the rules that remove old versions, and whether AWS accepts the rights in the same way. How long building pgBackRest takes on the small ARM server.
 - That old backups really disappear after their time, both what pgBackRest deletes and what S3 removes.
 - How fast the small server sends many changes, for example after all tables were written again.
 - Starting backups again in a store where some of them were deleted or damaged. In the test the store was empty by then.
 - Replacing a lost database disk.
 - Switching the real server off and on, and what it costs while it is off.
-- **AWS KMS:** that the real AWS command encrypts and decrypts the secrets of the authenticator apps, that AWS accepts the right as written, and how long a sign-in takes with it on the small server.
+- **AWS KMS:** that AWS itself encrypts and decrypts the secrets of the authenticator apps, that it accepts the right as written, and how long a sign-in takes with it on the small server.
+- **Emails:** that SES sends at all and accepts the email as the server writes it, that AWS accepts the rights as written, the DNS records, and whether emails land in the inbox. Also that the events really reach the queue in the form that the server reads, with the reason why an email came back and with complaints, and that an automatic "out of the office" is left out. AWS doesn't say where all message data is stored: see step 9.
 - Session Manager, the logs in CloudWatch, and the extra memory (zram).
 - A real weekly update with its restart.
 - Whether 2 GB is enough under load.

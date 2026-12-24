@@ -28,4 +28,11 @@ public sealed interface Caller {
 
   /** The private command, which only an administrator of the server can run. */
   record ServerCommand() implements Caller {}
+
+  /**
+   * The server itself, with a job or an email of one practice.
+   *
+   * @param practice as it is at this moment
+   */
+  record Worker(PracticeState practice) implements Caller {}
 }

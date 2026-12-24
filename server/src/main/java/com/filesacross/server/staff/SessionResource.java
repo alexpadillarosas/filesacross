@@ -27,6 +27,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -45,6 +46,7 @@ public class SessionResource {
   }
 
   /**
+   * @param practice the ID of the person's practice, only when nothing is missing and there is one
    * @param endsInSeconds a length and not a moment, because the clock of a computer can be wrong
    * @param warnInSeconds zero when the warning is due
    */
@@ -52,7 +54,7 @@ public class SessionResource {
       name = "Session",
       requiredProperties = {"role", "state", "endsInSeconds", "warnInSeconds"})
   public record SessionAnswer(
-      Role role, SessionState state, long endsInSeconds, long warnInSeconds) {}
+      Role role, SessionState state, UUID practice, long endsInSeconds, long warnInSeconds) {}
 
   /**
    * @param code not needed on a computer that is remembered
@@ -106,8 +108,9 @@ public class SessionResource {
     var ends = left.untilEnd().toSeconds();
     var warns = left.untilWarning().toSeconds();
     return switch (session.caller()) {
-      case Caller.Person(_, var role, _) ->
-          new SessionAnswer(role, SessionState.SIGNED_IN, ends, warns);
+      case Caller.Person(_, var role, var practice) ->
+          new SessionAnswer(
+              role, SessionState.SIGNED_IN, practice == null ? null : practice.id(), ends, warns);
       case Caller.Unfinished(_, var role, var step) ->
           new SessionAnswer(
               role,
@@ -115,9 +118,10 @@ public class SessionResource {
                 case NEW_APP -> SessionState.NEW_APP;
                 case SAVE_CODES -> SessionState.SAVE_CODES;
               },
+              null,
               ends,
               warns);
-      case Caller.Visitor _, Caller.ServerCommand _ ->
+      case Caller.Visitor _, Caller.ServerCommand _, Caller.Worker _ ->
           throw new IllegalStateException("This caller has no session");
     };
   }

@@ -460,6 +460,339 @@ describe('setting up', () => {
   });
 });
 
+describe('joining with an invitation', () => {
+  const KEY = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const PRACTICE = '0190c1a0-0000-7000-8000-00000000000a';
+  const person = (practice?: string) => () =>
+    Response.json({
+      role: 'PRACTICE_ADMIN',
+      state: practice ? 'SIGNED_IN' : 'SAVE_CODES',
+      practice,
+      endsInSeconds: 28_800,
+      warnInSeconds: 28_200,
+    });
+
+  it('sets up the account, and shows nothing before the codes are saved', async () => {
+    answers['POST set-up/open'] = () => Response.json({ email: 'kim@clinic.example', key: KEY });
+    await open('/join#invented-link');
+    expect(window.location.href).not.toContain('invented-link');
+    expect(window.location.pathname).toBe('/join');
+    expect(heading()).toBe('Join FilesAcross');
+    expect(screen.getByText('For kim@clinic.example')).toBeTruthy();
+
+    answers['POST set-up/finish'] = nothing;
+    answers['GET session'] = person();
+    await press('Finish');
+    expect(heading()).toBe('Save your recovery codes');
+    expect(times(`GET practices/${PRACTICE}`)).toBe(0);
+  });
+
+  it('gives every dead link one answer, without names', async () => {
+    answers['POST set-up/open'] = problem(403, 'link-refused');
+    await open('/join#old-link');
+
+    expect(status()).toBe(
+      "This invitation can't be used. Please ask for a new one. If you have joined already, sign in instead.",
+    );
+    await press('Go to sign in');
+    expect(heading()).toBe('Sign in');
+  });
+
+  it('asks for the link again after the page was loaded again', async () => {
+    await open('/join');
+    expect(status()).toMatch(/^Open the link in your invitation email again/);
+  });
+
+  it('leads to the own practice, and to nothing of the Super Admin', async () => {
+    answers['GET session'] = person(PRACTICE);
+    answers[`GET practices/${PRACTICE}`] = never;
+    const first = await open('/');
+    expect(screen.getByText('Loading your practice')).toBeTruthy();
+    first.unmount();
+
+    answers[`GET practices/${PRACTICE}`] = unreachable;
+    await open('/');
+    expect(reason()).toMatch(/^Your practice can't be shown/);
+
+    answers[`GET practices/${PRACTICE}`] = () => Response.json({ name: 'Invented Clinic' });
+    await press('Try again');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Invented Clinic');
+    expect(screen.queryByRole('link', { name: 'Practices' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Account security' })).toBeTruthy();
+  });
+
+  it('never shows the name of an earlier practice after a sign-in in another tab', async () => {
+    answers['GET session'] = person(PRACTICE);
+    answers[`GET practices/${PRACTICE}`] = () => Response.json({ name: 'Invented Clinic' });
+    await open('/');
+    expect(screen.getByText('Invented Clinic')).toBeTruthy();
+
+    answers['GET session'] = person('another');
+    answers['GET practices/another'] = never;
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await pass(0);
+    expect(screen.queryByText('Invented Clinic')).toBeNull();
+    expect(screen.getByText('Loading your practice')).toBeTruthy();
+  });
+
+  it('ends on the sign-in page when the session has ended', async () => {
+    answers['GET session'] = person(PRACTICE);
+    answers[`GET practices/${PRACTICE}`] = () => {
+      answers['GET session'] = signedOut;
+      return signedOut();
+    };
+    await open('/');
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+});
+
+describe('the people of a practice', () => {
+  const LIST = 'GET practices/1/people';
+  const INVITE = 'POST practices/1/invitations';
+  const person = (state: string, emailState?: string) => ({
+    id: `id-${state}`,
+    name: 'Kim Invented',
+    email: `${state.toLowerCase()}@clinic.example`,
+    role: 'PRACTICE_ADMIN',
+    state,
+    emailState,
+    timesSent: 3,
+  });
+  const people =
+    (...list: unknown[]) =>
+    () =>
+      Response.json({ practiceName: 'Invented Clinic', people: list });
+
+  beforeEach(() => {
+    answers['GET session'] = signedIn;
+    answers[LIST] = people();
+  });
+
+  async function fillIn() {
+    await open('/people/1');
+    await press('Invite a Practice Admin');
+    type('Name of the person', 'Kim Invented');
+    type('Email address', 'kim@clinic.example');
+  }
+
+  it('are one step from the list of practices', async () => {
+    answers['GET practices'] = () =>
+      Response.json({
+        practices: [
+          {
+            id: '1',
+            name: 'Invented Clinic',
+            abn: '47999999901',
+            check: 'NOT_CHECKED',
+            switchedOn: [],
+          },
+        ],
+      });
+    await open('/practices');
+    fireEvent.click(screen.getByRole('link', { name: 'People of Invented Clinic' }));
+    await pass(0);
+
+    expect(heading()).toBe('People');
+    expect(screen.getByText(/^Nobody belongs to this practice yet/)).toBeTruthy();
+  });
+
+  it.each([
+    ['JOINED', undefined, 'Joined'],
+    ['WAITING', 'NOT_SENT', 'Invited, waiting for the personEmail: not sent yet'],
+    ['WAITING', 'TRYING_AGAIN', 'Invited, waiting for the personEmail: not sent yet, trying again'],
+    ['WAITING', 'SENT', 'Invited, waiting for the personEmail: sent'],
+    ['WAITING', 'DELIVERED', 'Invited, waiting for the personEmail: delivered'],
+    ['WAITING', 'DELAYED', 'Invited, waiting for the personEmail: delayed'],
+    ['WAITING', 'RETURNED', 'Invited, waiting for the personEmail: came back'],
+    ['WAITING', 'NO_MAILBOX', 'Invited, waiting for the personEmail: came back, no such mailbox'],
+    ['WAITING', 'COMPLAINT', 'Invited, waiting for the personEmail: marked as spam'],
+    ['WAITING', 'FAILED', 'Invited, waiting for the personEmail: could not be sent'],
+    ['EXPIRED', 'SENT', 'The invitation is too oldEmail: sent'],
+    ['EXPIRED', undefined, 'The invitation is too old'],
+  ])('are shown with the state %s and the email %s', async (state, emailState, words) => {
+    answers[LIST] = people(person(state, emailState));
+    await open('/people/1');
+
+    expect(screen.getByRole('listitem').textContent).toBe(
+      `Kim Invented${state.toLowerCase()}@clinic.examplePractice Admin${words}` +
+        (state === 'JOINED' ? '' : 'Send again or cancel: Kim Invented'),
+    );
+  });
+
+  it.each([
+    ['WAITING', 'RETURNED', /the address may be right/],
+    ['WAITING', 'NO_MAILBOX', /no such mailbox. Correct the address/],
+    ['WAITING', 'COMPLAINT', /marked the email as spam/],
+    ['WAITING', 'DELIVERED', /spam folder/],
+    ['EXPIRED', 'SENT', /doesn't work any more/],
+    ['EXPIRED', undefined, /doesn't work any more/],
+    ['EXPIRED', 'NO_MAILBOX', /Correct the address/],
+  ])('have advice that fits the state %s and the email %s', async (state, emailState, words) => {
+    answers[LIST] = people(person(state, emailState));
+    await open('/people/1');
+    await press('Send again or cancel: Kim Invented');
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it('can be asked for again when no answer came', async () => {
+    answers[LIST] = never;
+    const first = await open('/people/1');
+    expect(screen.getByText('Loading the people')).toBeTruthy();
+    first.unmount();
+
+    answers[LIST] = unreachable;
+    await open('/people/1');
+    expect(reason()).toMatch(/^The people can't be shown/);
+
+    answers[LIST] = people(person('JOINED'));
+    await press('Try again');
+    expect(screen.getByText('Kim Invented')).toBeTruthy();
+  });
+
+  it('are not there for an unknown practice', async () => {
+    answers[LIST] = problem(404, 'not-found');
+    await open('/people/1');
+    expect(reason()).toBe('There is no such practice.');
+  });
+
+  it.each(['PRACTICE_ADMIN', 'STAFF'])('are not offered to the role %s', async (role) => {
+    answers['GET session'] = () =>
+      Response.json({ role, state: 'SIGNED_IN', endsInSeconds: 28_800, warnInSeconds: 28_200 });
+    await open('/people/1');
+    expect(heading()).toBe('Home');
+    expect(times(LIST)).toBe(0);
+  });
+
+  it('are invited with a name and an address', async () => {
+    await fillIn();
+    expect(heading()).toBe('Invite a Practice Admin');
+    answers[INVITE] = () => Response.json(person('WAITING'));
+    answers[LIST] = people(person('WAITING'));
+    await press('Send the invitation');
+
+    expect(bodyOf(INVITE)).toEqual({
+      form: expect.any(String) as string,
+      name: 'Kim Invented',
+      email: 'kim@clinic.example',
+    });
+    expect(heading()).toBe('People');
+    expect(status()).toBe('The invitation for kim@clinic.example is on its way.');
+    expect(screen.getByText('Invited, waiting for the person')).toBeTruthy();
+  });
+
+  it.each([
+    [422, 'name-missing', 'Name of the person', /Fill in the name/],
+    [422, 'name-too-long', 'Name of the person', /too long/],
+    [422, 'email-wrong', 'Email address', /not a complete email address/],
+    [409, 'email-taken', 'Email address', /One address belongs to one practice/],
+  ])(
+    'say beside the field why nobody was invited: %i %s',
+    async (code, reasonCode, label, words) => {
+      await fillIn();
+      answers[INVITE] = problem(code, reasonCode);
+      await press('Send the invitation');
+
+      const field = screen.getByLabelText(label);
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(field);
+      expect(screen.getByText(words)).toBeTruthy();
+      expect(valueOf('Email address')).toBe('kim@clinic.example');
+    },
+  );
+
+  it('are invited once, also after a lost answer', async () => {
+    await fillIn();
+    answers[INVITE] = unreachable;
+    await press('Send the invitation');
+    expect(reason()).toMatch(/this form never invites anybody twice/);
+    const first = bodyOf(INVITE);
+
+    answers[INVITE] = problem(409, 'form-used');
+    await press('Send the invitation');
+    expect(bodyOf(INVITE)).toEqual(first);
+    expect(reason()).toMatch(/^An earlier try had worked/);
+    await press('Back to the people');
+    expect(heading()).toBe('People');
+  });
+
+  it('get a new link at a corrected address', async () => {
+    answers[LIST] = people(person('WAITING', 'NO_MAILBOX'));
+    await open('/people/1');
+    await press('Send again or cancel: Kim Invented');
+    expect(heading()).toBe('Change an invitation');
+    expect(screen.getByText(/^The email came back, because there is no such mailbox/)).toBeTruthy();
+    expect(valueOf('Email address')).toBe('waiting@clinic.example');
+
+    type('Email address', 'taken@clinic.example');
+    answers['POST invitations/id-WAITING/send-again'] = problem(409, 'email-taken');
+    await press('Send again');
+    expect(screen.getByText(/One address belongs to one practice/)).toBeTruthy();
+
+    answers['POST invitations/id-WAITING/send-again'] = problem(409, 'form-used');
+    await press('Send again');
+    expect(reason()).toMatch(/^This invitation was sent to another address since/);
+
+    type('Email address', 'right@clinic.example');
+    answers['POST invitations/id-WAITING/send-again'] = () => Response.json(person('WAITING'));
+    answers[LIST] = people(person('WAITING'));
+    await press('Send again');
+    expect(bodyOf('POST invitations/id-WAITING/send-again')).toEqual({
+      email: 'right@clinic.example',
+      timesSent: 3,
+    });
+    expect(status()).toBe('The invitation for right@clinic.example is on its way.');
+  });
+
+  it('are not invited any more after a cancellation', async () => {
+    answers[LIST] = people(person('WAITING'));
+    await open('/people/1');
+    await press('Send again or cancel: Kim Invented');
+    answers['DELETE invitations/id-WAITING'] = unreachable;
+    await press('Cancel this invitation');
+    expect(reason()).toMatch(/no answer came/);
+
+    answers['DELETE invitations/id-WAITING'] = problem(409, 'invitation-ended');
+    await press('Cancel this invitation');
+    expect(reason()).toMatch(/^This invitation has ended/);
+
+    answers['DELETE invitations/id-WAITING'] = nothing;
+    answers[LIST] = people();
+    await press('Cancel this invitation');
+    expect(status()).toBe('The invitation for Kim Invented is cancelled.');
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it.each([
+    ['the list', LIST, []],
+    ['an invitation', INVITE, ['Invite a Practice Admin', 'Send the invitation']],
+    [
+      'sending again',
+      'POST invitations/id-WAITING/send-again',
+      ['Send again or cancel: Kim Invented', 'Send again'],
+    ],
+    [
+      'a cancellation',
+      'DELETE invitations/id-WAITING',
+      ['Send again or cancel: Kim Invented', 'Cancel this invitation'],
+    ],
+  ])('are hidden when the session ended before %s', async (_, what, buttons) => {
+    answers[LIST] = people(person('WAITING'));
+    answers[what] = () => {
+      answers['GET session'] = signedOut;
+      return signedOut();
+    };
+    await open('/people/1');
+    for (const name of buttons) {
+      await press(name);
+    }
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+});
+
 const refused = problem(403, 'sign-in-refused');
 const bodyOf = (what: string) => asked.findLast((one) => one.what === what)?.body;
 const tick = (name: string) => {
@@ -989,8 +1322,12 @@ describe('practices', () => {
     await open('/practices');
 
     const [first, second] = screen.getAllByRole('listitem').map((item) => item.textContent);
-    expect(first).toBe(`First ClinicABN ${ABN}Not checked yetRecord transfers: on`);
-    expect(second).toBe(`Second ClinicABN ${ABN}Not checked yetRecord transfers: off`);
+    expect(first).toBe(
+      `First ClinicABN ${ABN}Not checked yetRecord transfers: onPeople of First Clinic`,
+    );
+    expect(second).toBe(
+      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offPeople of Second Clinic`,
+    );
   });
 
   it.each(['PRACTICE_ADMIN', 'STAFF'])('are not offered to the role %s', async (role) => {

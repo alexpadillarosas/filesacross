@@ -64,7 +64,10 @@
     "empty": "You are signed in. There is nothing here yet.",
     "signOut": "Sign out",
     "signOutFailed": "You are still signed in, because the server didn't answer. Please try again.",
-    "security": "Account security"
+    "security": "Account security",
+    "loading": "Loading your practice",
+    "loadFailed": "Your practice can't be shown, because the server didn't answer.",
+    "again": "Try again"
   },
   "session": {
     "warning": "You will be signed out at {{time}}. Finish what you are doing, then sign in again."
@@ -136,7 +139,8 @@
     "transfersOff": "Record transfers: off",
     "add": "Add a practice",
     "created": "{{name}} was added.",
-    "createdEarlier": "An earlier try had worked: {{name}} was added then, and nothing was added now. If that isn't what you want, look at the list first."
+    "createdEarlier": "An earlier try had worked: {{name}} was added then, and nothing was added now. If that isn't what you want, look at the list first.",
+    "people": "People of {{name}}"
   },
   "newPractice": {
     "title": "Add a practice",
@@ -154,5 +158,82 @@
     "abnInUse_one": "This practice already has the same ABN: {{names}}. One company can run several practices. If that is right here, add it. Otherwise check the ABN, or go back to the list.",
     "abnInUse_other": "These practices already have the same ABN: {{names}}. One company can run several practices. If that is right here, add it. Otherwise check the ABN, or go back to the list.",
     "problem": "There is a problem, and the practice may have been added although no answer came. Try again: this form never adds it twice."
+  },
+  "join": {
+    "title": "Join FilesAcross",
+    "linkRefused": "This invitation can't be used. Please ask for a new one. If you have joined already, sign in instead.",
+    "linkMissing": "Open the link in your invitation email again. This page forgets it when it is loaded again."
+  },
+  "people": {
+    "title": "People",
+    "loading": "Loading the people",
+    "loadFailed": "The people can't be shown, because the server didn't answer.",
+    "notFound": "There is no such practice.",
+    "again": "Try again",
+    "empty": "Nobody belongs to this practice yet. Invite its Practice Admin.",
+    "role": {
+      "SUPER_ADMIN": "Super Admin",
+      "PRACTICE_ADMIN": "Practice Admin",
+      "STAFF": "Staff"
+    },
+    "state": {
+      "JOINED": "Joined",
+      "WAITING": "Invited, waiting for the person",
+      "EXPIRED": "The invitation is too old"
+    },
+    "emailState": {
+      "NOT_SENT": "Email: not sent yet",
+      "TRYING_AGAIN": "Email: not sent yet, trying again",
+      "SENT": "Email: sent",
+      "DELIVERED": "Email: delivered",
+      "DELAYED": "Email: delayed",
+      "RETURNED": "Email: came back",
+      "NO_MAILBOX": "Email: came back, no such mailbox",
+      "COMPLAINT": "Email: marked as spam",
+      "FAILED": "Email: could not be sent"
+    },
+    "change": "Send again or cancel: {{name}}",
+    "invite": "Invite a Practice Admin",
+    "sent": "The invitation for {{email}} is on its way.",
+    "cancelled": "The invitation for {{name}} is cancelled.",
+    "toPractices": "Back to the practices"
+  },
+  "invite": {
+    "title": "Invite a Practice Admin",
+    "help": "The person gets an email with a link, chooses a password and connects an authenticator app.",
+    "name": "Name of the person",
+    "email": "Email address",
+    "emailHelp": "Check it twice. Whoever gets the email can join.",
+    "submit": "Send the invitation",
+    "sending": "Sending…",
+    "toList": "Back to the people",
+    "name-missing": "Fill in the name of the person.",
+    "name-too-long": "This name is too long. Use 200 characters at most.",
+    "email-wrong": "This is not a complete email address.",
+    "email-taken": "This address can't be invited, because somebody has it already, or an open invitation. One address belongs to one practice. Use another address, or look for the person in the lists of the practices.",
+    "form-used": "An earlier try had worked with other details, and nothing was sent now. Go back to the people, and correct the invitation there.",
+    "invitation-ended": "This invitation has ended. The person has joined, or it was cancelled in another window. Go back to the people to see it.",
+    "problem": "There is a problem, and the invitation may have been sent although no answer came. Try again: this form never invites anybody twice."
+  },
+  "invitation": {
+    "title": "Change an invitation",
+    "why": {
+      "NOT_SENT": "The email is not sent yet. That takes a minute at most.",
+      "TRYING_AGAIN": "The email could not be sent yet. It is tried again by itself for about 9 hours.",
+      "SENT": "The email was sent. The person hasn't joined yet.",
+      "DELIVERED": "The email arrived. The person hasn't joined yet. It may be in the spam folder.",
+      "DELAYED": "The email hasn't arrived yet. It is still being tried. If the address is right, wait a little.",
+      "RETURNED": "The email came back, but the address may be right. The mailbox may be full, or its provider refused the email. Ask the person, then send it again or use another address.",
+      "NO_MAILBOX": "The email came back, because there is no such mailbox. Correct the address, and send it again.",
+      "COMPLAINT": "The person marked the email as spam. Talk to them before you send another one.",
+      "FAILED": "The email could not be sent. Check the address, and send it again.",
+      "EXPIRED": "The link in the email doesn't work any more. Send a new one."
+    },
+    "emailHelp": "Correct it here if it was wrong. The person gets a new link, and the earlier one stops working at once.",
+    "sendAgain": "Send again",
+    "cancel": "Cancel this invitation",
+    "cancelling": "Cancelling…",
+    "sentSince": "This invitation was sent to another address since, perhaps in another window, and nothing was sent now. Go back to the people to see it.",
+    "problem": "There is a problem, and no answer came. Please try again, or go back to the people to see whether it worked."
   }
 }

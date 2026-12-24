@@ -1,6 +1,10 @@
 package com.filesacross.server.architecture.broken.server;
 
+import com.filesacross.core.email.EmailSender;
+import com.filesacross.core.email.EmailSender.Email;
+import com.filesacross.server.email.RecordingEmailSender;
 import io.agroal.api.AgroalDataSource;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.DriverManager;
@@ -14,13 +18,14 @@ import java.time.ZoneId;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.postgresql.ds.PGSimpleDataSource;
 import software.amazon.invented.InventedClient;
 
 /**
- * Breaks these rules on purpose: AWS outside the adapters, time without the shared clock, and
- * connections of its own.
+ * Breaks these rules on purpose: AWS outside the adapters, time without the shared clock,
+ * connections of its own, and emails without the outbox.
  */
 public class BrokenServer {
 
@@ -60,6 +65,11 @@ public class BrokenServer {
     database.setUrl("");
     database.setConnectTimeout(1);
     return database;
+  }
+
+  Function<Email, String> sendsWithoutTheOutbox(EmailSender sender, Email email) {
+    sender.send(email);
+    return new RecordingEmailSender(Path.of(""))::send;
   }
 
   Object usesTheSharedClock(Clock clock) {

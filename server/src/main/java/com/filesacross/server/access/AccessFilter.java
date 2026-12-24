@@ -52,6 +52,7 @@ public class AccessFilter {
       case NOT_SIGNED_IN -> ProblemCode.NOT_SIGNED_IN;
       case PRACTICE_SUSPENDED -> ProblemCode.PRACTICE_SUSPENDED;
       case PRODUCT_OFF -> ProblemCode.PRODUCT_OFF;
+      case PRACTICE_NOT_CHECKED -> ProblemCode.PRACTICE_NOT_CHECKED;
       case NOT_ALLOWED -> ProblemCode.NOT_ALLOWED;
       case ALLOWED -> throw new IllegalArgumentException("This is no refusal");
     };

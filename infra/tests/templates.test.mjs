@@ -23,6 +23,7 @@ const budget = template('budget');
 const backup = template('backup');
 const server = template('server');
 const release = template('github-release');
+const email = template('email');
 
 describe('the server', () => {
   it('can be reached only on 80 and 443', () => {
@@ -244,9 +245,125 @@ describe('the backups', () => {
   });
 });
 
+describe('the emails', () => {
+  const { Domain, Sending, SendingEvents, Reports, ReportsPolicy, EmailRights } = email.Resources;
+  const { ReportsRule, ReturnedRule } = email.Resources;
+
+  it('come from our domain, and nothing records who opens them', () => {
+    expect(email.Rules.OnlySydney.Assertions[0].Assert).toContain('ap-southeast-2');
+    expect(Domain.Properties.EmailIdentity).toBe('filesacross.com');
+    expect(SendingEvents.Properties.EventDestination.MatchingEventTypes).toEqual([
+      'bounce',
+      'complaint',
+      'reject',
+      'deliveryDelay',
+      'delivery',
+    ]);
+  });
+
+  it('use the settings of SES that the server names', () => {
+    const [, named] =
+      /--configuration-set-name (\S+)/.exec(read('infra/server/bin/email-one')) ?? [];
+    expect(named).toBe('filesacross');
+    expect(Sending.Properties.Name).toBe(named);
+    expect(SendingEvents.Properties.ConfigurationSetName).toBe('Ref:Sending');
+  });
+
+  it('are reported, except automatic answers and those of others', () => {
+    expect(ofType(email, 'AWS::Events::Rule')).toEqual([ReportsRule, ReturnedRule]);
+    const mail = { tags: { 'ses:configuration-set': ['Ref:Sending'] } };
+    expect(ReportsRule.Properties.EventPattern).toEqual({
+      source: ['aws.ses'],
+      detail: { mail, eventType: ['Reject', 'DeliveryDelay', 'Delivery', 'Complaint'] },
+    });
+    expect(ReturnedRule.Properties.EventPattern).toEqual({
+      source: ['aws.ses'],
+      detail: {
+        mail,
+        eventType: ['Bounce'],
+        bounce: { bounceSubType: [{ 'anything-but': ['AutoReply'] }] },
+      },
+    });
+  });
+
+  it('leave no address or text in the queue', () => {
+    const both = [ReportsRule, ReturnedRule].map(({ Properties }) => {
+      const [target, ...others] = Properties.Targets;
+      expect(others).toEqual([]);
+      return target.InputTransformer;
+    });
+    const map = { kind: '$.detail.eventType', message: '$.detail.mail.messageId' };
+    expect(both).toEqual([
+      { InputPathsMap: map, InputTemplate: '"<kind> <message>"' },
+      {
+        InputPathsMap: {
+          ...map,
+          type: '$.detail.bounce.bounceType',
+          reason: '$.detail.bounce.bounceSubType',
+        },
+        InputTemplate: '"<kind>/<type>/<reason> <message>"',
+      },
+    ]);
+    expect(Reports.Properties.SqsManagedSseEnabled).toBe(true);
+  });
+
+  it('are reported only by our own rules', () => {
+    const allowed = ReportsPolicy.Properties.PolicyDocument.Statement.filter(
+      (/** @type {Loose} */ { Effect }) => Effect === 'Allow',
+    );
+    expect(allowed).toEqual([
+      expect.objectContaining({
+        Principal: { Service: 'events.amazonaws.com' },
+        Action: 'sqs:SendMessage',
+        Condition: {
+          ArnEquals: { 'aws:SourceArn': ['GetAtt:ReportsRule.Arn', 'GetAtt:ReturnedRule.Arn'] },
+        },
+      }),
+    ]);
+  });
+
+  it('can be sent by the server from our domain only', () => {
+    expect(EmailRights.Properties.Roles).toEqual(['ImportValue:filesacross-server-role']);
+    expect(server.Outputs.ServerRoleName).toMatchObject({
+      Value: 'Ref:ServerRole',
+      Export: { Name: 'filesacross-server-role' },
+    });
+    const [send, read, ...others] = EmailRights.Properties.PolicyDocument.Statement;
+    expect(others).toEqual([]);
+    expect(send).toMatchObject({
+      Action: 'ses:SendEmail',
+      Resource: [
+        expect.stringMatching(/:identity\/\$\{Domain\}$/),
+        expect.stringMatching(/:configuration-set\/\$\{Sending\}$/),
+      ],
+      Condition: { StringLike: { 'ses:FromAddress': '*@filesacross.com' } },
+    });
+    expect(read).toMatchObject({
+      Action: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'],
+      Resource: 'GetAtt:Reports.Arn',
+    });
+  });
+
+  it('come from an address that the server accepts too', () => {
+    const [, ours] =
+      /OURS =\s*Pattern\.compile\("(.*)"\)/.exec(
+        read('core/src/main/java/com/filesacross/core/email/SendingAddress.java'),
+      ) ?? [];
+    expect(server.Parameters.SendingAddress.AllowedPattern).toBe(ours?.replaceAll('\\\\', '\\'));
+    // Another stack that used it would stop every change of it.
+    expect(server.Outputs).not.toHaveProperty('SendingAddress');
+  });
+
+  it('have the same queue on the server', () => {
+    const [script] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nSENDING_ADDRESS=${SendingAddress}\n');
+    expect(script).toContain(`/\${AWS::AccountId}/${Reports.Properties.QueueName}\n`);
+  });
+});
+
 describe('the files for AWS', () => {
   it('have no default for an account, address, email or amount', () => {
-    for (const { Parameters = {} } of [budget, backup, server, release]) {
+    for (const { Parameters = {} } of [budget, backup, server, release, email]) {
       const withDefault = Object.keys(Parameters).filter((name) => 'Default' in Parameters[name]);
       expect([
         'CreateServer',

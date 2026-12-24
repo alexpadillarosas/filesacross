@@ -40,6 +40,10 @@ If you lose the phone, choose **I lost my phone: use a recovery code** on the si
 
 After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details. On the live server the command is another one: see [infra/README.md](infra/README.md#create-or-reset-the-super-admin).
 
+### Invite somebody
+
+Create a practice, choose its people, and invite an invented person. No email leaves a developer's computer: each one becomes a file in `target/emails/`, with the link in it. Open that link in a private window, because you are still signed in as the Super Admin in the other one. How the live server sends is in [infra/README.md](infra/README.md#9-emails).
+
 ## Check it
 
 ```sh

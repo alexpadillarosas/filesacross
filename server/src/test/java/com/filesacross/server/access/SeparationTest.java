@@ -98,12 +98,19 @@ class SeparationTest {
             other.name(),
             other.id().toString(),
             other.formId().toString(),
+            other.invitation().toString(),
+            other.inviteForm().toString(),
             other.recoveryCodes().toString());
   }
 
   private static TwoPractices.Practice nowhere() {
     return new TwoPractices.Practice(
-        UUID.randomUUID(), "Invented", UUID.randomUUID(), UUID.randomUUID());
+        UUID.randomUUID(),
+        "Invented",
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID());
   }
 
   /** The fields come from the API document, so an ID can't be forgotten. */

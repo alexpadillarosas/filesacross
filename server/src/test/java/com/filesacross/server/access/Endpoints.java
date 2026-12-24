@@ -9,11 +9,18 @@ import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Finds the endpoints in the compiled code, so that a new one can't be forgotten. */
 final class Endpoints {
 
-  record Endpoint(String method, String path, String operationId, Optional<Access> access) {}
+  record Endpoint(String method, String path, String operationId, Optional<Access> access) {
+
+    /** With an ID that nothing has in each place for one. */
+    String anyPath() {
+      return path.replaceAll("\\{\\w+}", UUID.randomUUID().toString());
+    }
+  }
 
   private Endpoints() {}
 

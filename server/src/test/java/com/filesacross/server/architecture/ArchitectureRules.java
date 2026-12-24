@@ -5,6 +5,7 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyP
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackages;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.filesacross.core.email.EmailSender;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
@@ -22,8 +23,8 @@ import java.util.regex.Pattern;
 import javax.sql.CommonDataSource;
 
 /**
- * The AD-1 diagram, the one clock, and the one way to the database and from the web, for code under
- * any root package.
+ * The AD-1 diagram, the one clock, and the one way to the database, from the web and for emails,
+ * for code under any root package.
  */
 final class ArchitectureRules {
 
@@ -43,7 +44,8 @@ final class ArchitectureRules {
         oneClock(root),
         oneWayToTheDatabase(root),
         oneWayFromTheWeb(root),
-        noOtherKindOfEndpoint(root));
+        noOtherKindOfEndpoint(root),
+        oneWayToSendEmail(root));
   }
 
   static ArchRule coreKnowsOnlyItself(String root) {
@@ -130,6 +132,21 @@ final class ArchitectureRules {
                 "jakarta.servlet..",
                 "jakarta.websocket..",
                 "io.quarkus.websockets.."))
+        .allowEmptyShould(true);
+  }
+
+  /** Whoever wants to send an email adds it to the outbox (AD-9). */
+  static ArchRule oneWayToSendEmail(String root) {
+    return noClasses()
+        .that()
+        .doNotHaveFullyQualifiedName(root + ".core.email.EmailWorker")
+        .should()
+        .accessTargetWhere(
+            DescribedPredicate.describe(
+                "send an email without the outbox",
+                access ->
+                    access.getTargetOwner().isAssignableTo(EmailSender.class)
+                        && access.getTarget().getName().equals("send")))
         .allowEmptyShould(true);
   }
 

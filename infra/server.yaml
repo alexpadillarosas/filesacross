@@ -10,6 +10,12 @@ Parameters:
     Type: String
     AllowedPattern: '[a-z0-9-]+(\.[a-z0-9-]+)+'
     Description: The address of the visitor app, without https.
+  SendingAddress:
+    Type: String
+    # As in SendingAddress.java, because the server doesn't start with any other one.
+    AllowedPattern: '[a-z0-9]+([.-][a-z0-9]+)*@filesacross\.com'
+    ConstraintDescription: must be an address at filesacross.com
+    Description: The address that every email comes from.
   GitHubRepository:
     Type: String
     AllowedPattern: '[\w.-]+/[\w.-]+'
@@ -374,6 +380,8 @@ Resources:
               AWS_REGION=${AWS::Region}
               DATA_VOLUME_ID=${DataDiskId}
               AUTHENTICATOR_KEY=${AuthenticatorKey.Arn}
+              SENDING_ADDRESS=${SendingAddress}
+              EMAIL_REPORTS=https://sqs.${AWS::Region}.amazonaws.com/${AWS::AccountId}/filesacross-email-reports
               END
               # AWS connects the fixed address a little later, so this waits up to 20 minutes for it.
               curl --fail --silent --show-error --location --output /root/filesacross.tar.gz \
@@ -419,6 +427,10 @@ Outputs:
   DataDiskId:
     Description: The database disk. Write it down before you delete this stack.
     Value: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
+  ServerRoleName:
+    Description: The server's rights. The stack for emails reads this by itself, and adds its own.
+    Value: !Ref ServerRole
+    Export: { Name: filesacross-server-role }
   ServerId:
     Condition: HasServer
     Description: For Session Manager.

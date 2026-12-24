@@ -3,7 +3,7 @@ package com.filesacross.core.gate;
 /** Everything that can be done, who may do it, and what kind of work it is for a practice. */
 public enum Action implements Gate.Rule {
   SEE_SYSTEM_STATUS(Who.ANYONE),
-  /** With the link of the private command, which is checked too. */
+  /** With the link of the private command or of an invitation, which is checked too. */
   SET_UP_OWN_ACCOUNT(Who.ANYONE),
   SIGN_IN(Who.ANYONE),
   /** Whether this browser holds a token that makes the code needless. */
@@ -12,11 +12,22 @@ public enum Action implements Gate.Rule {
   SIGN_OUT(Who.ANY_SESSION),
   CONNECT_NEW_APP(Who.CONNECTING_APP),
   MAKE_FIRST_RECOVERY_CODES(Who.SAVING_CODES),
-  MAKE_NEW_RECOVERY_CODES(Who.SUPER_ADMIN),
-  CONFIRM_RECOVERY_CODES(Who.SAVING_CODES_OR_SUPER_ADMIN),
-  FORGET_COMPUTERS(Who.SUPER_ADMIN),
+  MAKE_NEW_RECOVERY_CODES(Who.SIGNED_IN),
+  CONFIRM_RECOVERY_CODES(Who.SAVING_CODES_OR_SIGNED_IN),
+  FORGET_COMPUTERS(Who.SIGNED_IN),
   LIST_PRACTICES(Who.SUPER_ADMIN),
   CREATE_PRACTICE(Who.SUPER_ADMIN),
+  LIST_PEOPLE_OF_PRACTICE(Who.SUPER_ADMIN),
+  INVITE_PRACTICE_ADMIN(Who.SUPER_ADMIN),
+  /** To the same address, or to a corrected one. */
+  SEND_INVITATION_AGAIN(Who.SUPER_ADMIN),
+  CANCEL_INVITATION(Who.SUPER_ADMIN),
+  SEE_OWN_PRACTICE(Who.PERSON_OF_PRACTICE),
+  /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
+  SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
+  /** By the platform to somebody of a practice, whatever its condition. */
+  EMAIL_INVITATION(Who.WORKER),
+  REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
   RESET_SUPER_ADMIN(Who.SERVER_COMMAND);
 
@@ -29,19 +40,29 @@ public enum Action implements Gate.Rule {
     CONNECTING_APP,
     /** Only who must still save recovery codes to finish the sign-in. */
     SAVING_CODES,
-    SAVING_CODES_OR_SUPER_ADMIN,
+    SAVING_CODES_OR_SIGNED_IN,
+    /** Everybody who is signed in completely. */
+    SIGNED_IN,
+    /** Signed in completely, and not the Super Admin. */
+    PERSON_OF_PRACTICE,
     /** Signed in completely. */
     SUPER_ADMIN,
-    SERVER_COMMAND
+    SERVER_COMMAND,
+    /** What the server does by itself for a practice. */
+    WORKER
   }
 
   private final Who who;
   private final Work work;
 
-  /** For everything so far: about a person's own account, or work of the platform. */
+  /** About a person's own account, or work of the platform. */
   Action(Who who) {
+    this(who, Work.NOT_OF_A_PRACTICE);
+  }
+
+  Action(Who who, Work work) {
     this.who = who;
-    this.work = Work.NOT_OF_A_PRACTICE;
+    this.work = work;
   }
 
   @Override

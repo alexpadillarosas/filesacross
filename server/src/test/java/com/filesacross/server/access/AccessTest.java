@@ -62,7 +62,9 @@ class AccessTest {
               case ANY_SESSION -> Action.Who.ANY_SESSION;
               case CONNECTING_APP -> Action.Who.CONNECTING_APP;
               case SAVING_CODES -> Action.Who.SAVING_CODES;
-              case SAVING_CODES_OR_SUPER_ADMIN -> Action.Who.SAVING_CODES_OR_SUPER_ADMIN;
+              case SAVING_CODES_OR_SIGNED_IN -> Action.Who.SAVING_CODES_OR_SIGNED_IN;
+              case SIGNED_IN -> Action.Who.SIGNED_IN;
+              case PERSON_OF_PRACTICE -> Action.Who.PERSON_OF_PRACTICE;
               case SUPER_ADMIN -> Action.Who.SUPER_ADMIN;
             });
   }
@@ -80,7 +82,8 @@ class AccessTest {
 
   @ParameterizedTest
   @MethodSource("endpoints")
-  void theSuperAdminReachesEveryOneExceptTheStepsOfASignIn(Endpoints.Endpoint endpoint) {
+  void theSuperAdminReachesEveryOneExceptTheStepsOfASignInAndThePageOfAPractice(
+      Endpoints.Endpoint endpoint) {
     var token = helper.signedIn(helper.account());
     assertReaches(
         endpoint,
@@ -88,7 +91,8 @@ class AccessTest {
         Set.of(
             SignIn.NONE,
             SignIn.ANY_SESSION,
-            SignIn.SAVING_CODES_OR_SUPER_ADMIN,
+            SignIn.SAVING_CODES_OR_SIGNED_IN,
+            SignIn.SIGNED_IN,
             SignIn.SUPER_ADMIN));
   }
 
@@ -115,7 +119,7 @@ class AccessTest {
             SignIn.NONE,
             SignIn.ANY_SESSION,
             SignIn.SAVING_CODES,
-            SignIn.SAVING_CODES_OR_SUPER_ADMIN));
+            SignIn.SAVING_CODES_OR_SIGNED_IN));
   }
 
   /** The conditions are set in the database, because no screen can do it yet. */
@@ -123,7 +127,13 @@ class AccessTest {
   @MethodSource("endpoints")
   void thePeopleOfAPracticeReachOnlyTheirOwnInEachCondition(Endpoints.Endpoint endpoint) {
     var entry = EndpointRegistry.of(endpoint);
-    var reachable = Set.of(SignIn.NONE, SignIn.ANY_SESSION);
+    var reachable =
+        Set.of(
+            SignIn.NONE,
+            SignIn.ANY_SESSION,
+            SignIn.SAVING_CODES_OR_SIGNED_IN,
+            SignIn.SIGNED_IN,
+            SignIn.PERSON_OF_PRACTICE);
     for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
       helper.startEmpty();
       var practice = practices.add().one();
@@ -154,7 +164,12 @@ class AccessTest {
             Stream.of(Decision.values())
                 .filter(decision -> decision != Decision.ALLOWED)
                 .map(decision -> AccessFilter.problemOf(decision).code()))
-        .containsExactly("not-signed-in", "not-allowed", "practice-suspended", "product-off");
+        .containsExactly(
+            "not-signed-in",
+            "not-allowed",
+            "practice-suspended",
+            "product-off",
+            "practice-not-checked");
     assertThatIllegalArgumentException().isThrownBy(() -> AccessFilter.problemOf(Decision.ALLOWED));
   }
 
@@ -163,7 +178,11 @@ class AccessTest {
     var answer = call(endpoint, token);
     if (reachable.contains(endpoint.access().orElseThrow().signIn())) {
       // An empty body reaches the endpoint too, which then says that it is a bad request.
-      assertThat(answer.statusCode()).isIn(200, 204, 400);
+      if (endpoint.path().contains("{")) {
+        assertThat(answer.statusCode()).isIn(200, 204, 400, 404); // an ID that nothing has
+      } else {
+        assertThat(answer.statusCode()).isIn(200, 204, 400);
+      }
     } else {
       answer.then().statusCode(403).body("code", equalTo("not-allowed"));
     }
@@ -175,7 +194,7 @@ class AccessTest {
         .header("Origin", "http://" + host)
         .header("Cookie", SignInHelper.COOKIE + "=" + token)
         .contentType("application/json")
-        .request(endpoint.method(), endpoint.path());
+        .request(endpoint.method(), endpoint.anyPath());
   }
 
   @Test

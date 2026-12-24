@@ -104,7 +104,7 @@ public class RecoveryCodesResource {
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.MAKE_NEW_RECOVERY_CODES, signIn = SignIn.SUPER_ADMIN)
+  @Access(action = Action.MAKE_NEW_RECOVERY_CODES, signIn = SignIn.SIGNED_IN)
   @APIResponse(
       responseCode = "200",
       description =
@@ -166,7 +166,7 @@ public class RecoveryCodesResource {
   @POST
   @Path("saved")
   @Consumes(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CONFIRM_RECOVERY_CODES, signIn = SignIn.SAVING_CODES_OR_SUPER_ADMIN)
+  @Access(action = Action.CONFIRM_RECOVERY_CODES, signIn = SignIn.SAVING_CODES_OR_SIGNED_IN)
   @APIResponse(
       responseCode = "204",
       description =

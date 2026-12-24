@@ -56,7 +56,7 @@ public class RememberedComputersResource {
   }
 
   @DELETE
-  @Access(action = Action.FORGET_COMPUTERS, signIn = SignIn.SUPER_ADMIN)
+  @Access(action = Action.FORGET_COMPUTERS, signIn = SignIn.SIGNED_IN)
   @APIResponse(
       responseCode = "204",
       description = "Every computer is forgotten, and every other session has ended")

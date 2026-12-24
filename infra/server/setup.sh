@@ -63,7 +63,7 @@ configure() {
 
   say "programs and services"
   install -m 0755 bin/run-java bin/secret bin/return-unconfirmed bin/weekly-updates \
-    bin/archive-one bin/make-backup bin/kms-one "$PROGRAMS/"
+    bin/archive-one bin/make-backup bin/kms-one bin/email-one "$PROGRAMS/"
   install -m 0755 bin/filesacross-release bin/filesacross-backup bin/filesacross-restore \
     bin/filesacross-switch bin/filesacross-account /usr/local/sbin/
   install -m 0644 units/*.service units/*.timer units/*.socket /etc/systemd/system/
@@ -91,7 +91,8 @@ configure() {
   local include="include '/etc/filesacross/postgresql.conf'"
   grep -qxF "$include" "$DATA/postgresql/postgresql.conf" ||
     echo "$include" >>"$DATA/postgresql/postgresql.conf"
-  systemctl enable --now filesacross-archive.socket filesacross-kms.socket postgresql.service
+  systemctl enable --now filesacross-archive.socket filesacross-kms.socket filesacross-email.socket \
+    postgresql.service
   local databases
   databases=$(runuser -u postgres -- psql -XAtc "SELECT datname FROM pg_database")
   grep -qx filesacross <<<"$databases" || runuser -u postgres -- createdb filesacross

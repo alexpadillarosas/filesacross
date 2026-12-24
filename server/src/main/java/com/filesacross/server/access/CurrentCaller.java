@@ -41,7 +41,7 @@ public class CurrentCaller {
     return switch (session().caller()) {
       case Caller.Person person -> person.id();
       case Caller.Unfinished unfinished -> unfinished.id();
-      case Caller.Visitor _, Caller.ServerCommand _ ->
+      case Caller.Visitor _, Caller.ServerCommand _, Caller.Worker _ ->
           throw new IllegalStateException("This caller has no session");
     };
   }

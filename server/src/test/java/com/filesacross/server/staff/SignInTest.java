@@ -51,6 +51,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @ServerTest
 class SignInTest {
@@ -173,6 +175,31 @@ class SignInTest {
             "SIGN_IN_REFUSED VISITOR UNKNOWN_ACCOUNT",
             "SIGN_IN_REFUSED VISITOR UNKNOWN_ACCOUNT",
             "SIGN_IN_REFUSED VISITOR WRONG_PASSWORD");
+  }
+
+  /** What can never be an address gets the same answer, the same count and the same entries. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "<robin.invented@clinic.example>",
+        "robin.invented@clinic.example,kim@clinic.example",
+        "robin.invented@straße.example"
+      })
+  void anAddressThatIsRefusedIsLikeAnUnknownOne(String typed) {
+    for (var number = 0; number < 6; number++) {
+      assertRefused(helper.signIn(typed, PASSWORD, code()));
+    }
+    var refused = helper.history();
+    helper.asAdministrator("TRUNCATE core.history, core.sign_in_try");
+    for (var number = 0; number < 6; number++) {
+      assertRefused(helper.signIn(UNKNOWN, PASSWORD, code()));
+    }
+    assertThat(refused).isEqualTo(helper.history());
+    // Wide letters are the same ones.
+    helper
+        .signIn("\uff32obin.invented\uff20clinic.example", PASSWORD, code())
+        .then()
+        .statusCode(204);
   }
 
   @Test

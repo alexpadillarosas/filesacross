@@ -34,6 +34,11 @@ public enum Setting {
       60,
       ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START),
+  /**
+   * For the link in an invitation. The clock starts when it is sent, and again with each next one.
+   */
+  INVITATION(
+      "invitation.length", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
   /** How long before its end a session warns. */
   SESSION_WARNING(
       "session.warning", Type.MINUTES, 10, 2, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
