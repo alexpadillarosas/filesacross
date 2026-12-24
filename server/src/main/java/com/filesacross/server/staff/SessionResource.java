@@ -3,6 +3,7 @@ package com.filesacross.server.staff;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Role;
+import com.filesacross.core.signin.Mode;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SignIn.Attempt;
 import com.filesacross.core.signin.SignInResult;
@@ -50,18 +51,29 @@ public class SessionResource {
    * @param timeZone of that practice, for every time on a screen, also while something is missing.
    *     Not there until somebody chose it
    * @param email of the person, only when nothing is missing
+   * @param mode of the person, also while something is missing
+   * @param modeVersion goes up with each choice of a mode
    * @param endsInSeconds a length and not a moment, because the clock of a computer can be wrong
    * @param warnInSeconds zero when the warning is due
    */
   @Schema(
       name = "Session",
-      requiredProperties = {"role", "state", "endsInSeconds", "warnInSeconds"})
+      requiredProperties = {
+        "role",
+        "state",
+        "mode",
+        "modeVersion",
+        "endsInSeconds",
+        "warnInSeconds"
+      })
   public record SessionAnswer(
       Role role,
       SessionState state,
       UUID practice,
       String timeZone,
       String email,
+      Mode mode,
+      int modeVersion,
       long endsInSeconds,
       long warnInSeconds) {}
 
@@ -113,6 +125,7 @@ public class SessionResource {
               schema = @Schema(implementation = Problem.class)))
   public SessionAnswer getSession() {
     var session = caller.session();
+    var mode = session.mode();
     var left = sessions.timeLeft(session.endsAt());
     var ends = left.untilEnd().toSeconds();
     var warns = left.untilWarning().toSeconds();
@@ -124,6 +137,8 @@ public class SessionResource {
               practice == null ? null : practice.id(),
               session.timeZone(),
               session.email(),
+              mode.mode(),
+              mode.version(),
               ends,
               warns);
       case Caller.Unfinished(_, var role, var step) ->
@@ -136,6 +151,8 @@ public class SessionResource {
               null,
               session.timeZone(),
               null,
+              mode.mode(),
+              mode.version(),
               ends,
               warns);
       case Caller.Visitor _, Caller.ServerCommand _, Caller.Worker _ ->

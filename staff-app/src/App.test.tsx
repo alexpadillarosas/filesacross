@@ -15,11 +15,19 @@ const problem = (status: number, code: string) => () =>
     { type: 'about:blank', status, code },
     { status, headers: { 'Content-Type': 'application/problem+json' } },
   );
+/** Of an account that never chose one. */
+const MODE = { mode: 'SYSTEM', modeVersion: 0 };
 const running = () => Response.json({ status: 'running' });
 const session =
   (state: string, endsInSeconds = 28_800, warnInSeconds = Math.max(0, endsInSeconds - 600)) =>
   () =>
-    Response.json({ role: 'SUPER_ADMIN', state, endsInSeconds, warnInSeconds });
+    Response.json({
+      role: 'SUPER_ADMIN',
+      state,
+      ...MODE,
+      endsInSeconds,
+      warnInSeconds,
+    });
 const signedIn = session('SIGNED_IN');
 const remembered = (answer: boolean) => () => Response.json({ remembered: answer });
 const signedOut = problem(401, 'not-signed-in');
@@ -505,6 +513,7 @@ describe('joining with an invitation', () => {
       role: 'PRACTICE_ADMIN',
       state: practice ? 'SIGNED_IN' : 'SAVE_CODES',
       practice,
+      ...MODE,
       endsInSeconds: 28_800,
       warnInSeconds: 28_200,
     });
@@ -716,7 +725,13 @@ describe('the people of a practice', () => {
 
   it.each(['PRACTICE_ADMIN', 'STAFF'])('are not offered to the role %s', async (role) => {
     answers['GET session'] = () =>
-      Response.json({ role, state: 'SIGNED_IN', endsInSeconds: 28_800, warnInSeconds: 28_200 });
+      Response.json({
+        role,
+        state: 'SIGNED_IN',
+        ...MODE,
+        endsInSeconds: 28_800,
+        warnInSeconds: 28_200,
+      });
     await open('/people/1');
     expect(heading()).toBe('Home');
     expect(times(LIST)).toBe(0);
@@ -1129,6 +1144,7 @@ describe('changing the password', () => {
         state: 'SIGNED_IN',
         email: 'robin@clinic.example',
         practice: '1',
+        ...MODE,
         endsInSeconds: 28_800,
         warnInSeconds: 28_200,
       });
@@ -1252,6 +1268,7 @@ describe('the people of the own practice', () => {
       role,
       state: 'SIGNED_IN',
       practice: '1',
+      ...MODE,
       endsInSeconds: 28_800,
       warnInSeconds: 28_200,
     });
@@ -2047,7 +2064,13 @@ describe('recovery codes', () => {
     it('are dated by the clock of the practice', async () => {
       const zone = { role: 'PRACTICE_ADMIN', practice: '1', timeZone: 'Australia/Sydney' };
       answers['GET session'] = () =>
-        Response.json({ ...zone, state: 'SAVE_CODES', endsInSeconds: 600, warnInSeconds: 0 });
+        Response.json({
+          ...zone,
+          state: 'SAVE_CODES',
+          ...MODE,
+          endsInSeconds: 600,
+          warnInSeconds: 0,
+        });
       answers['POST recovery-codes/first'] = () =>
         Response.json({
           set: 'set-1',
@@ -2340,7 +2363,13 @@ describe('practices', () => {
 
   it.each(['PRACTICE_ADMIN', 'STAFF'])('are not offered to the role %s', async (role) => {
     answers['GET session'] = () =>
-      Response.json({ role, state: 'SIGNED_IN', endsInSeconds: 28_800, warnInSeconds: 28_200 });
+      Response.json({
+        role,
+        state: 'SIGNED_IN',
+        ...MODE,
+        endsInSeconds: 28_800,
+        warnInSeconds: 28_200,
+      });
     await open('/practices');
 
     expect(heading()).toBe('Home');
@@ -2600,7 +2629,13 @@ describe('the checks of a practice', () => {
 
   it.each(['PRACTICE_ADMIN', 'STAFF'])('are not there for the role %s', async (role) => {
     answers['GET session'] = () =>
-      Response.json({ role, state: 'SIGNED_IN', endsInSeconds: 28_800, warnInSeconds: 28_200 });
+      Response.json({
+        role,
+        state: 'SIGNED_IN',
+        ...MODE,
+        endsInSeconds: 28_800,
+        warnInSeconds: 28_200,
+      });
     await open('/checks/1');
     expect(heading()).toBe('Home');
     expect(times(SEE)).toBe(0);
@@ -2947,6 +2982,7 @@ describe('the checks of a practice', () => {
         role: 'PRACTICE_ADMIN',
         state: 'SIGNED_IN',
         practice: '1',
+        ...MODE,
         endsInSeconds: 28_800,
         warnInSeconds: 28_200,
       });
@@ -3678,5 +3714,387 @@ describe('the end of a session', () => {
     answers['GET session'] = session('SIGNED_IN', 0);
     await pass(3000);
     expect(heading()).toBe('FilesAcross');
+  });
+});
+
+describe('light or dark', () => {
+  const FAILED = /your choice between light and dark may not be saved/;
+  /** What the server has. Every person has their own. */
+  let stored: { mode: string; version: number };
+  let email: string;
+
+  beforeEach(() => {
+    stored = { mode: 'SYSTEM', version: 0 };
+    email = 'robin@clinic.example';
+    localStorage.clear();
+    delete document.documentElement.dataset.mode;
+    answers['GET session'] = () =>
+      Response.json({
+        role: 'STAFF',
+        state: 'SIGNED_IN',
+        email,
+        mode: stored.mode,
+        modeVersion: stored.version,
+        endsInSeconds: 28_800,
+        warnInSeconds: 28_200,
+      });
+    answers['POST mode'] = save;
+  });
+
+  /** As Modes.choose decides it, for the last press that came. */
+  const save = () => {
+    const press = asked.filter(({ what }) => what === 'POST mode').at(-1)?.body;
+    const { email: whose, mode, version } = press as typeof stored & { email: string };
+    if (whose !== email) {
+      return problem(409, 'mode-changed')();
+    }
+    if (version === stored.version) {
+      stored = { mode, version: version + 1 };
+    } else if (mode !== stored.mode) {
+      return problem(409, 'mode-changed')();
+    }
+    return Response.json(stored);
+  };
+  /** The page itself. Without a name it follows the computer. */
+  const shown = () => document.documentElement.dataset.mode ?? 'system';
+  const chosen = () => screen.getByRole<HTMLInputElement>('radio', { checked: true }).labels?.[0];
+  const choose = (name: string) => {
+    fireEvent.click(screen.getByLabelText(name));
+  };
+  const saved = () =>
+    asked
+      .filter(({ what }) => what === 'POST mode')
+      .map(({ body }) => (body as typeof stored).mode);
+  /** An answer that comes when the test says so. */
+  function later(answer: Answer) {
+    let give = (): void => undefined;
+    answers['POST mode'] = () =>
+      new Promise<Response>((resolve) => {
+        give = () => {
+          resolve(answer());
+        };
+      });
+    return async () => {
+      give();
+      await pass(0);
+    };
+  }
+
+  it('is System for a new account', async () => {
+    await open('/');
+    fireEvent.click(screen.getByRole('link', { name: 'Light or dark' }));
+
+    expect(heading()).toBe('Light or dark');
+    expect(chosen()?.textContent).toBe('System');
+    expect(shown()).toBe('system');
+    expect(screen.getAllByRole('radio')).toHaveLength(3);
+  });
+
+  it.each([
+    ['Dark', 'dark', 'DARK'],
+    ['Light', 'light', 'LIGHT'],
+  ])('%s shows at once, and is saved', async (name, mode, sent) => {
+    const answer = later(save);
+    await open('/appearance');
+    choose(name);
+    expect(shown()).toBe(mode);
+    await pass(0);
+    expect(saved()).toEqual([sent]);
+    expect(status()).toBe('');
+    await answer();
+
+    expect(stored).toEqual({ mode: sent, version: 1 });
+    expect(chosen()?.textContent).toBe(name);
+    // Only the name, and nothing about the person.
+    expect(Object.entries(localStorage)).toEqual([['mode', mode]]);
+    choose('System');
+    await pass(0);
+    expect(shown()).toBe('system');
+  });
+
+  it('is on another computer what the account has', async () => {
+    stored = { mode: 'DARK', version: 4 };
+    localStorage.setItem('mode', 'light');
+    await open('/');
+
+    expect(shown()).toBe('dark');
+    expect(localStorage.getItem('mode')).toBe('dark');
+  });
+
+  it('is there while the sign-in still misses a step', async () => {
+    answers['GET session'] = () =>
+      Response.json({
+        ...{ role: 'STAFF', state: 'SAVE_CODES', mode: 'DARK', modeVersion: 1 },
+        ...{ endsInSeconds: 600, warnInSeconds: 0 },
+      });
+    await open('/');
+    expect(shown()).toBe('dark');
+  });
+
+  it('belongs to each person, also on a shared computer', async () => {
+    stored = { mode: 'DARK', version: 4 };
+    await open('/');
+    const other = answers['GET session'];
+    answers['GET session'] = signedOut;
+    await pass(3000);
+    // Nobody is known here, so it stays as it was.
+    expect(heading()).toBe('Sign in');
+    expect(shown()).toBe('dark');
+
+    stored = { mode: 'LIGHT', version: 0 };
+    email = 'lee@clinic.example';
+    if (other) answers['GET session'] = other;
+    fireEvent(document, new Event('visibilitychange'));
+    await pass(0);
+    expect(heading()).toBe('Home');
+    expect(shown()).toBe('light');
+    expect(localStorage.getItem('mode')).toBe('light');
+  });
+
+  it.each<[string, Answer]>([
+    ['the server has a problem', problem(503, 'database-unavailable')],
+    ['the server is unreachable', unreachable],
+    ['a page comes back', () => new Response('<html></html>')],
+  ])('goes back to the stored one when %s, and says so', async (_, answer) => {
+    stored = { mode: 'LIGHT', version: 2 };
+    await open('/appearance');
+    answers['POST mode'] = answer;
+    choose('Dark');
+    await pass(0);
+
+    expect(status()).toMatch(FAILED);
+    expect(shown()).toBe('light');
+    expect(chosen()?.textContent).toBe('Light');
+    expect(localStorage.getItem('mode')).toBe('light');
+    // It stays until the next try, or until somebody leaves the page.
+    await pass(6000);
+    expect(status()).toMatch(FAILED);
+    answers['POST mode'] = save;
+    choose('Dark');
+    await pass(0);
+    expect(status()).toBe('');
+    expect(shown()).toBe('dark');
+  });
+
+  it('forgets the message on another page', async () => {
+    await open('/appearance');
+    answers['POST mode'] = unreachable;
+    choose('Dark');
+    await pass(0);
+    expect(status()).toMatch(FAILED);
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Home' }));
+    expect(status()).toBe('');
+  });
+
+  it('notices that it was saved although the answer was lost', async () => {
+    await open('/appearance');
+    answers['POST mode'] = () => {
+      save();
+      return Promise.reject(new TypeError('failed'));
+    };
+    choose('Dark');
+    await pass(0);
+    expect(status()).toMatch(FAILED);
+    expect(shown()).toBe('system');
+    await pass(3000);
+    expect(status()).toBe('');
+    expect(shown()).toBe('dark');
+  });
+
+  it('sends one at a time, and the last press wins', async () => {
+    const answer = later(save);
+    await open('/appearance');
+    choose('Dark');
+    await pass(0);
+    choose('Light');
+    choose('System');
+    choose('Light');
+    await pass(0);
+    expect(saved()).toEqual(['DARK']);
+    expect(shown()).toBe('light');
+    await answer();
+    expect(saved()).toEqual(['DARK', 'LIGHT']);
+    expect(shown()).toBe('light');
+    await answer();
+    expect(saved()).toEqual(['DARK', 'LIGHT']);
+    expect(stored).toEqual({ mode: 'LIGHT', version: 2 });
+    expect(shown()).toBe('light');
+    expect(status()).toBe('');
+  });
+
+  it('does not go back because of an older answer about the session', async () => {
+    await open('/appearance');
+    const { mode, version } = stored;
+    let give = (): void => undefined;
+    const usual = answers['GET session'];
+    answers['GET session'] = () =>
+      new Promise<Response>((resolve) => {
+        give = () => {
+          resolve(
+            Response.json({
+              ...{ role: 'STAFF', state: 'SIGNED_IN', email, mode, modeVersion: version },
+              ...{ endsInSeconds: 28_800, warnInSeconds: 28_200 },
+            }),
+          );
+        };
+      });
+    await pass(3000);
+    choose('Dark');
+    await pass(0);
+    give();
+    await pass(0);
+    expect(stored.mode).toBe('DARK');
+    expect(shown()).toBe('dark');
+    expect(chosen()?.textContent).toBe('Dark');
+    if (usual) answers['GET session'] = usual;
+  });
+
+  it('follows a choice in another window', async () => {
+    await open('/appearance');
+    stored = { mode: 'DARK', version: 1 };
+    await pass(3000);
+    expect(shown()).toBe('dark');
+    expect(chosen()?.textContent).toBe('Dark');
+  });
+
+  it('is saved also when another window was quicker', async () => {
+    await open('/appearance');
+    stored = { mode: 'DARK', version: 1 };
+    choose('Light');
+    await pass(0);
+    expect(saved()).toEqual(['LIGHT', 'LIGHT']);
+    expect(stored).toEqual({ mode: 'LIGHT', version: 2 });
+    expect(shown()).toBe('light');
+    expect(status()).toBe('');
+  });
+
+  it('gives up when other windows are always quicker', async () => {
+    await open('/appearance');
+    answers['POST mode'] = () => {
+      stored = { mode: 'DARK', version: stored.version + 1 };
+      return problem(409, 'mode-changed')();
+    };
+    choose('Light');
+    await pass(0);
+    expect(saved()).toEqual(['LIGHT', 'LIGHT', 'LIGHT']);
+    expect(status()).toMatch(FAILED);
+    expect(shown()).toBe('dark');
+  });
+
+  it.each([0, 1])(
+    'is not given to somebody else who signed in meanwhile, with version %i',
+    async (version) => {
+      await open('/appearance');
+      stored = { mode: 'SYSTEM', version };
+      email = 'lee@clinic.example';
+      choose('Dark');
+      await pass(0);
+      expect(saved()).toEqual(['DARK']);
+      expect(stored).toEqual({ mode: 'SYSTEM', version });
+      await pass(3000);
+      expect(shown()).toBe('system');
+      expect(status()).toBe('');
+
+      // The next press is of the person who is signed in now.
+      choose('Light');
+      await pass(0);
+      expect(stored).toEqual({ mode: 'LIGHT', version: version + 1 });
+    },
+  );
+
+  it('is not given to somebody else when it waited for an earlier press', async () => {
+    const answer = later(save);
+    await open('/appearance');
+    choose('Dark');
+    await pass(0);
+    choose('Light');
+    await answer();
+    expect(stored).toEqual({ mode: 'DARK', version: 1 });
+    // The second press is on its way when somebody else signs in, with the version that it names.
+    expect(saved()).toEqual(['DARK', 'LIGHT']);
+    stored = { mode: 'SYSTEM', version: 1 };
+    email = 'lee@clinic.example';
+    await answer();
+    expect(stored).toEqual({ mode: 'SYSTEM', version: 1 });
+    await pass(3000);
+    expect(saved()).toEqual(['DARK', 'LIGHT']);
+    expect(shown()).toBe('system');
+    expect(status()).toBe('');
+  });
+
+  it('leads to the sign-in when the session ends right after another choice', async () => {
+    await open('/appearance');
+    answers['POST mode'] = problem(409, 'mode-changed');
+    answers['GET session'] = signedOut;
+    choose('Dark');
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+    expect(status()).toBe('');
+    expect(shown()).toBe('system');
+  });
+
+  it('gives up when no answer ever comes, and then sends the next press', async () => {
+    // The browser measures the wait itself, so here it follows the clock of the test.
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((milliseconds) => {
+      const end = new AbortController();
+      setTimeout(() => {
+        end.abort(new DOMException('Too long', 'TimeoutError'));
+      }, milliseconds);
+      return end.signal;
+    });
+    try {
+      await open('/appearance');
+      answers['POST mode'] = () =>
+        new Promise((_, reject) => {
+          const signal = server.mock.calls.map(([request]) => request).at(-1)?.signal;
+          signal?.addEventListener('abort', () => {
+            reject(new TypeError('aborted'));
+          });
+        });
+      choose('Dark');
+      await pass(19_000);
+      expect(shown()).toBe('dark');
+      expect(status()).toBe('');
+      await pass(1000);
+      expect(status()).toMatch(FAILED);
+      expect(shown()).toBe('system');
+      expect(chosen()?.textContent).toBe('System');
+
+      answers['POST mode'] = save;
+      choose('Light');
+      await pass(0);
+      expect(stored).toEqual({ mode: 'LIGHT', version: 1 });
+      expect(status()).toBe('');
+      expect(shown()).toBe('light');
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('leads to the sign-in when the session has ended', async () => {
+    await open('/appearance');
+    answers['POST mode'] = signedOut;
+    answers['GET session'] = signedOut;
+    choose('Dark');
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+    expect(shown()).toBe('system');
+    expect(status()).toBe('');
+  });
+
+  it('works without a place to keep it', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    try {
+      await open('/appearance');
+      choose('Dark');
+      await pass(0);
+      expect(shown()).toBe('dark');
+      expect(stored.mode).toBe('DARK');
+      expect(status()).toBe('');
+    } finally {
+      blocked.mockRestore();
+    }
   });
 });

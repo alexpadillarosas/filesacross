@@ -4,5 +4,11 @@
     "path": ["secure-app/dist/index.html", "secure-app/dist/assets/*"],
     "gzip": true,
     "limit": "150 kB"
+  },
+  {
+    "name": "staff-app, the script that every visit waits for",
+    "path": "staff-app/dist/assets/firstPaint-*.js",
+    "gzip": true,
+    "limit": "300 B"
   }
 ]

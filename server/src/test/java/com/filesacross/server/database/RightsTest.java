@@ -77,6 +77,7 @@ class RightsTest {
         "UPDATE core.email SET valid_until = now()",
         "DELETE FROM core.job",
         "UPDATE core.person SET email = 'a@b.example'",
+        "UPDATE core.person SET palette = 'LAVENDER'",
         "DELETE FROM core.person",
         "INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), '', now(), now())",
@@ -253,8 +254,8 @@ class RightsTest {
             "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
-            "core.person authenticator_last_step authenticator_secret password_hash removed_at"
-                + " reset_at reset_links role set_up_at",
+            "core.person authenticator_last_step authenticator_secret mode mode_version password_hash"
+                + " removed_at reset_at reset_links role set_up_at",
             "core.practice colour details_version identity_version name phone software state time_zone",
             "core.practice_check admin_email admin_name checked_at checked_by listing"
                 + " practice_admin_id register_name times_recorded",
@@ -367,6 +368,9 @@ class RightsTest {
             + " closed_link, valid_until, due_at) SELECT gen_random_uuid(), 'SIGN_IN_RESET', id, id,"
             + " 'a@b.example', 'a', 'b', 'c', now(), now() FROM core.person",
         "UPDATE core.person SET reset_at = now()",
+        "UPDATE core.person SET mode = 'BLUE'",
+        "UPDATE core.person SET mode_version = -1",
+        "UPDATE core.person SET palette = 'OTHER'",
         "INSERT INTO core.reset_call (person_id, practice_id, phone, called_by, called_at,"
             + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'none', gen_random_uuid(),"
             + " now(), now() + interval '1 hour')",

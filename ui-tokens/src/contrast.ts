@@ -14,6 +14,8 @@ export const TEXT_PAIRS = [
   ['need', 'paper'],
   ['ok', 'okbg'],
   ['ok', 'paper'],
+  // A QR code, for a camera.
+  ['code', 'codebg'],
 ] as const;
 
 export interface Shades {

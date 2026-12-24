@@ -1,0 +1,66 @@
+import { expect, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { setting } from './apps';
+
+export const STAFF = setting('FILESACROSS_STAFF_ORIGIN');
+export const SUPER_ADMIN = 'robin.invented@clinic.example';
+
+/** scripts/e2e.sh looks for these in the log of the server afterwards (Q-15). */
+export function secret(text: string): string {
+  appendFileSync(setting('FILESACROSS_KNOWN_SECRETS'), `${text}\n`);
+  return text;
+}
+
+/** Changes what no screen can change. */
+export function inDatabase(change: string) {
+  const project = setting('FILESACROSS_COMPOSE_PROJECT');
+  const psql = ['psql', '-qU', 'postgres', '-d', 'filesacross', '-c', change];
+  execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'database', ...psql]);
+}
+
+/** What the pattern finds in an email to this address, once the server has written it. */
+export async function inEmailTo(email: string, pattern: RegExp): Promise<string> {
+  const folder = setting('FILESACROSS_EMAIL');
+  let found = '';
+  await expect
+    .poll(
+      () => {
+        const files = existsSync(folder) ? readdirSync(folder) : [];
+        found =
+          files
+            .filter((name) => name.endsWith('.txt'))
+            .map((name) => readFileSync(`${folder}/${name}`, 'utf8'))
+            .filter((text) => text.includes(`\nTo: ${email}\n`))
+            .map((text) => pattern.exec(text)?.[1])
+            .find((one) => one !== undefined) ?? '';
+        return found;
+      },
+      { timeout: 20_000 },
+    )
+    .not.toBe('');
+  return found;
+}
+
+export async function invitationFor(email: string): Promise<string> {
+  const link = await inEmailTo(email, /^(http\S+\/join#\S+)$/m);
+  secret(link.split('#')[1] ?? '');
+  return link;
+}
+
+/** The link of a reset, which goes only to the person who was reset. */
+export async function resetLinkFor(email: string): Promise<string> {
+  const link = await inEmailTo(email, /^(http\S+\/reset#\S+)$/m);
+  secret(link.split('#')[1] ?? '');
+  return link;
+}
+
+export const expectHeading = (page: Page, text: string) =>
+  expect(page.getByRole('heading', { level: 1 })).toHaveText(text, { timeout: 10_000 });
+
+/** Chrome writes down each answer that says no. Anything else would be a mistake. */
+export function expectOnlyRefusals(complaints: string[]) {
+  expect(
+    complaints.filter((text) => !/^Failed to load resource: .* 4(01|03|09|22) /.test(text)),
+  ).toEqual([]);
+}

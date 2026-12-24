@@ -34,6 +34,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose Mode */
+        post: operations["chooseMode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/new-app/finish": {
         parameters: {
             query?: never;
@@ -716,6 +733,14 @@ export interface components {
             email: string;
             madeAt: components["schemas"]["Instant"];
         };
+        /** @enum {string} */
+        Mode: "SYSTEM" | "LIGHT" | "DARK";
+        ModeRequest: {
+            email: string;
+            mode: components["schemas"]["Mode"];
+            /** Format: int32 */
+            version: number;
+        };
         NamedPractice: {
             id: components["schemas"]["UUID"];
             name: string;
@@ -908,6 +933,9 @@ export interface components {
             practice?: components["schemas"]["UUID"];
             timeZone?: string;
             email?: string;
+            mode: components["schemas"]["Mode"];
+            /** Format: int32 */
+            modeVersion: number;
             /** Format: int64 */
             endsInSeconds: number;
             /** Format: int64 */
@@ -928,6 +956,11 @@ export interface components {
             checked: boolean;
             stopped: boolean;
             changed: components["schemas"]["Part"][];
+        };
+        StoredMode: {
+            mode: components["schemas"]["Mode"];
+            /** Format: int32 */
+            version: number;
         };
         /** @enum {string} */
         SystemState: "running";
@@ -1143,6 +1176,75 @@ export interface operations {
                 };
             };
             /** @description database-unavailable or temporarily-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    chooseMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModeRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored, also when it was the one before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredMode"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description mode-changed, when another one was chosen since this version, or by somebody else */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

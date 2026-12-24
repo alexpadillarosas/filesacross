@@ -56,6 +56,8 @@ public enum ProblemCode {
   CALL_NEEDED(409, "call-needed"),
   /** The practice has no checked phone number, so no Practice Admin can be reset. */
   NUMBER_NOT_CHECKED(409, "number-not-checked"),
+  /** Another window or computer chose another mode since the page last asked. */
+  MODE_CHANGED(409, "mode-changed"),
   CODES_REPLACED(409, "codes-replaced"),
   KEY_REPLACED(409, "key-replaced"),
   /** Another practice has it. The names of those are in the answer. */

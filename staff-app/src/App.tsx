@@ -5,6 +5,7 @@ import type { NewCodes } from './api/recoveryCodes';
 import { OwnPractice } from './features/home/OwnPractice';
 import { SignOut } from './features/home/SignOut';
 import { belongs, isReset, type Person, type Place } from './api/people';
+import { ModeChoice } from './features/appearance/ModeChoice';
 import { InvitationForm } from './features/people/InvitationForm';
 import { InviteForm } from './features/people/InviteForm';
 import { PeopleList } from './features/people/PeopleList';
@@ -35,6 +36,7 @@ export function App() {
     <Routes>
       <Route path="/" element={<Start screen="home" />} />
       <Route path="/security" element={<Start screen="security" />} />
+      <Route path="/appearance" element={<Start screen="appearance" />} />
       <Route path="/practice" element={<Start screen="practice" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
       <Route path="/people" element={<Start screen="team" />} />
@@ -53,11 +55,15 @@ interface Status {
   statusKind?: 'neutral' | 'problem';
 }
 
-type ScreenName = 'home' | 'security' | 'practice' | 'practices' | 'people' | 'team' | 'checks';
+type ScreenName =
+  'home' | 'security' | 'appearance' | 'practice' | 'practices' | 'people' | 'team' | 'checks';
 
 /** Every time on the screens is in the time zone of the practice. */
 function Start({ screen }: { screen: ScreenName }) {
   const found = useSession();
+  const { forgetFailure } = found.mode;
+  // It has been read once somebody goes on to another page.
+  useEffect(() => forgetFailure, [screen, forgetFailure]);
   return (
     <TimeZone value={found.timeZone}>
       <Screen screen={screen} found={found} />
@@ -74,11 +80,12 @@ interface ScreenProps {
 function Screen({ screen, found }: ScreenProps) {
   const { t, i18n } = useTranslation();
   const { session, isSuperAdmin, isPracticeAdmin, practice, problem, endsAt } = found;
-  const { checkAgain, signedOut, changeTimeZone } = found;
+  const { checkAgain, signedOut, changeTimeZone, mode } = found;
   const time = endsAt && timeOf(endsAt, i18n.language, found.timeZone);
   const news = [
     ...(problem ? [t('status.problem')] : []),
     ...(time ? [t('session.warning', { time })] : []),
+    ...(mode.hasFailed ? [t('appearance.failed')] : []),
   ];
   const status: Status =
     news.length > 0
@@ -118,6 +125,16 @@ function Screen({ screen, found }: ScreenProps) {
     case 'signed-in':
       if (screen === 'security') {
         return <Security email={found.email} status={status} onSessionChanged={checkAgain} />;
+      }
+      if (screen === 'appearance') {
+        return (
+          <Page key="appearance" title={t('appearance.title')} {...status}>
+            <ModeChoice mode={mode.shown} onChoose={mode.choose} />
+            <Link to="/" className={LINK}>
+              {t('security.toHome')}
+            </Link>
+          </Page>
+        );
       }
       if (screen === 'practice' && isPracticeAdmin && practice) {
         return (
@@ -177,6 +194,9 @@ function Screen({ screen, found }: ScreenProps) {
           )}
           <Link to="/security" className={LINK}>
             {t('home.security')}
+          </Link>
+          <Link to="/appearance" className={LINK}>
+            {t('appearance.title')}
           </Link>
           <SignOut onSignedOut={signedOut} />
         </Page>

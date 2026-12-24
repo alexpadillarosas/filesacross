@@ -109,6 +109,18 @@
     "title": "Account security",
     "toHome": "Back to Home"
   },
+  "appearance": {
+    "title": "Light or dark",
+    "help": "This changes only what you see. It stays with your account, also on other computers.",
+    "choose": "Colours of the screens",
+    "mode": {
+      "system": "System",
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "systemHelp": "Follows this computer or phone, and changes with it.",
+    "failed": "There was a problem, so your choice between light and dark may not be saved. You see the last one that we know is saved. Please try again."
+  },
   "renew": {
     "title": "Make new recovery codes",
     "help": "Do this when somebody may have seen your codes, or when you can't find them. The earlier ones stop working at once, so save the new ones straight away.",

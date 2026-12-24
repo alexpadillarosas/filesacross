@@ -1,17 +1,18 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expectAccessible, setting } from './apps';
 import { codeOf, untilCodeLasts } from './authenticator';
-
-const STAFF = setting('FILESACROSS_STAFF_ORIGIN');
-const EMAIL = 'robin.invented@clinic.example';
-
-/** scripts/e2e.sh looks for these in the log of the server afterwards (Q-15). */
-function secret(text: string): string {
-  appendFileSync(setting('FILESACROSS_KNOWN_SECRETS'), `${text}\n`);
-  return text;
-}
+import {
+  expectHeading,
+  expectOnlyRefusals,
+  inDatabase,
+  inEmailTo,
+  invitationFor,
+  resetLinkFor,
+  secret,
+  STAFF,
+  SUPER_ADMIN as EMAIL,
+} from './steps';
 
 /** Runs the private command, as a person does in a terminal. */
 function newLink(...options: string[]): string {
@@ -26,52 +27,12 @@ function newLink(...options: string[]): string {
   return link;
 }
 
-/** Changes what no screen can change. */
-function inDatabase(change: string) {
-  const project = setting('FILESACROSS_COMPOSE_PROJECT');
-  const psql = ['psql', '-qU', 'postgres', '-d', 'filesacross', '-c', change];
-  execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'database', ...psql]);
-}
-
-/** Lets every session end soon, as if it had been open for hours. */
+/** Lets the sessions of the Super Admin end soon, as if they had been open for hours. */
 function endSessionsIn(seconds: number) {
-  inDatabase(`UPDATE core.session SET expires_at = now() + interval '${String(seconds)} seconds'`);
-}
-
-/** What the pattern finds in an email to this address, once the server has written it. */
-async function inEmailTo(email: string, pattern: RegExp): Promise<string> {
-  const folder = setting('FILESACROSS_EMAIL');
-  let found = '';
-  await expect
-    .poll(
-      () => {
-        const files = existsSync(folder) ? readdirSync(folder) : [];
-        found =
-          files
-            .filter((name) => name.endsWith('.txt'))
-            .map((name) => readFileSync(`${folder}/${name}`, 'utf8'))
-            .filter((text) => text.includes(`\nTo: ${email}\n`))
-            .map((text) => pattern.exec(text)?.[1])
-            .find((one) => one !== undefined) ?? '';
-        return found;
-      },
-      { timeout: 20_000 },
-    )
-    .not.toBe('');
-  return found;
-}
-
-async function invitationFor(email: string): Promise<string> {
-  const link = await inEmailTo(email, /^(http\S+\/join#\S+)$/m);
-  secret(link.split('#')[1] ?? '');
-  return link;
-}
-
-/** The link of a reset, which goes only to the person who was reset. */
-async function resetLinkFor(email: string): Promise<string> {
-  const link = await inEmailTo(email, /^(http\S+\/reset#\S+)$/m);
-  secret(link.split('#')[1] ?? '');
-  return link;
+  inDatabase(
+    `UPDATE core.session SET expires_at = now() + interval '${String(seconds)} seconds'` +
+      ' WHERE practice_id IS NULL',
+  );
 }
 
 type Role = 'textbox' | 'button' | 'checkbox' | 'link' | 'combobox';
@@ -79,7 +40,10 @@ type Role = 'textbox' | 'button' | 'checkbox' | 'link' | 'combobox';
 /** Moves with the Tab key only, as a person without a mouse. */
 async function tabTo(page: Page, role: Role, name: string) {
   const wanted = page.getByRole(role, { name, exact: true });
-  for (let i = 0; i < 40; i++) {
+  const places = page.locator('a, button, input, select, textarea, summary, [tabindex]');
+  // Once through the whole page, also when the browser itself takes a turn.
+  const most = (await places.count()) + 5;
+  for (let i = 0; i < most; i++) {
     await page.keyboard.press('Tab');
     if (await wanted.evaluate((element) => element === document.activeElement)) {
       return;
@@ -96,9 +60,6 @@ async function press(page: Page, name: string, role: Role = 'button') {
   await tabTo(page, role, name);
   await page.keyboard.press(role === 'checkbox' ? 'Space' : 'Enter');
 }
-const expectHeading = (page: Page, text: string) =>
-  expect(page.getByRole('heading', { level: 1 })).toHaveText(text, { timeout: 10_000 });
-
 async function fillIn(page: Page, password: string) {
   await fill(page, 'Email address', EMAIL);
   await fill(page, 'Password', password);
@@ -262,13 +223,6 @@ async function fillInSettings(page: Page, scheme: 'light' | 'dark') {
   await expectAccessible(page);
   await press(page, 'Back to Home', 'link');
   await expectHeading(page, 'Home');
-}
-
-/** Chrome writes down each answer that says no. Anything else would be a mistake. */
-function expectOnlyRefusals(complaints: string[]) {
-  expect(
-    complaints.filter((text) => !/^Failed to load resource: .* 4(01|03|09|22) /.test(text)),
-  ).toEqual([]);
 }
 
 /** On the page of an invitation or a reset: a password, an app and the recovery codes. */
@@ -542,7 +496,8 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   const dead = await invitationFor(wrong);
   await expect(() => {
     inDatabase(
-      "DO $$ BEGIN UPDATE core.email SET report = 'NO_MAILBOX' WHERE state = 'SENT';" +
+      "DO $$ BEGIN UPDATE core.email SET report = 'NO_MAILBOX' WHERE state = 'SENT'" +
+        ` AND invitation_id = (SELECT id FROM core.invitation WHERE email = '${wrong}');` +
         " IF NOT FOUND THEN RAISE 'not sent yet'; END IF; END $$",
     );
   }).toPass({ timeout: 10_000 });
@@ -822,13 +777,16 @@ for (const [colorScheme, option, abn] of [
     await press(page, 'Back to Home', 'link');
     await expectHeading(page, 'Home');
 
-    if (colorScheme === 'light') {
-      await press(page, 'Practices', 'link');
-      await expect(page.getByText('There are no practices yet.')).toBeVisible();
-      await expectAccessible(page);
-      await press(page, 'Back to Home', 'link');
-      await expectHeading(page, 'Home');
-    }
+    // The other tests have practices at the same time, so the server doesn't say this itself.
+    await page.route('**/api/staff/practices', (route) =>
+      route.fulfill({ json: { practices: [] } }),
+    );
+    await press(page, 'Practices', 'link');
+    await expect(page.getByText('There are no practices yet.')).toBeVisible();
+    await expectAccessible(page);
+    await press(page, 'Back to Home', 'link');
+    await expectHeading(page, 'Home');
+    await page.unroute('**/api/staff/practices');
     await addPractices(page, colorScheme, abn);
     await inviteAndJoin(page, browser, colorScheme);
 

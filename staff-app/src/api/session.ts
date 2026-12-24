@@ -1,4 +1,5 @@
 import { api } from './client';
+import { storedMode, type StoredMode } from './mode';
 
 export type SignInResult = 'signed-in' | 'refused' | 'too-many-tries';
 
@@ -12,6 +13,7 @@ export interface FoundSession {
   practice: string | undefined;
   /** Of the practice, once it has chosen one. Also there before the sign-in is complete. */
   timeZone: string | undefined;
+  mode: StoredMode;
   endsInSeconds: number;
   warnInSeconds: number;
 }
@@ -29,7 +31,8 @@ const STATES = { SIGNED_IN: 'signed-in', NEW_APP: 'new-app', SAVE_CODES: 'save-c
 export async function findSession(signal: AbortSignal): Promise<FoundSession | undefined> {
   const { data, response } = await api.GET('/api/staff/session', { signal });
   if (data?.role) {
-    const { role, state, email, practice, timeZone, endsInSeconds, warnInSeconds } = data;
+    const { role, state, email, practice, timeZone, mode, modeVersion } = data;
+    const { endsInSeconds, warnInSeconds } = data;
     return {
       state: STATES[state],
       isSuperAdmin: role === 'SUPER_ADMIN',
@@ -37,6 +40,7 @@ export async function findSession(signal: AbortSignal): Promise<FoundSession | u
       email: email ?? undefined,
       practice: practice ?? undefined,
       timeZone: timeZone ?? undefined,
+      mode: storedMode(mode, modeVersion),
       endsInSeconds,
       warnInSeconds,
     };

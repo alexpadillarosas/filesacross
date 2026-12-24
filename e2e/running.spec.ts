@@ -1,8 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { APPS, expectAccessible, PROBLEM } from './apps';
-
-/** The Lavender page background, from ui-tokens. */
-const LAVENDER = { light: 'rgb(233, 228, 248)', dark: 'rgb(23, 17, 41)' };
+import { APPS, expectAccessible, LAVENDER, PROBLEM } from './apps';
 
 /** Written out, and not read from config/, so that a change there is noticed here. */
 const PAGE_HEADERS = {

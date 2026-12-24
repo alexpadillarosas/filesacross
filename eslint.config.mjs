@@ -72,11 +72,14 @@ export default defineConfig(
     plugins: {
       screens: /** @type {import('eslint').ESLint.Plugin} */ (/** @type {unknown} */ (screens)),
     },
-    rules: {
-      'no-console': 'error',
-      'screens/no-typed-words': 'error',
-      'screens/no-typed-colours': 'error',
+    rules: { 'no-console': 'error', 'screens/no-typed-words': 'error' },
+  },
+  {
+    files: ['{staff-app,secure-app,website}/**/*.{ts,tsx,js,jsx,mjs}'],
+    plugins: {
+      screens: /** @type {import('eslint').ESLint.Plugin} */ (/** @type {unknown} */ (screens)),
     },
+    rules: { 'screens/no-typed-colours': 'error' },
   },
   {
     files: ['{staff,secure}-app/src/**/*.{ts,tsx}'],

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { contrast, readTokens, TEXT_PAIRS } from './contrast';
 
@@ -23,6 +23,46 @@ describe('colour roles', () => {
       const ratio = contrast(tokens.get(text)?.[mode] ?? '', tokens.get(background)?.[mode] ?? '');
       expect(ratio, mode).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe('the classes of the screens', () => {
+  /** Each text that names colours, also with a condition such as hover:bg-act2. */
+  const classes = globSync('{staff-app,secure-app,website}/{index.html,src/**/*.tsx}')
+    .filter((file) => !file.includes('.test.'))
+    .flatMap((file) => {
+      const text = readFileSync(file, 'utf8');
+      // The choices inside of `${…}` exclude each other, so each one counts by itself.
+      const parts = [...text.matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map(
+        (found) => found[1] ?? found[2],
+      );
+      const templates = [...text.matchAll(/`([^`]*)`/g)].map(([, all]) =>
+        all?.replace(/\$\{[^}]*\}/g, ' '),
+      );
+      return [...parts, ...templates].map((one = '') => ({ file, text: one }));
+    });
+  const names = [...tokens.keys()].sort((a, b) => b.length - a.length).join('|');
+  const rolesOf = (kind: string, text: string) =>
+    [...text.matchAll(new RegExp(`(?<![\\w-])(?:[\\w-]+:)*${kind}-(${names})(?![\\w-])`, 'g'))].map(
+      ([, role = '']) => role,
+    );
+
+  it('put text only on a background that it can be read on, in every state', () => {
+    const pairs = classes.flatMap(({ file, text }) =>
+      rolesOf('bg', text).flatMap((background) =>
+        rolesOf('text', text).map((ink) => ({ file, pair: `${ink} on ${background}` })),
+      ),
+    );
+    const known = TEXT_PAIRS.map(([text, background]) => `${text} on ${background}`);
+
+    expect(pairs.map(({ pair }) => pair)).toContain('on on act2');
+    expect(pairs.filter(({ pair }) => !known.includes(pair))).toEqual([]);
+  });
+
+  // A colour that lets others through has another contrast than its role.
+  it('never make a colour or a text paler', () => {
+    const paler = new RegExp(`opacity-|-(${names})/`);
+    expect(classes.filter(({ text }) => paler.test(text))).toEqual([]);
   });
 });
 

@@ -13,7 +13,14 @@ done
 result=0
 for log in "$@"; do
   # As whole words, because six digits can be a part of a longer number, such as a time.
-  lines=$(grep -nwFf "$secrets" "$log" | cut -d : -f 1 | head -n 20 | xargs)
+  # Not with grep, which takes a minute for the many thousand secrets of the Java tests.
+  lines=$(perl -e '
+    open(my $list, "<", shift) or die; chomp(my @secrets = <$list>);
+    my $any = join("|", map { quotemeta } grep { length } @secrets);
+    open(my $log, "<", shift) or die;
+    while (<$log>) { print "$.\n" if /(?<!\w)(?:$any)(?!\w)/ }
+  ' "$secrets" "$log") || { echo "$log could not be checked" >&2; exit 1; }
+  lines=$(printf '%s\n' "$lines" | head -n 20 | xargs)
   if [ -n "$lines" ]; then
     echo "$log holds a known secret in line $lines" >&2
     result=1

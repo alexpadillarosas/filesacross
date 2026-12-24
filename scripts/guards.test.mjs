@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import stylelint from 'stylelint';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { coloursInJava, coloursInPage, coloursInSettings } from './check-colours.mjs';
+import { missingScreens, titlesIn } from './check-screens.mjs';
 
 const eslint = new ESLint();
 
@@ -63,6 +65,33 @@ describe('words and colours in a screen', () => {
     '<p className="text-[red]" />',
     '<p className="bg-white p-2" />',
     "<p className={a ? 'text-red-500' : 'text-ink'} />",
+    // SVG
+    '<path fill="#fff" />',
+    '<path fill="red" />',
+    "<path stroke={a ? 'navy' : 'currentColor'} />",
+    '<stop stopColor="white" />',
+    '<rect fill="ButtonFace" />',
+    // Style attributes
+    "<p style={{ background: 'Canvas' }} />",
+    "<p style={{ '--mine': 'tomato' }} />",
+    // Tailwind
+    '<p className="hover:bg-black/50" />',
+    '<p className="[color:red]" />',
+    '<p className="text-[color:red]" />',
+    '<p className="shadow-[0_0_4px_red]" />',
+    '<p className="bg-[rgb(1,2,3)]" />',
+    '<p className="bg-[color-mix(in_srgb,var(--ink),var(--sea))]" />',
+    '<p className="shadow-[0_0_4px_rgb(1,2,3)]" />',
+    '<p className="bg-[Canvas]" />',
+    '<p className="text-[color:Highlight]" />',
+    '<p className="[background:Window]" />',
+    '<meta name="theme-color" content="#5b3cc4" />',
+    '<meta name="theme-color" content="rebeccapurple" />',
+    '<animate attributeName="fill" from="red" />',
+    '<animate attributeName="fill" to="#fee" />',
+    '<animate attributeName="fill" by="navy" />',
+    '<animate attributeName="fill" values="Canvas;currentColor" />',
+    '<set attributeName="fill" to="tan" />',
   ])('%s is refused', async (part) => {
     expect(await restricted(part)).toBe(1);
   });
@@ -75,9 +104,232 @@ describe('words and colours in a screen', () => {
     "<a href={a ? '#fee' : '#decade'} />",
     "<p>{t('hello') + ': ' + t('name')}</p>",
     "<p>{String(a) === 'true' ? t('x') : t('y')}</p>",
+    '<path fill="none" stroke="currentColor" d="M0 0" mask="url(#boat)" />',
+    '<p className="bg-[var(--sea)] border-transparent accent-act" />',
+    '<meta name="description" content="white" />',
+    '<a href="#fee" title={undefined} />',
+    "<p style={{ transition: 'background 0.2s', willChange: 'background', gridArea: 'menu' }} />",
+    "<p style={{ background: 'var(--sea)', borderColor: 'var(--mark)' }} />",
+    '<p className="transition-[background] [grid-area:menu] bg-[var(--field)]" />',
+    "<p className={String(a) === 'red' ? 'bg-sea' : 'bg-paper'} />",
     '<p className="whitespace-pre text-on bg-act" style={{ color: \'inherit\' }} />',
   ])('%s is accepted', async (part) => {
     expect(await restricted(part)).toBe(0);
+  });
+});
+
+describe('colours outside the elements of a screen', () => {
+  it.each([
+    "export const BUTTON = 'p-2 bg-red-500';",
+    "export const BUTTON = 'p-2 text-[red]';",
+    "export const LINE = { borderColor: 'red' };",
+    "export const GREY = '#ccc';",
+    "export const ink = 'red';",
+    "export const ink = document.hidden ? 'inherit' : 'Navy';",
+    "export const INKS = ['inherit', 'tan'];",
+    "export const paint = (ink = 'red') => ink;",
+    "export const paint = ({ ink = 'red' }) => ink;",
+    "export let ink = ''; ink = 'red';",
+    "export const LINK = { to: '#fee' };",
+    "export const LINK = { href: '#fee' };",
+    "document.body.setAttribute('style', 'color: red');",
+    "document.body.style.cssText = 'color: red';",
+    "document.body.style.color = 'red';",
+    "document.body.style.setProperty('color', 'red');",
+    "document.body.setAttribute('bgcolor', 'red');",
+    'document.body.innerHTML = \'<p style="color:#f00">\';',
+  ])('%s is refused', async (statement) => {
+    for (const file of [
+      'staff-app/src/shared/Field.tsx',
+      'staff-app/src/firstPaint.js',
+      'secure-app/src/main.tsx',
+    ]) {
+      expect(await broken(statement, file), file).toEqual(['screens/no-typed-colours']);
+    }
+  });
+
+  it.each([
+    "export const NAMES = { colour: 'Red Gum Clinic', field: 'mark' };",
+    "export const kind = 'mark';",
+    "export const kind = 'Red Gum Clinic';",
+    "export const isRed = document.title === 'red';",
+    "export const found = document.querySelector('tan');",
+    "document.body.style.cssText = 'transition: background 0.2s';",
+    "document.body.style.color = 'inherit';",
+    "document.body.setAttribute('data-kind', 'red');",
+  ])('%s is accepted', async (statement) => {
+    expect(await broken(statement, 'staff-app/src/shared/Field.tsx')).toEqual([]);
+  });
+});
+
+describe('colours in pages and pictures', () => {
+  it.each([
+    '<p style="color: #fff">',
+    '<p style="color: rgb(1 2 3)">',
+    '<p style="color: red">',
+    '<body bgcolor="navy">',
+    '<p class="bg-white">',
+    '<p class="text-[#fff]">',
+    '<p class="hover:text-red-500">',
+    '<meta name="theme-color" content="#5b3cc4">',
+    '<meta name="theme-color" content="rebeccapurple">',
+    '<svg><path fill="#fff"/></svg>',
+    '<svg><path fill="red"/></svg>',
+    '<svg><stop stop-color="hsl(1 2% 3%)"/></svg>',
+    '<svg><animate attributeName="fill" values="red;blue"/></svg>',
+    '<style>p { color: red; }</style>',
+    '<style>p{color:#fff}</style>',
+    '<style>p { margin: 0; color: red }</style>',
+    '<style>p { background: Canvas; }</style>',
+    '<p style="margin: 0; background: linear-gradient(var(--sea), Window)">',
+    '<p class="shadow-[0_0_4px_rgb(1,2,3)]">',
+    '<p class="bg-[Canvas]">',
+    '<p class="text-[color:Highlight]">',
+    '<template><p style="color: red"></p></template>',
+  ])('%s is refused', (text) => {
+    expect(coloursInPage(text)).toHaveLength(1);
+  });
+
+  it.each([
+    '<p style="color: inherit" class="bg-paper text-ink">Red and white</p>',
+    '<a href="#fee" id="red">',
+    '<meta name="description" content="White paper boats">',
+    '<svg><path fill="currentColor" d="M0 0"/></svg>',
+    '<svg><path mask="url(#fee)"/></svg>',
+    '<p style="background: var(--sea)">',
+    '<p style="transition: background 0.2s; will-change: background; grid-area: menu">',
+    '<style>p { transition: background 0.2s; will-change: background; grid-area: menu; }</style>',
+    '<style>a:hover .menu { background: var(--field); } /* color: red; */</style>',
+    '<p>A&#160;boat</p>',
+  ])('%s is accepted', (text) => {
+    expect(coloursInPage(text)).toEqual([]);
+  });
+
+  const block = (/** @type {string} */ text) => `var page = """\n${text}\n""";`;
+  it.each([
+    'var page = "<p style=\\"color: red\\">";',
+    'var page = "<p style=\'color: red\'>";',
+    'var page = "<p style=\'color:" + " red\'>";',
+    block('<svg><path fill="red"/></svg>'),
+    block('#boat { margin: 0; }\n* { color: red }'),
+    block('# a line with #5b3cc4'),
+    block('* a line with #5b3cc4'),
+    'String ink = "#5b3cc4";',
+    'var css = "p { color: red; }";',
+    'var css = "color: red";',
+    'var css = "margin: 0; background: Canvas";',
+    'var json = "{\\"theme_color\\": \\"red\\"}";',
+    '// It\'s "one"\nvar css = "color: red"; // "',
+  ])('%s is refused in Java', (code) => {
+    expect(coloursInJava(code).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    '/** Such as "#5b3cc4", or color: red. */',
+    '// "color: red"',
+    'var text = "A&#160;boat with a white sail: red ones are sold out";',
+    'var css = "transition: background 0.2s; grid-area: menu; background: var(--sea)";',
+    'List<String> red = white < 3 ? blue : List.of("red");',
+  ])('%s is accepted in Java', (code) => {
+    expect(coloursInJava(code)).toEqual([]);
+  });
+
+  it('are found in settings, and not in their comments', () => {
+    expect(coloursInSettings('page.text=<b class="text-red-500">Hello</b>')).not.toEqual([]);
+    expect(coloursInSettings('page.color=red')).not.toEqual([]);
+    expect(coloursInSettings('# such as #5b3cc4\npage.text=Red Gum Clinic')).toEqual([]);
+  });
+
+  it('are looked for in every folder, also in files that are not committed yet', () => {
+    const project = mkdtempSync(join(tmpdir(), 'filesacross-colours-'));
+    try {
+      const picture = '<svg><path fill="red"/></svg>';
+      const resources = 'src/main/resources';
+      /** One of each kind in each place, so that none can be left out by mistake. */
+      const planted = Object.entries({
+        'core/src/main/java/Page.java': 'class Page { String css = "p { color: red; }"; }',
+        [`core/${resources}/en-AU.properties`]: 'page.text=<p style="color: red">Hello</p>',
+        'secure-app/index.html': picture,
+        'secure-app/public/app.webmanifest': '{ "theme_color": "red" }',
+        'secure-app/src/boat.svg': picture,
+        'server/src/main/java/Page.java': 'class Page { String css = "color: red"; }',
+        [`server/${resources}/application.properties`]: 'page.color=#5b3cc4',
+        [`server/${resources}/page.css`]: 'p { margin: 0; color: red }',
+        [`server/${resources}/page.html`]: picture,
+        [`server/${resources}/page.js`]: "document.body.style.color = 'red';",
+        [`server/${resources}/page.json`]: '{ "color": "red" }',
+        [`server/${resources}/page.txt`]: picture,
+        [`server/${resources}/page.webmanifest`]: '{ "background_color": "red" }',
+        [`server/${resources}/page.yaml`]: 'page:\n  color: red',
+        'staff-app/index.html': picture,
+        'staff-app/src/features/boat.svg': picture,
+        'transfers/src/main/java/Page.java': 'class Page { String ink = "#5b3cc4"; }',
+        [`transfers/${resources}/en-AU.properties`]: 'page.color=red',
+        'website/index.html': picture,
+      }).sort(([one], [other]) => (one < other ? -1 : 1));
+      const allowed = Object.entries({
+        // The place for values, a build that Git ignores, and tests.
+        'ui-tokens/src/boat.svg': picture,
+        'staff-app/dist/index.html': picture,
+        'server/src/test/java/PageTest.java': 'class PageTest { String ink = "#5b3cc4"; }',
+        // What is no colour.
+        [`server/${resources}/fine.css`]: 'p { transition: background 0.2s; grid-area: menu; }',
+        [`server/${resources}/fine.json`]: '{ "name": "Red Gum Clinic", "kind": "white" }',
+        [`server/${resources}/fine.yaml`]: '# such as #5b3cc4\nkind: red',
+      });
+      for (const [file, text] of [...planted, ...allowed]) {
+        mkdirSync(dirname(join(project, file)), { recursive: true });
+        writeFileSync(join(project, file), text);
+      }
+      writeFileSync(join(project, '.gitignore'), 'dist/\n');
+      spawnSync('git', ['init', '--quiet'], { cwd: project });
+      const { status, stderr } = spawnSync(
+        process.execPath,
+        [resolve('scripts/check-colours.mjs')],
+        { cwd: project, encoding: 'utf8' },
+      );
+
+      expect(status).toBe(1);
+      const found = stderr.split('\n').slice(1, -1);
+      expect([...new Set(found.map((line) => line.split(':')[0]))].sort()).toEqual(
+        planted.map(([file]) => file),
+      );
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the titles of the screens', () => {
+  it('are missed in the browser and the mode that never opened them', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'filesacross-screens-'));
+    try {
+      const titles = titlesIn({
+        pageTitle: '{{page}}',
+        home: { title: 'Home', empty: 'Nothing here' },
+        team: { removeTitle: 'Remove?' },
+        setUp: { maybeDone: 'Ready?' },
+      });
+      expect(titles.map(([key]) => key)).toEqual([
+        'home.title',
+        'team.removeTitle',
+        'setUp.maybeDone',
+      ]);
+      for (const browser of ['chromium', 'firefox', 'webkit']) {
+        for (const mode of ['light', 'dark']) {
+          const seen =
+            browser === 'webkit' && mode === 'dark' ? 'Home\nReady?\n' : 'Home\nReady?\nRemove?\n';
+          writeFileSync(join(folder, `${browser} ${mode}.txt`), seen);
+        }
+      }
+      expect(missingScreens(folder, titles)).toEqual([
+        'webkit, dark: no check with axe opened "Remove?" (team.removeTitle)',
+      ]);
+      rmSync(join(folder, 'firefox light.txt'));
+      expect(missingScreens(folder, titles)).toHaveLength(4);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 
@@ -112,6 +364,30 @@ describe('colours in CSS', () => {
       expect(await warnings(colour, 'staff-app/src/index.css')).toBe(1);
     },
   );
+
+  it.each([
+    'a { color: Canvas; }',
+    'a { color: ButtonFace; }',
+    'a { --mine: red; }',
+    'a { --mine: #fff; }',
+    'a { color: --alpha(var(--ink) / 50%); }',
+    'a { color: theme(colors.red.500); }',
+    'a { background: linear-gradient(red, var(--ink)); }',
+    'a { @apply bg-[red]; }',
+  ])('%s is refused', async (code) => {
+    const { results } = await stylelint.lint({ code, codeFilename: 'secure-app/src/index.css' });
+    expect(results[0]?.warnings.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    'a { transition: background 0.2s; }',
+    'a { will-change: background; }',
+    'a { grid-area: menu; }',
+    'a { background: var(--field); }',
+  ])('%s is accepted', async (code) => {
+    const { results } = await stylelint.lint({ code, codeFilename: 'secure-app/src/index.css' });
+    expect(results[0]?.warnings).toEqual([]);
+  });
 
   it('are accepted by role, and by value in ui-tokens', async () => {
     expect(await warnings('var(--ink)', 'staff-app/src/index.css')).toBe(0);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { findSession } from '../api/session';
+import { findSession, type FoundSession } from '../api/session';
 import { isSystemRunning } from '../api/status';
+import { useMode } from './useMode';
 
 /** "new-app" and "save-codes" are steps that a sign-in still misses. */
 export type Session = 'checking' | 'signed-in' | 'new-app' | 'save-codes' | 'signed-out';
@@ -17,6 +18,8 @@ interface Answer {
   practice?: string | undefined;
   timeZone?: string | undefined;
   times?: Times;
+  /** As the server said it. */
+  found?: FoundSession;
 }
 type Question = (signal: AbortSignal) => Promise<Answer>;
 
@@ -42,6 +45,7 @@ const whoIsSignedIn: Question = async (signal) => {
           warnAt: asked + found.warnInSeconds * 1000,
           endAt: asked + found.endsInSeconds * 1000,
         },
+        found,
       };
 };
 
@@ -76,6 +80,13 @@ export function useSession() {
   const [times, setTimes] = useState<Times>();
   const [warned, setWarned] = useState(false);
 
+  /** Something changed. Until the server has said what, nothing private is shown. */
+  const checkAgain = useCallback(() => {
+    setSession('checking');
+  }, []);
+  const mode = useMode(checkAgain);
+  const { found: modeFound, mark: markMode } = mode;
+
   useEffect(() => {
     const closed = new AbortController();
     let next: ReturnType<typeof setTimeout> | undefined;
@@ -83,6 +94,7 @@ export function useSession() {
     async function ask(question: Question) {
       const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(LONGEST_WAIT)]);
       const changesBefore = zoneChanges.current;
+      const modeAsked = markMode();
       const answer = await question(signal).catch(() => undefined);
       if (closed.signal.aborted) {
         return;
@@ -94,6 +106,7 @@ export function useSession() {
         setPracticeAdmin(answer.isPracticeAdmin === true);
         setEmail(answer.email);
         setPractice(answer.practice);
+        modeFound(answer.found, modeAsked);
         // An answer can be older than what was saved meanwhile.
         if (zoneChanges.current === changesBefore) {
           setTimeZone(answer.timeZone);
@@ -128,7 +141,7 @@ export function useSession() {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('pageshow', onShow);
     };
-  }, [session]);
+  }, [session, modeFound, markMode]);
 
   // A short step each time, because a computer that slept would be late with a long one.
   useEffect(() => {
@@ -148,10 +161,6 @@ export function useSession() {
     };
   }, [times]);
 
-  /** Something changed. Until the server has said what, nothing private is shown. */
-  const checkAgain = useCallback(() => {
-    setSession('checking');
-  }, []);
   const signedOut = useCallback(() => {
     setTimes(undefined);
     setSession('signed-out');
@@ -169,6 +178,7 @@ export function useSession() {
     email,
     practice,
     timeZone,
+    mode,
     problem,
     endsAt,
     checkAgain,

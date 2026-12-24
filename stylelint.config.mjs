@@ -1,3 +1,7 @@
+import { FUNCTIONS, HOLDS_COLOUR, PLAIN, STYLED } from './scripts/colours.mjs';
+
+const message = 'Colour values belong in ui-tokens. Use a role, such as var(--ink).';
+
 /** Colour values live only in ui-tokens. Everywhere else a colour is a role (AD-18). */
 export default {
   ignoreFiles: [
@@ -15,25 +19,17 @@ export default {
     'declaration-block-no-duplicate-properties': true,
     'no-duplicate-selectors': true,
     'property-no-unknown': true,
-    'color-named': 'never',
     'color-no-hex': true,
-    'function-disallowed-list': [
-      [
-        'rgb',
-        'rgba',
-        'hsl',
-        'hsla',
-        'hwb',
-        'lab',
-        'lch',
-        'oklab',
-        'oklch',
-        'color',
-        'color-mix',
-        'light-dark',
-      ],
-      { message: 'Colour values belong in ui-tokens. Use a role, such as var(--ink).' },
+    // Tailwind's --theme() and --alpha() too, which make a colour of their own.
+    'function-disallowed-list': [[...FUNCTIONS, 'theme', '--theme', '--alpha'], { message }],
+    // Names of colours, also in a property such as --mine. The computer's own ones, such as Canvas,
+    // only where a colour can stand, because some are ordinary words.
+    'declaration-property-value-disallowed-list': [
+      { '/./': [PLAIN], [`/${HOLDS_COLOUR.source}/i`]: [PLAIN, STYLED] },
+      { message },
     ],
+    // Takes classes with values in square brackets. The screens use classes directly.
+    'at-rule-disallowed-list': [['apply'], { message }],
   },
   overrides: [
     {

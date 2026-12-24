@@ -1,40 +1,22 @@
 /** Two ESLint rules for the screens of the apps. scripts/guards.test.mjs tests them. */
+import {
+  hasColourInCss,
+  hasColouredClass,
+  HOLDS_COLOUR,
+  isColouredStyle,
+  isValue,
+  MOVES,
+  MOVING,
+  NAMED,
+  ONLY_NAME,
+  STYLED,
+} from './colours.mjs';
 
 const LETTER = /\p{L}/u;
 
 /** Attributes that a person sees or hears. */
 const SPOKEN =
   /^(alt|title|label|placeholder|header|summary|message|detail|aria-(label|description|placeholder|roledescription|valuetext|braillelabel))$/;
-
-const NAMES = `
-  aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
-  brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan
-  darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta
-  darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue
-  darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey
-  dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray
-  green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush
-  lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray
-  lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray
-  lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine
-  mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen
-  mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy
-  oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise
-  palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red
-  rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue
-  slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise
-  violet wheat white whitesmoke yellow yellowgreen
-`
-  .trim()
-  .split(/\s+/)
-  .join('|');
-
-const VALUE =
-  /#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b|\b(rgb|hsl)a?\(|\b(hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/i;
-/** A name in the square brackets of Tailwind, such as text-[red]. Clear enough anywhere. */
-const BRACKETED = new RegExp(`-\\[(${NAMES})\\]`, 'i');
-/** A name as a word of its own, or as a part between hyphens, such as bg-white. */
-const NAMED = new RegExp(`(?<![\\w])(${NAMES})(?![\\w])`, 'i');
 
 /**
  * @typedef {import('@typescript-eslint/utils').TSESTree.Node} Node
@@ -81,6 +63,16 @@ function textsOf(node) {
 /** @param {import('@typescript-eslint/utils').TSESTree.JSXAttribute} attribute */
 const nameOf = ({ name }) => (name.type === 'JSXIdentifier' ? name.name : name.name.name);
 
+const SETS = /^set(Attribute(NS)?|Property)$/;
+
+/** @param {Node | undefined} node a name, or a text that is used as one */
+const wordOf = (node) => {
+  if (node?.type === 'Identifier') {
+    return node.name;
+  }
+  return node?.type === 'Literal' ? String(node.value) : '';
+};
+
 /** @type {Rule} */
 const noTypedWords = {
   meta: {
@@ -123,15 +115,73 @@ const noTypedColours = {
     messages: { typed: 'Colour values belong in ui-tokens. Use a role (AD-18).' },
   },
   create(context) {
-    /** @param {Node} node */
-    const attributeOf = (node) => {
-      /** @type {Node | undefined} */
-      let around = node.parent;
-      while (around && around.type !== 'JSXAttribute' && around.type !== 'JSXElement') {
-        around = around.parent;
+    /**
+     * Where a text stands: the properties around it, from the inside, the variable that it is for,
+     * and the attribute with its element.
+     *
+     * @param {Node} node
+     */
+    const placeOf = (node) => {
+      const place = {
+        /** @type {string[]} */
+        names: [],
+        isVariable: false,
+        attribute: '',
+        /** @type {import('@typescript-eslint/utils').TSESTree.JSXOpeningElement | undefined} */
+        element: undefined,
+      };
+      let isArgument = false;
+      /** @type {Node} */
+      let inner = node;
+      for (let around = node.parent; around; inner = around, around = around.parent) {
+        if (around.type === 'BinaryExpression' && around.operator !== '+') {
+          // It is only compared with something.
+          return place;
+        } else if (around.type === 'Property' && around.value === inner) {
+          place.names.push(wordOf(around.key));
+        } else if (around.type === 'AssignmentExpression' && around.right === inner) {
+          if (around.left.type === 'MemberExpression') {
+            place.names.push(wordOf(around.left.property));
+          } else {
+            place.isVariable ||= !isArgument;
+          }
+        } else if (
+          (around.type === 'VariableDeclarator' && around.init === inner) ||
+          (around.type === 'AssignmentPattern' && around.right === inner) ||
+          (around.type === 'PropertyDefinition' && around.value === inner)
+        ) {
+          place.isVariable ||= !isArgument;
+        } else if (around.type === 'CallExpression' && around.callee !== inner) {
+          isArgument = true;
+          // element.setAttribute('fill', …) and element.style.setProperty('color', …)
+          if (
+            around.callee.type === 'MemberExpression' &&
+            SETS.test(wordOf(around.callee.property)) &&
+            around.arguments[0] !== inner
+          ) {
+            place.names.push(wordOf(around.arguments.at(-2)));
+          }
+        } else if (around.type === 'JSXAttribute') {
+          place.attribute = nameOf(around);
+          place.element = around.parent;
+          return place;
+        } else if (around.type === 'JSXElement' || /Function|Statement$/.test(around.type)) {
+          return place;
+        }
       }
-      return around?.type === 'JSXAttribute' ? nameOf(around) : '';
+      return place;
     };
+
+    /** @param {import('@typescript-eslint/utils').TSESTree.JSXOpeningElement} element */
+    const isAboutColour = ({ attributes }) =>
+      attributes.some(
+        (one) =>
+          one.type === 'JSXAttribute' &&
+          nameOf(one) === 'name' &&
+          one.value?.type === 'Literal' &&
+          /color/i.test(String(one.value.value)),
+      );
+
     /**
      * @param {Node} node
      * @param {unknown} text
@@ -140,13 +190,25 @@ const noTypedColours = {
       if (typeof text !== 'string') {
         return;
       }
-      const attribute = attributeOf(node);
+      const { names, isVariable, attribute, element } = placeOf(node);
+      const tag = element?.name.type === 'JSXIdentifier' ? element.name.name : '';
+      const isMoving = MOVING.test(tag);
       // In a link, #add is a place on the page.
-      const isLink = /^(href|to)$/.test(attribute);
+      const isLink = /^(href|to|xlinkHref)$/.test(attribute) && !isMoving;
+      const holdsColour =
+        names.some((name) => HOLDS_COLOUR.test(name)) ||
+        HOLDS_COLOUR.test(attribute) ||
+        (isMoving && MOVES.test(attribute)) ||
+        (tag === 'meta' && attribute === 'content' && element && isAboutColour(element));
+      const isCss = names.some((name) => /^(style|cssText)$/.test(name));
       if (
-        (VALUE.test(text) && !isLink) ||
-        BRACKETED.test(text) ||
-        (/^(style|className)$/.test(attribute) && NAMED.test(text))
+        (isValue(text) && !isLink) ||
+        hasColouredClass(text) ||
+        (attribute === 'className' && NAMED.test(text)) ||
+        (attribute === 'style' && isColouredStyle(names[0] ?? '', text)) ||
+        (holdsColour && STYLED.test(text)) ||
+        (isCss && hasColourInCss(text)) ||
+        (isVariable && ONLY_NAME.test(text))
       ) {
         context.report({ node, messageId: 'typed' });
       }

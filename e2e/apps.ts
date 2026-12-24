@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { expectReadable } from './contrast';
 
 export function setting(name: string): string {
   const value = process.env[name];
@@ -17,9 +19,7 @@ export const APPS = [
     heading: 'Sign in',
     running: '',
     // Chrome writes this for the first question, whether somebody is signed in.
-    complaints: [
-      'Failed to load resource: the server responded with a status of 401 (Unauthorized)',
-    ],
+    complaints: ['Failed to load resource: the server responded with a status of 401 ()'],
   },
   {
     name: 'secure-app',
@@ -29,6 +29,9 @@ export const APPS = [
     complaints: [],
   },
 ];
+
+/** The Lavender page background, from ui-tokens. Written out, so that a change there is noticed. */
+export const LAVENDER = { light: 'rgb(233, 228, 248)', dark: 'rgb(23, 17, 41)' };
 
 export const PROBLEM = 'There is a problem. Please try again soon.';
 
@@ -40,4 +43,20 @@ export async function expectAccessible(page: Page) {
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.html).join()}`)).toEqual(
     [],
   );
+  await expectReadable(page);
+  await noteHeadings(page);
+}
+
+/** scripts/check-screens.mjs looks afterwards whether a screen was never here. */
+async function noteHeadings(page: Page) {
+  const headings = await page.locator('h1, h2').allInnerTexts();
+  const mode = await page.evaluate(() => {
+    const { colorScheme } = getComputedStyle(document.documentElement);
+    const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
+    return /^(light|dark)$/.test(colorScheme) ? colorScheme : isDark ? 'dark' : 'light';
+  });
+  const browser = page.context().browser()?.browserType().name() ?? 'unknown';
+  const folder = setting('FILESACROSS_SCREENS');
+  mkdirSync(folder, { recursive: true });
+  appendFileSync(`${folder}/${browser} ${mode}.txt`, headings.map((one) => `${one}\n`).join(''));
 }

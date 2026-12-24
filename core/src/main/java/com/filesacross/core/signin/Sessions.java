@@ -34,9 +34,15 @@ public class Sessions {
    * @param scope the practice of that person, for everything the request does
    * @param timeZone of that practice, or null when there is none
    * @param email of that person
+   * @param mode of that person
    */
   public record Found(
-      Caller caller, Instant endsAt, PracticeScope scope, String timeZone, String email) {}
+      Caller caller,
+      Instant endsAt,
+      PracticeScope scope,
+      String timeZone,
+      String email,
+      Mode.Stored mode) {}
 
   /**
    * @param untilWarning zero when the warning is due
@@ -70,7 +76,8 @@ public class Sessions {
           try (var question =
               connection.prepareStatement(
                   """
-                  SELECT p.id, p.role, s.step, s.expires_at, o.time_zone, p.email
+                  SELECT p.id, p.role, s.step, s.expires_at, o.time_zone, p.email, p.mode,
+                    p.mode_version
                   FROM core.session s JOIN core.person p ON p.id = s.person_id
                     LEFT JOIN core.practice o ON o.id = p.practice_id
                   WHERE s.token_hash = ? AND p.removed_at IS NULL\
@@ -96,7 +103,8 @@ public class Sessions {
                       endsAt,
                       scope,
                       answer.getString(5),
-                      answer.getString(6)));
+                      answer.getString(6),
+                      new Mode.Stored(Mode.valueOf(answer.getString(7)), answer.getInt(8))));
             }
           }
         });

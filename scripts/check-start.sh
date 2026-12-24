@@ -49,7 +49,7 @@ until grep -q '^Ready' "$work/start.log"; do
   sleep 1
 done
 
-npx playwright test --project start || problem "The pages did not show the running system."
+npx playwright test --project start --global-timeout 180000 || problem "The pages did not show the running system."
 
 # The command from README.md. Its link is not shown here.
 echo robin.invented@clinic.example | "$work/scripts/account.sh" >"$work/account.log" 2>&1

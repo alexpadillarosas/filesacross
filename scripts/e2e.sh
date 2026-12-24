@@ -7,8 +7,8 @@ cd "$(dirname "$0")/.." || exit 1
 
 export FILESACROSS_COMPOSE_PROJECT=filesacross-e2e
 export FILESACROSS_HTTP_PORT=18081 FILESACROSS_DB_PORT=54330
-export FILESACROSS_STAFF_ORIGIN=http://app.localhost:15183
-export FILESACROSS_VISITOR_ORIGIN=http://secure.localhost:15184
+export FILESACROSS_STAFF_ORIGIN=https://app.localhost:15183
+export FILESACROSS_VISITOR_ORIGIN=https://secure.localhost:15184
 export FILESACROSS_EMAIL=$PWD/target/e2e/emails
 . dev/settings.sh
 
@@ -36,6 +36,14 @@ start_database
 migrate "$SERVER" || fail "The database structure could not be updated."
 OUTPUT="$PWD/target/e2e"
 rm -rf "$OUTPUT" && mkdir -p "$OUTPUT"
+# Notes of e2e/apps.ts for scripts/check-screens.mjs.
+export FILESACROSS_SCREENS=$OUTPUT/screens
+# Made for this run only. The browsers of the tests accept it, and no other browser does.
+export FILESACROSS_TEST_CERTIFICATE=$OUTPUT/certificate
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+  -keyout "$FILESACROSS_TEST_CERTIFICATE.key" -out "$FILESACROSS_TEST_CERTIFICATE" \
+  2>"$OUTPUT/certificate.log" ||
+  fail "$(cat "$OUTPUT/certificate.log")" "The certificate for the tests could not be made."
 start_program java -jar "$SERVER/quarkus-run.jar" >"$OUTPUT/server.log" 2>&1
 # The browser tests run the private command, and write down every invented secret that they use.
 export FILESACROSS_SERVER=$SERVER FILESACROSS_KNOWN_SECRETS="$OUTPUT/known-secrets.txt"
@@ -50,10 +58,15 @@ done
 wait_for "$FILESACROSS_STAFF_ORIGIN/api/staff/status" 60
 wait_for "$FILESACROSS_VISITOR_ORIGIN/api/visitor/status" 60
 
-# Two runs, because the second one stops the database. It runs even when the first one fails.
+# Several runs, each also when an earlier one failed. The first one makes the only Super Admin, whom
+# the second one needs, and the last one stops the database. Together they may take less time than the
+# job on GitHub, which otherwise ends before the traces of a failure are kept.
 result=0
-npx playwright test --project running || result=1
-npx playwright test --project outage || result=1
+npx playwright test --project running --project firefox --project webkit --global-timeout 600000 || result=1
+npx playwright test --project 'firefox afterwards' --project 'webkit afterwards' \
+  --global-timeout 240000 || result=1
+npx playwright test --project outage --global-timeout 120000 || result=1
+node scripts/check-screens.mjs "$FILESACROSS_SCREENS" || result=1
 # None of the secrets may be in the log of the server (Q-15).
 scripts/check-logs.sh "$FILESACROSS_KNOWN_SECRETS" "$OUTPUT/server.log" || result=1
 [ "$result" -eq 0 ] || tail -n 40 "$OUTPUT/server.log"

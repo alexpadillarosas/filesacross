@@ -12,6 +12,8 @@ Install these free tools once:
 | [Node.js](https://nodejs.org/)                                    | 26.15.1 (26.13 or later also works) |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | A current version                   |
 
+The checks also need `openssl` and `perl`, which macOS and GitHub's computers have already.
+
 Maven needs no installation: `./mvnw` downloads the right version.
 
 ```sh
@@ -47,9 +49,9 @@ Create a practice, choose its people, and invite an invented person. No email le
 ## Check it
 
 ```sh
-npx playwright install chromium   # once, and after a Playwright update
-./check.sh                        # every check, all failures at the end
-./check.sh lint app-tests         # only some
+npx playwright install chromium firefox webkit   # once, and after a Playwright update
+./check.sh                                       # every check, all failures at the end
+./check.sh lint app-tests                        # only some
 ```
 
 GitHub runs the same checks on every pull request, and also CodeQL, a security scan of the code.

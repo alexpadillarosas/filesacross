@@ -7,7 +7,7 @@ cd "$(dirname "$0")" || exit 1
 . scripts/lib.sh
 
 # The slow ones first, so that they don't wait for a free place.
-ALL="release backup java browsers start app-tests proxy format lint types css modules versions size java-format api secrets libraries infra migrations"
+ALL="release backup java browsers start app-tests proxy format lint types css colours modules versions size java-format api secrets libraries infra migrations"
 CHECKS=${*:-$ALL}
 
 for check in $CHECKS; do
@@ -25,6 +25,7 @@ run_check() {
     lint) npm run --silent lint ;;
     types) npm run --silent types ;;
     css) npm run --silent lint:css ;;
+    colours) node scripts/check-colours.mjs ;;
     modules) npm run --silent modules ;;
     versions) npm run --silent versions ;;
     app-tests) npm run --silent test ;;

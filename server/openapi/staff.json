@@ -297,6 +297,26 @@
           }
         }
       },
+      "Mode" : {
+        "type" : "string",
+        "enum" : [ "SYSTEM", "LIGHT", "DARK" ]
+      },
+      "ModeRequest" : {
+        "required" : [ "email", "mode", "version" ],
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "$ref" : "#/components/schemas/Mode"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "NamedPractice" : {
         "required" : [ "id", "name" ],
         "type" : "object",
@@ -856,7 +876,7 @@
         }
       },
       "Session" : {
-        "required" : [ "role", "state", "endsInSeconds", "warnInSeconds" ],
+        "required" : [ "role", "state", "mode", "modeVersion", "endsInSeconds", "warnInSeconds" ],
         "type" : "object",
         "properties" : {
           "role" : {
@@ -873,6 +893,13 @@
           },
           "email" : {
             "type" : "string"
+          },
+          "mode" : {
+            "$ref" : "#/components/schemas/Mode"
+          },
+          "modeVersion" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "endsInSeconds" : {
             "type" : "integer",
@@ -928,6 +955,19 @@
             "items" : {
               "$ref" : "#/components/schemas/Part"
             }
+          }
+        }
+      },
+      "StoredMode" : {
+        "required" : [ "mode", "version" ],
+        "type" : "object",
+        "properties" : {
+          "mode" : {
+            "$ref" : "#/components/schemas/Mode"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -1289,6 +1329,87 @@
         "summary" : "Send Invitation Again",
         "tags" : [ "Invitation Resource" ],
         "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/mode" : {
+      "post" : {
+        "operationId" : "chooseMode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ModeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Stored, also when it was the one before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StoredMode"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "mode-changed, when another one was chosen since this version, or by somebody else",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Choose Mode",
+        "tags" : [ "Mode Resource" ],
+        "x-sign-in" : "SIGNED_IN",
         "x-roles" : [ ]
       }
     },

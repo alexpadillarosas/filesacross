@@ -88,11 +88,12 @@ start_program() {
 
 # One question, which never takes longer than 2 seconds.
 answers() {
-  node -e 'const { port, host, pathname } = new URL(process.argv[1]);
+  node -e 'const { port, host, pathname, protocol } = new URL(process.argv[1]);
     setTimeout(() => process.exit(1), 2000);
-    require("node:http")
-      .get({ host: "127.0.0.1", port, path: pathname, headers: { host } }, (answer) =>
-        process.exit(answer.statusCode === 200 ? 0 : 1))
+    // This computer is asked in any case, so a certificate of its own is fine.
+    require(protocol === "https:" ? "node:https" : "node:http")
+      .get({ host: "127.0.0.1", port, path: pathname, headers: { host }, rejectUnauthorized: false },
+        (answer) => process.exit(answer.statusCode === 200 ? 0 : 1))
       .on("error", () => process.exit(1));' "$1"
 }
 

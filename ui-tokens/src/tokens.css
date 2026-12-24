@@ -1,6 +1,7 @@
 /* Every colour of the product, by role. Nothing outside this folder holds a colour value.
    The first value is light, the second dark. */
 :root {
+  /* As the computer or phone has it, until a person chooses: see modes.ts. */
   color-scheme: light dark;
 
   /* Status colours: never change with the palette. */
@@ -26,4 +27,20 @@
   --act2: light-dark(#452b9c, #d2c4ff);
   --on: light-dark(#ffffff, #171129);
   --fold: light-dark(#e9e4f8, #b8add6);
+}
+
+:root[data-mode="light"] {
+  color-scheme: light;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+}
+
+/* Paper is white, so light text would be lost on it, whatever somebody chose. */
+@media print {
+  :root,
+  :root[data-mode] {
+    color-scheme: light;
+  }
 }
