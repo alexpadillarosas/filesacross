@@ -2,6 +2,10 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
+      "Check" : {
+        "type" : "string",
+        "enum" : [ "NOT_CHECKED" ]
+      },
       "FinishNewAppRequest" : {
         "required" : [ "code" ],
         "type" : "object",
@@ -52,6 +56,41 @@
           }
         }
       },
+      "NamedPractice" : {
+        "required" : [ "id", "name" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "NewPracticeRequest" : {
+        "required" : [ "form", "name", "abn", "sharesAbnWith" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "abn" : {
+            "type" : "string"
+          },
+          "sharesAbnWith" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          }
+        }
+      },
       "NewRecoveryCodesRequest" : {
         "required" : [ "password", "code" ],
         "type" : "object",
@@ -97,6 +136,67 @@
           }
         }
       },
+      "Practice" : {
+        "required" : [ "id", "name", "abn", "check", "switchedOn", "createdAt" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "abn" : {
+            "type" : "string"
+          },
+          "check" : {
+            "$ref" : "#/components/schemas/Check"
+          },
+          "switchedOn" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Product"
+            }
+          },
+          "createdAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "PracticeList" : {
+        "required" : [ "practices" ],
+        "type" : "object",
+        "properties" : {
+          "practices" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Practice"
+            }
+          }
+        }
+      },
+      "PracticeProblem" : {
+        "required" : [ "type", "status", "code", "practices" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "practices" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NamedPractice"
+            }
+          }
+        }
+      },
       "Problem" : {
         "required" : [ "type", "status", "code" ],
         "type" : "object",
@@ -113,9 +213,13 @@
           }
         }
       },
+      "Product" : {
+        "type" : "string",
+        "enum" : [ "TRANSFERS" ]
+      },
       "Role" : {
         "type" : "string",
-        "enum" : [ "SUPER_ADMIN" ]
+        "enum" : [ "SUPER_ADMIN", "PRACTICE_ADMIN", "STAFF" ]
       },
       "SavedRecoveryCodesRequest" : {
         "required" : [ "set" ],
@@ -333,6 +437,146 @@
         "summary" : "Open New App",
         "tags" : [ "New App Resource" ],
         "x-sign-in" : "CONNECTING_APP",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices" : {
+      "get" : {
+        "operationId" : "listPractices",
+        "responses" : {
+          "200" : {
+            "description" : "Every practice, by name",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeList"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Practices",
+        "tags" : [ "Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      },
+      "post" : {
+        "operationId" : "createPractice",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewPracticeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "The practice of this form, also when the form was sent before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Practice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "abn-in-use, until sharesAbnWith names all of these, or form-used, when this form created a practice with other details. Nothing was created now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeProblem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "name-missing, name-too-long, abn-not-11-digits or abn-wrong",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Create Practice",
+        "tags" : [ "Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
         "x-roles" : [ ]
       }
     },

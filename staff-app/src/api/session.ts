@@ -4,6 +4,7 @@ export type SignInResult = 'signed-in' | 'refused' | 'too-many-tries';
 
 export interface FoundSession {
   state: 'signed-in' | 'new-app' | 'save-codes';
+  isSuperAdmin: boolean;
   endsInSeconds: number;
   warnInSeconds: number;
 }
@@ -21,8 +22,13 @@ const STATES = { SIGNED_IN: 'signed-in', NEW_APP: 'new-app', SAVE_CODES: 'save-c
 export async function findSession(signal: AbortSignal): Promise<FoundSession | undefined> {
   const { data, response } = await api.GET('/api/staff/session', { signal });
   if (data?.role) {
-    const { state, endsInSeconds, warnInSeconds } = data;
-    return { state: STATES[state], endsInSeconds, warnInSeconds };
+    const { role, state, endsInSeconds, warnInSeconds } = data;
+    return {
+      state: STATES[state],
+      isSuperAdmin: role === 'SUPER_ADMIN',
+      endsInSeconds,
+      warnInSeconds,
+    };
   }
   if (response.status === 401) {
     return undefined;

@@ -31,5 +31,7 @@ public enum HistoryEvent {
   /** One computer, because its token didn't fit. The reason is a detail. */
   COMPUTER_FORGOTTEN,
   /** All of them, with the other sessions, because the person asked for it. */
-  ALL_COMPUTERS_FORGOTTEN
+  ALL_COMPUTERS_FORGOTTEN,
+  /** By the Super Admin. It is the first entry of that practice. */
+  PRACTICE_CREATED
 }

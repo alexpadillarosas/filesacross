@@ -1,5 +1,6 @@
 package com.filesacross.core.signin;
 
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.gate.Caller.Step;
@@ -55,21 +56,26 @@ public class NewApp {
   }
 
   /** Makes a new key each time, and only the last one works. Nothing when the session has ended. */
-  public Optional<Opened> open(UUID person, String sessionToken) {
+  public Optional<Opened> open(PracticeScope scope, UUID person, String sessionToken) {
     var secret = SecretToken.randomBytes(AuthenticatorCodes.SECRET_BYTES);
     var closed = secretBox.close(secret, person);
-    return transactions.run(connection ->
-        Sessions.keepSecret(connection, sessionToken, closed)
-            ? Optional.of(new Opened(Accounts.emailOf(connection, person), Base32.encode(secret)))
-            : Optional.empty());
+    return transactions.run(
+        scope,
+        connection ->
+            Sessions.keepSecret(connection, sessionToken, closed)
+                ? Optional.of(
+                    new Opened(Accounts.emailOf(connection, person), Base32.encode(secret)))
+                : Optional.empty());
   }
 
   /**
    * @param code can be null
    */
-  public Answer finish(UUID person, String sessionToken, String code) {
+  public Answer finish(PracticeScope scope, UUID person, String sessionToken, String code) {
     var closed =
-        transactions.run(connection -> Sessions.secretOf(connection, sessionToken)).orElse(null);
+        transactions
+            .run(scope, connection -> Sessions.secretOf(connection, sessionToken))
+            .orElse(null);
     if (closed == null) {
       return new Answer(Result.SESSION_ENDED, null);
     }
@@ -77,19 +83,21 @@ public class NewApp {
     if (step.isEmpty()) {
       return new Answer(Result.WRONG_CODE, null);
     }
-    return transactions.run(connection -> {
-      Accounts.hold(connection, person);
-      var now = clock.instant();
-      var token =
-          sessions.goOn(connection, sessionToken, Step.NEW_APP, closed, Step.SAVE_CODES, now);
-      if (token.isEmpty()) {
-        var waits = Sessions.isAt(connection, sessionToken, Step.NEW_APP, now);
-        return new Answer(waits ? Result.KEY_REPLACED : Result.SESSION_ENDED, null);
-      }
-      Accounts.connectApp(connection, person, closed, step.getAsLong());
-      history.record(
-          connection, HistoryEvent.AUTHENTICATOR_CONNECTED, Actor.person(person), person);
-      return new Answer(Result.CONNECTED, token.get());
-    });
+    return transactions.run(
+        scope,
+        connection -> {
+          Accounts.hold(connection, person);
+          var now = clock.instant();
+          var token =
+              sessions.goOn(connection, sessionToken, Step.NEW_APP, closed, Step.SAVE_CODES, now);
+          if (token.isEmpty()) {
+            var waits = Sessions.isAt(connection, sessionToken, Step.NEW_APP, now);
+            return new Answer(waits ? Result.KEY_REPLACED : Result.SESSION_ENDED, null);
+          }
+          Accounts.connectApp(connection, person, closed, step.getAsLong());
+          history.record(
+              connection, HistoryEvent.AUTHENTICATOR_CONNECTED, Actor.person(person), person);
+          return new Answer(Result.CONNECTED, token.get());
+        });
   }
 }

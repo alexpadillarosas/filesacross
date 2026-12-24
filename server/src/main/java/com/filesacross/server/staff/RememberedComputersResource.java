@@ -82,7 +82,7 @@ public class RememberedComputersResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
   public Response forgetComputers() {
-    computers.forgetAll(caller.id(), caller.token());
+    computers.forgetAll(caller.scope(), caller.id(), caller.token());
     return Response.noContent()
         .header(HttpHeaders.SET_COOKIE, TokenCookie.COMPUTER.removed())
         .build();

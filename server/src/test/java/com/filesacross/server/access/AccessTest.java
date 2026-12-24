@@ -4,15 +4,20 @@ import static com.filesacross.server.testing.Sites.STAFF_HOST;
 import static com.filesacross.server.testing.Sites.hostOf;
 import static com.filesacross.server.testing.Sites.on;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.hamcrest.Matchers.equalTo;
 
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Decision;
+import com.filesacross.core.gate.Work;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
+import com.filesacross.server.testing.TwoPractices;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -21,12 +26,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Q-2: every endpoint is tried without a sign-in and with each role that exists. */
+/**
+ * Q-2: every endpoint is tried without a sign-in, with each role that exists, and with the practice
+ * suspended or its product switched off.
+ */
 @ServerTest
 class AccessTest {
 
   @Inject SignInHelper helper;
   @Inject TestClock clock;
+  @Inject TwoPractices practices;
 
   static Stream<Endpoints.Endpoint> endpoints() {
     return Endpoints.all().stream();
@@ -107,6 +116,46 @@ class AccessTest {
             SignIn.ANY_SESSION,
             SignIn.SAVING_CODES,
             SignIn.SAVING_CODES_OR_SUPER_ADMIN));
+  }
+
+  /** The conditions are set in the database, because no screen can do it yet. */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void thePeopleOfAPracticeReachOnlyTheirOwnInEachCondition(Endpoints.Endpoint endpoint) {
+    var entry = EndpointRegistry.of(endpoint);
+    var reachable = Set.of(SignIn.NONE, SignIn.ANY_SESSION);
+    for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
+      helper.startEmpty();
+      var practice = practices.add().one();
+      assertReaches(endpoint, practices.sessionOf(practice, role, null), reachable);
+
+      practices.switchOff(practice);
+      var token = practices.sessionOf(practice, role, null);
+      if (reachable.contains(entry.signIn()) && entry.work() == Work.NEW) {
+        call(endpoint, token).then().statusCode(403).body("code", equalTo("product-off"));
+      } else {
+        assertReaches(endpoint, token, reachable);
+      }
+
+      practices.suspend(practice);
+      token = practices.sessionOf(practice, role, null);
+      if (reachable.contains(entry.signIn())
+          && Set.of(Work.NEW, Work.OPEN).contains(entry.work())) {
+        call(endpoint, token).then().statusCode(403).body("code", equalTo("practice-suspended"));
+      } else {
+        assertReaches(endpoint, token, reachable);
+      }
+    }
+  }
+
+  @Test
+  void eachRefusalHasItsOwnCode() {
+    assertThat(
+            Stream.of(Decision.values())
+                .filter(decision -> decision != Decision.ALLOWED)
+                .map(decision -> AccessFilter.problemOf(decision).code()))
+        .containsExactly("not-signed-in", "not-allowed", "practice-suspended", "product-off");
+    assertThatIllegalArgumentException().isThrownBy(() -> AccessFilter.problemOf(Decision.ALLOWED));
   }
 
   private static void assertReaches(

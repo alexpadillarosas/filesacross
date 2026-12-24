@@ -74,9 +74,10 @@ class AccountCommandTest {
     assertThat(run(false, "other." + EMAIL + "\n")).isTrue();
     assertThat(shown).contains("never finished");
     helper.finishSetUp(token());
-    assertThat(helper.asOwner("SELECT email FROM core.person")).containsExactly("other." + EMAIL);
+    assertThat(helper.asAdministrator("SELECT email FROM core.person"))
+        .containsExactly("other." + EMAIL);
     assertThat(helper.history()).filteredOn("EMAIL_CHANGED SERVER_COMMAND"::equals).hasSize(1);
-    assertThat(helper.asOwner("SELECT h::text FROM core.history h").toString())
+    assertThat(helper.asAdministrator("SELECT h::text FROM core.history h").toString())
         .doesNotContain("clinic");
   }
 
@@ -90,13 +91,13 @@ class AccountCommandTest {
   @Test
   void refusesWhenTheAccountIsFinished() throws IOException {
     helper.account();
-    var before = helper.asOwner("SELECT p::text FROM core.person p");
+    var before = helper.asAdministrator("SELECT p::text FROM core.person p");
 
     assertThat(run(false, EMAIL + "\n")).isFalse();
 
     assertThat(shown).contains("already set up", "--reset");
     assertThat(LINK.matcher(shown).find()).isFalse();
-    assertThat(helper.asOwner("SELECT p::text FROM core.person p")).isEqualTo(before);
+    assertThat(helper.asAdministrator("SELECT p::text FROM core.person p")).isEqualTo(before);
   }
 
   @Test
@@ -118,6 +119,6 @@ class AccountCommandTest {
       assertThat(run(false, typed)).isFalse();
       assertThat(shown).contains("not an email address");
     }
-    assertThat(helper.asOwner("SELECT 1 FROM core.person")).isEmpty();
+    assertThat(helper.asAdministrator("SELECT 1 FROM core.person")).isEmpty();
   }
 }

@@ -25,9 +25,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 @ServerTest
 class DatabaseTest {
 
-  /** The schemas that hold our own things. */
-  private static final String OUR_SCHEMAS = "('core', 'transfers', 'migrations')";
-
   @Inject DataSource dataSource;
 
   @Inject Clock clock;
@@ -60,6 +57,26 @@ class DatabaseTest {
         .isEmpty();
   }
 
+  /** Not even a migration sees what it may see without asking for that role. */
+  @Test
+  void nobodySignsInWithTheRoleOfTheLookups() throws SQLException {
+    assertThat(
+            asApplication(
+                """
+                SELECT rolname FROM pg_roles WHERE rolname = 'filesacross_lookup'
+                  AND NOT (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb
+                    OR rolreplication)\
+                """))
+        .containsExactly(TestDatabase.LOOKUP);
+    assertThat(
+            asApplication(
+                """
+                SELECT concat_ws(' ', member::regrole, inherit_option, set_option, admin_option)
+                FROM pg_auth_members WHERE roleid = 'filesacross_lookup'::regrole\
+                """))
+        .containsExactly("filesacross_migrator f t f");
+  }
+
   @Test
   void theApplicationOwnsNothing() throws SQLException {
     assertThat(
@@ -69,10 +86,14 @@ class DatabaseTest {
         .isEmpty();
     assertThat(
             asApplication(
-                "SELECT nspname FROM pg_namespace WHERE nspname IN "
-                    + OUR_SCHEMAS
-                    + " AND nspowner = 'filesacross_migrator'::regrole ORDER BY nspname"))
-        .containsExactly("core", "migrations", "transfers");
+                "SELECT nspname || ' ' || nspowner::regrole FROM pg_namespace"
+                    + " WHERE nspname !~ '^pg_' ORDER BY nspname"))
+        .containsExactly(
+            "core filesacross_migrator",
+            "information_schema postgres",
+            "migrations filesacross_migrator",
+            "public pg_database_owner",
+            "transfers filesacross_migrator");
   }
 
   @ParameterizedTest

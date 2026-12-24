@@ -11,6 +11,7 @@ interface Times {
 }
 interface Answer {
   session: Session;
+  isSuperAdmin?: boolean;
   times?: Times;
 }
 type Question = (signal: AbortSignal) => Promise<Answer>;
@@ -28,6 +29,7 @@ const whoIsSignedIn: Question = async (signal) => {
     : {
         // In its last second it is over before anybody could use it.
         session: found.endsInSeconds < 1 ? 'checking' : found.state,
+        isSuperAdmin: found.isSuperAdmin,
         times: {
           warnAt: asked + found.warnInSeconds * 1000,
           endAt: asked + found.endsInSeconds * 1000,
@@ -56,6 +58,7 @@ const isSame = (one: Times | undefined, other: Times | undefined) =>
  */
 export function useSession() {
   const [session, setSession] = useState<Session>('checking');
+  const [isSuperAdmin, setSuperAdmin] = useState(false);
   const [problem, setProblem] = useState(false);
   const [times, setTimes] = useState<Times>();
   const [warned, setWarned] = useState(false);
@@ -73,6 +76,7 @@ export function useSession() {
       setProblem(answer === undefined);
       if (answer !== undefined) {
         setSession(answer.session);
+        setSuperAdmin(answer.isSuperAdmin === true);
         setTimes((before) => (isSame(before, answer.times) ? before : answer.times));
         setWarned(answer.times !== undefined && Date.now() >= answer.times.warnAt);
       }
@@ -132,5 +136,5 @@ export function useSession() {
     setSession('signed-out');
   }, []);
   const endsAt = warned && times ? new Date(times.endAt) : undefined;
-  return { session, problem, endsAt, checkAgain, signedOut };
+  return { session, isSuperAdmin, problem, endsAt, checkAgain, signedOut };
 }

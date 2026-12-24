@@ -1,6 +1,6 @@
 import { Button } from 'primereact/button';
 import { InputText } from 'primereact/inputtext';
-import { useId, useState, type HTMLInputAutoCompleteAttribute } from 'react';
+import { useEffect, useId, useRef, useState, type HTMLInputAutoCompleteAttribute } from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface FieldProps {
@@ -10,8 +10,10 @@ interface FieldProps {
   onChange: (value: string) => void;
   autoComplete: HTMLInputAutoCompleteAttribute;
   /** "code" is for the digits of an authenticator app, "recovery" for a recovery code. */
-  kind?: 'email' | 'password' | 'code' | 'recovery';
+  kind?: 'email' | 'password' | 'code' | 'recovery' | 'text' | 'number';
   wrong?: boolean;
+  /** Why it wasn't accepted. It stands under the field, which then takes the focus. */
+  problem?: string | undefined;
 }
 
 const LOOKS = {
@@ -19,15 +21,41 @@ const LOOKS = {
   password: '',
   code: 'text-center text-2xl tracking-widest',
   recovery: 'font-mono',
+  text: '',
+  number: '',
 };
+
+const INPUT_MODES = {
+  email: 'email',
+  password: undefined,
+  code: 'numeric',
+  recovery: undefined,
+  text: undefined,
+  number: 'numeric',
+} as const;
 
 /** A text field with its label. A password can be shown. */
 export function Field(props: FieldProps) {
-  const { label, help, value, onChange, autoComplete, kind = 'email', wrong = false } = props;
+  const {
+    label,
+    help,
+    value,
+    onChange,
+    autoComplete,
+    kind = 'email',
+    wrong = false,
+    problem,
+  } = props;
   const { t } = useTranslation();
   const id = useId();
   const [visible, setVisible] = useState(false);
   const isPassword = kind === 'password';
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (problem) {
+      input.current?.focus();
+    }
+  }, [problem]);
   return (
     <div className="grid gap-1">
       <div className="flex items-baseline justify-between gap-4">
@@ -51,20 +79,28 @@ export function Field(props: FieldProps) {
         </p>
       )}
       <InputText
+        ref={input}
         id={id}
         type={isPassword && !visible ? 'password' : 'text'}
-        inputMode={kind === 'email' ? 'email' : kind === 'code' ? 'numeric' : undefined}
+        inputMode={INPUT_MODES[kind]}
         autoComplete={autoComplete}
-        autoCapitalize="none"
+        autoCapitalize={kind === 'text' ? 'words' : 'none'}
         spellCheck={false}
-        aria-describedby={help && `${id}-help`}
-        aria-invalid={wrong}
+        aria-describedby={
+          [help && `${id}-help`, problem && `${id}-problem`].filter(Boolean).join(' ') || undefined
+        }
+        aria-invalid={wrong || problem !== undefined}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
         }}
         className={`w-full rounded-xl border border-soft bg-paper px-4 py-3 text-ink ${LOOKS[kind]}`}
       />
+      {problem && (
+        <p id={`${id}-problem`} className="rounded-xl bg-needbg px-4 py-3 text-need">
+          {problem}
+        </p>
+      )}
     </div>
   );
 }

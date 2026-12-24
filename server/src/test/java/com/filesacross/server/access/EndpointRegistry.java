@@ -1,36 +1,110 @@
 package com.filesacross.server.access;
 
+import com.filesacross.core.gate.Work;
+import com.filesacross.server.testing.TwoPractices.Practice;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Every endpoint, written by hand. {@link EndpointTest} finds the real ones by itself and fails
- * when this list differs. {@link AccessTest} tries each one with every role (Q-2). Q-1 will add
- * what each needs to be tried from the wrong practice.
+ * when this list differs. {@link AccessTest} tries each one with every role and condition (Q-2),
+ * and {@link SeparationTest} from the wrong practice (Q-1).
  */
 final class EndpointRegistry {
 
-  record Entry(String method, String path, SignIn signIn, List<String> roles) {}
+  /**
+   * @param work what the condition of a practice does to it, from the table in AD-4
+   */
+  record Entry(
+      String method,
+      String path,
+      SignIn signIn,
+      List<String> roles,
+      Work work,
+      Separation separation) {
+
+    /** What the code can be compared with. */
+    Entry withoutSeparation() {
+      return new Entry(method, path, signIn, roles, work, null);
+    }
+  }
+
+  /** How an endpoint is tried with something of another practice. */
+  sealed interface Separation {}
+
+  /** The request can't name anything that is stored: no ID in its path, query or body. */
+  record NamesNothing() implements Separation {}
+
+  /**
+   * @param field in the body, or in the path between braces
+   * @param valueIn finds what a request for something of this practice would hold there
+   */
+  record Id(String field, Function<Practice, Object> valueIn) {}
+
+  /**
+   * The request names something by its ID.
+   *
+   * @param answer for something that doesn't exist. It is 404 unless there is a reason, which
+   *     stands beside the entry
+   */
+  record Names(List<Id> ids, int answer) implements Separation {}
+
+  /** Fields of a body that name nothing stored. Any other field must be one of the IDs. */
+  static final Set<String> NO_IDS =
+      Set.of("abn", "code", "email", "name", "password", "recoveryCode", "remember", "token");
+
+  private static final Separation NOTHING = new NamesNothing();
 
   static final List<Entry> ENTRIES =
       List.of(
-          new Entry("POST", "/api/staff/new-app/finish", SignIn.CONNECTING_APP, List.of()),
-          new Entry("POST", "/api/staff/new-app/open", SignIn.CONNECTING_APP, List.of()),
-          new Entry("POST", "/api/staff/recovery-codes", SignIn.SUPER_ADMIN, List.of()),
-          new Entry("POST", "/api/staff/recovery-codes/first", SignIn.SAVING_CODES, List.of()),
-          new Entry(
+          entry("POST", "/api/staff/new-app/finish", SignIn.CONNECTING_APP, NOTHING),
+          entry("POST", "/api/staff/new-app/open", SignIn.CONNECTING_APP, NOTHING),
+          entry("GET", "/api/staff/practices", SignIn.SUPER_ADMIN, NOTHING),
+          // This proves only that the role is checked: a person of a practice is refused before the
+          // IDs are read. What the IDs do is in PracticesTest.
+          entry(
+              "POST",
+              "/api/staff/practices",
+              SignIn.SUPER_ADMIN,
+              new Names(
+                  List.of(
+                      new Id("form", Practice::formId),
+                      new Id("sharesAbnWith", practice -> List.of(practice.id()))),
+                  403)),
+          entry("POST", "/api/staff/recovery-codes", SignIn.SUPER_ADMIN, NOTHING),
+          entry("POST", "/api/staff/recovery-codes/first", SignIn.SAVING_CODES, NOTHING),
+          // Codes that aren't there any more were replaced by newer ones, and the app says so.
+          entry(
               "POST",
               "/api/staff/recovery-codes/saved",
               SignIn.SAVING_CODES_OR_SUPER_ADMIN,
-              List.of()),
-          new Entry("GET", "/api/staff/remembered-computers", SignIn.NONE, List.of()),
-          new Entry("DELETE", "/api/staff/remembered-computers", SignIn.SUPER_ADMIN, List.of()),
-          new Entry("GET", "/api/staff/session", SignIn.ANY_SESSION, List.of()),
-          new Entry("POST", "/api/staff/session", SignIn.NONE, List.of()),
-          new Entry("DELETE", "/api/staff/session", SignIn.ANY_SESSION, List.of()),
-          new Entry("POST", "/api/staff/set-up/open", SignIn.NONE, List.of()),
-          new Entry("POST", "/api/staff/set-up/finish", SignIn.NONE, List.of()),
-          new Entry("GET", "/api/staff/status", SignIn.NONE, List.of()),
-          new Entry("GET", "/api/visitor/status", SignIn.NONE, List.of()));
+              new Names(List.of(new Id("set", Practice::recoveryCodes)), 409)),
+          entry("GET", "/api/staff/remembered-computers", SignIn.NONE, NOTHING),
+          entry("DELETE", "/api/staff/remembered-computers", SignIn.SUPER_ADMIN, NOTHING),
+          entry("GET", "/api/staff/session", SignIn.ANY_SESSION, NOTHING),
+          entry("POST", "/api/staff/session", SignIn.NONE, NOTHING),
+          entry("DELETE", "/api/staff/session", SignIn.ANY_SESSION, NOTHING),
+          entry("POST", "/api/staff/set-up/open", SignIn.NONE, NOTHING),
+          entry("POST", "/api/staff/set-up/finish", SignIn.NONE, NOTHING),
+          entry("GET", "/api/staff/status", SignIn.NONE, NOTHING),
+          entry("GET", "/api/visitor/status", SignIn.NONE, NOTHING));
 
   private EndpointRegistry() {}
+
+  private static Entry entry(String method, String path, SignIn signIn, Separation separation) {
+    return new Entry(method, path, signIn, List.of(), Work.NOT_OF_A_PRACTICE, separation);
+  }
+
+  static Entry of(Endpoints.Endpoint endpoint) {
+    return ENTRIES.stream()
+        .filter(entry ->
+            entry.method().equals(endpoint.method()) && entry.path().equals(endpoint.path()))
+        .findFirst()
+        .orElseThrow(() ->
+            new AssertionError(
+                "Add %s %s to EndpointRegistry.ENTRIES, with its sign-in, its kind of work and how it"
+                        .formatted(endpoint.method(), endpoint.path())
+                    + " is tried from the wrong practice"));
+  }
 }

@@ -20,7 +20,14 @@ class CreateRolesTest {
   @Test
   void aSecondRunChangesOnlyThePasswords() throws Exception {
     try (var database = new TestDatabase()) {
-      database.start().migrate();
+      database.start();
+      // As in a database from before that role: an update runs the script first, then migrates.
+      try (var connection = database.asAdministrator();
+          var statement = connection.createStatement()) {
+        statement.execute("DROP ROLE filesacross_lookup");
+      }
+      database.createRolesAgain(MIGRATOR_PASSWORD, APP_PASSWORD);
+      database.migrate();
       var before = rights(database);
 
       database.createRolesAgain("another-migrator-password", "another-app-password");

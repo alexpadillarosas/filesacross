@@ -11,13 +11,20 @@ import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.lang.ArchRule;
+import java.sql.Driver;
+import java.sql.DriverManager;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
+import javax.sql.CommonDataSource;
 
-/** The AD-1 diagram and the one clock, for code under any root package. */
+/**
+ * The AD-1 diagram, the one clock, and the one way to the database and from the web, for code under
+ * any root package.
+ */
 final class ArchitectureRules {
 
   private static final Set<String> SYSTEM_CLOCK_TYPES =
@@ -33,7 +40,10 @@ final class ArchitectureRules {
         coreKnowsOnlyItself(root),
         transfersKnowsOnlyCore(root),
         amazonOnlyInAdapters(root),
-        oneClock(root));
+        oneClock(root),
+        oneWayToTheDatabase(root),
+        oneWayFromTheWeb(root),
+        noOtherKindOfEndpoint(root));
   }
 
   static ArchRule coreKnowsOnlyItself(String root) {
@@ -68,6 +78,58 @@ final class ArchitectureRules {
                 "com.amazonaws..",
                 "io.quarkus.amazon..",
                 "io.quarkiverse.amazon.."))
+        .allowEmptyShould(true);
+  }
+
+  /** Each transaction must say for which practice it works, so nothing else opens a connection. */
+  static ArchRule oneWayToTheDatabase(String root) {
+    return noClasses()
+        .that()
+        .haveNameNotMatching(
+            Pattern.quote(root) + "\\.core\\.(database\\.Transactions|status\\.DatabaseStatus)")
+        .should()
+        .accessTargetWhere(opensAConnection())
+        .allowEmptyShould(true);
+  }
+
+  /** Calls and references such as "database::getConnection", on every kind of these types. */
+  private static DescribedPredicate<JavaAccess<?>> opensAConnection() {
+    return DescribedPredicate.describe(
+        "open a connection to the database",
+        access -> {
+          var owner = access.getTargetOwner();
+          var name = access.getTarget().getName();
+          return (owner.isAssignableTo(CommonDataSource.class)
+                  || owner.isAssignableTo(Driver.class)
+                  || owner.isEquivalentTo(DriverManager.class))
+              && !name.startsWith("set")
+              && (name.contains("onnect") || name.equals("unwrap"));
+        });
+  }
+
+  /** The gate stands before the endpoints of JAX-RS, so nothing else may answer a request. */
+  static ArchRule oneWayFromTheWeb(String root) {
+    return noClasses()
+        .that()
+        .doNotHaveFullyQualifiedName(root + ".server.web.RequestGuard")
+        .should()
+        .dependOnClassesThat(
+            resideInAnyPackage("io.vertx.ext.web..", "io.quarkus.vertx.http.runtime.filters.."))
+        .allowEmptyShould(true);
+  }
+
+  /** Until one is needed. Then the gate and the list of endpoints must know it first. */
+  static ArchRule noOtherKindOfEndpoint(String root) {
+    return noClasses()
+        .that()
+        .resideInAPackage(root + "..")
+        .should()
+        .dependOnClassesThat(
+            resideInAnyPackage(
+                "io.quarkus.vertx.web..",
+                "jakarta.servlet..",
+                "jakarta.websocket..",
+                "io.quarkus.websockets.."))
         .allowEmptyShould(true);
   }
 

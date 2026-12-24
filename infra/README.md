@@ -12,7 +12,7 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 | `github-release.yaml`      | Step 7: lets GitHub install a release, and nothing else                                          |
 | `server/`                  | What the server runs: set-up, services, and the commands for releases, backups and switching off |
 | `caddy/Caddyfile`          | The web proxy: HTTPS, security headers, visitor address, logs                                    |
-| `database/create-roles.sh` | The two database roles                                                                           |
+| `database/create-roles.sh` | The three database roles                                                                         |
 | `tests/`                   | The checks. Run them with `./check.sh infra migrations proxy release backup`                     |
 
 ## Set it up
@@ -128,7 +128,7 @@ Then [create the Super Admin](#create-or-reset-the-super-admin).
 4. It switches to the new version and waits until the server answers with exactly that version, and both sites show its pages through Caddy. Before there is a certificate, Caddy must at least send visitors on to HTTPS.
 5. If they don't within 90 seconds, it switches back to the previous version and the workflow fails. The first release has nothing to go back to, so it stops everything. A release that was cut off, for example by a power failure, is undone at the next start of the server or the next release.
 
-Database changes stay when a release goes back. So **each database change must also work with the release before it**: add first, and remove only in a later release. A released change is never edited, and `./check.sh migrations` compares them with every version whose changes may have run, also when that release failed afterwards. The workflow marks those with a tag such as `database-v1.0.0-<commit>`, just before it sends the release to the server.
+Database changes stay when a release goes back. So **each database change must also work with the release before it**: add first, and remove only in a later release. `V4` doesn't do this, because it is part of the first release: a server from before it must never be installed. A released change is never edited, and `./check.sh migrations` compares them with every version whose changes may have run, also when that release failed afterwards. The workflow marks those with a tag such as `database-v1.0.0-<commit>`, just before it sends the release to the server.
 
 The version is the number in `package.json` with the commit, such as `1.0.0-<commit>`. Only the server itself can see which one runs: the web proxy removes it from the answers. Each successful release gets a tag with a `v` in front.
 

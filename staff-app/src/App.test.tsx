@@ -924,6 +924,244 @@ describe('forgetting all computers', () => {
   });
 });
 
+describe('practices', () => {
+  const ABN = '47 999 999 901';
+  const practice = (name: string, switchedOn = ['TRANSFERS']) => ({
+    id: `id of ${name}`,
+    name,
+    abn: '47999999901',
+    check: 'NOT_CHECKED',
+    switchedOn,
+    createdAt: '2026-12-24T00:00:00Z',
+  });
+  const list =
+    (...names: string[]) =>
+    () =>
+      Response.json({ practices: names.map((name) => practice(name)) });
+  const inUse =
+    (code: string, ...practices: string[]) =>
+    () =>
+      Response.json(
+        {
+          type: 'about:blank',
+          status: 409,
+          code,
+          practices: practices.map((name) => ({ id: `id of ${name}`, name })),
+        },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+  const created = (name: string) => () => Response.json(practice(name), { status: 201 });
+  const sent = () =>
+    asked
+      .filter(({ what }) => what === 'POST practices')
+      .map(
+        ({ body }) => body as { form: string; name: string; abn: string; sharesAbnWith: string[] },
+      );
+  const described = (label: string) =>
+    (screen.getByLabelText(label).getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(' ');
+
+  beforeEach(() => {
+    answers['GET session'] = signedIn;
+    answers['GET practices'] = list();
+  });
+  async function fillIn(name = 'Invented Clinic', abn = ABN) {
+    await open('/practices');
+    await press('Add a practice');
+    type('Name of the practice', name);
+    type('ABN', abn);
+  }
+
+  it('are one step from the home page', async () => {
+    await open('/');
+    fireEvent.click(screen.getByRole('link', { name: 'Practices' }));
+    await pass(0);
+
+    expect(heading()).toBe('Practices');
+    expect(screen.getByText('There are no practices yet.')).toBeTruthy();
+  });
+
+  it('are listed with their ABN, their check and what is switched on', async () => {
+    answers['GET practices'] = () =>
+      Response.json({ practices: [practice('First Clinic'), practice('Second Clinic', [])] });
+    await open('/practices');
+
+    const [first, second] = screen.getAllByRole('listitem').map((item) => item.textContent);
+    expect(first).toBe(`First ClinicABN ${ABN}Not checked yetRecord transfers: on`);
+    expect(second).toBe(`Second ClinicABN ${ABN}Not checked yetRecord transfers: off`);
+  });
+
+  it.each(['PRACTICE_ADMIN', 'STAFF'])('are not offered to the role %s', async (role) => {
+    answers['GET session'] = () =>
+      Response.json({ role, state: 'SIGNED_IN', endsInSeconds: 28_800, warnInSeconds: 28_200 });
+    await open('/practices');
+
+    expect(heading()).toBe('Home');
+    expect(screen.queryByRole('link', { name: 'Practices' })).toBeNull();
+    expect(times('GET practices')).toBe(0);
+  });
+
+  it('can be asked for again when no answer came', async () => {
+    answers['GET practices'] = unreachable;
+    await open('/practices');
+    expect(reason()).toMatch(/^The practices can't be shown/);
+    expect(screen.queryByText('There are no practices yet.')).toBeNull();
+
+    answers['GET practices'] = list('Invented Clinic');
+    await press('Try again');
+    expect(screen.getByText('Invented Clinic')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('are not shown after the end of the session', async () => {
+    await open('/');
+    answers['GET practices'] = signedOut;
+    answers['GET session'] = signedOut;
+    fireEvent.click(screen.getByRole('link', { name: 'Practices' }));
+    await pass(0);
+
+    expect(heading()).toBe('Sign in');
+  });
+
+  it('are added with a name and an ABN', async () => {
+    await fillIn();
+    expect(heading()).toBe('Add a practice');
+    answers['POST practices'] = created('Invented Clinic');
+    answers['GET practices'] = list('Invented Clinic');
+    await press('Add');
+
+    expect(sent()).toEqual([
+      { form: expect.any(String) as string, name: 'Invented Clinic', abn: ABN, sharesAbnWith: [] },
+    ]);
+    expect(heading()).toBe('Practices');
+    expect(document.activeElement?.textContent).toBe('Practices');
+    expect(status()).toBe('Invented Clinic was added.');
+    expect(screen.getByRole('listitem').textContent).toContain('Invented Clinic');
+  });
+
+  it.each([
+    ['name-missing', 'Name of the practice', /Fill in the name/],
+    ['name-too-long', 'Name of the practice', /too long/],
+    ['abn-not-11-digits', 'ABN', /An ABN has 11 digits/],
+    ['abn-wrong', 'ABN', /check digits/],
+  ])('say beside the field why it was not accepted: %s', async (code, label, words) => {
+    await fillIn();
+    answers['POST practices'] = problem(422, code);
+    await press('Add');
+
+    const field = screen.getByLabelText(label);
+    expect(described(label)).toMatch(words);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(field);
+    expect(valueOf('Name of the practice')).toBe('Invented Clinic');
+    const other = label === 'ABN' ? 'Name of the practice' : 'ABN';
+    expect(screen.getByLabelText(other).getAttribute('aria-invalid')).toBe('false');
+  });
+
+  it('name who has the same ABN, and are added with a second press', async () => {
+    await fillIn();
+    answers['POST practices'] = inUse('abn-in-use', 'First Clinic', 'Second Clinic');
+    await press('Add');
+    expect(reason()).toMatch(/already have the same ABN: First Clinic and Second Clinic\./);
+    expect(document.activeElement).toBe(screen.getByRole('alert'));
+
+    answers['POST practices'] = created('Invented Clinic');
+    await press('Add it with the same ABN');
+    expect(sent().map(({ sharesAbnWith }) => sharesAbnWith)).toEqual([
+      [],
+      ['id of First Clinic', 'id of Second Clinic'],
+    ]);
+    expect(heading()).toBe('Practices');
+  });
+
+  it('warn again when another practice with this ABN came in between', async () => {
+    await fillIn();
+    answers['POST practices'] = inUse('abn-in-use', 'First Clinic');
+    await press('Add');
+    answers['POST practices'] = inUse('abn-in-use', 'First Clinic', 'Second Clinic');
+    await press('Add it with the same ABN');
+    expect(heading()).toBe('Add a practice');
+    expect(reason()).toMatch(/already have the same ABN: First Clinic and Second Clinic\./);
+    expect(document.activeElement).toBe(screen.getByRole('alert'));
+
+    await press('Add it with the same ABN');
+    expect(sent().map(({ sharesAbnWith }) => sharesAbnWith)).toEqual([
+      [],
+      ['id of First Clinic'],
+      ['id of First Clinic', 'id of Second Clinic'],
+    ]);
+  });
+
+  it('ask again when the ABN was changed after the warning', async () => {
+    await fillIn();
+    answers['POST practices'] = inUse('abn-in-use', 'First Clinic');
+    await press('Add');
+    expect(reason()).toMatch(/^This practice already has the same ABN: First Clinic\./);
+    type('ABN', '28 999 999 902');
+    expect(reason()).toBe('');
+    await press('Add');
+
+    expect(sent().map(({ sharesAbnWith }) => sharesAbnWith)).toEqual([[], []]);
+  });
+
+  it('are sent once at a time, and the form waits for the answer', async () => {
+    await fillIn();
+    answers['POST practices'] = never;
+    await press('Add');
+    await press('Adding…');
+    await press('Back to the list');
+
+    expect(sent()).toHaveLength(1);
+    expect(heading()).toBe('Add a practice');
+  });
+
+  it('keep the same form after a lost answer, so nothing is added twice', async () => {
+    await fillIn();
+    answers['POST practices'] = unreachable;
+    await press('Add');
+    expect(reason()).toMatch(/may have been added/);
+    answers['POST practices'] = created('Invented Clinic');
+    await press('Add');
+    const [first, again] = sent();
+    expect(again).toEqual(first);
+
+    await press('Add a practice');
+    type('Name of the practice', 'Other Clinic');
+    type('ABN', ABN);
+    await press('Add');
+    expect(sent()[2]?.form).not.toBe(first?.form);
+  });
+
+  it('say when an earlier try had worked with other details', async () => {
+    await fillIn('New Name');
+    answers['POST practices'] = inUse('form-used', 'Old Name');
+    await press('Add');
+
+    expect(heading()).toBe('Practices');
+    expect(status()).toMatch(/^An earlier try had worked: Old Name was added then/);
+  });
+
+  it('are not added after the end of the session', async () => {
+    await fillIn();
+    answers['POST practices'] = signedOut;
+    answers['GET session'] = signedOut;
+    await press('Add');
+
+    expect(heading()).toBe('Sign in');
+  });
+
+  it('can be left without adding one', async () => {
+    await fillIn();
+    await press('Back to the list');
+
+    expect(heading()).toBe('Practices');
+    expect(status()).toBe('');
+    expect(sent()).toHaveLength(0);
+  });
+});
+
 describe('the end of a session', () => {
   const time = (milliseconds: number) =>
     new Date(Date.now() + milliseconds).toLocaleTimeString('en-AU', {

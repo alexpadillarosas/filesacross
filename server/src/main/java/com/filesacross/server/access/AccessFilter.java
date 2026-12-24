@@ -42,9 +42,18 @@ public class AccessFilter {
     var caller = session.map(Sessions.Found::caller).orElseGet(Caller.Visitor::new);
     var decision = gate.decide(caller, access.action());
     if (decision != Decision.ALLOWED) {
-      throw new ProblemException(
-          decision == Decision.NOT_SIGNED_IN ? ProblemCode.NOT_SIGNED_IN : ProblemCode.NOT_ALLOWED);
+      throw new ProblemException(problemOf(decision));
     }
     session.ifPresent(found -> current.set(found, token));
+  }
+
+  static ProblemCode problemOf(Decision refusal) {
+    return switch (refusal) {
+      case NOT_SIGNED_IN -> ProblemCode.NOT_SIGNED_IN;
+      case PRACTICE_SUSPENDED -> ProblemCode.PRACTICE_SUSPENDED;
+      case PRODUCT_OFF -> ProblemCode.PRODUCT_OFF;
+      case NOT_ALLOWED -> ProblemCode.NOT_ALLOWED;
+      case ALLOWED -> throw new IllegalArgumentException("This is no refusal");
+    };
   }
 }

@@ -15,13 +15,21 @@ public final class TestDatabase implements AutoCloseable {
   public static final String MIGRATOR = "filesacross_migrator";
   public static final String MIGRATOR_PASSWORD = "dev-only-migrator-password";
   public static final String APP = "filesacross_app";
+  public static final String LOOKUP = "filesacross_lookup";
   public static final String APP_PASSWORD = "dev-only-app-password";
+
+  /** Sees every row, so that a test can compare. Nothing in the product uses such a role. */
+  public static final String ADMINISTRATOR = "postgres";
+
+  public static final String ADMINISTRATOR_PASSWORD = "dev-only-administrator-password";
 
   // The version is the same as in compose.yaml. scripts/check-versions.mjs compares them.
   @SuppressWarnings("resource")
   private final PostgreSQLContainer container =
       new PostgreSQLContainer("postgres:18.7")
           .withDatabaseName("filesacross")
+          .withUsername(ADMINISTRATOR)
+          .withPassword(ADMINISTRATOR_PASSWORD)
           .withEnv("FILESACROSS_MIGRATION_DB_PASSWORD", MIGRATOR_PASSWORD)
           .withEnv("FILESACROSS_DB_PASSWORD", APP_PASSWORD)
           .withCopyFileToContainer(
@@ -54,7 +62,7 @@ public final class TestDatabase implements AutoCloseable {
   }
 
   public Connection asAdministrator() throws SQLException {
-    return DriverManager.getConnection(url(), container.getUsername(), container.getPassword());
+    return DriverManager.getConnection(url(), ADMINISTRATOR, ADMINISTRATOR_PASSWORD);
   }
 
   public String url() {

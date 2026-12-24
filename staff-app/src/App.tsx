@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import type { NewCodes } from './api/recoveryCodes';
 import { SignOut } from './features/home/SignOut';
+import { NewPracticeForm } from './features/practices/NewPracticeForm';
+import { PracticeList } from './features/practices/PracticeList';
 import { FirstCodes } from './features/security/FirstCodes';
 import { ForgetComputers } from './features/security/ForgetComputers';
 import { RenewCodes } from './features/security/RenewCodes';
@@ -20,6 +22,7 @@ export function App() {
     <Routes>
       <Route path="/" element={<Start screen="home" />} />
       <Route path="/security" element={<Start screen="security" />} />
+      <Route path="/practices" element={<Start screen="practices" />} />
       <Route path="/set-up" element={<SetUp />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -32,9 +35,9 @@ interface Status {
 }
 
 /** What is shown depends only on what the server says, never on where the browser has been. */
-function Start({ screen }: { screen: 'home' | 'security' }) {
+function Start({ screen }: { screen: 'home' | 'security' | 'practices' }) {
   const { t, i18n } = useTranslation();
-  const { session, problem, endsAt, checkAgain, signedOut } = useSession();
+  const { session, isSuperAdmin, problem, endsAt, checkAgain, signedOut } = useSession();
   const time = endsAt?.toLocaleTimeString(i18n.language, { hour: 'numeric', minute: '2-digit' });
   const news = [
     ...(problem ? [t('status.problem')] : []),
@@ -76,11 +79,21 @@ function Start({ screen }: { screen: 'home' | 'security' }) {
         </StepPage>
       );
     case 'signed-in':
-      return screen === 'security' ? (
-        <Security status={status} onSessionChanged={checkAgain} />
-      ) : (
-        <Page key={screen} title={t('home.title')} {...status}>
-          <p>{t('home.empty')}</p>
+      if (screen === 'security') {
+        return <Security status={status} onSessionChanged={checkAgain} />;
+      }
+      if (screen === 'practices' && isSuperAdmin) {
+        return <Practices status={status} onSessionChanged={checkAgain} />;
+      }
+      return (
+        <Page key="home" title={t('home.title')} {...status}>
+          {isSuperAdmin ? (
+            <Link to="/practices" className={LINK}>
+              {t('practices.title')}
+            </Link>
+          ) : (
+            <p>{t('home.empty')}</p>
+          )}
           <Link to="/security" className={LINK}>
             {t('home.security')}
           </Link>
@@ -106,12 +119,54 @@ function StepPage({ title, status, children }: StepPageProps) {
   );
 }
 
-interface SecurityProps {
+interface SignedInProps {
   status: Status;
   onSessionChanged: () => void;
 }
 
-function Security({ status, onSessionChanged }: SecurityProps) {
+/** The list of practices, and the form for a new one. */
+function Practices({ status, onSessionChanged }: SignedInProps) {
+  const { t } = useTranslation();
+  const [adding, setAdding] = useState(false);
+  const [news, setNews] = useState<string>();
+  const backToList = (text?: string) => {
+    setAdding(false);
+    setNews(text);
+  };
+  if (adding) {
+    return (
+      <Page key="new" title={t('newPractice.title')} {...status}>
+        <NewPracticeForm
+          onCreated={(name) => {
+            backToList(t('practices.created', { name }));
+          }}
+          onCreatedEarlier={(name) => {
+            backToList(t('practices.createdEarlier', { name }));
+          }}
+          onSessionChanged={onSessionChanged}
+          onBack={() => {
+            backToList();
+          }}
+        />
+      </Page>
+    );
+  }
+  return (
+    <Page key="list" title={t('practices.title')} {...(status.status ? status : { status: news })}>
+      <PracticeList
+        onAdd={() => {
+          setAdding(true);
+        }}
+        onSessionChanged={onSessionChanged}
+      />
+      <Link to="/" className={LINK}>
+        {t('security.toHome')}
+      </Link>
+    </Page>
+  );
+}
+
+function Security({ status, onSessionChanged }: SignedInProps) {
   const { t } = useTranslation();
   const [made, setMade] = useState<NewCodes>();
   const [ended, setEnded] = useState<'done' | 'replaced'>();

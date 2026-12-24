@@ -1,8 +1,12 @@
 package com.filesacross.core.signin;
 
+import com.filesacross.core.database.Lookups;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Caller.Step;
+import com.filesacross.core.gate.PracticeState;
+import com.filesacross.core.gate.Product;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
@@ -13,12 +17,14 @@ import com.filesacross.core.settings.SettingValues;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,8 +34,9 @@ public class Sessions {
 
   /**
    * @param caller a person, or somebody whose sign-in still misses a step
+   * @param scope the practice of that person, for everything the request does
    */
-  public record Found(Caller caller, Instant endsAt) {}
+  public record Found(Caller caller, Instant endsAt, PracticeScope scope) {}
 
   /**
    * @param untilWarning zero when the warning is due
@@ -55,36 +62,63 @@ public class Sessions {
     if (token == null) {
       return Optional.empty();
     }
-    return transactions.run(connection -> {
-      var now = clock.instant();
-      try (var question =
-          connection.prepareStatement(
-              """
-              SELECT p.id, p.role, s.step, s.expires_at
-              FROM core.session s JOIN core.person p ON p.id = s.person_id WHERE s.token_hash = ?\
-              """)) {
-        question.setBytes(1, SecretToken.hash(token));
-        try (var answer = question.executeQuery()) {
-          if (!answer.next()) {
-            return Optional.empty();
+    var scope = scopeOf(token);
+    return transactions.run(
+        scope,
+        connection -> {
+          var now = clock.instant();
+          try (var question =
+              connection.prepareStatement(
+                  """
+                  SELECT p.id, p.role, s.step, s.expires_at, r.id, r.status = 'SUSPENDED',
+                    ARRAY(SELECT o.product FROM core.practice_product o WHERE o.switched_on)
+                  FROM core.session s JOIN core.person p ON p.id = s.person_id
+                    LEFT JOIN core.practice r ON r.id = p.practice_id
+                  WHERE s.token_hash = ?\
+                  """)) {
+            question.setBytes(1, SecretToken.hash(token));
+            try (var answer = question.executeQuery()) {
+              if (!answer.next()) {
+                return Optional.empty();
+              }
+              var person = answer.getObject(1, UUID.class);
+              var role = Role.valueOf(answer.getString(2));
+              var step = answer.getString(3);
+              var endsAt = answer.getObject(4, OffsetDateTime.class).toInstant();
+              if (!now.isBefore(endsAt)) {
+                deleteOld(connection, now);
+                return Optional.empty();
+              }
+              return Optional.of(
+                  new Found(
+                      step == null
+                          ? new Caller.Person(person, role, practiceIn(answer))
+                          : new Caller.Unfinished(person, role, Step.valueOf(step)),
+                      endsAt,
+                      scope));
+            }
           }
-          var person = answer.getObject(1, UUID.class);
-          var role = Role.valueOf(answer.getString(2));
-          var step = answer.getString(3);
-          var endsAt = answer.getObject(4, OffsetDateTime.class).toInstant();
-          if (!now.isBefore(endsAt)) {
-            deleteOld(connection, now);
-            return Optional.empty();
-          }
-          return Optional.of(
-              new Found(
-                  step == null
-                      ? new Caller.Person(person, role)
-                      : new Caller.Unfinished(person, role, Step.valueOf(step)),
-                  endsAt));
-        }
-      }
-    });
+        });
+  }
+
+  /** Without a session, nothing can be seen. */
+  private PracticeScope scopeOf(String token) {
+    return transactions
+        .run(PracticeScope.NONE, connection -> Lookups.session(connection, SecretToken.hash(token)))
+        .orElse(PracticeScope.NONE);
+  }
+
+  /** Null for the Super Admin. */
+  private static PracticeState practiceIn(ResultSet answer) throws SQLException {
+    var id = answer.getObject(5, UUID.class);
+    if (id == null) {
+      return null;
+    }
+    var switchedOn = EnumSet.noneOf(Product.class);
+    for (var product : (String[]) answer.getArray(7).getArray()) {
+      switchedOn.add(Product.valueOf(product));
+    }
+    return new PracticeState(id, answer.getBoolean(6), switchedOn);
   }
 
   public TimeLeft timeLeft(Instant endsAt) {
@@ -92,16 +126,19 @@ public class Sessions {
     var untilWarning =
         untilEnd.minus(
             transactions.run(
+                PracticeScope.NONE,
                 connection -> SettingValues.time(connection, Setting.SESSION_WARNING)));
     return new TimeLeft(untilEnd, untilWarning.isNegative() ? Duration.ZERO : untilWarning);
   }
 
   /** Signs out. Nothing happens when the session has ended already. */
   public void end(String token) {
-    transactions.run(connection -> {
-      end(connection, token, clock.instant());
-      return null;
-    });
+    transactions.run(
+        scopeOf(token),
+        connection -> {
+          end(connection, token, clock.instant());
+          return null;
+        });
   }
 
   /** Leaves one whose time is over to {@link #deleteOld}, because nobody signed out of it. */
@@ -253,7 +290,10 @@ public class Sessions {
     }
   }
 
-  /** Skips what another request holds, so that two never wait for each other. */
+  /**
+   * Only those of this practice. Skips what another request holds, so that two never wait for each
+   * other.
+   */
   private void deleteOld(Connection connection, Instant now) throws SQLException {
     try (var change =
         connection.prepareStatement(

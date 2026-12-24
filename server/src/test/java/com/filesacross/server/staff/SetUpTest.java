@@ -91,7 +91,7 @@ class SetUpTest {
     var app = helper.finishSetUp(token);
 
     var stored =
-        helper.asOwner(
+        helper.asAdministrator(
             "SELECT p::text FROM core.person p UNION ALL SELECT l::text FROM core.set_up_link l");
     assertThat(stored).hasSize(2);
     assertThat(String.join("\n", stored)).doesNotContain(token, PASSWORD, app.key());
@@ -117,7 +117,7 @@ class SetUpTest {
 
     assertLinkRefused(first);
     helper.finishSetUp(second);
-    assertThat(helper.asOwner("SELECT count(*) FROM core.person")).containsExactly("1");
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.person")).containsExactly("1");
   }
 
   /** SETUP_RESET. */
@@ -135,7 +135,7 @@ class SetUpTest {
     helper.session(session).then().statusCode(401);
     helper.signIn(EMAIL, PASSWORD, app.codeAt(clock.instant())).then().statusCode(403);
     assertThat(
-            helper.asOwner(
+            helper.asAdministrator(
                 "SELECT num_nulls(password_hash, authenticator_secret) FROM core.person"))
         .containsExactly("2");
     var newApp = helper.finishSetUp(link);
@@ -153,7 +153,7 @@ class SetUpTest {
   @Test
   void onlyThePrivateCommandMayCreateOrReset() {
     var visitor = new Caller.Visitor();
-    var admin = new Caller.Person(UUID.randomUUID(), Role.SUPER_ADMIN);
+    var admin = new Caller.Person(UUID.randomUUID(), Role.SUPER_ADMIN, null);
     var email = EmailAddress.of(EMAIL).orElseThrow();
     for (var caller : List.of(visitor, admin)) {
       assertThatThrownBy(() -> helper.command().create(caller, email))
@@ -295,8 +295,9 @@ class SetUpTest {
     assertThatThrownBy(() -> results.getLast().get())
         .hasCauseInstanceOf(IllegalStateException.class);
     assertThat(helper.command().state()).isEqualTo(State.FINISHED);
-    assertThat(helper.asOwner("SELECT email FROM core.person")).containsExactly(EMAIL);
-    assertThat(helper.asOwner("SELECT 1 FROM core.set_up_link WHERE used_at IS NULL")).isEmpty();
+    assertThat(helper.asAdministrator("SELECT email FROM core.person")).containsExactly(EMAIL);
+    assertThat(helper.asAdministrator("SELECT 1 FROM core.set_up_link WHERE used_at IS NULL"))
+        .isEmpty();
   }
 
   @Test
@@ -313,7 +314,8 @@ class SetUpTest {
     assertThat(results.getFirst().get()).isInstanceOf(NewLink.class);
     assertThat(results.getLast().get()).isEqualTo(403);
     assertThat(helper.command().state()).isEqualTo(State.WAITING);
-    assertThat(helper.asOwner("SELECT email FROM core.person")).containsExactly(OTHER.value());
+    assertThat(helper.asAdministrator("SELECT email FROM core.person"))
+        .containsExactly(OTHER.value());
   }
 
   /** Something else happens between reading the link and using it. */

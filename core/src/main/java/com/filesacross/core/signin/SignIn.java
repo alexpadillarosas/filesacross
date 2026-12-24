@@ -1,5 +1,7 @@
 package com.filesacross.core.signin;
 
+import com.filesacross.core.database.Lookups;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.gate.Caller.Step;
@@ -8,6 +10,7 @@ import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.Accounts.Finished;
@@ -25,6 +28,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import org.jboss.logging.Logger;
 
 /**
  * Signs a person in with an email address, a password and one more proof: a code of the
@@ -84,7 +88,8 @@ public class SignIn {
   }
 
   /** What a signed-in person typed again. Each text can be null. */
-  public record Confirmation(UUID person, String password, String code, InetAddress address) {}
+  public record Confirmation(
+      PracticeScope scope, UUID person, String password, String code, InetAddress address) {}
 
   /**
    * Takes the place of the account in the statements that follow something wrong. No ID is like
@@ -100,6 +105,13 @@ public class SignIn {
     T decide(Connection connection, Tries forAccount, Tries fromAddress, Instant now)
         throws SQLException;
   }
+
+  /**
+   * @param blocked the count of the address when this try started its block, or null
+   */
+  private record Decided<T>(T result, Tries blocked) {}
+
+  private static final Logger LOG = Logger.getLogger(SignIn.class);
 
   private final Transactions transactions;
   private final SecretBox secretBox;
@@ -154,39 +166,65 @@ public class SignIn {
     var standIn = nobody.get();
 
     var email = EmailAddress.of(attempt.email()).map(EmailAddress::value).orElse("");
-    var account = transactions.run(connection -> Accounts.finished(connection, email));
+    // A try with an unknown address belongs to no practice, like its entry in the History.
+    var scope =
+        transactions
+            .run(PracticeScope.NONE, connection -> Lookups.person(connection, email))
+            .orElse(PracticeScope.PLATFORM);
+    var account = transactions.run(scope, connection -> Accounts.finished(connection, email));
     var checked = check(account, account.orElse(standIn), attempt.password(), attempt.code());
 
     // Apart from the next one, which must not hold old counts while it waits for its own.
-    transactions.run(connection -> {
-      Tries.deleteOld(connection, clock.instant());
-      RememberedComputers.deleteOld(connection, clock.instant());
-      return null;
-    });
-    return decide(
-        addressKey,
-        email,
-        new SignInResult.AddressBlocked(),
-        (connection, forAccount, fromAddress, now) -> {
-          var person = checked.account().map(Finished::id).orElse(null);
-          var computer = computers.find(connection, attempt.computerToken(), person, now);
-          var problem = problemWith(connection, checked, forAccount, attempt, computer, now);
-          // Whatever else was right or wrong, or it would show here.
-          computers.forgetWhenWrong(connection, computer);
-          if (problem.isPresent()) {
-            refuse(
-                connection,
-                HistoryEvent.SIGN_IN_REFUSED,
-                Actor.VISITOR,
-                problem.get(),
-                person,
-                forAccount,
-                fromAddress);
-            return new SignInResult.Refused();
-          }
-          forAccount.forget();
-          return start(connection, checked.account().orElseThrow(), attempt, computer, now);
+    transactions.run(
+        scope,
+        connection -> {
+          Tries.deleteOld(connection, clock.instant());
+          RememberedComputers.deleteOld(connection, clock.instant());
+          return null;
         });
+    SignInResult result =
+        decide(
+            scope,
+            addressKey,
+            email,
+            new SignInResult.AddressBlocked(),
+            (connection, forAccount, fromAddress, now) -> {
+              var person = checked.account().map(Finished::id).orElse(null);
+              var computer = computers.find(connection, attempt.computerToken(), person, now);
+              var problem = problemWith(connection, checked, forAccount, attempt, computer, now);
+              // Whatever else was right or wrong, or it would show here.
+              computers.forgetWhenWrong(connection, computer);
+              if (problem.isPresent()) {
+                refuse(
+                    connection,
+                    HistoryEvent.SIGN_IN_REFUSED,
+                    Actor.VISITOR,
+                    problem.get(),
+                    person,
+                    forAccount,
+                    fromAddress);
+                return new SignInResult.Refused();
+              }
+              forAccount.forget();
+              return start(connection, checked.account().orElseThrow(), attempt, computer, now);
+            });
+    if (!(result instanceof SignInResult.AddressBlocked)) {
+      afterwards(() -> computers.forgetElsewhere(attempt.computerToken(), scope));
+    }
+    if (result instanceof SignInResult.SignedIn && attempt.earlierToken() != null) {
+      // One of another practice, in the same browser. Otherwise it has ended already.
+      afterwards(() -> sessions.end(attempt.earlierToken()));
+    }
+    return result;
+  }
+
+  /** The try is decided and stored, so a problem with what follows doesn't change its answer. */
+  private static void afterwards(Runnable work) {
+    try {
+      work.run();
+    } catch (RuntimeException e) {
+      LOG.errorf("Something after a decided try didn't work: %s", ErrorSummary.of(e));
+    }
   }
 
   private NewCodesResult makeRecoveryCodes(Confirmation typed, byte[] addressKey) {
@@ -194,13 +232,15 @@ public class SignIn {
       return new SignInResult.AddressBlocked();
     }
     var person = typed.person();
-    var account = transactions.run(connection -> Accounts.finished(connection, person));
+    var scope = typed.scope();
+    var account = transactions.run(scope, connection -> Accounts.finished(connection, person));
     if (account.isEmpty()) {
       return new SignInResult.Refused(); // reset at this moment
     }
-    var email = transactions.run(connection -> Accounts.emailOf(connection, person));
+    var email = transactions.run(scope, connection -> Accounts.emailOf(connection, person));
     var checked = check(account, account.get(), typed.password(), typed.code());
     return decide(
+        scope,
         addressKey,
         email,
         new SignInResult.AddressBlocked(),
@@ -225,20 +265,37 @@ public class SignIn {
 
   private boolean isBlocked(byte[] addressKey) {
     return transactions.run(
+        PracticeScope.NONE,
         connection -> Tries.isLocked(connection, Scope.ADDRESS, addressKey, clock.instant()));
   }
 
   /** Its own transaction, and nothing follows it that could undo the count (AD-6). */
-  private <T> T decide(byte[] addressKey, String email, T whenBlocked, Decision<T> decision) {
-    return transactions.run(connection -> {
-      var now = clock.instant();
-      var fromAddress = Tries.hold(connection, Scope.ADDRESS, addressKey, now);
-      if (fromAddress.isLocked()) {
-        return whenBlocked;
-      }
-      var forAccount = Tries.hold(connection, Scope.ACCOUNT, Tries.keyOf(email), now);
-      return decision.decide(connection, forAccount, fromAddress, now);
-    });
+  private <T> T decide(
+      PracticeScope scope, byte[] addressKey, String email, T whenBlocked, Decision<T> decision) {
+    var decided =
+        transactions.run(
+            scope,
+            connection -> {
+              var now = clock.instant();
+              var fromAddress = Tries.hold(connection, Scope.ADDRESS, addressKey, now);
+              if (fromAddress.isLocked()) {
+                return new Decided<>(whenBlocked, null);
+              }
+              var forAccount = Tries.hold(connection, Scope.ACCOUNT, Tries.keyOf(email), now);
+              var result = decision.decide(connection, forAccount, fromAddress, now);
+              return new Decided<>(result, fromAddress.startsLock() ? fromAddress : null);
+            });
+    if (decided.blocked() != null) {
+      // An address belongs to no practice, whoever's account was tried last.
+      afterwards(() ->
+          transactions.run(
+              PracticeScope.PLATFORM,
+              connection -> {
+                recordLock(connection, HistoryEvent.ADDRESS_BLOCKED, null, decided.blocked());
+                return null;
+              }));
+    }
+    return decided.result();
   }
 
   /** Always opens a secret, checks a password and checks a code. */
@@ -315,12 +372,11 @@ public class SignIn {
       Tries fromAddress)
       throws SQLException {
     history.record(connection, event, actor, subject, Detail.of(Detail.Name.REASON, reason));
-    if (forAccount.addWrong()) {
+    forAccount.addWrong();
+    if (forAccount.startsLock()) {
       recordLock(connection, HistoryEvent.SIGN_IN_LOCKED, subject, forAccount);
     }
-    if (fromAddress.addWrong()) {
-      recordLock(connection, HistoryEvent.ADDRESS_BLOCKED, null, fromAddress);
-    }
+    fromAddress.addWrong();
   }
 
   private void recordLock(Connection connection, HistoryEvent event, UUID subject, Tries tries)

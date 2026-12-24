@@ -82,6 +82,30 @@ function get(host, path, { headers = {}, plain = false, name = host, send } = {}
   });
 }
 
+/**
+ * The answer to a request whose headers don't have to fit its body.
+ * @param {Record<string, string>} headers
+ * @param {string} body
+ * @returns {Promise<number | undefined>}
+ */
+function statusOf(headers, body) {
+  const question = httpsRequest({
+    ...{ host: '127.0.0.1', port: ports.https, servername: STAFF, ca, agent: false },
+    ...{ method: 'POST', path: '/api/staff/read', headers: { host: STAFF, ...headers } },
+    timeout: 5000,
+  });
+  return new Promise((done, failed) => {
+    question.on('error', failed);
+    question.on('timeout', () => question.destroy(new Error('no answer')));
+    question.on('response', (answer) => {
+      done(answer.statusCode);
+      question.destroy();
+    });
+    question.flushHeaders();
+    question.end(body);
+  });
+}
+
 /** @param {import('node:http').IncomingHttpHeaders} headers */
 function assertPageHeaders(headers) {
   for (const [name, value] of Object.entries(PAGE_HEADERS)) {
@@ -214,9 +238,12 @@ describe('limits', () => {
   it('a request that is too large is refused', async () => {
     const send = async (/** @type {number} */ size) =>
       (await get(STAFF, '/api/staff/read', { send: 'x'.repeat(size) })).status;
-    // One byte over the limit: with more, the proxy would close while the rest is still being sent.
     assert.equal(await send(2_000_000), 200);
-    assert.equal(await send(2_000_001), 413);
+    // The proxy closes the connection when it refuses, and an answer can get lost when something is
+    // still being sent then. It refuses a length that is announced at once, so nothing follows here.
+    // Without one it counts to the end.
+    assert.equal(await statusOf({ 'Content-Length': '2000001' }, ''), 413);
+    assert.equal(await statusOf({ 'Transfer-Encoding': 'chunked' }, 'x'.repeat(2_000_001)), 413);
   });
 
   it('a visitor who never finishes asking is cut off', async () => {

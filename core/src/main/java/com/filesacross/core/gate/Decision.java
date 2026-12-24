@@ -4,5 +4,7 @@ package com.filesacross.core.gate;
 public enum Decision {
   ALLOWED,
   NOT_SIGNED_IN,
-  NOT_ALLOWED
+  NOT_ALLOWED,
+  PRACTICE_SUSPENDED,
+  PRODUCT_OFF
 }

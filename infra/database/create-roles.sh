@@ -1,9 +1,10 @@
 #!/bin/sh
-# Creates the two database roles. Used by development, by the tests and by production.
+# Creates the three database roles. Used by development, by the tests and by production.
 # Safe to run again: it then only sets the passwords and rights.
 #
 #   filesacross_migrator  changes the structure and owns everything in it
 #   filesacross_app       used by the running server: owns nothing and can't skip row-level security
+#   filesacross_lookup    owns the few functions that find a practice. Nobody can sign in with it
 #
 # Needs: POSTGRES_USER and POSTGRES_DB (an administrator and the database),
 #        FILESACROSS_MIGRATION_DB_PASSWORD and FILESACROSS_DB_PASSWORD.
@@ -25,11 +26,16 @@ SET log_min_error_statement = 'panic';
 
 SELECT 'CREATE ROLE filesacross_migrator' WHERE to_regrole('filesacross_migrator') IS NULL \gexec
 SELECT 'CREATE ROLE filesacross_app' WHERE to_regrole('filesacross_app') IS NULL \gexec
+SELECT 'CREATE ROLE filesacross_lookup' WHERE to_regrole('filesacross_lookup') IS NULL \gexec
 
 ALTER ROLE filesacross_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
   PASSWORD :'migrator_password';
 ALTER ROLE filesacross_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
   PASSWORD :'app_password';
+ALTER ROLE filesacross_lookup NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+  PASSWORD NULL;
+-- Lets a migration give it a function. Without INHERIT, what it may see stays out of reach.
+GRANT filesacross_lookup TO filesacross_migrator WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
 
 REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
 GRANT CONNECT, CREATE ON DATABASE :"DBNAME" TO filesacross_migrator;

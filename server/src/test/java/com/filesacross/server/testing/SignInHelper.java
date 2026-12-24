@@ -52,18 +52,28 @@ public class SignInHelper {
 
   /** An empty system at a fixed time. */
   public void startEmpty() {
-    asOwner(
+    asAdministrator(
         "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
-            + " core.recovery_code, core.remembered_computer");
-    asOwner("TRUNCATE core.history");
+            + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product");
+    asAdministrator("TRUNCATE core.history");
     clock.stopAt(START);
   }
 
+  /** With the role that owns the tables. */
   public PGSimpleDataSource ownerDatabase() {
+    return databaseOf(TestDatabase.MIGRATOR, TestDatabase.MIGRATOR_PASSWORD);
+  }
+
+  /** With the role that sees every row. */
+  public PGSimpleDataSource administratorDatabase() {
+    return databaseOf(TestDatabase.ADMINISTRATOR, TestDatabase.ADMINISTRATOR_PASSWORD);
+  }
+
+  private PGSimpleDataSource databaseOf(String user, String password) {
     var database = new PGSimpleDataSource();
     database.setUrl(url);
-    database.setUser(TestDatabase.MIGRATOR);
-    database.setPassword(TestDatabase.MIGRATOR_PASSWORD);
+    database.setUser(user);
+    database.setPassword(password);
     return database;
   }
 
@@ -95,7 +105,13 @@ public class SignInHelper {
   public record Account(AuthenticatorApp app, List<String> recoveryCodes) {}
 
   public Account accountWithCodes() {
-    var token = newLink();
+    return accountWithCodes(newLink());
+  }
+
+  /**
+   * @param token of a set-up link
+   */
+  public Account accountWithCodes(String token) {
     var app = open(token);
     var session = sessionIn(finish(token, PASSWORD, app.codeAt(clock.instant())));
     var made = firstCodes(session);
@@ -213,13 +229,17 @@ public class SignInHelper {
 
   /** With "Remember this computer". Gives the token of the computer. */
   public String rememberComputer(AuthenticatorApp app) {
+    return rememberComputer(EMAIL, app);
+  }
+
+  public String rememberComputer(String email, AuthenticatorApp app) {
     var answer =
         signInWith(
             otherAddress(),
             null,
             Map.of(
                 "email",
-                EMAIL,
+                email,
                 "password",
                 PASSWORD,
                 "code",
@@ -288,7 +308,7 @@ public class SignInHelper {
   public final <T> List<Future<T>> whileLocked(String sql, Callable<T>... works) throws Exception {
     var running = new ArrayList<Future<T>>();
     try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      try (var connection = ownerDatabase().getConnection();
+      try (var connection = administratorDatabase().getConnection();
           var statement = connection.createStatement()) {
         connection.setAutoCommit(false);
         statement.execute(sql);
@@ -304,7 +324,7 @@ public class SignInHelper {
 
   private void waitUntilWaiting(int count) throws InterruptedException {
     var limit = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
-    while (!asOwner("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    while (!asAdministrator("SELECT count(*) FROM pg_locks WHERE NOT granted")
         .equals(List.of("" + count))) {
       if (System.nanoTime() > limit) {
         throw new IllegalStateException("The work never waited for the lock");
@@ -317,19 +337,19 @@ public class SignInHelper {
    * The History as text: type, kind of actor and reason. In the order written, as the clock stands.
    */
   public List<String> history() {
-    return asOwner(
+    return asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_kind, details ->> 'REASON') FROM core.history
         ORDER BY happened_at, ctid\
         """);
   }
 
-  /** Runs one statement with the role that owns the tables, and gives the first column. */
-  public List<String> asOwner(String sql) {
+  /** Runs one statement with the role that sees every row, and gives the first column. */
+  public List<String> asAdministrator(String sql) {
     var rows = new ArrayList<String>();
     try (var connection =
             DriverManager.getConnection(
-                url, TestDatabase.MIGRATOR, TestDatabase.MIGRATOR_PASSWORD);
+                url, TestDatabase.ADMINISTRATOR, TestDatabase.ADMINISTRATOR_PASSWORD);
         var statement = connection.createStatement()) {
       if (statement.execute(sql)) {
         try (var results = statement.getResultSet()) {

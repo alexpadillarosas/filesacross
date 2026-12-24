@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.equalTo;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.database.DatabaseException;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.server.testing.ServerTest;
 import io.vertx.ext.web.Router;
@@ -118,6 +119,7 @@ class ErrorAnswersTest {
   void aStatementThatTheDatabaseRefusesIsOurOwnMistake() {
     assertThatThrownBy(() ->
             transactions.run(
+                PracticeScope.NONE,
                 connection -> connection.prepareStatement("DROP TABLE core.person").execute()))
         .isInstanceOfSatisfying(
             DatabaseException.class,

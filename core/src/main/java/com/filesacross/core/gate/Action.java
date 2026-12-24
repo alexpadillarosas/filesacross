@@ -1,7 +1,7 @@
 package com.filesacross.core.gate;
 
-/** Everything that can be done, and who may do it. */
-public enum Action {
+/** Everything that can be done, who may do it, and what kind of work it is for a practice. */
+public enum Action implements Gate.Rule {
   SEE_SYSTEM_STATUS(Who.ANYONE),
   /** With the link of the private command, which is checked too. */
   SET_UP_OWN_ACCOUNT(Who.ANYONE),
@@ -15,6 +15,8 @@ public enum Action {
   MAKE_NEW_RECOVERY_CODES(Who.SUPER_ADMIN),
   CONFIRM_RECOVERY_CODES(Who.SAVING_CODES_OR_SUPER_ADMIN),
   FORGET_COMPUTERS(Who.SUPER_ADMIN),
+  LIST_PRACTICES(Who.SUPER_ADMIN),
+  CREATE_PRACTICE(Who.SUPER_ADMIN),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
   RESET_SUPER_ADMIN(Who.SERVER_COMMAND);
 
@@ -34,12 +36,21 @@ public enum Action {
   }
 
   private final Who who;
+  private final Work work;
 
+  /** For everything so far: about a person's own account, or work of the platform. */
   Action(Who who) {
     this.who = who;
+    this.work = Work.NOT_OF_A_PRACTICE;
   }
 
+  @Override
   public Who who() {
     return who;
+  }
+
+  @Override
+  public Work work() {
+    return work;
   }
 }

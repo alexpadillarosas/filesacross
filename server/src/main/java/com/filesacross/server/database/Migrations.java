@@ -1,7 +1,9 @@
 package com.filesacross.server.database;
 
 import com.filesacross.server.config.Settings;
+import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.postgresql.ds.PGSimpleDataSource;
 
 /** Updates the database structure, with the role that owns it. */
 public final class Migrations {
@@ -16,8 +18,20 @@ public final class Migrations {
   }
 
   public static void run(String url, String user, String password) {
+    var database = new PGSimpleDataSource();
+    database.setUrl(url);
+    database.setUser(user);
+    database.setPassword(password);
+    until("latest", database);
+  }
+
+  /**
+   * @param version the last one that runs. Tests stop earlier, to try the next ones on old data
+   */
+  static void until(String version, DataSource database) {
     Flyway.configure()
-        .dataSource(url, user, password)
+        .dataSource(database)
+        .target(version)
         .locations("classpath:db/migration")
         // Flyway's own list of migrations lives apart from the modules, where the application
         // can't read it.

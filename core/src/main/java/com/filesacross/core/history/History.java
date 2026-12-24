@@ -9,7 +9,10 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-/** The only writer of the History (AD-6). It writes in the transaction of what it records. */
+/**
+ * The only writer of the History (AD-6). It writes in the transaction of what it records, so an
+ * entry belongs to the practice of that transaction.
+ */
 @ApplicationScoped
 public class History {
 

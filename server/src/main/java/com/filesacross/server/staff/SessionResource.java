@@ -106,7 +106,7 @@ public class SessionResource {
     var ends = left.untilEnd().toSeconds();
     var warns = left.untilWarning().toSeconds();
     return switch (session.caller()) {
-      case Caller.Person(_, var role) ->
+      case Caller.Person(_, var role, _) ->
           new SessionAnswer(role, SessionState.SIGNED_IN, ends, warns);
       case Caller.Unfinished(_, var role, var step) ->
           new SessionAnswer(

@@ -1,5 +1,6 @@
 package com.filesacross.core.signin;
 
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
@@ -51,7 +52,7 @@ public class SuperAdminAccount {
   }
 
   public State state() {
-    return transactions.run(SuperAdminAccount::stateOf);
+    return transactions.run(PracticeScope.PLATFORM, SuperAdminAccount::stateOf);
   }
 
   private static State stateOf(Connection connection) throws SQLException {
@@ -63,45 +64,47 @@ public class SuperAdminAccount {
   /** Creates the account, or gives one that is still waiting another address and a new link. */
   public NewLink create(Caller caller, EmailAddress email) {
     check(caller, Action.CREATE_SUPER_ADMIN);
-    return transactions.run(connection -> {
-      onlyOneAtATime(connection);
-      var now = clock.instant();
-      var account = Accounts.superAdmin(connection);
-      if (account.isPresent() && account.get().finished()) {
-        throw new IllegalStateException("The Super Admin is already set up");
-      }
-      UUID person;
-      if (account.isPresent()) {
-        person = account.get().id();
-        // The link first, as when a set-up finishes, so that they never wait for each other.
-        deleteLinks(connection, person);
-        var waiting =
+    return transactions.run(
+        PracticeScope.PLATFORM,
+        connection -> {
+          onlyOneAtATime(connection);
+          var now = clock.instant();
+          var account = Accounts.superAdmin(connection);
+          if (account.isPresent() && account.get().finished()) {
+            throw new IllegalStateException("The Super Admin is already set up");
+          }
+          UUID person;
+          if (account.isPresent()) {
+            person = account.get().id();
+            // The link first, as when a set-up finishes, so that they never wait for each other.
+            deleteLinks(connection, person);
+            var waiting =
+                update(
+                    connection,
+                    "UPDATE core.person SET email = ? WHERE id = ? AND set_up_at IS NULL",
+                    email.value(),
+                    person);
+            if (waiting == 0) {
+              throw new IllegalStateException("The Super Admin was set up at this moment");
+            }
+            if (!email.value().equals(account.get().email())) {
+              history.record(connection, HistoryEvent.EMAIL_CHANGED, Actor.SERVER_COMMAND, person);
+            }
+          } else {
+            person = Ids.next(now);
             update(
                 connection,
-                "UPDATE core.person SET email = ? WHERE id = ? AND set_up_at IS NULL",
+                """
+                INSERT INTO core.person (id, email, role, created_at)
+                VALUES (?, ?, 'SUPER_ADMIN', ?)\
+                """,
+                person,
                 email.value(),
-                person);
-        if (waiting == 0) {
-          throw new IllegalStateException("The Super Admin was set up at this moment");
-        }
-        if (!email.value().equals(account.get().email())) {
-          history.record(connection, HistoryEvent.EMAIL_CHANGED, Actor.SERVER_COMMAND, person);
-        }
-      } else {
-        person = Ids.next(now);
-        update(
-            connection,
-            """
-            INSERT INTO core.person (id, email, role, created_at)
-            VALUES (?, ?, 'SUPER_ADMIN', ?)\
-            """,
-            person,
-            email.value(),
-            now.atOffset(ZoneOffset.UTC));
-        history.record(connection, HistoryEvent.ACCOUNT_CREATED, Actor.SERVER_COMMAND, person);
-      }
-      return newLink(connection, person, now);
-    });
+                now.atOffset(ZoneOffset.UTC));
+            history.record(connection, HistoryEvent.ACCOUNT_CREATED, Actor.SERVER_COMMAND, person);
+          }
+          return newLink(connection, person, now);
+        });
   }
 
   /**
@@ -110,29 +113,31 @@ public class SuperAdminAccount {
    */
   public NewLink reset(Caller caller) {
     check(caller, Action.RESET_SUPER_ADMIN);
-    return transactions.run(connection -> {
-      onlyOneAtATime(connection);
-      var account =
-          Accounts.superAdmin(connection)
-              .orElseThrow(() -> new IllegalStateException("There is no Super Admin yet"));
-      var person = account.id();
-      // In the same order as signing in and setting up, so that they never wait for each other.
-      Tries.forget(connection, Scope.ACCOUNT, Tries.keyOf(account.email()));
-      deleteLinks(connection, person);
-      update(
-          connection,
-          """
-          UPDATE core.person SET password_hash = NULL, authenticator_secret = NULL,
-            authenticator_last_step = NULL, set_up_at = NULL
-          WHERE id = ?\
-          """,
-          person);
-      RememberedComputers.deleteAll(connection, person);
-      update(connection, "DELETE FROM core.recovery_code WHERE person_id = ?", person);
-      update(connection, "DELETE FROM core.session WHERE person_id = ?", person);
-      history.record(connection, HistoryEvent.SIGN_IN_RESET, Actor.SERVER_COMMAND, person);
-      return newLink(connection, person, clock.instant());
-    });
+    return transactions.run(
+        PracticeScope.PLATFORM,
+        connection -> {
+          onlyOneAtATime(connection);
+          var account =
+              Accounts.superAdmin(connection)
+                  .orElseThrow(() -> new IllegalStateException("There is no Super Admin yet"));
+          var person = account.id();
+          // In the same order as signing in and setting up, so that they never wait for each other.
+          Tries.forget(connection, Scope.ACCOUNT, Tries.keyOf(account.email()));
+          deleteLinks(connection, person);
+          update(
+              connection,
+              """
+              UPDATE core.person SET password_hash = NULL, authenticator_secret = NULL,
+                authenticator_last_step = NULL, set_up_at = NULL
+              WHERE id = ?\
+              """,
+              person);
+          RememberedComputers.deleteAll(connection, person);
+          update(connection, "DELETE FROM core.recovery_code WHERE person_id = ?", person);
+          update(connection, "DELETE FROM core.session WHERE person_id = ?", person);
+          history.record(connection, HistoryEvent.SIGN_IN_RESET, Actor.SERVER_COMMAND, person);
+          return newLink(connection, person, clock.instant());
+        });
   }
 
   private void check(Caller caller, Action action) {

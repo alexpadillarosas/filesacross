@@ -3,13 +3,19 @@ package com.filesacross.core.gate;
 import static com.filesacross.core.gate.Decision.ALLOWED;
 import static com.filesacross.core.gate.Decision.NOT_ALLOWED;
 import static com.filesacross.core.gate.Decision.NOT_SIGNED_IN;
+import static com.filesacross.core.gate.Decision.PRACTICE_SUSPENDED;
+import static com.filesacross.core.gate.Decision.PRODUCT_OFF;
+import static com.filesacross.core.gate.Product.TRANSFERS;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.gate.Action.Who;
 import com.filesacross.core.gate.Caller.Step;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -17,23 +23,30 @@ import org.junit.jupiter.params.provider.EnumSource;
 /** Every action, tried by every kind of caller. The answers are written by hand. */
 class GateTest {
 
-  /** In this order: a visitor, two unfinished sign-ins, the Super Admin, the private command. */
+  /**
+   * In this order: a visitor, two unfinished sign-ins, the Super Admin, the private command, a
+   * Practice Admin and Staff.
+   */
   private static final List<Caller> CALLERS =
       List.of(
           new Caller.Visitor(),
           new Caller.Unfinished(UUID.randomUUID(), Role.SUPER_ADMIN, Step.NEW_APP),
           new Caller.Unfinished(UUID.randomUUID(), Role.SUPER_ADMIN, Step.SAVE_CODES),
-          new Caller.Person(UUID.randomUUID(), Role.SUPER_ADMIN),
-          new Caller.ServerCommand());
+          new Caller.Person(UUID.randomUUID(), Role.SUPER_ADMIN, null),
+          new Caller.ServerCommand(),
+          new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(false, TRANSFERS)),
+          new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(false, TRANSFERS)));
 
   private static final List<Decision> ANYONE =
-      List.of(ALLOWED, ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED);
+      List.of(ALLOWED, ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED, ALLOWED, ALLOWED);
   private static final List<Decision> ANY_SESSION =
-      List.of(NOT_SIGNED_IN, ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED);
+      List.of(NOT_SIGNED_IN, ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED, ALLOWED, ALLOWED);
   private static final List<Decision> SUPER_ADMIN =
-      List.of(NOT_SIGNED_IN, NOT_ALLOWED, NOT_ALLOWED, ALLOWED, NOT_ALLOWED);
+      List.of(
+          NOT_SIGNED_IN, NOT_ALLOWED, NOT_ALLOWED, ALLOWED, NOT_ALLOWED, NOT_ALLOWED, NOT_ALLOWED);
   private static final List<Decision> COMMAND =
-      List.of(NOT_ALLOWED, NOT_ALLOWED, NOT_ALLOWED, NOT_ALLOWED, ALLOWED);
+      List.of(
+          NOT_ALLOWED, NOT_ALLOWED, NOT_ALLOWED, NOT_ALLOWED, ALLOWED, NOT_ALLOWED, NOT_ALLOWED);
 
   private static final Map<Action, List<Decision>> EXPECTED =
       Map.ofEntries(
@@ -45,17 +58,44 @@ class GateTest {
           entry(Action.SIGN_OUT, ANY_SESSION),
           entry(
               Action.CONNECT_NEW_APP,
-              List.of(NOT_SIGNED_IN, ALLOWED, NOT_ALLOWED, NOT_ALLOWED, NOT_ALLOWED)),
+              List.of(
+                  NOT_SIGNED_IN,
+                  ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED)),
           entry(
               Action.MAKE_FIRST_RECOVERY_CODES,
-              List.of(NOT_SIGNED_IN, NOT_ALLOWED, ALLOWED, NOT_ALLOWED, NOT_ALLOWED)),
+              List.of(
+                  NOT_SIGNED_IN,
+                  NOT_ALLOWED,
+                  ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED)),
           entry(
               Action.CONFIRM_RECOVERY_CODES,
-              List.of(NOT_SIGNED_IN, NOT_ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED)),
+              List.of(
+                  NOT_SIGNED_IN,
+                  NOT_ALLOWED,
+                  ALLOWED,
+                  ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED)),
           entry(Action.MAKE_NEW_RECOVERY_CODES, SUPER_ADMIN),
           entry(Action.FORGET_COMPUTERS, SUPER_ADMIN),
+          entry(Action.LIST_PRACTICES, SUPER_ADMIN),
+          entry(Action.CREATE_PRACTICE, SUPER_ADMIN),
           entry(Action.CREATE_SUPER_ADMIN, COMMAND),
           entry(Action.RESET_SUPER_ADMIN, COMMAND));
+
+  private static PracticeState practice(boolean suspended, Product... switchedOn) {
+    return new PracticeState(UUID.randomUUID(), suspended, Set.of(switchedOn));
+  }
 
   private final Gate gate = new Gate();
 
@@ -68,7 +108,79 @@ class GateTest {
 
   @Test
   void aPersonWithoutAKnownRoleMayDoNothingOfTheSuperAdmin() {
-    assertThat(gate.decide(new Caller.Person(UUID.randomUUID(), null), Action.SIGN_OUT))
+    assertThat(gate.decide(new Caller.Person(UUID.randomUUID(), null, null), Action.SIGN_OUT))
         .isEqualTo(NOT_ALLOWED);
+  }
+
+  /** For each kind of work, also those that no action has yet. */
+  @ParameterizedTest
+  @EnumSource(Work.class)
+  void onlyAPersonOfAPracticeDoesTheWorkOfOne(Work work) {
+    var who = List.of(Who.ANYONE, Who.ANY_SESSION, Who.SERVER_COMMAND, Who.SUPER_ADMIN);
+    var ofAPractice =
+        CALLERS.stream()
+            .filter(caller -> caller instanceof Caller.Person person && person.practice() != null)
+            .toList();
+    assertThat(ofAPractice).hasSize(2);
+    for (var caller : CALLERS) {
+      for (var one : who) {
+        var withoutPractice = gate.decide(caller, rule(one, Work.NOT_OF_A_PRACTICE));
+        assertThat(gate.decide(caller, rule(one, work)))
+            .as("%s, %s", caller, one)
+            .isEqualTo(
+                work == Work.NOT_OF_A_PRACTICE
+                        || withoutPractice != ALLOWED
+                        || ofAPractice.contains(caller)
+                    ? withoutPractice
+                    : NOT_ALLOWED);
+      }
+    }
+  }
+
+  @Test
+  void theKindOfWorkIsAskedForEachPerson() {
+    var suspended = new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(true, TRANSFERS));
+    var switchedOff = new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(false));
+
+    assertThat(gate.decide(suspended, rule(Who.ANY_SESSION, Work.OPEN)))
+        .isEqualTo(PRACTICE_SUSPENDED);
+    assertThat(gate.decide(switchedOff, rule(Who.ANY_SESSION, Work.NEW))).isEqualTo(PRODUCT_OFF);
+    // Who somebody is comes first.
+    assertThat(gate.decide(suspended, rule(Who.SUPER_ADMIN, Work.NEW))).isEqualTo(NOT_ALLOWED);
+  }
+
+  private static Gate.Rule rule(Who who, Work work) {
+    return new Gate.Rule() {
+      @Override
+      public Who who() {
+        return who;
+      }
+
+      @Override
+      public Work work() {
+        return work;
+      }
+    };
+  }
+
+  /** The table of AD-4: normal, product switched off, suspended, and suspended with it off. */
+  @ParameterizedTest
+  @EnumSource(Work.class)
+  void theConditionOfThePracticeDecides(Work work) {
+    var expected =
+        switch (work) {
+          case NOT_OF_A_PRACTICE, CLEAN_UP -> List.of(ALLOWED, ALLOWED, ALLOWED, ALLOWED);
+          case NEW -> List.of(ALLOWED, PRODUCT_OFF, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
+          case OPEN -> List.of(ALLOWED, ALLOWED, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
+        };
+    assertThat(
+            Stream.of(
+                    practice(false, TRANSFERS),
+                    practice(false),
+                    practice(true, TRANSFERS),
+                    practice(true))
+                .map(work::decide))
+        .containsExactlyElementsOf(expected);
+    assertThat(work.decide(null)).isEqualTo(work == Work.NOT_OF_A_PRACTICE ? ALLOWED : NOT_ALLOWED);
   }
 }

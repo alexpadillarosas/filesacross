@@ -1,5 +1,7 @@
 package com.filesacross.core.signin;
 
+import com.filesacross.core.database.Lookups;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.gate.Caller.Step;
@@ -47,7 +49,8 @@ public class SetUp {
   }
 
   /** A link that works now. The secret is null until somebody opens it. */
-  private record Link(UUID id, UUID person, String email, byte[] closedSecret) {}
+  private record Link(
+      PracticeScope scope, UUID id, UUID person, String email, byte[] closedSecret) {}
 
   private final Transactions transactions;
   private final SecretBox secretBox;
@@ -84,7 +87,9 @@ public class SetUp {
     var secret = SecretToken.randomBytes(AuthenticatorCodes.SECRET_BYTES);
     var closed = secretBox.close(secret, link.get().person());
     var kept =
-        transactions.run(connection -> keepSecret(connection, link.get(), closed, clock.instant()));
+        transactions.run(
+            link.get().scope(),
+            connection -> keepSecret(connection, link.get(), closed, clock.instant()));
     return kept
         ? Optional.of(new Opened(link.get().email(), Base32.encode(secret)))
         : Optional.empty();
@@ -108,21 +113,26 @@ public class SetUp {
       return new Answer(Result.WRONG_CODE);
     }
     var hash = passwords.hash(password);
-    return transactions.run(connection -> {
-      var now = clock.instant();
-      // Tries, link, person: in the same order as a reset, so that they never wait for each other.
-      var key = Tries.keyOf(link.get().email());
-      Tries.hold(connection, Scope.ACCOUNT, key, now);
-      if (!useUp(connection, link.get(), now)) {
-        return new Answer(Result.LINK_REFUSED);
-      }
-      var person = link.get().person();
-      Accounts.finish(connection, person, hash, link.get().closedSecret(), step.getAsLong(), now);
-      // Wrong tries from before the account could be used must not lock it now.
-      Tries.forget(connection, Scope.ACCOUNT, key);
-      history.record(connection, HistoryEvent.SET_UP_FINISHED, Actor.person(person), person);
-      return new Answer(Result.FINISHED, sessions.start(connection, person, Step.SAVE_CODES, now));
-    });
+    return transactions.run(
+        link.get().scope(),
+        connection -> {
+          var now = clock.instant();
+          // Tries, link, person: in the same order as a reset, so that they never wait for each
+          // other.
+          var key = Tries.keyOf(link.get().email());
+          Tries.hold(connection, Scope.ACCOUNT, key, now);
+          if (!useUp(connection, link.get(), now)) {
+            return new Answer(Result.LINK_REFUSED);
+          }
+          var person = link.get().person();
+          Accounts.finish(
+              connection, person, hash, link.get().closedSecret(), step.getAsLong(), now);
+          // Wrong tries from before the account could be used must not lock it now.
+          Tries.forget(connection, Scope.ACCOUNT, key);
+          history.record(connection, HistoryEvent.SET_UP_FINISHED, Actor.person(person), person);
+          return new Answer(
+              Result.FINISHED, sessions.start(connection, person, Step.SAVE_CODES, now));
+        });
   }
 
   private static boolean isTooShort(String password) {
@@ -133,28 +143,37 @@ public class SetUp {
     if (token == null) {
       return Optional.empty();
     }
-    return transactions.run(connection -> {
-      try (var question =
-          connection.prepareStatement(
-              """
-              SELECT l.id, p.id, p.email, l.authenticator_secret
-              FROM core.set_up_link l JOIN core.person p ON p.id = l.person_id
-              WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > ?\
-              """)) {
-        question.setBytes(1, SecretToken.hash(token));
-        question.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
-        try (var answer = question.executeQuery()) {
-          return answer.next()
-              ? Optional.of(
-                  new Link(
-                      answer.getObject(1, UUID.class),
-                      answer.getObject(2, UUID.class),
-                      answer.getString(3),
-                      answer.getBytes(4)))
-              : Optional.empty();
-        }
-      }
-    });
+    var scope =
+        transactions
+            .run(
+                PracticeScope.NONE,
+                connection -> Lookups.setUpLink(connection, SecretToken.hash(token)))
+            .orElse(PracticeScope.NONE);
+    return transactions.run(
+        scope,
+        connection -> {
+          try (var question =
+              connection.prepareStatement(
+                  """
+                  SELECT l.id, p.id, p.email, l.authenticator_secret
+                  FROM core.set_up_link l JOIN core.person p ON p.id = l.person_id
+                  WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > ?\
+                  """)) {
+            question.setBytes(1, SecretToken.hash(token));
+            question.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
+            try (var answer = question.executeQuery()) {
+              return answer.next()
+                  ? Optional.of(
+                      new Link(
+                          scope,
+                          answer.getObject(1, UUID.class),
+                          answer.getObject(2, UUID.class),
+                          answer.getString(3),
+                          answer.getBytes(4)))
+                  : Optional.empty();
+            }
+          }
+        });
   }
 
   private static boolean keepSecret(Connection connection, Link link, byte[] closed, Instant now)

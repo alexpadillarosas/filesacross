@@ -2,6 +2,7 @@ package com.filesacross.server.access;
 
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.signin.Sessions;
 import java.time.Instant;
@@ -18,11 +19,13 @@ class CurrentCallerTest {
     assertThatIllegalStateException().isThrownBy(caller::token);
     assertThatIllegalStateException().isThrownBy(caller::id);
     assertThatIllegalStateException().isThrownBy(caller::isUnfinished);
+    assertThatIllegalStateException().isThrownBy(caller::scope);
   }
 
   @Test
   void aCallerWithoutAnAccountIsNobody() {
-    caller.set(new Sessions.Found(new Caller.Visitor(), Instant.EPOCH), "invented");
+    caller.set(
+        new Sessions.Found(new Caller.Visitor(), Instant.EPOCH, PracticeScope.NONE), "invented");
     assertThatIllegalStateException().isThrownBy(caller::id);
   }
 }

@@ -45,6 +45,7 @@ final class Tries {
 
   private Instant startedAt;
   private boolean locked;
+  private boolean startsLock;
 
   private Tries(Connection connection, Scope scope, byte[] key, Instant now) {
     this.connection = connection;
@@ -129,13 +130,13 @@ final class Tries {
     return locked;
   }
 
-  /** Counts one more. True when this one starts a lock. */
-  boolean addWrong() throws SQLException {
+  /** Counts one more. */
+  void addWrong() throws SQLException {
     if (locked) {
-      return false;
+      return;
     }
     wrong++;
-    var starts = wrong >= SettingValues.count(connection, scope.limit);
+    startsLock = wrong >= SettingValues.count(connection, scope.limit);
     try (var change =
         connection.prepareStatement(
             """
@@ -147,7 +148,7 @@ final class Tries {
       change.setObject(3, now.atOffset(ZoneOffset.UTC));
       change.setObject(
           4,
-          starts
+          startsLock
               ? now.plus(SettingValues.time(connection, Setting.SIGN_IN_LOCK))
                   .atOffset(ZoneOffset.UTC)
               : null);
@@ -155,7 +156,11 @@ final class Tries {
       change.setBytes(6, key);
       change.executeUpdate();
     }
-    return starts;
+  }
+
+  /** Whether the last wrong try was the one too many. */
+  boolean startsLock() {
+    return startsLock;
   }
 
   int wrong() {

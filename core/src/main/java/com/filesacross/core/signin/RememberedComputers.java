@@ -1,5 +1,7 @@
 package com.filesacross.core.signin;
 
+import com.filesacross.core.database.Lookups;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
@@ -76,37 +78,66 @@ public class RememberedComputers {
    */
   public boolean isRemembered(String token) {
     return token != null
-        && transactions.run(connection -> {
-          var found = find(connection, token, null, clock.instant());
-          // Without a person to compare with, the right one is "other".
-          return found.fit() == Fit.OTHER_PERSON
-              && RecoveryCodes.areComplete(connection, found.person());
+        && transactions.run(
+            scopeOf(token),
+            connection -> {
+              var found = find(connection, token, null, clock.instant());
+              // Without a person to compare with, the right one is "other".
+              return found.fit() == Fit.OTHER_PERSON
+                  && RecoveryCodes.areComplete(connection, found.person());
+            });
+  }
+
+  private PracticeScope scopeOf(String token) {
+    return transactions
+        .run(PracticeScope.NONE, connection -> Lookups.rememberedComputer(connection, idOf(token)))
+        .orElse(PracticeScope.NONE);
+  }
+
+  /**
+   * Somebody tried to sign in on a computer that is remembered for a person of another practice.
+   * That sign-in can't see it, so it is forgotten here. Each try runs the same statements, also
+   * without such a computer.
+   *
+   * @param token from the browser, or null
+   * @param signingIn the practice of the sign-in
+   */
+  void forgetElsewhere(String token, PracticeScope signingIn) {
+    var scope = scopeOf(token);
+    // The sign-in has judged one of its own practice already, and may have given it a new token.
+    var unjudged = scope.equals(signingIn) ? null : token;
+    transactions.run(
+        scope,
+        connection -> {
+          forgetWhenWrong(connection, find(connection, unjudged, null, clock.instant()));
+          return null;
         });
   }
 
   /** Every computer is forgotten, and every session ends except the one that asks. */
-  public void forgetAll(UUID person, String sessionToken) {
-    transactions.run(connection -> {
-      Accounts.hold(connection, person);
-      var computers = deleteAll(connection, person);
-      var ended = sessions.endOthers(connection, person, sessionToken);
-      history.record(
-          connection,
-          HistoryEvent.ALL_COMPUTERS_FORGOTTEN,
-          Actor.person(person),
-          person,
-          Detail.of(Detail.Name.COMPUTERS, computers),
-          Detail.of(Detail.Name.SESSIONS, ended));
-      return null;
-    });
+  public void forgetAll(PracticeScope scope, UUID person, String sessionToken) {
+    transactions.run(
+        scope,
+        connection -> {
+          Accounts.hold(connection, person);
+          var computers = deleteAll(connection, person);
+          var ended = sessions.endOthers(connection, person, sessionToken);
+          history.record(
+              connection,
+              HistoryEvent.ALL_COMPUTERS_FORGOTTEN,
+              Actor.person(person),
+              person,
+              Detail.of(Detail.Name.COMPUTERS, computers),
+              Detail.of(Detail.Name.SESSIONS, ended));
+          return null;
+        });
   }
 
   /**
    * @param person who signs in, or null when there is no such account
    */
   Found find(Connection connection, String token, UUID person, Instant now) throws SQLException {
-    var dot = token == null ? -1 : token.indexOf('.');
-    var id = dot < 0 ? null : idIn(token.substring(0, dot));
+    var id = idOf(token);
     try (var question =
         connection.prepareStatement(
             """
@@ -129,9 +160,10 @@ public class RememberedComputers {
     }
   }
 
-  private static UUID idIn(String text) {
+  private static UUID idOf(String token) {
+    var dot = token == null ? -1 : token.indexOf('.');
     try {
-      return UUID.fromString(text);
+      return dot < 0 ? null : UUID.fromString(token.substring(0, dot));
     } catch (IllegalArgumentException _) {
       return null;
     }
@@ -171,6 +203,7 @@ public class RememberedComputers {
   static Setting lengthFor(Role role) {
     return switch (role) {
       case SUPER_ADMIN -> Setting.REMEMBERED_COMPUTER_OF_SUPER_ADMIN;
+      case PRACTICE_ADMIN, STAFF -> Setting.REMEMBERED_COMPUTER;
     };
   }
 

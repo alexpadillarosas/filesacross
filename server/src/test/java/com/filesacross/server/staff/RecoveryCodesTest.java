@@ -8,6 +8,7 @@ import static com.filesacross.server.testing.SignInHelper.sessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.history.History;
@@ -52,7 +53,7 @@ class RecoveryCodesTest {
     var account = helper.accountWithCodes();
     app = account.app();
     codes = account.recoveryCodes();
-    helper.asOwner("TRUNCATE core.history");
+    helper.asAdministrator("TRUNCATE core.history");
   }
 
   @AfterEach
@@ -76,7 +77,7 @@ class RecoveryCodesTest {
   }
 
   private List<String> wrongTries() {
-    return helper.asOwner("SELECT wrong FROM core.sign_in_try WHERE scope = 'ACCOUNT'");
+    return helper.asAdministrator("SELECT wrong FROM core.sign_in_try WHERE scope = 'ACCOUNT'");
   }
 
   /** Until the codes are saved, the session of the set-up can do nothing else. */
@@ -102,7 +103,8 @@ class RecoveryCodesTest {
     assertThat(helper.stateOf(next)).isEqualTo("SIGNED_IN");
     // Nothing gives them again.
     helper.firstCodes(next).then().statusCode(403);
-    var stored = String.join("\n", helper.asOwner("SELECT c::text FROM core.recovery_code c"));
+    var stored =
+        String.join("\n", helper.asAdministrator("SELECT c::text FROM core.recovery_code c"));
     assertThat(stored).isNotEmpty();
     for (var code : shown) {
       assertThat(stored).doesNotContain(code, code.replace("-", ""));
@@ -114,7 +116,7 @@ class RecoveryCodesTest {
 
   @Test
   void anAccountWithoutCodesGetsThemAtTheNextSignIn() {
-    helper.asOwner("DELETE FROM core.recovery_code");
+    helper.asAdministrator("DELETE FROM core.recovery_code");
 
     var session = helper.signedIn(app);
 
@@ -127,7 +129,7 @@ class RecoveryCodesTest {
   /** The answer got lost, or the page was closed: the next sign-in shows other ones. */
   @Test
   void codesThatNobodySavedAreMadeAgain() {
-    helper.asOwner("DELETE FROM core.recovery_code");
+    helper.asAdministrator("DELETE FROM core.recovery_code");
     var unseen = codesIn(helper.firstCodes(helper.signedIn(app)));
     nextCode();
 
@@ -146,12 +148,12 @@ class RecoveryCodesTest {
     nextCode();
     var computer = helper.rememberComputer(app);
     nextCode();
-    helper.asOwner("TRUNCATE core.history");
+    helper.asAdministrator("TRUNCATE core.history");
 
     var session = sessionIn(helper.recover(codes.getFirst()));
 
     assertThat(
-            helper.asOwner(
+            helper.asAdministrator(
                 "SELECT details::text FROM core.history WHERE type = 'RECOVERY_CODE_USED'"))
         .containsExactly("{\"SESSIONS\": 2, \"COMPUTERS\": 1}");
     assertThat(helper.stateOf(session)).isEqualTo("NEW_APP");
@@ -175,7 +177,7 @@ class RecoveryCodesTest {
     helper.session(last).then().body("endsInSeconds", equalTo(6 * 3600));
 
     nextCode();
-    helper.asOwner("DELETE FROM core.sign_in_try");
+    helper.asAdministrator("DELETE FROM core.sign_in_try");
     assertRefused(helper.signIn(EMAIL, PASSWORD, code()));
     assertRefused(helper.recover(codes.getFirst()));
     assertRefused(helper.recover(codes.getLast()));
@@ -240,7 +242,7 @@ class RecoveryCodesTest {
     assertThat(List.of(answers.getFirst().get(), answers.getLast().get()))
         .containsExactlyInAnyOrder(204, 403);
     assertThat(wrongTries()).containsExactly("1");
-    assertThat(helper.asOwner("SELECT step FROM core.session")).containsExactly("NEW_APP");
+    assertThat(helper.asAdministrator("SELECT step FROM core.session")).containsExactly("NEW_APP");
   }
 
   /** OLD_SET. */
@@ -291,7 +293,7 @@ class RecoveryCodesTest {
   /** The rest of the old set works until the new one is saved, but it isn't a new set. */
   @Test
   void aSignInAfterARecoveryCodeEndsOnlyWithNewCodes() {
-    var set = helper.asOwner("SELECT DISTINCT set_id FROM core.recovery_code").getFirst();
+    var set = helper.asAdministrator("SELECT DISTINCT set_id FROM core.recovery_code").getFirst();
     var session = sessionIn(helper.recover(codes.getFirst()));
     var newApp = helper.openNewApp(session);
     var connected = sessionIn(helper.finishNewApp(session, newApp.codeAt(clock.instant())));
@@ -308,7 +310,7 @@ class RecoveryCodesTest {
   /** The codes were saved in another window, so nothing is missing any more. */
   @Test
   void aCompleteSetEndsAnotherSignInThatWaitsForIt() {
-    helper.asOwner("DELETE FROM core.recovery_code");
+    helper.asAdministrator("DELETE FROM core.recovery_code");
     var first = helper.signedIn(app);
     nextCode();
     var second = helper.signedIn(app);
@@ -335,7 +337,7 @@ class RecoveryCodesTest {
 
     assertThat(answers.getFirst().get()).isEqualTo(204);
     assertThat(answers.getLast().get()).isEqualTo(401);
-    assertThat(helper.asOwner("SELECT count(saved_at) FROM core.recovery_code"))
+    assertThat(helper.asAdministrator("SELECT count(saved_at) FROM core.recovery_code"))
         .containsExactly("0");
   }
 
@@ -343,7 +345,7 @@ class RecoveryCodesTest {
   void aSessionThatEndsMeanwhileGetsNoCodes() throws Exception {
     var other = helper.signedIn(app);
     nextCode();
-    helper.asOwner("DELETE FROM core.recovery_code");
+    helper.asAdministrator("DELETE FROM core.recovery_code");
     var unfinished = helper.signedIn(app);
     var answers =
         helper.whileLocked(
@@ -353,13 +355,13 @@ class RecoveryCodesTest {
 
     assertThat(answers.getFirst().get()).isEqualTo(204);
     assertThat(answers.getLast().get()).isEqualTo(401);
-    assertThat(helper.asOwner("SELECT 1 FROM core.recovery_code")).isEmpty();
+    assertThat(helper.asAdministrator("SELECT 1 FROM core.recovery_code")).isEmpty();
   }
 
   /** The time can also be over by then. */
   @Test
   void aSessionWhoseTimeIsOverMakesAndSavesNoCodes() {
-    var person = UUID.fromString(helper.asOwner("SELECT id FROM core.person").getFirst());
+    var person = UUID.fromString(helper.asAdministrator("SELECT id FROM core.person").getFirst());
     var session = helper.signedIn(app);
     nextCode();
     var made = helper.newCodes(session, PASSWORD, code());
@@ -369,11 +371,12 @@ class RecoveryCodesTest {
     var unfinished = helper.signedIn(app);
     clock.forward(Duration.ofHours(8));
 
-    assertThat(recoveryCodes.confirm(person, set, session, false).result())
+    assertThat(recoveryCodes.confirm(PracticeScope.PLATFORM, person, set, session, false).result())
         .isEqualTo(RecoveryCodes.Saved.SESSION_ENDED);
-    assertThat(recoveryCodes.confirm(person, set, unfinished, true).result())
+    assertThat(
+            recoveryCodes.confirm(PracticeScope.PLATFORM, person, set, unfinished, true).result())
         .isEqualTo(RecoveryCodes.Saved.SESSION_ENDED);
-    assertThat(recoveryCodes.makeFirst(person, unfinished)).isEmpty();
+    assertThat(recoveryCodes.makeFirst(PracticeScope.PLATFORM, person, unfinished)).isEmpty();
   }
 
   @Test
@@ -432,7 +435,8 @@ class RecoveryCodesTest {
 
   @Test
   void aBlockedAddressGetsNoNewCodes() {
-    helper.asOwner("INSERT INTO core.setting VALUES ('sign-in.wrong-tries-per-address', 10)");
+    helper.asAdministrator(
+        "INSERT INTO core.setting VALUES ('sign-in.wrong-tries-per-address', 10)");
     var session = helper.signedIn(app);
     // The tests come from this computer itself, as long as no other address is named.
     for (var number = 0; number < 10; number++) {
@@ -487,7 +491,7 @@ class RecoveryCodesTest {
 
   @Test
   void twoConfirmationsAtOnceGiveOneSession() throws Exception {
-    helper.asOwner("DELETE FROM core.recovery_code");
+    helper.asAdministrator("DELETE FROM core.recovery_code");
     var session = helper.signedIn(app);
     var made = helper.firstCodes(session);
     codesIn(made);
@@ -496,7 +500,7 @@ class RecoveryCodesTest {
 
     assertThat(List.of(answers.getFirst().get(), answers.getLast().get()))
         .containsExactlyInAnyOrder(204, 401);
-    assertThat(helper.asOwner("SELECT count(*) FROM core.session WHERE step IS NULL"))
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.session WHERE step IS NULL"))
         .containsExactly("1");
     assertThat(helper.history()).filteredOn("RECOVERY_CODES_SAVED PERSON"::equals).hasSize(1);
   }
@@ -520,7 +524,7 @@ class RecoveryCodesTest {
   void aKeyReplacedWhileAFinishRunsLeavesTheNewestOne() {
     var newest = new AtomicReference<AuthenticatorApp>();
     var session = sessionIn(helper.recover(codes.getFirst()));
-    var person = UUID.fromString(helper.asOwner("SELECT id FROM core.person").getFirst());
+    var person = UUID.fromString(helper.asAdministrator("SELECT id FROM core.person").getFirst());
     var disturbed =
         new NewApp(
             transactions,
@@ -541,7 +545,10 @@ class RecoveryCodesTest {
             clock);
     var first = helper.openNewApp(session);
 
-    assertThat(disturbed.finish(person, session, first.codeAt(clock.instant())).result())
+    assertThat(
+            disturbed
+                .finish(PracticeScope.PLATFORM, person, session, first.codeAt(clock.instant()))
+                .result())
         .isEqualTo(NewApp.Result.KEY_REPLACED);
 
     assertThat(helper.stateOf(session)).isEqualTo("NEW_APP");
@@ -586,8 +593,8 @@ class RecoveryCodesTest {
             () -> helper.recover(codes.getFirst()).statusCode());
 
     assertThat(answers.getLast().get()).isEqualTo(403);
-    assertThat(helper.asOwner("SELECT 1 FROM core.recovery_code")).isEmpty();
-    assertThat(helper.asOwner("SELECT 1 FROM core.session")).isEmpty();
+    assertThat(helper.asAdministrator("SELECT 1 FROM core.recovery_code")).isEmpty();
+    assertThat(helper.asAdministrator("SELECT 1 FROM core.session")).isEmpty();
   }
 
   @Test
@@ -595,7 +602,7 @@ class RecoveryCodesTest {
     var session = sessionIn(helper.recover(codes.getFirst()));
     var newApp = helper.openNewApp(session);
     sessionIn(helper.finishNewApp(session, newApp.codeAt(clock.instant())));
-    var entries = String.join("\n", helper.asOwner("SELECT h::text FROM core.history h"));
+    var entries = String.join("\n", helper.asAdministrator("SELECT h::text FROM core.history h"));
     assertThat(entries)
         .contains("RECOVERY_CODE_USED", "\"METHOD\": \"RECOVERY_CODE\"".replace("\"", "\"\""))
         .doesNotContain(codes.getFirst(), codes.getFirst().replace("-", ""), newApp.key(), session);

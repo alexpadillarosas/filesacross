@@ -25,7 +25,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** Q-19, and the list that Q-1 and Q-2 will use. */
+/** Q-19, and the list that Q-1 and Q-2 use. */
 @ServerTest
 class EndpointTest {
 
@@ -42,8 +42,16 @@ class EndpointTest {
                         endpoint.method(),
                         endpoint.path(),
                         endpoint.access().map(Access::signIn).orElse(null),
-                        endpoint.access().map(access -> List.of(access.roles())).orElse(null))))
-        .containsExactlyInAnyOrderElementsOf(EndpointRegistry.ENTRIES);
+                        endpoint.access().map(access -> List.of(access.roles())).orElse(null),
+                        endpoint.access().map(access -> access.action().work()).orElse(null),
+                        null)))
+        .as(
+            "The endpoints in the code. Add a new one to EndpointRegistry.ENTRIES, with its sign-in,"
+                + " its kind of work and how it is tried from the wrong practice")
+        .containsExactlyInAnyOrderElementsOf(
+            EndpointRegistry.ENTRIES.stream()
+                .map(EndpointRegistry.Entry::withoutSeparation)
+                .toList());
   }
 
   @ParameterizedTest

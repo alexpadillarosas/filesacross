@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.core.database.DatabaseException;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
@@ -29,10 +30,12 @@ class RightsTest {
   @BeforeEach
   void oneEntry() {
     helper.startEmpty();
-    transactions.run(connection -> {
-      history.record(connection, HistoryEvent.SIGN_IN_REFUSED, Actor.VISITOR, null);
-      return null;
-    });
+    transactions.run(
+        PracticeScope.PLATFORM,
+        connection -> {
+          history.record(connection, HistoryEvent.SIGN_IN_REFUSED, Actor.VISITOR, null);
+          return null;
+        });
   }
 
   /** HISTORY_CHANGE (Q-17). */
@@ -71,46 +74,73 @@ class RightsTest {
         "UPDATE core.recovery_code SET person_id = gen_random_uuid()",
         "UPDATE core.remembered_computer SET ends_at = now()",
         "UPDATE core.remembered_computer SET person_id = gen_random_uuid()",
-        "INSERT INTO core.setting VALUES ('sign-in.lock', 5)"
+        "INSERT INTO core.setting VALUES ('sign-in.lock', 5)",
+        "UPDATE core.practice SET status = 'ACTIVE'",
+        "DELETE FROM core.practice",
+        "UPDATE core.practice_product SET switched_on = true",
+        "UPDATE core.session SET practice_id = NULL",
+        "SET ROLE filesacross_lookup"
       })
-  void theApplicationCannotCreateAnAccountOrALink(String statement) {
+  void theApplicationCannotCreateAnAccountOrALinkOrChangeAPractice(String statement) {
     assertRefused(statement);
   }
 
+  private static final String TABLE_RIGHTS =
+      """
+      SELECT nspname || '.' || table_name || ' '
+        || string_agg(privilege_type, ' ' ORDER BY privilege_type)
+      FROM information_schema.role_table_grants JOIN pg_namespace ON nspname = table_schema
+      WHERE grantee IN ('filesacross_app', 'PUBLIC') AND \
+      """
+          + PracticeTables.OUR_SCHEMAS
+          + " GROUP BY nspname, table_name ORDER BY 1";
+
+  private static final String CHANGED_COLUMNS =
+      """
+      SELECT nspname || '.' || table_name || ' ' || string_agg(column_name, ' ' ORDER BY column_name)
+      FROM information_schema.column_privileges JOIN pg_namespace ON nspname = table_schema
+      WHERE grantee IN ('filesacross_app', 'PUBLIC') AND privilege_type = 'UPDATE' AND \
+      """
+          + PracticeTables.OUR_SCHEMAS
+          + " GROUP BY nspname, table_name ORDER BY 1";
+
   @Test
   void theApplicationHasExactlyTheseRights() {
-    assertThat(
-            helper.asOwner(
-                """
-                SELECT table_name || ' ' || string_agg(privilege_type, ' ' ORDER BY privilege_type)
-                FROM information_schema.role_table_grants
-                WHERE grantee IN ('filesacross_app', 'PUBLIC') AND table_schema IN ('core', 'transfers')
-                GROUP BY table_name ORDER BY table_name\
-                """))
+    assertThat(helper.asAdministrator(TABLE_RIGHTS))
         .containsExactly(
-            "history INSERT SELECT",
-            "person SELECT",
-            "recovery_code DELETE INSERT SELECT",
-            "remembered_computer DELETE INSERT SELECT",
-            "session DELETE INSERT SELECT",
-            "set_up_link SELECT",
-            "setting SELECT",
-            "sign_in_try DELETE INSERT SELECT UPDATE");
-    assertThat(
-            helper.asOwner(
-                """
-                SELECT table_name || ' ' || string_agg(column_name, ' ' ORDER BY column_name)
-                FROM information_schema.column_privileges
-                WHERE grantee = 'filesacross_app' AND privilege_type = 'UPDATE'
-                  AND table_name <> 'sign_in_try'
-                GROUP BY table_name ORDER BY table_name\
-                """))
+            "core.history INSERT SELECT",
+            "core.person SELECT",
+            "core.practice INSERT SELECT",
+            "core.practice_product INSERT SELECT",
+            "core.recovery_code DELETE INSERT SELECT",
+            "core.remembered_computer DELETE INSERT SELECT",
+            "core.session DELETE INSERT SELECT",
+            "core.set_up_link SELECT",
+            "core.setting SELECT",
+            "core.sign_in_try DELETE INSERT SELECT UPDATE");
+    assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
-            "person authenticator_last_step authenticator_secret password_hash set_up_at",
-            "recovery_code saved_at used_at",
-            "remembered_computer token_hash",
-            "session new_authenticator_secret",
-            "set_up_link authenticator_secret used_at");
+            "core.person authenticator_last_step authenticator_secret password_hash set_up_at",
+            "core.recovery_code saved_at used_at",
+            "core.remembered_computer token_hash",
+            "core.session new_authenticator_secret",
+            "core.set_up_link authenticator_secret used_at",
+            "core.sign_in_try key_hash last_at locked_until scope started_at wrong");
+  }
+
+  @Test
+  void aRightInAnySchemaIsFound() throws SQLException {
+    try (var connection = helper.administratorDatabase().getConnection();
+        var statement = connection.createStatement()) {
+      connection.setAutoCommit(false);
+      statement.execute(
+          "CREATE SCHEMA other; CREATE TABLE other.more (id int);"
+              + " GRANT SELECT, UPDATE ON other.more TO filesacross_app");
+      assertThat(PracticeTables.rows(connection, TABLE_RIGHTS))
+          .contains("other.more SELECT UPDATE");
+      assertThat(PracticeTables.rows(connection, CHANGED_COLUMNS)).contains("other.more id");
+      connection.rollback();
+    }
   }
 
   /** Q-7: also with the strongest role, the tables refuse what makes no sense. */
@@ -138,23 +168,68 @@ class RightsTest {
             + " VALUES (gen_random_uuid(), gen_random_uuid(), sha256('a'), now(), now())",
         "INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, step)"
             + " VALUES (gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
-            + " now() + interval '1 hour', 'OTHER')"
+            + " now() + interval '1 hour', 'OTHER')",
+        "INSERT INTO core.person (id, email, role, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', 'STAFF', now())",
+        "INSERT INTO core.practice (id, name, abn, form_id, created_at)"
+            + " VALUES (gen_random_uuid(), 'Invented', '4799999990', gen_random_uuid(), now())",
+        "INSERT INTO core.practice (id, name, abn, form_id, created_at)"
+            + " VALUES (gen_random_uuid(), ' ', '47999999901', gen_random_uuid(), now())",
+        "INSERT INTO core.practice (id, name, abn, form_id, created_at, status)"
+            + " VALUES (gen_random_uuid(), 'A', '47999999901', gen_random_uuid(), now(), 'X')",
+        "INSERT INTO core.practice (id, name, abn, form_id, created_at)"
+            + " VALUES ('00000000-0000-0000-0000-000000000000', 'A', '47999999901',"
+            + " gen_random_uuid(), now())",
+        "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'TRANSFERS', true)",
+        "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'OTHER', true)"
       })
   void theDatabaseRefusesInvalidValues(String statement) {
-    var owner = new Transactions(helper.ownerDatabase());
-    assertThatThrownBy(() -> run(owner, statement))
+    var strongest = new Transactions(helper.administratorDatabase());
+    assertThatThrownBy(() -> run(strongest, statement))
         .cause()
         .isInstanceOfSatisfying(
             SQLException.class, error -> assertThat(error.getSQLState()).startsWith("23"));
   }
 
+  /** All zeros mean "no practice", so nothing belongs to a practice with that ID. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"person", "set_up_link", "session", "recovery_code", "remembered_computer"})
+  void theIdOfNoPracticeIsNoPractice(String table) {
+    helper.account();
+    var strongest = new Transactions(helper.administratorDatabase());
+    if (table.equals("remembered_computer")) {
+      run(
+          strongest,
+          "INSERT INTO core.remembered_computer SELECT gen_random_uuid(), id, sha256('a'), now(),"
+              + " now() + interval '1 day' FROM core.person");
+    } else if (table.equals("session")) {
+      run(
+          strongest,
+          "INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at)"
+              + " SELECT gen_random_uuid(), sha256('a'), id, now(), now() + interval '1 day'"
+              + " FROM core.person");
+    }
+    assertThatThrownBy(() ->
+            run(
+                strongest,
+                "UPDATE core."
+                    + table
+                    + " SET practice_id = '00000000-0000-0000-0000-000000000000'"
+                    + (table.equals("person") ? ", role = 'STAFF'" : "")))
+        .cause()
+        .hasMessageContaining(table + "_practice_id_check");
+  }
+
   @Test
   void aFailureUndoesTheWholeTransaction() {
     assertThatThrownBy(() ->
-            transactions.run(connection -> {
-              history.record(connection, HistoryEvent.SIGNED_OUT, Actor.VISITOR, null);
-              throw new IllegalStateException("invented");
-            }))
+            transactions.run(
+                PracticeScope.PLATFORM,
+                connection -> {
+                  history.record(connection, HistoryEvent.SIGNED_OUT, Actor.VISITOR, null);
+                  throw new IllegalStateException("invented");
+                }))
         .hasMessage("invented");
     assertThat(helper.history()).isEqualTo(List.of("SIGN_IN_REFUSED VISITOR"));
   }
@@ -163,10 +238,12 @@ class RightsTest {
   @Test
   void anErrorUndoesTheWholeTransaction() {
     assertThatThrownBy(() ->
-            transactions.run(connection -> {
-              history.record(connection, HistoryEvent.SIGNED_OUT, Actor.VISITOR, null);
-              throw new AssertionError("invented");
-            }))
+            transactions.run(
+                PracticeScope.PLATFORM,
+                connection -> {
+                  history.record(connection, HistoryEvent.SIGNED_OUT, Actor.VISITOR, null);
+                  throw new AssertionError("invented");
+                }))
         .isInstanceOf(AssertionError.class)
         .hasMessage("invented");
     assertThat(helper.history()).isEqualTo(List.of("SIGN_IN_REFUSED VISITOR"));
@@ -181,10 +258,12 @@ class RightsTest {
   }
 
   private static void run(Transactions transactions, String statement) {
-    transactions.run(connection -> {
-      try (var command = connection.createStatement()) {
-        return command.execute(statement);
-      }
-    });
+    transactions.run(
+        PracticeScope.PLATFORM,
+        connection -> {
+          try (var command = connection.createStatement()) {
+            return command.execute(statement);
+          }
+        });
   }
 }

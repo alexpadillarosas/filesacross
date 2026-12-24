@@ -15,7 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Q-21, Q-11 and NFR-11. The {@code broken} package proves that each rule can really fail. */
+/**
+ * Q-21, Q-11, AD-3 and NFR-11. The {@code broken} package proves that each rule can really fail.
+ */
 class ArchitectureTest {
 
   private static final String REAL = "com.filesacross";
@@ -46,6 +48,9 @@ class ArchitectureTest {
     assertViolations(ArchitectureRules.transfersKnowsOnlyCore(BROKEN), 1);
     assertViolations(ArchitectureRules.amazonOnlyInAdapters(BROKEN), 1);
     assertViolations(ArchitectureRules.oneClock(BROKEN), 8);
+    assertViolations(ArchitectureRules.oneWayToTheDatabase(BROKEN), 7);
+    assertViolations(ArchitectureRules.oneWayFromTheWeb(BROKEN), 2);
+    assertViolations(ArchitectureRules.noOtherKindOfEndpoint(BROKEN), 4);
   }
 
   private static void assertViolations(ArchRule rule, int lines) {

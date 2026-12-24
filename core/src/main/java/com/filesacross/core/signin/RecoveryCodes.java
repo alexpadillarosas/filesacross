@@ -1,5 +1,6 @@
 package com.filesacross.core.signin;
 
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Caller.Step;
 import com.filesacross.core.history.Actor;
@@ -69,14 +70,16 @@ public class RecoveryCodes {
    * For somebody who has just proved the password and the authenticator app. Any earlier set works
    * until this one is saved. Nothing when the session has ended.
    */
-  public Optional<NewSet> makeFirst(UUID person, String sessionToken) {
-    return transactions.run(connection -> {
-      Accounts.hold(connection, person);
-      var now = clock.instant();
-      return Sessions.isAt(connection, sessionToken, Step.SAVE_CODES, now)
-          ? Optional.of(make(connection, person, now))
-          : Optional.empty();
-    });
+  public Optional<NewSet> makeFirst(PracticeScope scope, UUID person, String sessionToken) {
+    return transactions.run(
+        scope,
+        connection -> {
+          Accounts.hold(connection, person);
+          var now = clock.instant();
+          return Sessions.isAt(connection, sessionToken, Step.SAVE_CODES, now)
+              ? Optional.of(make(connection, person, now))
+              : Optional.empty();
+        });
   }
 
   /** For somebody who is signed in. Every earlier set stops working at once. */
@@ -96,31 +99,35 @@ public class RecoveryCodes {
    *
    * @param unfinished whether the session waits for this step
    */
-  public SavedAnswer confirm(UUID person, UUID set, String sessionToken, boolean unfinished) {
-    return transactions.run(connection -> {
-      Accounts.hold(connection, person);
-      // Read after the wait, in which the session can have ended.
-      var now = clock.instant();
-      var step = unfinished ? Step.SAVE_CODES : null;
-      if (!Sessions.isAt(connection, sessionToken, step, now)) {
-        return new SavedAnswer(Saved.SESSION_ENDED, null);
-      }
-      if (!isUnused(connection, person, set)) {
-        return new SavedAnswer(Saved.REPLACED, null);
-      }
-      String token = null;
-      if (unfinished) {
-        var next = sessions.goOn(connection, sessionToken, step, null, now);
-        if (next.isEmpty()) {
-          return new SavedAnswer(Saved.SESSION_ENDED, null);
-        }
-        token = next.get();
-      }
-      if (save(connection, person, set, now)) {
-        history.record(connection, HistoryEvent.RECOVERY_CODES_SAVED, Actor.person(person), person);
-      }
-      return new SavedAnswer(Saved.SAVED, token);
-    });
+  public SavedAnswer confirm(
+      PracticeScope scope, UUID person, UUID set, String sessionToken, boolean unfinished) {
+    return transactions.run(
+        scope,
+        connection -> {
+          Accounts.hold(connection, person);
+          // Read after the wait, in which the session can have ended.
+          var now = clock.instant();
+          var step = unfinished ? Step.SAVE_CODES : null;
+          if (!Sessions.isAt(connection, sessionToken, step, now)) {
+            return new SavedAnswer(Saved.SESSION_ENDED, null);
+          }
+          if (!isUnused(connection, person, set)) {
+            return new SavedAnswer(Saved.REPLACED, null);
+          }
+          String token = null;
+          if (unfinished) {
+            var next = sessions.goOn(connection, sessionToken, step, null, now);
+            if (next.isEmpty()) {
+              return new SavedAnswer(Saved.SESSION_ENDED, null);
+            }
+            token = next.get();
+          }
+          if (save(connection, person, set, now)) {
+            history.record(
+                connection, HistoryEvent.RECOVERY_CODES_SAVED, Actor.person(person), person);
+          }
+          return new SavedAnswer(Saved.SAVED, token);
+        });
   }
 
   /** The person is held. Replaces only codes that nobody has saved. */

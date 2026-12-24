@@ -121,5 +121,38 @@
     "sending": "Forgetting…",
     "done": "All computers are forgotten, and all your other sessions have ended.",
     "failed": "The server didn't answer, so your computers may still be remembered. Please try again."
+  },
+  "practices": {
+    "title": "Practices",
+    "loading": "Loading the practices",
+    "loadFailed": "The practices can't be shown, because the server didn't answer.",
+    "again": "Try again",
+    "empty": "There are no practices yet.",
+    "abn": "ABN {{abn}}",
+    "check": {
+      "NOT_CHECKED": "Not checked yet"
+    },
+    "transfersOn": "Record transfers: on",
+    "transfersOff": "Record transfers: off",
+    "add": "Add a practice",
+    "created": "{{name}} was added.",
+    "createdEarlier": "An earlier try had worked: {{name}} was added then, and nothing was added now. If that isn't what you want, look at the list first."
+  },
+  "newPractice": {
+    "title": "Add a practice",
+    "name": "Name of the practice",
+    "abn": "ABN",
+    "abnHelp": "The 11 digits, with or without spaces",
+    "submit": "Add",
+    "sending": "Adding…",
+    "share": "Add it with the same ABN",
+    "toList": "Back to the list",
+    "name-missing": "Fill in the name of the practice.",
+    "name-too-long": "This name is too long. Use 200 characters at most.",
+    "abn-not-11-digits": "An ABN has 11 digits and nothing else, except spaces. Check what you typed.",
+    "abn-wrong": "This is not a real ABN, because its check digits don't fit. Look for a wrong or swapped digit.",
+    "abnInUse_one": "This practice already has the same ABN: {{names}}. One company can run several practices. If that is right here, add it. Otherwise check the ABN, or go back to the list.",
+    "abnInUse_other": "These practices already have the same ABN: {{names}}. One company can run several practices. If that is right here, add it. Otherwise check the ABN, or go back to the list.",
+    "problem": "There is a problem, and the practice may have been added although no answer came. Try again: this form never adds it twice."
   }
 }

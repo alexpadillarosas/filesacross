@@ -74,7 +74,7 @@ public class NewAppResource {
               schema = @Schema(implementation = Problem.class)))
   public OpenedNewApp openNewApp() {
     return newApp
-        .open(caller.id(), caller.token())
+        .open(caller.scope(), caller.id(), caller.token())
         .map(opened -> new OpenedNewApp(opened.email(), opened.key()))
         .orElseThrow(() -> new ProblemException(ProblemCode.NOT_SIGNED_IN));
   }
@@ -130,7 +130,7 @@ public class NewAppResource {
               schema = @Schema(implementation = Problem.class)))
   public Response finishNewApp(FinishNewAppRequest request) {
     var code = ProblemException.unlessPresent(request).code();
-    var answer = newApp.finish(caller.id(), caller.token(), code);
+    var answer = newApp.finish(caller.scope(), caller.id(), caller.token(), code);
     return switch (answer.result()) {
       case CONNECTED ->
           Response.noContent()

@@ -8,8 +8,12 @@ public sealed interface Caller {
   /** Anyone who isn't signed in. */
   record Visitor() implements Caller {}
 
-  /** A signed-in person. */
-  record Person(UUID id, Role role) implements Caller {}
+  /**
+   * A signed-in person.
+   *
+   * @param practice as it is at this moment, or null for the Super Admin
+   */
+  record Person(UUID id, Role role, PracticeState practice) implements Caller {}
 
   /** Somebody whose sign-in misses a step. Until then, that step is all they may do. */
   record Unfinished(UUID id, Role role, Step step) implements Caller {}

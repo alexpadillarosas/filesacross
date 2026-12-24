@@ -5,7 +5,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import javax.sql.DataSource;
 
-/** Runs work in one transaction of its own: all of it is kept, or nothing. */
+/**
+ * Runs work in one transaction of its own: all of it is kept, or nothing. This is the only way to
+ * the database, and each transaction works for one {@link PracticeScope}, which ends with it.
+ */
 @ApplicationScoped
 public class Transactions {
 
@@ -21,10 +24,11 @@ public class Transactions {
     this.dataSource = dataSource;
   }
 
-  public <T> T run(Work<T> work) {
+  public <T> T run(PracticeScope scope, Work<T> work) {
     try (var connection = dataSource.getConnection()) {
       connection.setAutoCommit(false);
       try {
+        setScope(connection, scope);
         var result = work.run(connection);
         connection.commit();
         return result;
@@ -37,6 +41,14 @@ public class Transactions {
       }
     } catch (SQLException e) {
       throw new DatabaseException(e);
+    }
+  }
+
+  private static void setScope(Connection connection, PracticeScope scope) throws SQLException {
+    try (var command =
+        connection.prepareStatement("SELECT set_config('filesacross.practice', ?, true)")) {
+      command.setString(1, scope.setting());
+      command.execute();
     }
   }
 

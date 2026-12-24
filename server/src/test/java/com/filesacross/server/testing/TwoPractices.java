@@ -1,0 +1,183 @@
+package com.filesacross.server.testing;
+
+import static com.filesacross.server.testing.KnownSecrets.remember;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Two invented practices with something in every table that belongs to practices. A story that adds
+ * such a table adds its rows here: a test fails until then.
+ */
+@ApplicationScoped
+public class TwoPractices {
+
+  /** Invented, with the right check digits. */
+  public static final String ABN = remember("47999999901");
+
+  public static final String OTHER_ABN = remember("28999999902");
+
+  public record Practice(UUID id, String name, UUID formId, UUID recoveryCodes) {}
+
+  /**
+   * @param link the token of an open set-up link
+   */
+  public record Person(UUID id, String email, String link) {}
+
+  public record Both(Practice one, Practice other) {}
+
+  private final SignInHelper helper;
+  private final Clock clock;
+
+  TwoPractices(SignInHelper helper, Clock clock) {
+    this.helper = helper;
+    this.clock = clock;
+  }
+
+  public Both add() {
+    return new Both(
+        add(remember("Invented Practice One"), ABN),
+        add(remember("Invented Practice Two"), OTHER_ABN));
+  }
+
+  /** Active, with record transfers switched on and one person of each role. */
+  public Practice add(String name, String abn) {
+    var practice = new Practice(UUID.randomUUID(), name, UUID.randomUUID(), UUID.randomUUID());
+    var id = practice.id();
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    var later = now.plusDays(1);
+    run(
+        "INSERT INTO core.practice (id, name, abn, form_id, created_at) VALUES (?, ?, ?, ?, ?)",
+        id,
+        name,
+        abn,
+        practice.formId(),
+        now);
+    run("INSERT INTO core.practice_product VALUES (?, 'TRANSFERS', true)", id);
+    run(
+        """
+        INSERT INTO core.history (id, type, happened_at, actor_kind, subject_id, details, practice_id)
+        VALUES (?, 'PRACTICE_CREATED', ?, 'VISITOR', ?, '{}', ?)\
+        """,
+        UUID.randomUUID(),
+        now,
+        id,
+        id);
+    for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
+      var person = UUID.randomUUID();
+      run(
+          "INSERT INTO core.person (id, email, role, created_at, practice_id) VALUES (?, ?, ?, ?, ?)",
+          person,
+          remember(person + "@clinic.example"),
+          role,
+          now,
+          id);
+      run(
+          """
+          INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at, practice_id)
+          VALUES (?, ?, sha256(?::text::bytea), ?, ?, ?)\
+          """,
+          UUID.randomUUID(),
+          person,
+          linkOf(person),
+          now,
+          later,
+          id);
+      run(
+          """
+          INSERT INTO core.remembered_computer (id, person_id, token_hash, made_at, ends_at, practice_id)
+          VALUES (?, ?, sha256(?::text::bytea), ?, ?, ?)\
+          """,
+          UUID.randomUUID(),
+          person,
+          "computer " + person,
+          now,
+          later,
+          id);
+      run(
+          """
+          INSERT INTO core.recovery_code (person_id, code_hash, set_id, made_at, practice_id)
+          VALUES (?, sha256(?::text::bytea), ?, ?, ?)\
+          """,
+          person,
+          "code " + person,
+          role.equals("STAFF") ? practice.recoveryCodes() : UUID.randomUUID(),
+          now,
+          id);
+      sessionOf(practice, role, null);
+    }
+    return practice;
+  }
+
+  private static String linkOf(UUID person) {
+    return remember("invented-link-" + person);
+  }
+
+  /** The one with this role, who has a set-up link and no password yet. */
+  public Person person(Practice practice, String role) {
+    var row =
+        helper
+            .asAdministrator(
+                "SELECT id || ' ' || email FROM core.person WHERE practice_id = '%s' AND role = '%s'"
+                    .formatted(practice.id(), role))
+            .getFirst()
+            .split(" ");
+    var id = UUID.fromString(row[0]);
+    return new Person(id, row[1], linkOf(id));
+  }
+
+  /**
+   * The token of a new session.
+   *
+   * @param step that the sign-in still misses, or null
+   */
+  public String sessionOf(Practice practice, String role, String step) {
+    var token = remember("invented-session-" + UUID.randomUUID());
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, step, practice_id)
+        SELECT ?, sha256(?::text::bytea), id, ?, ?, ?, practice_id FROM core.person
+        WHERE practice_id = ? AND role = ?\
+        """,
+        UUID.randomUUID(),
+        token,
+        now,
+        now.plus(Duration.ofHours(8)),
+        step,
+        practice.id(),
+        role);
+    return token;
+  }
+
+  /** What Story 6.2 will do with a button. */
+  public void suspend(Practice practice) {
+    run("UPDATE core.practice SET status = 'SUSPENDED' WHERE id = ?", practice.id());
+  }
+
+  public void switchOff(Practice practice) {
+    run(
+        "UPDATE core.practice_product SET switched_on = false WHERE practice_id = ?",
+        practice.id());
+  }
+
+  private void run(String sql, Object... values) {
+    try (Connection connection = helper.administratorDatabase().getConnection();
+        var change = connection.prepareStatement(sql)) {
+      for (var index = 0; index < values.length; index++) {
+        change.setObject(index + 1, values[index]);
+      }
+      if (change.executeUpdate() != 1) {
+        throw new IllegalStateException("Nothing changed: " + sql);
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+}

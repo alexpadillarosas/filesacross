@@ -1,5 +1,6 @@
 package com.filesacross.server.access;
 
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.signin.Sessions;
 import jakarta.enterprise.context.RequestScoped;
@@ -29,6 +30,11 @@ public class CurrentCaller {
   public String token() {
     session();
     return token;
+  }
+
+  /** The practice of the session, for every transaction of this request. */
+  public PracticeScope scope() {
+    return session().scope();
   }
 
   public UUID id() {

@@ -93,6 +93,51 @@ async function saveCodes(page: Page): Promise<string[]> {
   return codes;
 }
 
+/** Two practices of one company, from an ABN with a mistake to the warning that it is in use. */
+async function addPractices(page: Page, scheme: string, abn: string) {
+  const [first, second] = [secret(`Invented ${scheme} Clinic`), secret(`Invented ${scheme} Rooms`)];
+  const grouped = secret(abn);
+  const digits = secret(abn.replaceAll(' ', ''));
+  await press(page, 'Practices', 'link');
+  await expectHeading(page, 'Practices');
+  await expect(page.getByRole('button', { name: 'Add a practice' })).toBeVisible();
+  await expectAccessible(page);
+
+  await press(page, 'Add a practice');
+  await expectHeading(page, 'Add a practice');
+  await expectAccessible(page);
+  await fill(page, 'Name of the practice', first);
+  // The first two digits are swapped.
+  await fill(page, 'ABN', secret(`${digits.charAt(1)}${digits.charAt(0)}${digits.slice(2)}`));
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('This is not a real ABN')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'ABN' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(grouped);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status')).toHaveText(`${first} was added.`);
+  const added = page.getByRole('listitem').filter({ hasText: first });
+  await expect(added).toContainText(`ABN ${grouped}`);
+  await expect(added).toContainText('Not checked yet');
+  await expect(added).toContainText('Record transfers: on');
+  await expectAccessible(page);
+
+  await press(page, 'Add a practice');
+  await expectHeading(page, 'Add a practice');
+  await fill(page, 'Name of the practice', second);
+  await fill(page, 'ABN', digits);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText(`already has the same ABN: ${first}.`);
+  await expect(page.getByRole('alert')).toBeFocused();
+  await expectAccessible(page);
+  await press(page, 'Add it with the same ABN');
+  await expect(page.getByRole('status')).toHaveText(`${second} was added.`);
+  await expect(page.getByRole('listitem').filter({ hasText: `Invented ${scheme}` })).toHaveCount(2);
+  await press(page, 'Back to Home', 'link');
+  await expectHeading(page, 'Home');
+}
+
 /** The value of a cookie that no script can read. */
 async function cookieOf(context: BrowserContext, name: string) {
   const cookie = (await context.cookies()).find((one) => one.name === name);
@@ -108,9 +153,9 @@ async function cookieOf(context: BrowserContext, name: string) {
 test.describe.configure({ mode: 'serial' });
 let usedLink = '';
 
-for (const [colorScheme, option] of [
-  ['light', []],
-  ['dark', ['--reset']],
+for (const [colorScheme, option, abn] of [
+  ['light', [], '47 999 999 901'],
+  ['dark', ['--reset'], '28 999 999 902'],
 ] as const) {
   test(`every step of an account by keyboard in ${colorScheme}`, async ({ page, context }) => {
     test.setTimeout(150_000);
@@ -237,6 +282,15 @@ for (const [colorScheme, option] of [
     await press(page, 'Back to Home', 'link');
     await expectHeading(page, 'Home');
 
+    if (colorScheme === 'light') {
+      await press(page, 'Practices', 'link');
+      await expect(page.getByText('There are no practices yet.')).toBeVisible();
+      await expectAccessible(page);
+      await press(page, 'Back to Home', 'link');
+      await expectHeading(page, 'Home');
+    }
+    await addPractices(page, colorScheme, abn);
+
     // The end of the time, in two tabs, which nobody touches.
     await second.goto(`${STAFF}/security`);
     await second.getByLabel('Password', { exact: true }).fill(password);
@@ -264,7 +318,7 @@ for (const [colorScheme, option] of [
 
     // Chrome writes down each answer that says no. Anything else would be a mistake.
     expect(
-      complaints.filter((text) => !/^Failed to load resource: .* 4(01|03|22) /.test(text)),
+      complaints.filter((text) => !/^Failed to load resource: .* 4(01|03|09|22) /.test(text)),
     ).toEqual([]);
   });
 }

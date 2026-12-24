@@ -96,7 +96,7 @@ public class RecoveryCodesResource {
               schema = @Schema(implementation = Problem.class)))
   public MadeRecoveryCodes makeFirstRecoveryCodes() {
     return codes
-        .makeFirst(caller.id(), caller.token())
+        .makeFirst(caller.scope(), caller.id(), caller.token())
         .map(MadeRecoveryCodes::of)
         .orElseThrow(() -> new ProblemException(ProblemCode.NOT_SIGNED_IN));
   }
@@ -151,7 +151,11 @@ public class RecoveryCodesResource {
     var result =
         signIn.makeRecoveryCodes(
             new Confirmation(
-                caller.id(), typed.password(), typed.code(), VisitorAddress.of(request)));
+                caller.scope(),
+                caller.id(),
+                typed.password(),
+                typed.code(),
+                VisitorAddress.of(request)));
     return switch (result) {
       case NewCodesResult.Made(var made) -> MadeRecoveryCodes.of(made);
       case SignInResult.Refused() -> throw new ProblemException(ProblemCode.SIGN_IN_REFUSED);
@@ -204,7 +208,8 @@ public class RecoveryCodesResource {
               schema = @Schema(implementation = Problem.class)))
   public Response confirmRecoveryCodes(SavedRecoveryCodesRequest request) {
     var set = ProblemException.unlessPresent(ProblemException.unlessPresent(request).set());
-    var answer = codes.confirm(caller.id(), set, caller.token(), caller.isUnfinished());
+    var answer =
+        codes.confirm(caller.scope(), caller.id(), set, caller.token(), caller.isUnfinished());
     return switch (answer.result()) {
       case SAVED -> {
         var response = Response.noContent();
