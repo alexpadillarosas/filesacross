@@ -1,14 +1,9 @@
 import { api } from './client';
+import type { components } from './generated/staff';
 import { sessionChanged } from './sessionChanged';
 
-export interface Practice {
-  id: string;
-  name: string;
-  /** Its 11 digits. */
-  abn: string;
-  check: 'NOT_CHECKED';
-  switchedOn: 'TRANSFERS'[];
-}
+export type Practice = components['schemas']['Practice'];
+export type OwnPractice = components['schemas']['OwnPractice'];
 
 /** Every practice, by name. Rejects when the server didn't answer. */
 export async function listPractices(signal: AbortSignal): Promise<Practice[] | 'session-changed'> {
@@ -26,7 +21,7 @@ export async function listPractices(signal: AbortSignal): Promise<Practice[] | '
 export async function findOwnPractice(
   practice: string,
   signal: AbortSignal,
-): Promise<{ name: string } | 'session-changed'> {
+): Promise<OwnPractice | 'session-changed'> {
   const { data, error } = await api.GET('/api/staff/practices/{practice}', {
     params: { path: { practice } },
     signal,

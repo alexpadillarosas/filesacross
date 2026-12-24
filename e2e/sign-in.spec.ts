@@ -340,15 +340,99 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   await expect(guest.getByRole('link', { name: 'Practices' })).toHaveCount(0);
   await expectAccessible(guest);
   await fillInSettings(guest, scheme);
-  expectOnlyRefusals(complaints);
-  await guests.close();
 
   await page.reload();
   await expect(page.getByRole('listitem')).toContainText('Joined');
   await press(page, 'Back to the practices', 'link');
   await expectHeading(page, 'Practices');
+  await checkPractice(page, scheme, name);
+
+  // A checked detail changes: the practice sees why it can't send, and the Super Admin is told.
+  await press(guest, 'Practice settings', 'link');
+  await expect(guest.getByText('We have checked your practice.')).toBeVisible();
+  await expectAccessible(guest);
+  await fill(guest, 'Listed phone number', secret('02 5550 5678'));
+  await guest.keyboard.press('Enter');
+  await expect(guest.getByText('the listed phone number changed since')).toBeVisible();
+  await expectAccessible(guest);
+  await press(guest, 'Back to Home', 'link');
+  await expect(guest.getByText("Your practice can't send at the moment.")).toBeVisible();
+  await expectAccessible(guest);
+  expectOnlyRefusals(complaints);
+  await guests.close();
+  expect(await inEmailTo(EMAIL, new RegExp(`^Somebody at (${practice}) changed`, 'm'))).toBe(
+    practice,
+  );
+
+  await page.reload();
+  const listed = page.getByRole('listitem').filter({ hasText: practice });
+  await expect(listed).toContainText("so it can't send until you check it again.");
+  await expect(listed).toContainText('Ready to check');
+  await expectAccessible(page);
+  await press(page, `Checks of ${practice}`, 'link');
+  await expect(page.getByText('Checked before: (02) 5550 1234')).toBeVisible();
+  await expectAccessible(page);
+  await press(page, 'Back to the practices', 'link');
+  await expectHeading(page, 'Practices');
   await press(page, 'Back to Home', 'link');
   await expectHeading(page, 'Home');
+}
+
+/** The three checks, from the list and back to it. */
+async function checkPractice(page: Page, scheme: string, person: string) {
+  const practice = `Invented ${scheme} Clinic`;
+  const listed = page.getByRole('listitem').filter({ hasText: practice });
+  await expect(listed).toContainText('Ready to check');
+  await press(page, `Checks of ${practice}`, 'link');
+  await expectHeading(page, 'Checks of a practice');
+  await expect(page.getByText('What you check')).toBeVisible();
+  await expectAccessible(page);
+
+  await fill(page, 'Name in the register', secret(`Invented ${scheme} Pty Ltd`));
+  await page.keyboard.press('Enter');
+  const abnTick = `The ABN is active and belongs to ${practice}`;
+  await expect(page.getByRole('checkbox', { name: abnTick })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('Space');
+  await press(page, 'Record the ABN check');
+  await expect(page.getByText('This check is recorded.')).toBeFocused();
+
+  await fill(page, 'Address of the page', `https://listing.example/${scheme}`);
+  await press(page, `The page shows ${practice} with the number (02) 5550 1234`, 'checkbox');
+  await press(page, 'Record the listing check');
+  await expect(page.getByText('This check is recorded.')).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Open the listing in a new tab' })).toBeVisible();
+
+  await fill(page, 'Number that you called', secret('02 5550 9999'));
+  await tabTo(page, 'combobox', 'Practice Admin whom they confirmed');
+  await page.keyboard.type(person);
+  await press(page, 'The practice confirmed that this person is its Practice Admin', 'checkbox');
+  await press(
+    page,
+    `The practice confirmed ${scheme}.replies@clinic.example as its Reply Inbox`,
+    'checkbox',
+  );
+  await press(page, 'Record the call');
+  await expect(page.getByText('This is not the listed phone number')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Number that you called' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(secret('+61 2 5550 1234'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('so the practice is checked now.')).toBeFocused();
+  await expectAccessible(page);
+
+  await press(page, 'Correct the ABN check');
+  await expect(page.getByRole('textbox', { name: 'Name in the register' })).toHaveValue(
+    `Invented ${scheme} Pty Ltd`,
+  );
+  await expectAccessible(page);
+  await press(page, 'Close the ABN check without changing it');
+  await press(page, 'Back to the practices', 'link');
+  await expectHeading(page, 'Practices');
+  await expect(listed).toContainText('Phone call:');
+  await expect(listed.getByText('Checked', { exact: true })).toBeVisible();
+  await expectAccessible(page);
 }
 
 /** The value of a cookie that no script can read. */

@@ -5,7 +5,7 @@ import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
-import { isProblem } from './emailStates';
+import { isProblem } from '../../shared/emailStates';
 
 interface InvitationFormProps {
   invitation: Person;

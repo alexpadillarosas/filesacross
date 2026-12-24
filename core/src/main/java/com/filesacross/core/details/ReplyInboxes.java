@@ -13,6 +13,7 @@ import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.Detail.OfPractice;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.identity.Identities;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.EmailAddress;
@@ -50,6 +51,7 @@ public class ReplyInboxes {
   private final Transactions transactions;
   private final PracticeDetails details;
   private final AccessCodes codes;
+  private final Identities identities;
   private final History history;
   private final Clock clock;
 
@@ -57,11 +59,13 @@ public class ReplyInboxes {
       Transactions transactions,
       PracticeDetails details,
       AccessCodes codes,
+      Identities identities,
       History history,
       Clock clock) {
     this.transactions = transactions;
     this.details = details;
     this.codes = codes;
+    this.identities = identities;
     this.history = history;
     this.clock = clock;
   }
@@ -322,6 +326,7 @@ public class ReplyInboxes {
   private DetailsResult confirm(Connection connection, UUID person, UUID practice, UUID inbox)
       throws SQLException {
     var before = details.read(connection, practice).orElseThrow();
+    identities.beforeChange(connection, person, practice);
     if (before.inbox() != null) {
       InboxRows.end(connection, before.inbox().id());
     }

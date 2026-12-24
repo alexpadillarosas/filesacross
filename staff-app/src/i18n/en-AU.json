@@ -133,13 +133,25 @@
     "empty": "There are no practices yet.",
     "abn": "ABN {{abn}}",
     "check": {
-      "NOT_CHECKED": "Not checked yet"
+      "NOT_CHECKED": "Not checked yet",
+      "READY": "Ready to check",
+      "CHECKED": "Checked"
     },
     "transfersOn": "Record transfers: on",
     "transfersOff": "Record transfers: off",
     "add": "Add a practice",
     "created": "{{name}} was added.",
     "createdEarlier": "An earlier try had worked: {{name}} was added then, and nothing was added now. If that isn't what you want, look at the list first.",
+    "changedSinceCheck": "Its details changed after it was checked, so it can't send until you check it again.",
+    "checksSoFar_one": "{{count}} of {{all}} checks is recorded.",
+    "checksSoFar_other": "{{count}} of {{all}} checks are recorded.",
+    "kind": {
+      "ABN": "ABN",
+      "LISTING": "Public listing",
+      "CALL": "Phone call"
+    },
+    "checkedBy": "{{kind}}: {{by}}, {{date}}, {{time}}",
+    "checksOf": "Checks of {{name}}",
     "people": "People of {{name}}"
   },
   "newPractice": {
@@ -158,6 +170,96 @@
     "abnInUse_one": "This practice already has the same ABN: {{names}}. One company can run several practices. If that is right here, add it. Otherwise check the ABN, or go back to the list.",
     "abnInUse_other": "These practices already have the same ABN: {{names}}. One company can run several practices. If that is right here, add it. Otherwise check the ABN, or go back to the list.",
     "problem": "There is a problem, and the practice may have been added although no answer came. Try again: this form never adds it twice."
+  },
+  "checks": {
+    "pageTitle": "Checks of a practice",
+    "loading": "Loading the checks",
+    "loadFailed": "The checks can't be shown, because the server didn't answer.",
+    "again": "Try again",
+    "changed": "This practice was checked on {{date}}, and its details changed since. It can't send until you check it again.",
+    "changedBack": "This practice was checked on {{date}}. Its details changed since. They are the same again now, but it can't send until you check it again.",
+    "emailProblem": "There is a problem with the email that tells you about it. {{state}}.",
+    "missing": "Before you can check it, the practice must fill in its {{list}}.",
+    "missingForRest": "Before you can record another check, the practice must fill in its {{list}}.",
+    "mixedAlphabets": "The name mixes letters of different alphabets. Some of them look the same, so compare it letter by letter.",
+    "missingPart": {
+      "NAME": "name",
+      "PHONE": "listed phone number",
+      "REPLY_INBOX": "Reply Inbox",
+      "SOFTWARE": "practice software",
+      "COLOUR": "colour",
+      "STATE": "state or territory",
+      "TIME_ZONE": "time zone"
+    },
+    "details": "What you check",
+    "part": {
+      "NAME": "Name",
+      "ABN": "ABN",
+      "PHONE": "Listed phone number",
+      "REPLY_INBOX": "Reply Inbox"
+    },
+    "none": "Not there yet",
+    "before": "Checked before: {{value}}",
+    "title": {
+      "ABN": "1. The ABN",
+      "LISTING": "2. A public listing",
+      "CALL": "3. A call to the listed number"
+    },
+    "by": "Checked by {{by}} on {{date}}, {{time}}",
+    "foundName": "Name in the register: {{name}}",
+    "openListing": "Open the listing in a new tab: {{address}}",
+    "foundPerson": "Confirmed: {{name}} as the Practice Admin, and {{address}} as the Reply Inbox",
+    "abnHelp": "Look up {{abn}} in the public Australian Business Register.",
+    "registerName": "Name in the register",
+    "registerNameHelp": "Exactly as the register shows it. It can be the name of a company.",
+    "abnConfirmed": "The ABN is active and belongs to {{name}}",
+    "listingHelp": "Find the practice on a public web page, such as an official directory.",
+    "listing": "Address of the page",
+    "listingAddressHelp": "Copy it from your browser. It starts with https://",
+    "listingConfirmed": "The page shows {{name}} with the number {{phone}}",
+    "callHelp": "Call {{phone}}. Don't use a number from an email or from the person who asked for the account.",
+    "numberCalled": "Number that you called",
+    "numberCalledHelp": "With its area code, such as (02) 5550 1234",
+    "practiceAdmin": "Practice Admin whom they confirmed",
+    "choose": "Choose one",
+    "personConfirmed": "The practice confirmed that this person is its Practice Admin",
+    "inboxConfirmed": "The practice confirmed {{address}} as its Reply Inbox",
+    "record": {
+      "ABN": "Record the ABN check",
+      "LISTING": "Record the listing check",
+      "CALL": "Record the call"
+    },
+    "recording": "Recording…",
+    "correct": {
+      "ABN": "Correct the ABN check",
+      "LISTING": "Correct the listing check",
+      "CALL": "Correct the call"
+    },
+    "close": {
+      "ABN": "Close the ABN check without changing it",
+      "LISTING": "Close the listing check without changing it",
+      "CALL": "Close the call without changing it"
+    },
+    "recorded": "This check is recorded.",
+    "allRecorded": "This check is recorded. All three are there, so the practice is checked now.",
+    "wrong": {
+      "REGISTER_NAME_MISSING": "Fill in the name that the register shows.",
+      "REGISTER_NAME_TOO_LONG": "This name is too long. Use 200 characters at most.",
+      "ABN_NOT_CONFIRMED": "Tick this only when it is true. Without it, the check can't be recorded.",
+      "LISTING_WRONG": "This is not the address of a public page. Copy all of it from your browser. It must start with https://",
+      "LISTING_NOT_CONFIRMED": "Tick this only when it is true. Without it, the check can't be recorded.",
+      "NUMBER_WRONG": "This is not a complete Australian phone number. Enter it with its area code, such as (02) 5550 1234, or a mobile, 13, 1300 or 1800 number.",
+      "NUMBER_DIFFERENT": "This is not the listed phone number of the practice, so the call proves nothing. Call the listed number.",
+      "PRACTICE_ADMIN_MISSING": "Choose the person whom the practice confirmed.",
+      "PRACTICE_ADMIN_NOT_CONFIRMED": "Tick this only when it is true. Without it, the call can't be recorded.",
+      "REPLY_INBOX_NOT_CONFIRMED": "Tick this only when it is true. Without it, the call can't be recorded."
+    },
+    "details-changed": "Nothing was recorded, because the practice changed its details since you opened this page.",
+    "check-changed": "Nothing was recorded, because this check was recorded in another window or by somebody else.",
+    "practice-not-ready": "Nothing was recorded, because something is missing in the details of the practice now.",
+    "shownNow": "Everything is shown as it is now. Look at it before you go on.",
+    "notShown": "The page still shows what was there before, because the server didn't answer. Try again.",
+    "problem": "There is a problem, and it may have worked although no answer came. Try again: nothing is recorded twice."
   },
   "join": {
     "title": "Join FilesAcross",
@@ -242,6 +344,7 @@
     "loadFailed": "The settings can't be shown, because the server didn't answer.",
     "again": "Try again",
     "abn": "ABN {{abn}}",
+    "checked": "We have checked your practice. If you change its name, listed phone number or Reply Inbox, it can't send until we have checked it again.",
     "checklist": "Checklist",
     "missing_one": "{{count}} thing is still missing. You can save now and fill in the rest later.",
     "missing_other": "{{count}} things are still missing. You can save now and fill in the rest later.",
@@ -373,5 +476,16 @@
       "COMPLAINT": "The email was marked as spam. No other code can be sent to this address, so use another one.",
       "FAILED": "The email couldn't be sent. Send another code."
     }
+  },
+  "stopped": {
+    "part": {
+      "NAME": "the name",
+      "ABN": "the ABN",
+      "PHONE": "the listed phone number",
+      "REPLY_INBOX": "the Reply Inbox"
+    },
+    "changed_one": "Your practice can't send at the moment. We had checked its details, and {{list}} changed since. We need to check it again first.",
+    "changed_other": "Your practice can't send at the moment. We had checked its details, and {{list}} changed since. We need to check them again first.",
+    "changedBack": "Your practice can't send at the moment. Its details changed after we had checked them. They are the same again now, but we still need to check them again."
   }
 }

@@ -9,6 +9,7 @@ import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.Detail.OfPractice;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.identity.Identities;
 import com.filesacross.core.names.Pasted;
 import com.filesacross.core.names.TypedName;
 import com.filesacross.core.practices.Abn;
@@ -47,11 +48,14 @@ public class PracticeDetails {
 
   private final Transactions transactions;
   private final AccessCodes codes;
+  private final Identities identities;
   private final History history;
 
-  public PracticeDetails(Transactions transactions, AccessCodes codes, History history) {
+  public PracticeDetails(
+      Transactions transactions, AccessCodes codes, Identities identities, History history) {
     this.transactions = transactions;
     this.codes = codes;
+    this.identities = identities;
     this.history = history;
   }
 
@@ -64,7 +68,7 @@ public class PracticeDetails {
   public DetailsResult save(PracticeScope own, UUID person, UUID practice, Typed typed) {
     var wrong = new ArrayList<WrongDetail>();
     var name = TypedName.clean(typed.name());
-    addWhen(name.isEmpty(), wrong, WrongDetail.NAME_MISSING);
+    addWhen(TypedName.isMissing(name), wrong, WrongDetail.NAME_MISSING);
     addWhen(TypedName.isTooLong(name), wrong, WrongDetail.NAME_TOO_LONG);
     var phone = PhoneNumber.of(typed.phone());
     addWhen(phone.isEmpty() && !Pasted.isBlank(typed.phone()), wrong, WrongDetail.PHONE_WRONG);
@@ -104,6 +108,9 @@ public class PracticeDetails {
           if (before.get().version() != typed.version()) {
             return new DetailsResult.ChangedMeanwhile();
           }
+          if (changesIdentity(before.get().details(), wanted)) {
+            identities.beforeChange(connection, person, practice);
+          }
           store(connection, practice, wanted);
           history.record(
               connection,
@@ -113,6 +120,11 @@ public class PracticeDetails {
               changes(before.get().details(), wanted));
           return new DetailsResult.Done(read(connection, practice).orElseThrow());
         });
+  }
+
+  /** Everything else can change without a new check. */
+  private static boolean changesIdentity(Details before, Details after) {
+    return !before.name().equals(after.name()) || !Objects.equals(before.phone(), after.phone());
   }
 
   private static void addWhen(boolean isWrong, List<WrongDetail> wrong, WrongDetail detail) {
@@ -162,7 +174,8 @@ public class PracticeDetails {
     return state == null ? null : state.name();
   }
 
-  Optional<PracticeOverview> read(Connection connection, UUID practice) throws SQLException {
+  /** For the practice of the transaction. Any other one is not there. */
+  public Optional<PracticeOverview> read(Connection connection, UUID practice) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
@@ -187,7 +200,8 @@ public class PracticeDetails {
                     state == null ? null : AustralianState.valueOf(state),
                     answer.getString(8)),
                 InboxRows.inUse(connection),
-                InboxRows.waiting(connection, codes)));
+                InboxRows.waiting(connection, codes),
+                Identities.standing(connection)));
       }
     }
   }

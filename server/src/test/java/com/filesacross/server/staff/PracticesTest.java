@@ -158,6 +158,7 @@ class PracticesTest {
         .statusCode(201)
         .body("name", equalTo(NAME));
     create("\u00ad\u200b", ABN).then().statusCode(422).body("code", equalTo("name-missing"));
+    create("\u3164 -", ABN).then().statusCode(422).body("code", equalTo("name-missing"));
   }
 
   @Test
@@ -191,11 +192,12 @@ class PracticesTest {
 
   @Test
   void aNameHasAtMost200Characters() {
-    create("\ud83d\udcc1".repeat(201), ABN)
+    // A letter that Java counts as two.
+    create("\ud801\udc37".repeat(201), ABN)
         .then()
         .statusCode(422)
         .body("code", equalTo("name-too-long"));
-    create("\ud83d\udcc1".repeat(200), ABN).then().statusCode(201);
+    create("\ud801\udc37".repeat(200), ABN).then().statusCode(201);
   }
 
   @Test

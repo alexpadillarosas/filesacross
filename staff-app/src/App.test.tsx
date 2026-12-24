@@ -23,6 +23,8 @@ const session =
 const signedIn = session('SIGNED_IN');
 const remembered = (answer: boolean) => () => Response.json({ remembered: answer });
 const signedOut = problem(401, 'not-signed-in');
+/** What the people of a practice see of its checks. */
+const NOT_CHECKED = { version: 1, checked: false, stopped: false, changed: [] };
 const never = () => new Promise<Response>(() => undefined);
 const unreachable = () => Promise.reject(new TypeError('failed'));
 
@@ -515,7 +517,8 @@ describe('joining with an invitation', () => {
     await open('/');
     expect(reason()).toMatch(/^Your practice can't be shown/);
 
-    answers[`GET practices/${PRACTICE}`] = () => Response.json({ name: 'Invented Clinic' });
+    answers[`GET practices/${PRACTICE}`] = () =>
+      Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
     await press('Try again');
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Invented Clinic');
     expect(screen.queryByRole('link', { name: 'Practices' })).toBeNull();
@@ -524,7 +527,8 @@ describe('joining with an invitation', () => {
 
   it('never shows the name of an earlier practice after a sign-in in another tab', async () => {
     answers['GET session'] = person(PRACTICE);
-    answers[`GET practices/${PRACTICE}`] = () => Response.json({ name: 'Invented Clinic' });
+    answers[`GET practices/${PRACTICE}`] = () =>
+      Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
     await open('/');
     expect(screen.getByText('Invented Clinic')).toBeTruthy();
 
@@ -588,6 +592,8 @@ describe('the people of a practice', () => {
             name: 'Invented Clinic',
             abn: '47999999901',
             check: 'NOT_CHECKED',
+            checks: [],
+            changedSinceCheck: false,
             switchedOn: [],
           },
         ],
@@ -1281,6 +1287,8 @@ describe('practices', () => {
     name,
     abn: '47999999901',
     check: 'NOT_CHECKED',
+    checks: [],
+    changedSinceCheck: false,
     switchedOn,
     createdAt: '2026-12-24T00:00:00Z',
   });
@@ -1340,11 +1348,42 @@ describe('practices', () => {
 
     const [first, second] = screen.getAllByRole('listitem').map((item) => item.textContent);
     expect(first).toBe(
-      `First ClinicABN ${ABN}Not checked yetRecord transfers: onPeople of First Clinic`,
+      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First Clinic`,
     );
     expect(second).toBe(
-      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offPeople of Second Clinic`,
+      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second Clinic`,
     );
+  });
+
+  it('say what is to be checked, and who checked what and when', async () => {
+    const recorded = (...kinds: string[]) =>
+      kinds.map((kind) => ({ kind, by: 'Robin Invented', at: '2026-12-24T04:05:00Z' }));
+    answers['GET practices'] = () =>
+      Response.json({
+        practices: [
+          { ...practice('Ready'), check: 'READY' },
+          { ...practice('Partly'), check: 'READY', checks: recorded('ABN') },
+          { ...practice('Done'), check: 'CHECKED', checks: recorded('ABN', 'LISTING', 'CALL') },
+          { ...practice('Changed'), check: 'READY', changedSinceCheck: true, emailState: 'SENT' },
+          { ...practice('Unread'), check: 'READY', changedSinceCheck: true, emailState: 'FAILED' },
+        ],
+      });
+    await open('/practices');
+
+    const [ready, partly, done, changed, unread] = screen
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+    expect(ready).toContain('Ready to checkRecord');
+    expect(partly).toMatch(
+      /Ready to check1 of 3 checks is recorded\.ABN: Robin Invented, 2\d December 2026, /,
+    );
+    expect(done).toMatch(/CheckedABN: Robin .*Public listing: Robin .*Phone call: Robin /);
+    expect(changed).toContain("so it can't send until you check it again.");
+    expect(done).not.toContain('again');
+    // Whoever only looks at the list also sees that the email about it failed.
+    expect(unread).toContain('There is a problem with the email that tells you about it.');
+    expect(unread).toContain('could not be sent');
+    expect(changed).not.toContain('email');
   });
 
   it.each(['PRACTICE_ADMIN', 'STAFF'])('are not offered to the role %s', async (role) => {
@@ -1516,6 +1555,496 @@ describe('practices', () => {
   });
 });
 
+describe('the checks of a practice', () => {
+  const SEE = 'GET practices/1/checks';
+  const RECORD_ABN = 'POST practices/1/checks/abn';
+  const RECORD_LISTING = 'POST practices/1/checks/listing';
+  const RECORD_CALL = 'POST practices/1/checks/call';
+  const READY = {
+    version: 4,
+    check: 'READY',
+    details: {
+      name: 'Invented Clinic',
+      abn: '47999999901',
+      phone: '0255501234',
+      replyInbox: 'replies@clinic.example',
+    },
+    nameMixesAlphabets: false,
+    missing: [],
+    checks: [],
+    practiceAdmins: [
+      { id: 'kim', name: 'Kim Invented', email: 'kim@clinic.example' },
+      { id: 'sam', email: 'sam@clinic.example' },
+    ],
+  };
+  const recorded = (kind: string, found: object, timesRecorded = 1) => ({
+    kind,
+    by: 'Robin Invented',
+    at: '2026-12-24T04:05:00Z',
+    timesRecorded,
+    ...found,
+  });
+  const ABN_CHECK = recorded('ABN', { registerName: 'Invented Pty Ltd' });
+  const LISTING_CHECK = recorded('LISTING', { listing: 'https://listing.example/a' });
+  const KIM = { id: 'kim', name: 'Kim Invented', email: 'kim@clinic.example' };
+  const CALL_CHECK = recorded('CALL', { practiceAdmin: KIM });
+  const page =
+    (more: object = {}) =>
+    () =>
+      Response.json({ ...READY, ...more });
+  const wrong =
+    (...what: string[]) =>
+    () =>
+      Response.json(
+        { type: 'about:blank', status: 422, code: 'check-wrong', wrong: what },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+  const lastBody = (what: string) => asked.findLast((one) => one.what === what)?.body;
+  const text = () => screen.getByRole('main').textContent;
+  const tick = (label: string) => {
+    fireEvent.click(screen.getByLabelText(label));
+  };
+  const isTicked = (label: string) => screen.getByLabelText<HTMLInputElement>(label).checked;
+  const REGISTER = 'Name in the register';
+  const ABN_TICK = 'The ABN is active and belongs to Invented Clinic';
+  const LISTING_TICK = 'The page shows Invented Clinic with the number (02) 5550 1234';
+  const PERSON_TICK = 'The practice confirmed that this person is its Practice Admin';
+  const INBOX_TICK = 'The practice confirmed replies@clinic.example as its Reply Inbox';
+
+  beforeEach(() => {
+    answers['GET session'] = signedIn;
+    answers[SEE] = page();
+  });
+
+  it('are one step from the list', async () => {
+    answers['GET practices'] = () =>
+      Response.json({
+        practices: [
+          {
+            id: '1',
+            name: 'Invented Clinic',
+            abn: '47999999901',
+            check: 'READY',
+            checks: [],
+            changedSinceCheck: false,
+            switchedOn: [],
+          },
+        ],
+      });
+    await open('/practices');
+    fireEvent.click(screen.getByRole('link', { name: 'Checks of Invented Clinic' }));
+    await pass(0);
+
+    expect(heading()).toBe('Checks of a practice');
+    for (const shown of [
+      'Ready to check',
+      '47 999 999 901',
+      '(02) 5550 1234',
+      'replies@clinic.example',
+    ]) {
+      expect(text()).toContain(shown);
+    }
+  });
+
+  it.each(['PRACTICE_ADMIN', 'STAFF'])('are not there for the role %s', async (role) => {
+    answers['GET session'] = () =>
+      Response.json({ role, state: 'SIGNED_IN', endsInSeconds: 28_800, warnInSeconds: 28_200 });
+    await open('/checks/1');
+    expect(heading()).toBe('Home');
+    expect(times(SEE)).toBe(0);
+  });
+
+  it('can be asked for again when no answer came', async () => {
+    answers[SEE] = unreachable;
+    await open('/checks/1');
+    expect(reason()).toMatch(/^The checks can't be shown/);
+    answers[SEE] = page();
+    await press('Try again');
+    expect(text()).toContain('Ready to check');
+  });
+
+  it('are not there for an unknown practice', async () => {
+    answers[SEE] = problem(404, 'not-found');
+    await open('/checks/1');
+    expect(reason()).toBe('There is no such practice.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('wait until the practice has filled in everything', async () => {
+    answers[SEE] = page({
+      check: 'NOT_CHECKED',
+      details: { name: 'Invented Clinic', abn: '47999999901' },
+      missing: ['PHONE', 'REPLY_INBOX'],
+    });
+    await open('/checks/1');
+    expect(text()).toContain('must fill in its listed phone number and Reply Inbox.');
+    expect(screen.queryByRole('button', { name: 'Record the call' })).toBeNull();
+  });
+
+  it('are recorded one after another, for the details on the page', async () => {
+    await open('/checks/1');
+    type(REGISTER, 'Invented Pty Ltd');
+    tick(ABN_TICK);
+    answers[RECORD_ABN] = page({ checks: [ABN_CHECK] });
+    await press('Record the ABN check');
+    expect(lastBody(RECORD_ABN)).toEqual({
+      version: 4,
+      timesRecorded: 0,
+      registerName: 'Invented Pty Ltd',
+      confirmed: true,
+    });
+    expect(document.activeElement?.textContent).toBe('This check is recorded.');
+    expect(text()).toMatch(/Checked by Robin Invented on 2\d December 2026, /);
+    expect(text()).toContain('Name in the register: Invented Pty Ltd');
+
+    type('Address of the page', 'https://listing.example/a');
+    tick(LISTING_TICK);
+    answers[RECORD_LISTING] = page({ checks: [ABN_CHECK, LISTING_CHECK] });
+    await press('Record the listing check');
+    expect(lastBody(RECORD_LISTING)).toEqual({
+      version: 4,
+      timesRecorded: 0,
+      address: 'https://listing.example/a',
+      confirmed: true,
+    });
+
+    type('Number that you called', '02 5550 1234');
+    type('Practice Admin whom they confirmed', 'kim');
+    tick(PERSON_TICK);
+    tick(INBOX_TICK);
+    answers[RECORD_CALL] = page({
+      check: 'CHECKED',
+      checks: [ABN_CHECK, LISTING_CHECK, CALL_CHECK],
+    });
+    await press('Record the call');
+    expect(lastBody(RECORD_CALL)).toEqual({
+      version: 4,
+      timesRecorded: 0,
+      numberCalled: '02 5550 1234',
+      practiceAdmin: 'kim',
+      practiceAdminConfirmed: true,
+      replyInboxConfirmed: true,
+    });
+    expect(document.activeElement?.textContent).toMatch(/so the practice is checked now\.$/);
+    expect(text()).toContain('Confirmed: Kim Invented, kim@clinic.example as the Practice Admin');
+  });
+
+  it('show the listing only as a link, and only to the web', async () => {
+    answers[SEE] = page({ checks: [LISTING_CHECK] });
+    const first = await open('/checks/1');
+    const link = screen.getByRole('link', { name: /^Open the listing in a new tab/ });
+    expect(link.getAttribute('href')).toBe('https://listing.example/a');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    first.unmount();
+
+    answers[SEE] = page({ checks: [recorded('LISTING', { listing: 'javascript:alert(1)' })] });
+    await open('/checks/1');
+    expect(screen.queryByRole('link', { name: /^Open the listing/ })).toBeNull();
+  });
+
+  /** OTHER_NUMBER. */
+  it('say everything that must be corrected at once, and go to the first', async () => {
+    await open('/checks/1');
+    type('Number that you called', '02 5550 5678');
+    answers[RECORD_CALL] = wrong('NUMBER_DIFFERENT', 'PRACTICE_ADMIN_MISSING');
+    await press('Record the call');
+
+    expect(document.activeElement).toBe(screen.getByLabelText('Number that you called'));
+    expect(text()).toContain('This is not the listed phone number of the practice');
+    expect(text()).toContain('Choose the person whom the practice confirmed.');
+    expect(valueOf('Number that you called')).toBe('02 5550 5678');
+  });
+
+  it('go to a missing tick, and to a missing person', async () => {
+    await open('/checks/1');
+    answers[RECORD_ABN] = wrong('ABN_NOT_CONFIRMED');
+    await press('Record the ABN check');
+    expect(document.activeElement).toBe(screen.getByLabelText(ABN_TICK));
+    answers[RECORD_CALL] = wrong('PRACTICE_ADMIN_MISSING');
+    await press('Record the call');
+    expect(document.activeElement).toBe(
+      screen.getByLabelText('Practice Admin whom they confirmed'),
+    );
+  });
+
+  /** CHANGED_MEANWHILE. */
+  it('show new details, keep what was typed, and need every tick again', async () => {
+    await open('/checks/1');
+    type(REGISTER, 'Invented Pty Ltd');
+    tick(ABN_TICK);
+    tick(INBOX_TICK);
+    answers[RECORD_ABN] = problem(409, 'details-changed');
+    answers[SEE] = page({ version: 5, details: { ...READY.details, phone: '0255505678' } });
+    await press('Record the ABN check');
+
+    expect(reason()).toMatch(/^Nothing was recorded, because the practice changed its details/);
+    expect(reason()).toContain('Everything is shown as it is now.');
+    expect(text()).toContain('(02) 5550 5678');
+    expect(valueOf(REGISTER)).toBe('Invented Pty Ltd');
+    expect(isTicked(ABN_TICK)).toBe(false);
+    expect(isTicked(INBOX_TICK)).toBe(false);
+
+    answers[RECORD_ABN] = wrong('ABN_NOT_CONFIRMED');
+    await press('Record the ABN check');
+    expect(lastBody(RECORD_ABN)).toMatchObject({ version: 5, confirmed: false });
+  });
+
+  it('say so when the new details could not be shown', async () => {
+    await open('/checks/1');
+    answers[RECORD_ABN] = problem(409, 'details-changed');
+    answers[SEE] = unreachable;
+    await press('Record the ABN check');
+    expect(reason()).toContain('The page still shows what was there before');
+  });
+
+  it('can be corrected, unless another window was first', async () => {
+    answers[SEE] = page({ check: 'CHECKED', checks: [ABN_CHECK, LISTING_CHECK, CALL_CHECK] });
+    await open('/checks/1');
+    expect(screen.queryByLabelText(REGISTER)).toBeNull();
+    await press('Correct the ABN check');
+    expect(valueOf(REGISTER)).toBe('Invented Pty Ltd');
+    expect(isTicked(ABN_TICK)).toBe(false);
+    type(REGISTER, 'Corrected Pty Ltd');
+    answers[RECORD_ABN] = problem(409, 'check-changed');
+    answers[SEE] = page({
+      check: 'CHECKED',
+      checks: [recorded('ABN', { registerName: 'Theirs' }, 2), LISTING_CHECK, CALL_CHECK],
+    });
+    await press('Record the ABN check');
+    expect(lastBody(RECORD_ABN)).toMatchObject({ timesRecorded: 1 });
+    expect(reason()).toContain('recorded in another window or by somebody else');
+    expect(text()).toContain('Name in the register: Theirs');
+    expect(valueOf(REGISTER)).toBe('Corrected Pty Ltd');
+
+    await press('Close the ABN check without changing it');
+    expect(screen.queryByLabelText(REGISTER)).toBeNull();
+  });
+
+  it('keep every other form open, with what was typed', async () => {
+    answers[SEE] = page({ checks: [ABN_CHECK, LISTING_CHECK] });
+    await open('/checks/1');
+    await press('Correct the ABN check');
+    await press('Correct the listing check');
+    type(REGISTER, 'Corrected Pty Ltd');
+    tick(ABN_TICK);
+    tick(LISTING_TICK);
+    type('Number that you called', '02 5550');
+    const listing = recorded('LISTING', { listing: 'https://listing.example/b' }, 2);
+    answers[RECORD_LISTING] = page({ checks: [ABN_CHECK, listing] });
+    await press('Record the listing check');
+
+    expect(screen.queryByLabelText('Address of the page')).toBeNull();
+    expect(valueOf(REGISTER)).toBe('Corrected Pty Ltd');
+    expect(isTicked(ABN_TICK)).toBe(true);
+    expect(valueOf('Number that you called')).toBe('02 5550');
+  });
+
+  /** A second press must not overwrite what nobody has looked at. */
+  it('keep what was typed, without its ticks, when another window recorded it first', async () => {
+    await open('/checks/1');
+    type(REGISTER, 'Mine Pty Ltd');
+    tick(ABN_TICK);
+    tick(LISTING_TICK);
+    answers[RECORD_ABN] = problem(409, 'check-changed');
+    answers[SEE] = page({ checks: [recorded('ABN', { registerName: 'Theirs' })] });
+    await press('Record the ABN check');
+
+    expect(text()).toContain('Name in the register: Theirs');
+    expect(valueOf(REGISTER)).toBe('Mine Pty Ltd');
+    expect(isTicked(ABN_TICK)).toBe(false);
+    expect(isTicked(LISTING_TICK)).toBe(true);
+
+    answers[RECORD_ABN] = wrong('ABN_NOT_CONFIRMED');
+    await press('Record the ABN check');
+    expect(lastBody(RECORD_ABN)).toMatchObject({ timesRecorded: 1, confirmed: false });
+  });
+
+  it('keep the form of a check that somebody else recorded meanwhile', async () => {
+    await open('/checks/1');
+    type(REGISTER, 'Mine Pty Ltd');
+    tick(ABN_TICK);
+    answers[RECORD_LISTING] = page({
+      checks: [recorded('ABN', { registerName: 'Theirs' }), LISTING_CHECK],
+    });
+    await press('Record the listing check');
+
+    expect(text()).toContain('Name in the register: Theirs');
+    expect(valueOf(REGISTER)).toBe('Mine Pty Ltd');
+    expect(isTicked(ABN_TICK)).toBe(false);
+  });
+
+  it('need a new tick for another person, and only that one', async () => {
+    await open('/checks/1');
+    type('Practice Admin whom they confirmed', 'kim');
+    tick(PERSON_TICK);
+    tick(INBOX_TICK);
+    type('Practice Admin whom they confirmed', 'sam');
+    expect(isTicked(PERSON_TICK)).toBe(false);
+    expect(isTicked(INBOX_TICK)).toBe(true);
+  });
+
+  it('say so when something is missing by now, and show the page as it is', async () => {
+    await open('/checks/1');
+    answers[RECORD_ABN] = problem(409, 'practice-not-ready');
+    answers[SEE] = page({ check: 'NOT_CHECKED', missing: ['SOFTWARE'] });
+    await press('Record the ABN check');
+
+    expect(reason()).toMatch(/^Nothing was recorded, because something is missing in the details/);
+    expect(reason()).toContain('Everything is shown as it is now.');
+    expect(text()).toContain('Before you can check it, the practice must fill in its practice');
+    expect(screen.queryByRole('button', { name: 'Record the ABN check' })).toBeNull();
+  });
+
+  it('can be corrected when something else is missing by now', async () => {
+    const missing = ['SOFTWARE', 'COLOUR'];
+    answers[SEE] = page({
+      check: 'CHECKED',
+      missing,
+      checks: [ABN_CHECK, LISTING_CHECK, CALL_CHECK],
+    });
+    const first = await open('/checks/1');
+    expect(text()).not.toContain('Before you can');
+    await press('Correct the ABN check');
+    expect(valueOf(REGISTER)).toBe('Invented Pty Ltd');
+    first.unmount();
+
+    answers[SEE] = page({ check: 'NOT_CHECKED', missing, checks: [ABN_CHECK] });
+    await open('/checks/1');
+    expect(text()).toContain('Before you can record another check, the practice must fill in');
+    expect(text()).not.toContain('Before you can check it');
+    expect(screen.queryByRole('button', { name: 'Record the call' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Correct the ABN check' })).toBeTruthy();
+  });
+
+  it('still name a confirmed person who is no Practice Admin any more', async () => {
+    const practiceAdmin = { id: 'lee', name: 'Lee Before', email: 'lee@clinic.example' };
+    answers[SEE] = page({ checks: [recorded('CALL', { practiceAdmin })] });
+    await open('/checks/1');
+    expect(text()).toContain('Confirmed: Lee Before, lee@clinic.example as the Practice Admin');
+    await press('Correct the call');
+    expect(valueOf('Practice Admin whom they confirmed')).toBe('');
+  });
+
+  it('warn about a name that mixes alphabets', async () => {
+    const first = await open('/checks/1');
+    expect(text()).not.toContain('alphabets');
+    first.unmount();
+    answers[SEE] = page({ nameMixesAlphabets: true });
+    await open('/checks/1');
+    expect(text()).toContain('The name mixes letters of different alphabets.');
+  });
+
+  it('are sent one at a time, and once', async () => {
+    await open('/checks/1');
+    answers[RECORD_ABN] = never;
+    await press('Record the ABN check');
+    for (const button of screen.getAllByRole('button', { name: 'Recording…' })) {
+      fireEvent.click(button);
+    }
+    await pass(0);
+    expect(asked.filter(({ what }) => what.startsWith('POST'))).toHaveLength(1);
+  });
+
+  it('say that it may have worked when no answer came', async () => {
+    await open('/checks/1');
+    type(REGISTER, 'Invented Pty Ltd');
+    answers[RECORD_ABN] = unreachable;
+    await press('Record the ABN check');
+    expect(reason()).toMatch(/it may have worked although no answer came/);
+    expect(valueOf(REGISTER)).toBe('Invented Pty Ltd');
+  });
+
+  it('end on the sign-in page when the session has ended', async () => {
+    await open('/checks/1');
+    answers['GET session'] = signedOut;
+    answers[RECORD_ABN] = signedOut;
+    await press('Record the ABN check');
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+
+  /** CHANGED_LATER and CHANGED_BACK. */
+  it('show what changed since the last check, and when its email failed', async () => {
+    const lastChecked = {
+      details: { ...READY.details, phone: '0255509999' },
+      checkedAt: '2026-12-20T04:05:00Z',
+      changed: ['PHONE'],
+      emailState: 'FAILED',
+    };
+    answers[SEE] = page({ lastChecked });
+    const first = await open('/checks/1');
+    expect(text()).toContain('was checked on 20 December 2026, and its details changed since');
+    expect(text()).toContain('(02) 5550 1234Checked before: (02) 5550 9999');
+    expect(text()).toContain('Email: could not be sent.');
+    first.unmount();
+
+    answers[SEE] = page({
+      lastChecked: { ...lastChecked, details: READY.details, changed: [], emailState: 'SENT' },
+    });
+    await open('/checks/1');
+    expect(text()).toContain('They are the same again now');
+    expect(text()).not.toContain('Checked before');
+    expect(text()).not.toContain('Email:');
+  });
+
+  /** CHANGED_LATER, for the practice itself. */
+  it('tell the practice why it can not send any more', async () => {
+    const stopped = { version: 3, checked: false, stopped: true, changed: ['NAME', 'PHONE'] };
+    answers['GET session'] = () =>
+      Response.json({
+        role: 'PRACTICE_ADMIN',
+        state: 'SIGNED_IN',
+        practice: '1',
+        endsInSeconds: 28_800,
+        warnInSeconds: 28_200,
+      });
+    const own = (check: object) => () => Response.json({ name: 'Invented Clinic', check });
+    const details = (check: object) => () =>
+      Response.json({
+        abn: '47999999901',
+        version: 5,
+        name: 'Invented Clinic',
+        missing: [],
+        check,
+      });
+    answers['GET practices/1'] = own(stopped);
+    answers['GET practices/1/details'] = details(stopped);
+    const home = await open('/');
+    expect(text()).toContain("Your practice can't send at the moment.");
+    expect(text()).toContain('the name and the listed phone number changed since');
+    expect(text()).not.toContain('We were told');
+    home.unmount();
+    const settings = await open('/practice');
+    expect(text()).toContain("Your practice can't send at the moment.");
+    settings.unmount();
+
+    answers['GET practices/1'] = own({ ...stopped, changed: [] });
+    const back = await open('/');
+    expect(text()).toContain('They are the same again now');
+    back.unmount();
+
+    // While it is checked, the page says what a change would do, and then what it did.
+    answers['GET practices/1/details'] = details({ ...stopped, checked: true, stopped: false });
+    await open('/practice');
+    expect(text()).toContain('We have checked your practice.');
+    answers['POST practices/1/details'] = details({ ...stopped, version: 4 });
+    await press('Save the details');
+    expect(text()).not.toContain('We have checked your practice.');
+    expect(text()).toContain("Your practice can't send at the moment.");
+
+    // Checked again meanwhile, which gives no new version.
+    answers['POST practices/1/details'] = details({
+      ...stopped,
+      version: 4,
+      checked: true,
+      stopped: false,
+    });
+    await press('Save the details');
+    expect(text()).toContain('We have checked your practice.');
+    expect(text()).not.toContain("Your practice can't send at the moment.");
+  });
+});
+
 describe('the settings of a practice', () => {
   const SEE = 'GET practices/1/details';
   const SAVE = 'POST practices/1/details';
@@ -1528,6 +2057,7 @@ describe('the settings of a practice', () => {
     version: 1,
     name: 'Invented Clinic',
     missing: ['PHONE', 'REPLY_INBOX', 'SOFTWARE', 'STATE', 'TIME_ZONE', 'COLOUR'],
+    check: NOT_CHECKED,
   };
   const FULL = {
     ...EMPTY,
@@ -1599,7 +2129,8 @@ describe('the settings of a practice', () => {
 
   beforeEach(() => {
     answers['GET session'] = admin('Australia/Sydney');
-    answers['GET practices/1'] = () => Response.json({ name: 'Invented Clinic' });
+    answers['GET practices/1'] = () =>
+      Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
     answers[SEE] = details(EMPTY);
   });
 
@@ -1743,6 +2274,32 @@ describe('the settings of a practice', () => {
     expect(screen.queryByLabelText('Code from the email')).toBeNull();
     expect(screen.getByText('Everything is filled in.')).toBeTruthy();
     expect(valueOf('Practice software')).toBe('Invented Software');
+  });
+
+  /** Both parts bring the standing. The newest counts, wherever it comes from. */
+  it('show what the checks say in the newest answer of either part', async () => {
+    const checked = { version: 3, checked: true, stopped: false, changed: [] };
+    const stopped = { version: 4, checked: false, stopped: true, changed: ['REPLY_INBOX'] };
+    const isStopped = () =>
+      screen.queryByText(/^Your practice can't send at the moment\./) !== null;
+    answers[SEE] = details(WAITING, { check: checked });
+    await open('/practice');
+    expect(isStopped()).toBe(false);
+
+    const saved = later(SAVE);
+    await press('Save the details');
+    type('Code from the email', '123456');
+    answers[CONFIRM] = details(CONFIRMED, { check: stopped });
+    await press('Confirm the address');
+    expect(isStopped()).toBe(true);
+    // An older answer changes nothing.
+    await saved(details(CONFIRMED, { check: checked }));
+    expect(isStopped()).toBe(true);
+
+    // Checked again meanwhile, with the same version.
+    answers[SAVE] = details(CONFIRMED, { check: { ...checked, version: 4 } });
+    await press('Save the details');
+    expect(isStopped()).toBe(false);
   });
 
   it.each([

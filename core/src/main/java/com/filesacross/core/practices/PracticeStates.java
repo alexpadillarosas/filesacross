@@ -1,5 +1,6 @@
 package com.filesacross.core.practices;
 
+import com.filesacross.core.gate.PracticeCheck;
 import com.filesacross.core.gate.PracticeState;
 import com.filesacross.core.gate.Product;
 import java.sql.Connection;
@@ -10,9 +11,6 @@ import java.util.UUID;
 /** Reads what the gate must know about the practice of a transaction. */
 public final class PracticeStates {
 
-  /** Nothing can confirm yet that a practice is genuine. The story that adds it reads it here. */
-  private static final boolean CHECKED = false;
-
   private PracticeStates() {}
 
   /** Null when the transaction works for no practice, as for the Super Admin. */
@@ -21,8 +19,9 @@ public final class PracticeStates {
             connection.prepareStatement(
                 """
                 SELECT id, status = 'SUSPENDED',
-                  ARRAY(SELECT o.product FROM core.practice_product o WHERE o.switched_on)
-                FROM core.practice\
+                  ARRAY(SELECT o.product FROM core.practice_product o WHERE o.switched_on),
+                  ARRAY(SELECT found_kind FROM core.current_checks(p.id))
+                FROM core.practice p\
                 """);
         var answer = question.executeQuery()) {
       if (!answer.next()) {
@@ -32,8 +31,12 @@ public final class PracticeStates {
       for (var product : (String[]) answer.getArray(3).getArray()) {
         switchedOn.add(Product.valueOf(product));
       }
+      var checks = EnumSet.noneOf(PracticeCheck.class);
+      for (var check : (String[]) answer.getArray(4).getArray()) {
+        checks.add(PracticeCheck.valueOf(check));
+      }
       return new PracticeState(
-          answer.getObject(1, UUID.class), answer.getBoolean(2), CHECKED, switchedOn);
+          answer.getObject(1, UUID.class), answer.getBoolean(2), checks, switchedOn);
     }
   }
 }

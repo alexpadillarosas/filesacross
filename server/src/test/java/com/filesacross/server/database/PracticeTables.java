@@ -37,6 +37,7 @@ final class PracticeTables {
    *
    * <ul>
    *   <li>history: an entry stays when what it is about is deleted
+   *   <li>practice_check.checked_by: the Super Admin belongs to no practice
    *   <li>recovery_code.set_id: a set has no row of its own
    *   <li>practice.form_id, invitation.form_id: made by the browser for one form
    * </ul>
@@ -48,6 +49,7 @@ final class PracticeTables {
           "core.history.practice_id",
           "core.recovery_code.set_id",
           "core.practice.form_id",
+          "core.practice_check.checked_by",
           "core.invitation.form_id");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";

@@ -59,15 +59,21 @@ final class EndpointRegistry {
           "code",
           "codesSent",
           "colour",
+          "confirmed",
           "email",
           "name",
+          "numberCalled",
           "password",
           "phone",
+          "practiceAdminConfirmed",
           "recoveryCode",
+          "registerName",
           "remember",
+          "replyInboxConfirmed",
           "software",
           "state",
           "timeZone",
+          "timesRecorded",
           "timesSent",
           "token",
           "version");
@@ -107,6 +113,15 @@ final class EndpointRegistry {
               "/api/staff/practices/{practice}",
               SignIn.PERSON_OF_PRACTICE,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
+          // Only the role is proved here. What the IDs do is in PracticeChecksTest.
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/checks",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 403)),
+          checkOfPractice("abn"),
+          checkOfPractice("listing"),
+          checkOfPractice("call", new Id("practiceAdmin", Practice::practiceAdmin)),
           entry(
               "GET",
               "/api/staff/practices/{practice}/details",
@@ -152,6 +167,16 @@ final class EndpointRegistry {
 
   private static Entry entry(String method, String path, SignIn signIn, Separation separation) {
     return new Entry(method, path, signIn, List.of(), Work.NOT_OF_A_PRACTICE, separation);
+  }
+
+  private static Entry checkOfPractice(String path, Id... more) {
+    var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
+    ids.addAll(List.of(more));
+    return entry(
+        "POST",
+        "/api/staff/practices/{practice}/checks/" + path,
+        SignIn.SUPER_ADMIN,
+        new Names(ids, 403));
   }
 
   /** By its own Practice Admin, and not while the practice is suspended. */

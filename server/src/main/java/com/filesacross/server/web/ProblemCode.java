@@ -27,11 +27,17 @@ public enum ProblemCode {
   EMAIL_WRONG(422, "email-wrong"),
   /** The answer names everything that must be corrected. */
   DETAILS_WRONG(422, "details-wrong"),
+  /** A check of a practice. The answer names everything that must be corrected. */
+  CHECK_WRONG(422, "check-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
   /** Somebody else, or another window, saved something since the page was loaded. */
   DETAILS_CHANGED(409, "details-changed"),
+  /** Somebody, or another window, recorded something else for this check of a practice. */
+  CHECK_CHANGED(409, "check-changed"),
+  /** Something is missing in the details of the practice, so it can't be checked yet. */
+  PRACTICE_NOT_READY(409, "practice-not-ready"),
   /** A person or an open invitation has it, in any practice. Only the Super Admin hears this. */
   EMAIL_TAKEN(409, "email-taken"),
   /** The person has joined, or the invitation was cancelled. */

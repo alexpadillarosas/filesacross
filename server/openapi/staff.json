@@ -2,6 +2,26 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
+      "AbnRequest" : {
+        "required" : [ "version", "timesRecorded", "registerName", "confirmed" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "timesRecorded" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "registerName" : {
+            "type" : "string"
+          },
+          "confirmed" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "AnotherCodeRequest" : {
         "required" : [ "inbox", "codesSent" ],
         "type" : "object",
@@ -18,6 +38,64 @@
       "AustralianState" : {
         "type" : "string",
         "enum" : [ "NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT" ]
+      },
+      "CallRequest" : {
+        "required" : [ "version", "timesRecorded", "numberCalled", "practiceAdminConfirmed", "replyInboxConfirmed" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "timesRecorded" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "numberCalled" : {
+            "type" : "string"
+          },
+          "practiceAdmin" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "practiceAdminConfirmed" : {
+            "type" : "boolean"
+          },
+          "replyInboxConfirmed" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "CheckAnswer" : {
+        "required" : [ "kind", "by", "at", "timesRecorded" ],
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "$ref" : "#/components/schemas/PracticeCheck"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "timesRecorded" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "registerName" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "practiceAdmin" : {
+            "$ref" : "#/components/schemas/PracticeAdminAnswer"
+          }
+        }
+      },
+      "CheckState" : {
+        "type" : "string",
+        "enum" : [ "NOT_CHECKED", "READY", "CHECKED" ]
       },
       "CodeLimitProblem" : {
         "required" : [ "type", "status", "code", "nextAt" ],
@@ -99,6 +177,24 @@
           }
         }
       },
+      "IdentityAnswer" : {
+        "type" : "object",
+        "required" : [ "name", "abn" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "abn" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "replyInbox" : {
+            "type" : "string"
+          }
+        }
+      },
       "InboxCodeRequest" : {
         "required" : [ "inbox", "code" ],
         "type" : "object",
@@ -119,6 +215,47 @@
       "InvitationState" : {
         "type" : "string",
         "enum" : [ "JOINED", "WAITING", "EXPIRED" ]
+      },
+      "LastChecked" : {
+        "type" : "object",
+        "required" : [ "details", "checkedAt", "changed" ],
+        "properties" : {
+          "details" : {
+            "$ref" : "#/components/schemas/IdentityAnswer"
+          },
+          "checkedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "changed" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Part"
+            }
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/EmailState"
+          }
+        }
+      },
+      "ListingRequest" : {
+        "required" : [ "version", "timesRecorded", "address", "confirmed" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "timesRecorded" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "confirmed" : {
+            "type" : "boolean"
+          }
+        }
       },
       "MadeRecoveryCodes" : {
         "required" : [ "set", "codes", "email", "madeAt" ],
@@ -266,13 +403,20 @@
         }
       },
       "OwnPractice" : {
-        "required" : [ "name" ],
+        "required" : [ "name", "check" ],
         "type" : "object",
         "properties" : {
           "name" : {
             "type" : "string"
+          },
+          "check" : {
+            "$ref" : "#/components/schemas/Standing"
           }
         }
+      },
+      "Part" : {
+        "type" : "string",
+        "enum" : [ "NAME", "ABN", "PHONE", "REPLY_INBOX" ]
       },
       "PeopleOfPractice" : {
         "required" : [ "practiceName", "people" ],
@@ -318,7 +462,7 @@
         }
       },
       "Practice" : {
-        "required" : [ "id", "name", "abn", "check", "switchedOn", "createdAt" ],
+        "required" : [ "id", "name", "abn", "check", "checks", "changedSinceCheck", "switchedOn", "createdAt" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -331,7 +475,19 @@
             "type" : "string"
           },
           "check" : {
-            "$ref" : "#/components/schemas/PracticeCheck"
+            "$ref" : "#/components/schemas/CheckState"
+          },
+          "checks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RecordedCheck"
+            }
+          },
+          "changedSinceCheck" : {
+            "type" : "boolean"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/EmailState"
           },
           "switchedOn" : {
             "type" : "array",
@@ -344,12 +500,67 @@
           }
         }
       },
+      "PracticeAdminAnswer" : {
+        "type" : "object",
+        "required" : [ "id", "email" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          }
+        }
+      },
       "PracticeCheck" : {
         "type" : "string",
-        "enum" : [ "NOT_CHECKED" ]
+        "enum" : [ "ABN", "LISTING", "CALL" ]
+      },
+      "PracticeChecks" : {
+        "required" : [ "version", "check", "details", "nameMixesAlphabets", "missing", "checks", "practiceAdmins" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "check" : {
+            "$ref" : "#/components/schemas/CheckState"
+          },
+          "details" : {
+            "$ref" : "#/components/schemas/IdentityAnswer"
+          },
+          "nameMixesAlphabets" : {
+            "type" : "boolean"
+          },
+          "missing" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OfPractice"
+            }
+          },
+          "checks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CheckAnswer"
+            }
+          },
+          "practiceAdmins" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PracticeAdminAnswer"
+            }
+          },
+          "lastChecked" : {
+            "$ref" : "#/components/schemas/LastChecked"
+          }
+        }
       },
       "PracticeDetails" : {
-        "required" : [ "abn", "version", "name", "missing" ],
+        "required" : [ "abn", "version", "name", "missing", "check" ],
         "type" : "object",
         "properties" : {
           "abn" : {
@@ -389,6 +600,9 @@
             "items" : {
               "$ref" : "#/components/schemas/OfPractice"
             }
+          },
+          "check" : {
+            "$ref" : "#/components/schemas/Standing"
           }
         }
       },
@@ -445,6 +659,21 @@
       "Product" : {
         "type" : "string",
         "enum" : [ "TRANSFERS" ]
+      },
+      "RecordedCheck" : {
+        "type" : "object",
+        "required" : [ "kind", "by", "at" ],
+        "properties" : {
+          "kind" : {
+            "$ref" : "#/components/schemas/PracticeCheck"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
       },
       "ReplyInbox" : {
         "type" : "object",
@@ -547,6 +776,28 @@
           }
         }
       },
+      "Standing" : {
+        "type" : "object",
+        "required" : [ "version", "checked", "stopped", "changed" ],
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "checked" : {
+            "type" : "boolean"
+          },
+          "stopped" : {
+            "type" : "boolean"
+          },
+          "changed" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Part"
+            }
+          }
+        }
+      },
       "SystemState" : {
         "type" : "string",
         "enum" : [ "running" ]
@@ -580,6 +831,32 @@
         "properties" : {
           "inbox" : {
             "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "WrongCheck" : {
+        "type" : "string",
+        "enum" : [ "REGISTER_NAME_MISSING", "REGISTER_NAME_TOO_LONG", "ABN_NOT_CONFIRMED", "LISTING_WRONG", "LISTING_NOT_CONFIRMED", "NUMBER_WRONG", "NUMBER_DIFFERENT", "PRACTICE_ADMIN_MISSING", "PRACTICE_ADMIN_NOT_CONFIRMED", "REPLY_INBOX_NOT_CONFIRMED" ]
+      },
+      "WrongCheckProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongCheck"
+            }
           }
         }
       },
@@ -1134,6 +1411,402 @@
         "summary" : "Get Own Practice",
         "tags" : [ "Practice Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/checks" : {
+      "get" : {
+        "operationId" : "getPracticeChecks",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "What to check, and what was recorded",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeChecks"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Practice Checks",
+        "tags" : [ "Practice Checks Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/checks/abn" : {
+      "post" : {
+        "operationId" : "recordAbnCheck",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AbnRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Recorded now, or by an earlier try whose answer was lost",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeChecks"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "details-changed, check-changed or practice-not-ready. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "check-wrong, with everything that must be corrected. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongCheckProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Record Abn Check",
+        "tags" : [ "Practice Checks Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/checks/call" : {
+      "post" : {
+        "operationId" : "recordCallCheck",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CallRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Recorded now, or by an earlier try whose answer was lost",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeChecks"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "details-changed, check-changed or practice-not-ready. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "check-wrong, with everything that must be corrected. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongCheckProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Record Call Check",
+        "tags" : [ "Practice Checks Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/checks/listing" : {
+      "post" : {
+        "operationId" : "recordListingCheck",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Recorded now, or by an earlier try whose answer was lost",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeChecks"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "details-changed, check-changed or practice-not-ready. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "check-wrong, with everything that must be corrected. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongCheckProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Record Listing Check",
+        "tags" : [ "Practice Checks Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
         "x-roles" : [ ]
       }
     },

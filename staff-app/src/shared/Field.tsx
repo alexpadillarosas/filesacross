@@ -10,7 +10,8 @@ interface FieldProps {
   onChange: (value: string) => void;
   autoComplete: HTMLInputAutoCompleteAttribute;
   /** "code" is for the digits of an authenticator app, "recovery" for a recovery code. */
-  kind?: 'email' | 'password' | 'code' | 'recovery' | 'text' | 'number' | 'phone' | 'colour';
+  kind?:
+    'email' | 'password' | 'code' | 'recovery' | 'text' | 'number' | 'phone' | 'web' | 'colour';
   wrong?: boolean;
   /** Why it wasn't accepted. It stands under the field, which then takes the focus. */
   problem?: string | undefined;
@@ -28,6 +29,7 @@ const LOOKS = {
   text: '',
   number: '',
   phone: '',
+  web: '',
   colour: 'font-mono',
 };
 
@@ -39,6 +41,7 @@ const INPUT_MODES = {
   text: undefined,
   number: 'numeric',
   phone: 'tel',
+  web: 'url',
   colour: undefined,
 } as const;
 

@@ -15,7 +15,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { timeOf, TimeZone } from '../../shared/times';
-import { News } from './News';
+import { News } from '../../shared/News';
 
 interface ReplyInboxPartProps {
   practice: string;

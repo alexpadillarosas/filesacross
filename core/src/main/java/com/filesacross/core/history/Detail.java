@@ -6,7 +6,7 @@ import java.util.stream.Collectors;
 /**
  * One structured detail of a History entry. Its value can only be a number or one of our own fixed
  * words, so a name or a code can't get in (AD-6). The one exception is what a practice says about
- * itself: there the History keeps the old and the new value.
+ * itself, and what a check of it found: there the History keeps the old and the new value.
  */
 public final class Detail {
 
@@ -19,7 +19,9 @@ public final class Detail {
     /** How somebody signed in. */
     METHOD,
     COMPUTERS,
-    SESSIONS
+    SESSIONS,
+    /** Which one of a practice. */
+    CHECK
   }
 
   /**
@@ -34,6 +36,15 @@ public final class Detail {
     COLOUR,
     STATE,
     TIME_ZONE
+  }
+
+  /** What a check of a practice found. */
+  public enum OfCheck {
+    /** The name that the register shows for the ABN. */
+    REGISTER_NAME,
+    LISTING,
+    /** The ID of the person who was confirmed. */
+    PRACTICE_ADMIN
   }
 
   private final Enum<?> name;
@@ -57,6 +68,17 @@ public final class Detail {
    * @param after null when there is none any more
    */
   public static Detail changed(OfPractice what, String before, String after) {
+    return change(what, before, after);
+  }
+
+  /**
+   * @param before null when there was none
+   */
+  public static Detail changed(OfCheck what, String before, String after) {
+    return change(what, before, after);
+  }
+
+  private static Detail change(Enum<?> what, String before, String after) {
     return new Detail(what, "{\"OLD\":%s,\"NEW\":%s}".formatted(text(before), text(after)));
   }
 

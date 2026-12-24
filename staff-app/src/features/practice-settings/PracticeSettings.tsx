@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Standing } from '../../api/practiceChecks';
 import { findDetails, type PracticeDetails } from '../../api/practiceDetails';
 import { groupAbn } from '../../shared/abn';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
+import { Stopped } from '../../shared/Stopped';
 import { Checklist } from './Checklist';
 import { DetailsPart } from './DetailsPart';
 import { ReplyInboxPart } from './ReplyInboxPart';
@@ -23,6 +25,8 @@ export function PracticeSettings(props: PracticeSettingsProps) {
   // part never hides something newer.
   const [details, setDetails] = useState<PracticeDetails>();
   const [inbox, setInbox] = useState<PracticeDetails>();
+  // What the checks say, in the newest answer of all.
+  const [check, setCheck] = useState<Standing>();
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
 
@@ -41,6 +45,7 @@ export function PracticeSettings(props: PracticeSettingsProps) {
       } else {
         setDetails(answer);
         setInbox(answer);
+        setCheck(answer.check);
       }
     }
     void load();
@@ -49,7 +54,7 @@ export function PracticeSettings(props: PracticeSettingsProps) {
     };
   }, [practice, tries, onSessionChanged]);
 
-  if (!details || !inbox) {
+  if (!details || !inbox || !check) {
     return (
       <>
         <p aria-live="polite">{!failed && t('settings.loading')}</p>
@@ -66,8 +71,14 @@ export function PracticeSettings(props: PracticeSettingsProps) {
       </>
     );
   }
+  /** Checks can be recorded without a new version, so of two with the same one the later counts. */
+  function showCheck(next: Standing) {
+    setCheck((shown) => (shown && shown.version > next.version ? shown : next));
+  }
   return (
     <>
+      <Stopped check={check} />
+      {check.checked && <p>{t('settings.checked')}</p>}
       <p className="text-sm text-soft">{t('settings.abn', { abn: groupAbn(details.abn) })}</p>
       <Checklist
         missing={[
@@ -81,6 +92,7 @@ export function PracticeSettings(props: PracticeSettingsProps) {
         start={details}
         onSaved={(now) => {
           setDetails(now);
+          showCheck(now.check);
           onTimeZone(now.timeZone);
         }}
         onSessionChanged={onSessionChanged}
@@ -89,7 +101,10 @@ export function PracticeSettings(props: PracticeSettingsProps) {
       <ReplyInboxPart
         practice={practice}
         now={inbox}
-        onChanged={setInbox}
+        onChanged={(now) => {
+          setInbox(now);
+          showCheck(now.check);
+        }}
         onSessionChanged={onSessionChanged}
       />
     </>

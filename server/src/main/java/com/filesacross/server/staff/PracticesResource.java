@@ -1,7 +1,10 @@
 package com.filesacross.server.staff;
 
+import com.filesacross.core.email.EmailState;
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.PracticeCheck;
 import com.filesacross.core.gate.Product;
+import com.filesacross.core.identity.CheckState;
 import com.filesacross.core.practices.NewPracticeResult;
 import com.filesacross.core.practices.Practices;
 import com.filesacross.server.access.Access;
@@ -31,23 +34,39 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class PracticesResource {
 
-  /** Whether somebody confirmed that a practice is genuine. Nothing can do that yet. */
-  public enum PracticeCheck {
-    NOT_CHECKED
-  }
+  /**
+   * @param by the name of the Super Admin
+   */
+  @Schema(requiredProperties = {"kind", "by", "at"})
+  public record RecordedCheck(PracticeCheck kind, String by, Instant at) {}
 
   /**
    * @param abn its 11 digits
+   * @param checks those that count for the details as they are now
+   * @param changedSinceCheck it was checked, and can't send until it is checked again
+   * @param emailState of the email that told the Super Admin so. Missing when nothing is left of it
    * @param switchedOn the products that this practice can use
    */
   @Schema(
       name = "Practice",
-      requiredProperties = {"id", "name", "abn", "check", "switchedOn", "createdAt"})
+      requiredProperties = {
+        "id",
+        "name",
+        "abn",
+        "check",
+        "checks",
+        "changedSinceCheck",
+        "switchedOn",
+        "createdAt"
+      })
   public record PracticeAnswer(
       UUID id,
       String name,
       String abn,
-      PracticeCheck check,
+      CheckState check,
+      List<RecordedCheck> checks,
+      boolean changedSinceCheck,
+      EmailState emailState,
       List<Product> switchedOn,
       Instant createdAt) {
     private static PracticeAnswer of(Practices.Practice practice) {
@@ -55,7 +74,12 @@ public class PracticesResource {
           practice.id(),
           practice.name(),
           practice.abn().digits(),
-          PracticeCheck.NOT_CHECKED,
+          practice.check(),
+          practice.checks().stream()
+              .map(check -> new RecordedCheck(check.kind(), check.by(), check.at()))
+              .toList(),
+          practice.changedSinceCheck(),
+          practice.emailState(),
           practice.switchedOn(),
           practice.createdAt());
     }

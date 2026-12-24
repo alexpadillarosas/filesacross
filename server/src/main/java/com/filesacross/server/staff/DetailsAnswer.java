@@ -29,7 +29,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  */
 @Schema(
     name = "PracticeDetails",
-    requiredProperties = {"abn", "version", "name", "missing"})
+    requiredProperties = {"abn", "version", "name", "missing", "check"})
 public record DetailsAnswer(
     String abn,
     int version,
@@ -58,7 +58,8 @@ public record DetailsAnswer(
         String timeZone,
     ReplyInbox replyInbox,
     NewReplyInbox newReplyInbox,
-    List<OfPractice> missing) {
+    List<OfPractice> missing,
+    StandingAnswer check) {
 
   @Schema(requiredProperties = {"id", "address"})
   public record ReplyInbox(UUID id, String address) {}
@@ -115,7 +116,8 @@ public record DetailsAnswer(
                 waiting.code().state(),
                 waiting.code().until(),
                 waiting.emailState()),
-        now.missing());
+        now.missing(),
+        StandingAnswer.of(now.standing()));
   }
 
   static Response answer(DetailsResult result) {

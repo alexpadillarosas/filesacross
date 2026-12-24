@@ -45,7 +45,9 @@ class NobodyTest {
       assertThatThrownBy(nobody::get).isInstanceOf(TemporarilyUnavailableException.class);
 
       answers.countDown();
-      assertThat(nobody.get()).isSameAs(first.get());
+      // Only then ask again, because a busy computer can need longer than the short wait above.
+      var made = first.get();
+      assertThat(nobody.get()).isSameAs(made);
     }
   }
 

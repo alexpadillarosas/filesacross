@@ -4,7 +4,7 @@ import { listPeople, type PeopleOfPractice, type Person } from '../../api/people
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
-import { isProblem } from './emailStates';
+import { isProblem } from '../../shared/emailStates';
 
 interface PeopleListProps {
   practice: string;

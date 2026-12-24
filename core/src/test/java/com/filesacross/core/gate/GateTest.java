@@ -6,6 +6,9 @@ import static com.filesacross.core.gate.Decision.NOT_SIGNED_IN;
 import static com.filesacross.core.gate.Decision.PRACTICE_NOT_CHECKED;
 import static com.filesacross.core.gate.Decision.PRACTICE_SUSPENDED;
 import static com.filesacross.core.gate.Decision.PRODUCT_OFF;
+import static com.filesacross.core.gate.PracticeCheck.ABN;
+import static com.filesacross.core.gate.PracticeCheck.CALL;
+import static com.filesacross.core.gate.PracticeCheck.LISTING;
 import static com.filesacross.core.gate.Product.TRANSFERS;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,6 +26,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 /** Every action, tried by every kind of caller. The answers are written by hand. */
 class GateTest {
+
+  private static final Set<PracticeCheck> ALL_CHECKS = Set.of(PracticeCheck.values());
 
   /**
    * In this order: a visitor, two unfinished sign-ins, the Super Admin, the private command, a
@@ -150,6 +155,8 @@ class GateTest {
           entry(Action.LIST_PRACTICES, SUPER_ADMIN),
           entry(Action.CREATE_PRACTICE, SUPER_ADMIN),
           entry(Action.LIST_PEOPLE_OF_PRACTICE, SUPER_ADMIN),
+          entry(Action.SEE_PRACTICE_CHECKS, SUPER_ADMIN),
+          entry(Action.RECORD_PRACTICE_CHECK, SUPER_ADMIN),
           entry(Action.INVITE_PRACTICE_ADMIN, SUPER_ADMIN),
           entry(Action.SEND_INVITATION_AGAIN, SUPER_ADMIN),
           entry(Action.CANCEL_INVITATION, SUPER_ADMIN),
@@ -159,6 +166,7 @@ class GateTest {
           entry(Action.CHANGE_REPLY_INBOX, PRACTICE_ADMIN),
           entry(Action.CONFIRM_REPLY_INBOX, PRACTICE_ADMIN),
           entry(Action.EMAIL_REPLY_INBOX_CODE, WORKER),
+          entry(Action.EMAIL_PRACTICE_CHANGED, WORKER),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_INVITATION, WORKER),
           entry(Action.REMOVE_EXPIRED_SIGN_INS, WORKER),
@@ -166,7 +174,11 @@ class GateTest {
           entry(Action.RESET_SUPER_ADMIN, COMMAND));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {
-    return new PracticeState(UUID.randomUUID(), suspended, true, Set.of(switchedOn));
+    return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, Set.of(switchedOn));
+  }
+
+  private static PracticeState checkedWith(Set<PracticeCheck> checks) {
+    return new PracticeState(UUID.randomUUID(), false, checks, Set.of(TRANSFERS));
   }
 
   private final Gate gate = new Gate();
@@ -184,10 +196,46 @@ class GateTest {
       value = Role.class,
       names = {"PRACTICE_ADMIN", "STAFF"})
   void aPracticeThatNobodyCheckedSendsNoRequests(Role role) {
-    var practice = new PracticeState(UUID.randomUUID(), false, false, Set.of(TRANSFERS));
+    var practice = checkedWith(Set.of());
     var person = new Caller.Person(UUID.randomUUID(), role, practice);
     assertThat(gate.decide(person, Action.SEND_REQUEST)).isEqualTo(PRACTICE_NOT_CHECKED);
     assertThat(gate.decide(person, Action.SEE_OWN_PRACTICE)).isEqualTo(ALLOWED);
+  }
+
+  /** PARTLY and CHECKED: each of the eight combinations, for everybody who could send. */
+  @Test
+  void onlyAllThreeChecksLetAPracticeSend() {
+    var combinations =
+        Stream.of(
+                Set.<PracticeCheck>of(),
+                Set.of(ABN),
+                Set.of(LISTING),
+                Set.of(CALL),
+                Set.of(ABN, LISTING),
+                Set.of(ABN, CALL),
+                Set.of(LISTING, CALL),
+                Set.of(ABN, LISTING, CALL))
+            .map(GateTest::checkedWith)
+            .toList();
+    for (var practice : combinations) {
+      var isChecked = practice.checks().size() == 3;
+      var expected = isChecked ? ALLOWED : PRACTICE_NOT_CHECKED;
+      for (var role : List.of(Role.PRACTICE_ADMIN, Role.STAFF)) {
+        assertThat(
+                gate.decide(
+                    new Caller.Person(UUID.randomUUID(), role, practice), Action.SEND_REQUEST))
+            .as("%s, %s", role, practice.checks())
+            .isEqualTo(expected);
+      }
+      // Also a worker that sends later, and any other way that a story adds.
+      assertThat(gate.decide(new Caller.Worker(practice), rule(Who.WORKER, Work.SENDING)))
+          .isEqualTo(expected);
+      // The reason: exactly those that are missing.
+      assertThat(ALL_CHECKS)
+          .allMatch(check ->
+              practice.missingChecks().contains(check) != practice.checks().contains(check));
+    }
+    assertThat(combinations).filteredOn(one -> one.missingChecks().isEmpty()).hasSize(1);
   }
 
   @Test
@@ -276,7 +324,7 @@ class GateTest {
                     practice(true))
                 .map(work::decide))
         .containsExactlyElementsOf(expected);
-    var unchecked = new PracticeState(UUID.randomUUID(), false, false, Set.of(TRANSFERS));
+    var unchecked = checkedWith(Set.of());
     assertThat(work.decide(unchecked))
         .isEqualTo(work == Work.SENDING ? PRACTICE_NOT_CHECKED : ALLOWED);
     assertThat(work.decide(null)).isEqualTo(work == Work.NOT_OF_A_PRACTICE ? ALLOWED : NOT_ALLOWED);

@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
 /**
  * An email with everything filled in except its link or code, which is only added when it is sent.
  *
- * @param body plain text, with the name of the secret field, such as "{LINK}", in its place
+ * @param body plain text, with the name of the secret field, such as "{LINK}", in its place, when
+ *     the template has one
  */
 public record Letter(Template template, String subject, String body) {
 
@@ -29,13 +30,17 @@ public record Letter(Template template, String subject, String body) {
    */
   public static Letter of(Template template, Map<Field, String> values) {
     var wanted = EnumSet.copyOf(template.fields());
-    wanted.remove(template.secret());
+    if (template.secret() != null) {
+      wanted.remove(template.secret());
+    }
     if (!wanted.equals(values.keySet())) {
       throw new IllegalArgumentException(template + " needs " + wanted);
     }
     var harmless = new EnumMap<Field, String>(Field.class);
     values.forEach((field, value) -> harmless.put(field, withoutLinks(value)));
-    harmless.put(template.secret(), placeOf(template.secret()));
+    if (template.secret() != null) {
+      harmless.put(template.secret(), placeOf(template.secret()));
+    }
     return new Letter(
         template,
         fill(words(template, "subject"), harmless),

@@ -49,8 +49,8 @@ class RestartIT {
     database = new TestDatabase().start().migrate();
     execute(
         """
-        INSERT INTO core.practice (id, name, abn, form_id, created_at)
-          VALUES (gen_random_uuid(), 'Invented Practice', '47999999901', gen_random_uuid(), now());
+        INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)
+          VALUES (gen_random_uuid(), 'Invented Practice', 'Invented Practice', '47999999901', gen_random_uuid(), now());
         INSERT INTO core.person (id, email, role, created_at)
           VALUES (gen_random_uuid(), 'restart.invented@clinic.example', 'SUPER_ADMIN', now());
         INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at)

@@ -103,6 +103,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Practice Checks */
+        get: operations["getPracticeChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/checks/abn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Abn Check */
+        post: operations["recordAbnCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/checks/call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Call Check */
+        post: operations["recordCallCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/checks/listing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Listing Check */
+        post: operations["recordListingCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/details": {
         parameters: {
             query?: never;
@@ -366,6 +434,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AbnRequest: {
+            /** Format: int32 */
+            version: number;
+            /** Format: int32 */
+            timesRecorded: number;
+            registerName: string;
+            confirmed: boolean;
+        };
         AnotherCodeRequest: {
             inbox: components["schemas"]["UUID"];
             /** Format: int32 */
@@ -373,6 +449,28 @@ export interface components {
         };
         /** @enum {string} */
         AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
+        CallRequest: {
+            /** Format: int32 */
+            version: number;
+            /** Format: int32 */
+            timesRecorded: number;
+            numberCalled: string;
+            practiceAdmin?: components["schemas"]["UUID"];
+            practiceAdminConfirmed: boolean;
+            replyInboxConfirmed: boolean;
+        };
+        CheckAnswer: {
+            kind: components["schemas"]["PracticeCheck"];
+            by: string;
+            at: components["schemas"]["Instant"];
+            /** Format: int32 */
+            timesRecorded: number;
+            registerName?: string;
+            listing?: string;
+            practiceAdmin?: components["schemas"]["PracticeAdminAnswer"];
+        };
+        /** @enum {string} */
+        CheckState: "NOT_CHECKED" | "READY" | "CHECKED";
         CodeLimitProblem: {
             type: string;
             /** Format: int32 */
@@ -403,6 +501,12 @@ export interface components {
             password: string;
             code: string;
         };
+        IdentityAnswer: {
+            name: string;
+            abn: string;
+            phone?: string;
+            replyInbox?: string;
+        };
         InboxCodeRequest: {
             inbox: components["schemas"]["UUID"];
             code: string;
@@ -414,6 +518,20 @@ export interface components {
         Instant: string;
         /** @enum {string} */
         InvitationState: "JOINED" | "WAITING" | "EXPIRED";
+        LastChecked: {
+            details: components["schemas"]["IdentityAnswer"];
+            checkedAt: components["schemas"]["Instant"];
+            changed: components["schemas"]["Part"][];
+            emailState?: components["schemas"]["EmailState"];
+        };
+        ListingRequest: {
+            /** Format: int32 */
+            version: number;
+            /** Format: int32 */
+            timesRecorded: number;
+            address: string;
+            confirmed: boolean;
+        };
         MadeRecoveryCodes: {
             set: components["schemas"]["UUID"];
             codes: string[];
@@ -463,7 +581,10 @@ export interface components {
         };
         OwnPractice: {
             name: string;
+            check: components["schemas"]["Standing"];
         };
+        /** @enum {string} */
+        Part: "NAME" | "ABN" | "PHONE" | "REPLY_INBOX";
         PeopleOfPractice: {
             practiceName: string;
             people: components["schemas"]["PersonOfPractice"][];
@@ -482,12 +603,31 @@ export interface components {
             id: components["schemas"]["UUID"];
             name: string;
             abn: string;
-            check: components["schemas"]["PracticeCheck"];
+            check: components["schemas"]["CheckState"];
+            checks: components["schemas"]["RecordedCheck"][];
+            changedSinceCheck: boolean;
+            emailState?: components["schemas"]["EmailState"];
             switchedOn: components["schemas"]["Product"][];
             createdAt: components["schemas"]["Instant"];
         };
+        PracticeAdminAnswer: {
+            id: components["schemas"]["UUID"];
+            name?: string;
+            email: string;
+        };
         /** @enum {string} */
-        PracticeCheck: "NOT_CHECKED";
+        PracticeCheck: "ABN" | "LISTING" | "CALL";
+        PracticeChecks: {
+            /** Format: int32 */
+            version: number;
+            check: components["schemas"]["CheckState"];
+            details: components["schemas"]["IdentityAnswer"];
+            nameMixesAlphabets: boolean;
+            missing: components["schemas"]["OfPractice"][];
+            checks: components["schemas"]["CheckAnswer"][];
+            practiceAdmins: components["schemas"]["PracticeAdminAnswer"][];
+            lastChecked?: components["schemas"]["LastChecked"];
+        };
         PracticeDetails: {
             abn: string;
             /** Format: int32 */
@@ -502,6 +642,7 @@ export interface components {
             replyInbox?: components["schemas"]["ReplyInbox"];
             newReplyInbox?: components["schemas"]["NewReplyInbox"];
             missing: components["schemas"]["OfPractice"][];
+            check: components["schemas"]["Standing"];
         };
         PracticeList: {
             practices: components["schemas"]["Practice"][];
@@ -521,6 +662,11 @@ export interface components {
         };
         /** @enum {string} */
         Product: "TRANSFERS";
+        RecordedCheck: {
+            kind: components["schemas"]["PracticeCheck"];
+            by: string;
+            at: components["schemas"]["Instant"];
+        };
         ReplyInbox: {
             id: components["schemas"]["UUID"];
             address: string;
@@ -558,6 +704,13 @@ export interface components {
             recoveryCode?: string;
             remember?: boolean;
         };
+        Standing: {
+            /** Format: int32 */
+            version: number;
+            checked: boolean;
+            stopped: boolean;
+            changed: components["schemas"]["Part"][];
+        };
         /** @enum {string} */
         SystemState: "running";
         SystemStatus: {
@@ -570,6 +723,15 @@ export interface components {
         UUID: string;
         WithdrawRequest: {
             inbox: components["schemas"]["UUID"];
+        };
+        /** @enum {string} */
+        WrongCheck: "REGISTER_NAME_MISSING" | "REGISTER_NAME_TOO_LONG" | "ABN_NOT_CONFIRMED" | "LISTING_WRONG" | "LISTING_NOT_CONFIRMED" | "NUMBER_WRONG" | "NUMBER_DIFFERENT" | "PRACTICE_ADMIN_MISSING" | "PRACTICE_ADMIN_NOT_CONFIRMED" | "REPLY_INBOX_NOT_CONFIRMED";
+        WrongCheckProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongCheck"][];
         };
         /** @enum {string} */
         WrongDetail: "NAME_MISSING" | "NAME_TOO_LONG" | "PHONE_WRONG" | "SOFTWARE_TOO_LONG" | "COLOUR_WRONG";
@@ -1036,6 +1198,331 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPracticeChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What to check, and what was recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeChecks"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordAbnCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbnRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded now, or by an earlier try whose answer was lost */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeChecks"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-changed, check-changed or practice-not-ready. Nothing was recorded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description check-wrong, with everything that must be corrected. Nothing was recorded */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongCheckProblem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordCallCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded now, or by an earlier try whose answer was lost */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeChecks"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-changed, check-changed or practice-not-ready. Nothing was recorded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description check-wrong, with everything that must be corrected. Nothing was recorded */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongCheckProblem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordListingCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded now, or by an earlier try whose answer was lost */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeChecks"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description details-changed, check-changed or practice-not-ready. Nothing was recorded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description check-wrong, with everything that must be corrected. Nothing was recorded */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongCheckProblem"];
                 };
             };
             /** @description database-unavailable */

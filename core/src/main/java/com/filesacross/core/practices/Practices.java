@@ -2,15 +2,23 @@ package com.filesacross.core.practices;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.EmailState;
+import com.filesacross.core.gate.PracticeCheck;
 import com.filesacross.core.gate.Product;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.identity.CheckState;
+import com.filesacross.core.identity.Identities;
+import com.filesacross.core.identity.Standing;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.names.TypedName;
+import com.filesacross.core.signin.SuperAdminAccount;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -18,7 +26,9 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -30,8 +40,32 @@ import java.util.UUID;
 @ApplicationScoped
 public class Practices {
 
+  /** A check that counts now. */
+  public record Recorded(PracticeCheck kind, String by, Instant at) {}
+
+  /**
+   * @param complete whether everything is filled in and the Reply Inbox is confirmed
+   * @param changedSinceCheck whether it was checked, and has other details since
+   * @param emailState of the email that said so, or null without one
+   */
   public record Practice(
-      UUID id, String name, Abn abn, List<Product> switchedOn, Instant createdAt) {}
+      UUID id,
+      String name,
+      Abn abn,
+      List<Product> switchedOn,
+      Instant createdAt,
+      boolean complete,
+      List<Recorded> checks,
+      boolean changedSinceCheck,
+      EmailState emailState) {
+
+    public CheckState check() {
+      return CheckState.of(complete, checks.size());
+    }
+  }
+
+  /** What its own people see. */
+  public record OwnPractice(String name, Standing standing) {}
 
   /**
    * A form as it was typed. Each text can be null.
@@ -59,31 +93,67 @@ public class Practices {
     return transactions.run(
         PracticeScope.PLATFORM,
         connection -> {
+          var names = SuperAdminAccount.names(connection);
           try (var question =
                   connection.prepareStatement(
                       """
-                      SELECT found_practice_id, found_name, found_abn, found_products, found_created_at
-                      FROM core.list_practices() ORDER BY lower(found_name), found_practice_id\
-                      """);
+                      SELECT found_practice_id, found_name, found_abn, found_products,
+                        found_created_at, is_complete, was_checked, found_kinds, found_checked_by,
+                        found_checked_at, %s
+                      FROM core.list_practices() JOIN core.list_practice_checks()
+                        USING (found_practice_id)
+                        CROSS JOIN LATERAL (SELECT found_email_state AS state,
+                          found_email_try_failed AS try_failed, found_email_report AS report) e
+                      ORDER BY lower(found_name), found_practice_id\
+                      """
+                          .formatted(EmailState.SQL));
               var answer = question.executeQuery()) {
             var practices = new ArrayList<Practice>();
             while (answer.next()) {
               var products = (String[]) answer.getArray(4).getArray();
+              var checks = checksIn(answer, names);
+              var changedSinceCheck =
+                  answer.getBoolean(7) && checks.size() < PracticeCheck.values().length;
+              var emailState = answer.getString(11);
               practices.add(
                   new Practice(
                       answer.getObject(1, UUID.class),
                       answer.getString(2),
                       new Abn(answer.getString(3)),
                       Arrays.stream(products).map(Product::valueOf).toList(),
-                      answer.getObject(5, OffsetDateTime.class).toInstant()));
+                      answer.getObject(5, OffsetDateTime.class).toInstant(),
+                      answer.getBoolean(6),
+                      checks,
+                      changedSinceCheck,
+                      changedSinceCheck && emailState != null
+                          ? EmailState.valueOf(emailState)
+                          : null));
             }
             return practices;
           }
         });
   }
 
-  /** The name of a practice, for its own people. Another one doesn't exist for them. */
-  public Optional<String> nameOf(PracticeScope own, UUID practice) {
+  /** The three lists have the same order. */
+  private static List<Recorded> checksIn(ResultSet answer, Map<UUID, String> names)
+      throws SQLException {
+    var kinds = (String[]) answer.getArray(8).getArray();
+    var people = (UUID[]) answer.getArray(9).getArray();
+    var moments = (Timestamp[]) answer.getArray(10).getArray();
+    var checks = new ArrayList<Recorded>();
+    for (var index = 0; index < kinds.length; index++) {
+      checks.add(
+          new Recorded(
+              PracticeCheck.valueOf(kinds[index]),
+              names.get(people[index]),
+              moments[index].toInstant()));
+    }
+    checks.sort(Comparator.comparing(Recorded::kind));
+    return List.copyOf(checks);
+  }
+
+  /** For its own people. Another practice doesn't exist for them. */
+  public Optional<OwnPractice> own(PracticeScope own, UUID practice) {
     return transactions.run(
         own,
         connection -> {
@@ -91,7 +161,10 @@ public class Practices {
               connection.prepareStatement("SELECT name FROM core.practice WHERE id = ?")) {
             question.setObject(1, practice);
             try (var answer = question.executeQuery()) {
-              return answer.next() ? Optional.of(answer.getString(1)) : Optional.empty();
+              return answer.next()
+                  ? Optional.of(
+                      new OwnPractice(answer.getString(1), Identities.standing(connection)))
+                  : Optional.empty();
             }
           }
         });
@@ -100,7 +173,7 @@ public class Practices {
   /** Creates one with record transfers switched on, unless something is wrong with the form. */
   public NewPracticeResult create(UUID person, NewPractice typed) {
     var name = TypedName.clean(typed.name());
-    if (name.isEmpty()) {
+    if (TypedName.isMissing(name)) {
       return new NewPracticeResult.NameMissing();
     }
     if (TypedName.isTooLong(name)) {
@@ -115,7 +188,17 @@ public class Practices {
   private NewPracticeResult create(UUID person, NewPractice typed, String name, Abn abn) {
     // As exact as the database keeps it.
     var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-    var made = new Practice(Ids.next(now), name, abn, List.of(Product.TRANSFERS), now);
+    var made =
+        new Practice(
+            Ids.next(now),
+            name,
+            abn,
+            List.of(Product.TRANSFERS),
+            now,
+            false,
+            List.of(),
+            false,
+            null);
     // The new practice is made as one of its own, with an ID that nobody sent.
     var earlier =
         transactions.run(
@@ -184,14 +267,15 @@ public class Practices {
     try (var change =
         connection.prepareStatement(
             """
-            INSERT INTO core.practice (id, form_id, name, abn, created_at)
-            VALUES (?, ?, ?, ?, ?)\
+            INSERT INTO core.practice (id, form_id, name, given_name, abn, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)\
             """)) {
       change.setObject(1, practice.id());
       change.setObject(2, form);
       change.setString(3, practice.name());
-      change.setString(4, practice.abn().digits());
-      change.setObject(5, practice.createdAt().atOffset(ZoneOffset.UTC));
+      change.setString(4, practice.name());
+      change.setString(5, practice.abn().digits());
+      change.setObject(6, practice.createdAt().atOffset(ZoneOffset.UTC));
       change.executeUpdate();
     }
     try (var change =

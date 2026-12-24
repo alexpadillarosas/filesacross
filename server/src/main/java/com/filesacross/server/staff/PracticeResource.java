@@ -31,8 +31,8 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class PracticeResource {
 
-  @Schema(requiredProperties = "name")
-  public record OwnPractice(String name) {}
+  @Schema(requiredProperties = {"name", "check"})
+  public record OwnPractice(String name, StandingAnswer check) {}
 
   /**
    * @param name missing for somebody who never gave one
@@ -119,8 +119,8 @@ public class PracticeResource {
               schema = @Schema(implementation = Problem.class)))
   public OwnPractice getOwnPractice(@PathParam("practice") UUID practice) {
     return practices
-        .nameOf(caller.scope(), practice)
-        .map(OwnPractice::new)
+        .own(caller.scope(), practice)
+        .map(own -> new OwnPractice(own.name(), StandingAnswer.of(own.standing())))
         .orElseThrow(() -> new ProblemException(ProblemCode.NOT_FOUND));
   }
 

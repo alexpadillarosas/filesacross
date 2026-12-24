@@ -1,4 +1,4 @@
-import type { EmailState } from '../../api/people';
+import type { EmailState } from '../api/people';
 
 const PROBLEMS: (EmailState | undefined)[] = [
   'TRYING_AGAIN',

@@ -89,7 +89,10 @@ class TemplateTest {
       var letter = letter(template, typed);
       var isLink = template.secret() == Field.LINK;
       var text =
-          Letter.withSecret(template, letter.body(), isLink ? LINKS.toJoin("token") : "012345");
+          template.secret() == null
+              ? letter.body()
+              : Letter.withSecret(
+                  template, letter.body(), isLink ? LINKS.toJoin("token") : "012345");
       var found = new ArrayList<String>();
       for (var part : List.of(letter.subject(), text)) {
         // As a mail program may read it, with every wide or foreign dot as a plain one.
@@ -150,13 +153,33 @@ class TemplateTest {
         .doesNotContain("{");
   }
 
+  /** It names the practice, and not what somebody typed since. */
+  @Test
+  void theEmailAboutAChangedPracticeReadsWell() {
+    var letter =
+        Letter.of(
+            Template.PRACTICE_CHANGED,
+            java.util.Map.of(Field.PRACTICE_NAME, "Invented Harbour Practice"));
+
+    assertThat(Template.PRACTICE_CHANGED.audience()).isEqualTo(Audience.SUPER_ADMIN);
+    assertThat(letter.subject()).isEqualTo("A checked practice has other details now");
+    assertThat(letter.body())
+        .startsWith("Hello,\n\nSomebody at Invented Harbour Practice changed a detail")
+        .contains("The practice can't send anything until you check it again.");
+  }
+
   /** What waits in the outbox names its secret, and never holds it. */
   @ParameterizedTest
   @EnumSource(Template.class)
   void aWaitingEmailHoldsOnlyThePlaceOfItsSecret(Template template) {
     var letter = letter(template, "Invented");
-    assertThat(template.secret().isSecret()).isTrue();
-    assertThat(letter.body()).containsOnlyOnce("{" + template.secret() + "}");
+    if (template.secret() == null) {
+      assertThat(template.fields()).noneMatch(Field::isSecret);
+      assertThat(letter.body()).doesNotContain("{");
+    } else {
+      assertThat(template.secret().isSecret()).isTrue();
+      assertThat(letter.body()).containsOnlyOnce("{" + template.secret() + "}");
+    }
     assertThat(letter.subject()).doesNotContain("{");
   }
 
@@ -175,7 +198,7 @@ class TemplateTest {
   }
 
   private static Decision decisionFor(Template template, boolean suspended) {
-    var practice = new PracticeState(UUID.randomUUID(), suspended, false, Set.of());
+    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), Set.of());
     return new Gate().decide(new Caller.Worker(practice), template.action());
   }
 

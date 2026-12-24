@@ -1,5 +1,5 @@
 import { Checkbox } from 'primereact/checkbox';
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 interface TickProps {
   label: string;
@@ -7,18 +7,39 @@ interface TickProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   wrong?: boolean;
+  /** Why it must be ticked, under the box. */
+  problem?: string | undefined;
+  /** Not for the later ones when several fields have a problem. */
+  problemTakesFocus?: boolean;
 }
 
 /** One box to tick, with its label. */
-export function Tick({ label, help, checked, onChange, wrong = false }: TickProps) {
+export function Tick(props: TickProps) {
+  const {
+    label,
+    help,
+    checked,
+    onChange,
+    wrong = false,
+    problem,
+    problemTakesFocus = true,
+  } = props;
   const id = useId();
+  const place = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (problem && problemTakesFocus) {
+      place.current?.querySelector('input')?.focus();
+    }
+  }, [problem, problemTakesFocus]);
   return (
-    <div className="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1">
+    <div ref={place} className="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1">
       <Checkbox
         inputId={id}
         checked={checked}
-        invalid={wrong}
-        aria-describedby={help && `${id}-help`}
+        invalid={wrong || problem !== undefined}
+        aria-describedby={
+          [help && `${id}-help`, problem && `${id}-problem`].filter(Boolean).join(' ') || undefined
+        }
         onChange={(event) => {
           onChange(event.checked ?? false);
         }}
@@ -31,6 +52,11 @@ export function Tick({ label, help, checked, onChange, wrong = false }: TickProp
       {help && (
         <p id={`${id}-help`} className="col-start-2 text-sm text-soft">
           {help}
+        </p>
+      )}
+      {problem && (
+        <p id={`${id}-problem`} className="col-start-2 rounded-xl bg-needbg px-4 py-3 text-need">
+          {problem}
         </p>
       )}
     </div>

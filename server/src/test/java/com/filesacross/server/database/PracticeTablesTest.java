@@ -11,6 +11,7 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
+import com.filesacross.server.testing.TwoPractices.Practice;
 import jakarta.inject.Inject;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -18,6 +19,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.postgresql.ds.PGSimpleDataSource;
 
 /**
  * Q-3 and Q-4: the database itself keeps practices apart. Nothing here uses a filter of the
@@ -338,6 +341,10 @@ class PracticeTablesTest {
             "core.find_sent_email(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_set_up_link(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.list_practice_checks() -> TABLE(found_practice_id uuid, is_complete boolean,"
+                + " was_checked boolean, found_kinds text[], found_checked_by uuid[],"
+                + " found_checked_at timestamp with time zone[], found_email_state text,"
+                + " found_email_try_failed boolean, found_email_report text)",
             "core.list_practices() -> TABLE(found_practice_id uuid, found_name text, found_abn text,"
                 + " found_products text[], found_created_at timestamp with time zone)");
     assertThat(
@@ -350,7 +357,13 @@ class PracticeTablesTest {
     assertThat(
             helper.asAdministrator(
                 FUNCTIONS.formatted("p.oid::regprocedure::text", "NOT prosecdef")))
-        .containsExactly("core.current_practice()", "core.is_platform()");
+        .containsExactly(
+            "core.count_identity_change()",
+            "core.count_reply_inbox_change()",
+            "core.current_checks(uuid)",
+            "core.current_practice()",
+            "core.is_platform()",
+            "core.last_checked_identity(uuid)");
   }
 
   @Test
@@ -369,13 +382,18 @@ class PracticeTablesTest {
         .contains("public.more SELECT id");
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
-            "core.email SELECT due_at id message_id practice_id state",
+            "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
+                + " try_failed",
             "core.invitation SELECT email expires_at id practice_id state",
             "core.job SELECT due_at practice_id type",
             "core.person SELECT email id practice_id",
-            "core.practice SELECT abn created_at form_id id name",
+            "core.practice SELECT abn colour created_at form_id id identity_version name phone software"
+                + " state time_zone",
+            "core.practice_check SELECT checked_at checked_by identity_id kind practice_id",
+            "core.practice_identity SELECT abn id name phone practice_id reply_inbox version",
             "core.practice_product SELECT practice_id product switched_on",
             "core.remembered_computer SELECT id practice_id",
+            "core.reply_inbox SELECT address practice_id state",
             "core.session SELECT id practice_id token_hash",
             "core.set_up_link SELECT id practice_id token_hash");
     assertThat(
@@ -394,6 +412,134 @@ class PracticeTablesTest {
         .containsExactly(both.one().name(), both.other().name());
     for (var scope : List.of(PracticeScope.NONE, PracticeScope.of(both.one().id()))) {
       assertThat(rowsAs(transactions, scope, sql)).isEmpty();
+      assertThat(rowsAs(transactions, scope, "SELECT is_complete FROM core.list_practice_checks()"))
+          .isEmpty();
+    }
+  }
+
+  /** The two rules about checks see only what whoever asks can see. */
+  @Test
+  void theChecksOfAnotherPracticeAreNotFound() {
+    var other = both.other().id();
+    helper.asAdministrator(
+        """
+        UPDATE core.reply_inbox SET state = 'CONFIRMED', confirmed_at = now(),
+          address = 'checked@clinic.example' WHERE practice_id = '%s'\
+        """
+            .formatted(other));
+    helper.asAdministrator(
+        "UPDATE core.practice SET phone = '0255509999' WHERE id = '%s'".formatted(other));
+    helper.asAdministrator(
+        """
+        UPDATE core.practice_identity SET version =
+          (SELECT identity_version FROM core.practice WHERE id = '%1$s') WHERE practice_id = '%1$s'\
+        """
+            .formatted(other));
+    var sql = "SELECT found_kind FROM core.current_checks('%s')".formatted(other);
+
+    assertThat(rowsAs(transactions, PracticeScope.of(other), sql)).containsExactly("CALL");
+    for (var scope :
+        List.of(PracticeScope.NONE, PracticeScope.PLATFORM, PracticeScope.of(both.one().id()))) {
+      assertThat(rowsAs(transactions, scope, sql)).isEmpty();
+    }
+  }
+
+  /**
+   * Whoever changes one of the four details, and in whatever way, ends the checks: the version goes
+   * up each time, also when the old value comes back. The server's role can't change an ABN at all.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          owner server | UPDATE core.practice SET name = 'Other' | UPDATE core.practice SET name = 'Before'
+          owner server | UPDATE core.practice SET phone = '0255505678' | UPDATE core.practice SET phone = '0255501234'
+          owner server | UPDATE core.practice SET phone = NULL | UPDATE core.practice SET phone = '0255501234'
+          owner | UPDATE core.practice SET abn = '28999999902' | UPDATE core.practice SET abn = '47999999901'
+          owner | UPDATE core.reply_inbox SET address = 'b@clinic.example' | UPDATE core.reply_inbox SET address = 'a@clinic.example'
+          owner server | UPDATE core.reply_inbox SET state = 'ENDED' | UPDATE core.reply_inbox SET state = 'CONFIRMED'
+          owner server | DELETE FROM core.reply_inbox | INSERT INTO core.reply_inbox (id, address, saved_at, state, confirmed_at) VALUES (gen_random_uuid(), 'a@clinic.example', now(), 'CONFIRMED', now())
+          """)
+  void eachChangeOfACheckedDetailIsCounted(String roles, String change, String back) {
+    var id = both.one().id();
+    helper.asAdministrator(
+        """
+        UPDATE core.practice SET name = 'Before', abn = '47999999901', phone = '0255501234'
+        WHERE id = '%s'\
+        """
+            .formatted(id));
+    helper.asAdministrator(
+        """
+        UPDATE core.reply_inbox SET address = 'a@clinic.example', state = 'CONFIRMED',
+          confirmed_at = now() WHERE practice_id = '%s'\
+        """
+            .formatted(id));
+    var ofOther = version(both.other());
+    var connections =
+        Map.of("owner", new Transactions(helper.ownerDatabase()), "server", transactions);
+    for (var role : roles.split(" ")) {
+      for (var one : List.of(change, back)) {
+        var before = version(both.one());
+        assertThat(execute(connections.get(role), PracticeScope.of(id), one)).as(one).isEqualTo(1);
+        assertThat(version(both.one())).as(role + ": " + one).isEqualTo(before + 1);
+      }
+    }
+    assertThat(version(both.other())).isEqualTo(ofOther);
+  }
+
+  @Test
+  void theCountNeverGoesDownAndOtherChangesDontRaiseIt() {
+    var scope = PracticeScope.of(both.one().id());
+    var before = version(both.one());
+    for (var change :
+        List.of(
+            "UPDATE core.practice SET name = name, phone = phone, colour = '#112233'",
+            "UPDATE core.practice SET details_version = details_version + 1",
+            "UPDATE core.reply_inbox SET codes_sent = codes_sent + 1",
+            "UPDATE core.reply_inbox SET state = 'ENDED'",
+            "INSERT INTO core.reply_inbox (id, address, saved_at)"
+                + " VALUES (gen_random_uuid(), 'a@clinic.example', now())")) {
+      assertThat(execute(transactions, scope, change)).as(change).isEqualTo(1);
+    }
+    assertThat(version(both.one())).isEqualTo(before);
+
+    execute(transactions, scope, "UPDATE core.practice SET name = 'Other'");
+    execute(transactions, scope, "UPDATE core.practice SET identity_version = 1");
+    execute(transactions, scope, "UPDATE core.practice SET identity_version = 1, name = 'Third'");
+    assertThat(version(both.one())).isEqualTo(before + 3);
+  }
+
+  private int version(Practice practice) {
+    return Integer.parseInt(
+        helper
+            .asAdministrator(
+                "SELECT identity_version FROM core.practice WHERE id = '%s'"
+                    .formatted(practice.id()))
+            .getFirst());
+  }
+
+  /** With nobody in it any more, and with a Reply Inbox in use, which is counted when it goes. */
+  @Test
+  void aPracticeThatIsDeletedTakesItsChecksAndReplyInboxWithIt() throws SQLException {
+    var id = both.one().id();
+    for (var statement :
+        List.of(
+            "UPDATE core.reply_inbox SET state = 'CONFIRMED', confirmed_at = now() WHERE practice_id",
+            "DELETE FROM core.session WHERE practice_id",
+            "DELETE FROM core.set_up_link WHERE practice_id",
+            "DELETE FROM core.remembered_computer WHERE practice_id",
+            "DELETE FROM core.recovery_code WHERE practice_id",
+            "DELETE FROM core.practice_check WHERE practice_id",
+            "DELETE FROM core.person WHERE practice_id",
+            "DELETE FROM core.history WHERE practice_id",
+            "DELETE FROM core.practice WHERE id")) {
+      helper.asAdministrator("%s = '%s'".formatted(statement, id));
+    }
+    for (var table : List.of("reply_inbox", "practice_identity")) {
+      assertThat(helper.asAdministrator("SELECT DISTINCT practice_id FROM core." + table))
+          .as(table)
+          .containsExactly(both.other().id().toString());
     }
   }
 
@@ -427,11 +573,13 @@ class PracticeTablesTest {
         .hasMessageContaining("row-level security policy");
   }
 
-  /** A database that already holds a Super Admin, from before there were practices. */
-  @Test
-  void anExistingSuperAdminKeepsTheSessionAndTheHistory() throws SQLException {
+  private interface InOldDatabase {
+    void run(PGSimpleDataSource administrator, PGSimpleDataSource owner) throws SQLException;
+  }
+
+  private void withOldDatabase(String version, InOldDatabase work) throws SQLException {
     var database = helper.administratorDatabase();
-    var name = "before_practices";
+    var name = "older_release";
     helper.asAdministrator("DROP DATABASE IF EXISTS " + name);
     helper.asAdministrator("CREATE DATABASE " + name);
     helper.asAdministrator(
@@ -440,48 +588,93 @@ class PracticeTablesTest {
     var owner = helper.ownerDatabase();
     owner.setDatabaseName(name);
     try {
-      Migrations.until("3", owner);
-      var person = UUID.randomUUID();
-      var strongest = new Transactions(database);
-      execute(
-          strongest,
-          PracticeScope.NONE,
-          """
-          INSERT INTO core.person (id, email, role, created_at)
-            VALUES ('%1$s', 'robin@clinic.example', 'SUPER_ADMIN', now());
-          INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)
-            VALUES (gen_random_uuid(), '%1$s', sha256('a'), now(), now() + interval '1 hour');
-          INSERT INTO core.session (id, person_id, token_hash, started_at, expires_at)
-            VALUES (gen_random_uuid(), '%1$s', sha256('a'), now(), now() + interval '1 hour');
-          INSERT INTO core.remembered_computer
-            VALUES (gen_random_uuid(), '%1$s', sha256('a'), now(), now() + interval '1 hour');
-          INSERT INTO core.recovery_code VALUES ('%1$s', sha256('a'), gen_random_uuid(), now());
-          INSERT INTO core.history
-            VALUES (gen_random_uuid(), 'SIGNED_IN', now(), 'PERSON', '%1$s', '%1$s', '{}')\
-          """
-              .formatted(person));
-
-      Migrations.until("latest", owner);
-
-      var tables =
-          List.of(
-              "person",
-              "set_up_link",
-              "session",
-              "remembered_computer",
-              "recovery_code",
-              "history");
-      for (var table : tables) {
-        var sql = "SELECT count(*) FROM core." + table;
-        assertThat(rowsAs(new Transactions(owner), PracticeScope.PLATFORM, sql))
-            .as(table)
-            .containsExactly("1");
-      }
-      // The links still work: with the person, everything about the sign-in goes.
-      execute(strongest, PracticeScope.NONE, "DELETE FROM core.person");
-      assertThat(rowsAs(strongest, PracticeScope.NONE, "SELECT 1 FROM core.session")).isEmpty();
+      Migrations.until(version, owner);
+      work.run(database, owner);
     } finally {
       helper.asAdministrator("DROP DATABASE " + name + " WITH (FORCE)");
     }
+  }
+
+  /** A database that already holds a Super Admin, from before there were practices. */
+  @Test
+  void anExistingSuperAdminKeepsTheSessionAndTheHistory() throws SQLException {
+    withOldDatabase("3", this::keepsTheSuperAdmin);
+  }
+
+  private void keepsTheSuperAdmin(PGSimpleDataSource database, PGSimpleDataSource owner)
+      throws SQLException {
+    var person = UUID.randomUUID();
+    var strongest = new Transactions(database);
+    execute(
+        strongest,
+        PracticeScope.NONE,
+        """
+        INSERT INTO core.person (id, email, role, created_at)
+          VALUES ('%1$s', 'robin@clinic.example', 'SUPER_ADMIN', now());
+        INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)
+          VALUES (gen_random_uuid(), '%1$s', sha256('a'), now(), now() + interval '1 hour');
+        INSERT INTO core.session (id, person_id, token_hash, started_at, expires_at)
+          VALUES (gen_random_uuid(), '%1$s', sha256('a'), now(), now() + interval '1 hour');
+        INSERT INTO core.remembered_computer
+          VALUES (gen_random_uuid(), '%1$s', sha256('a'), now(), now() + interval '1 hour');
+        INSERT INTO core.recovery_code VALUES ('%1$s', sha256('a'), gen_random_uuid(), now());
+        INSERT INTO core.history
+          VALUES (gen_random_uuid(), 'SIGNED_IN', now(), 'PERSON', '%1$s', '%1$s', '{}')\
+        """
+            .formatted(person));
+
+    Migrations.until("latest", owner);
+
+    var tables =
+        List.of(
+            "person", "set_up_link", "session", "remembered_computer", "recovery_code", "history");
+    for (var table : tables) {
+      var sql = "SELECT count(*) FROM core." + table;
+      assertThat(rowsAs(new Transactions(owner), PracticeScope.PLATFORM, sql))
+          .as(table)
+          .containsExactly("1");
+    }
+    // The links still work: with the person, everything about the sign-in goes.
+    execute(strongest, PracticeScope.NONE, "DELETE FROM core.person");
+    assertThat(rowsAs(strongest, PracticeScope.NONE, "SELECT 1 FROM core.session")).isEmpty();
+  }
+
+  /** Emails call a practice from before by the name that the Super Admin gave it (AD-9). */
+  @Test
+  void anExistingPracticeKeepsItsFirstNameForEmails() throws SQLException {
+    withOldDatabase(
+        "6",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              INSERT INTO core.practice (id, name, abn, form_id, created_at) VALUES
+                ('%1$s', 'Typed Later', '47999999901', gen_random_uuid(), now()),
+                ('%2$s', 'Never Changed', '28999999902', gen_random_uuid(), now());
+              INSERT INTO core.history
+                (id, type, happened_at, actor_kind, subject_id, details, practice_id) VALUES
+                (gen_random_uuid(), 'PRACTICE_DETAILS_CHANGED', now(), 'VISITOR', '%1$s',
+                  '{"NAME":{"OLD":"Second","NEW":"Typed Later"}}', '%1$s'),
+                (gen_random_uuid(), 'PRACTICE_DETAILS_CHANGED', now() - interval '1 day', 'VISITOR',
+                  '%1$s', '{"NAME":{"OLD":"First","NEW":"Second"}}', '%1$s'),
+                (gen_random_uuid(), 'PRACTICE_DETAILS_CHANGED', now(), 'VISITOR', '%2$s',
+                  '{"PHONE":{"OLD":null,"NEW":"0255501234"}}', '%2$s')\
+              """
+                  .formatted(both.one().id(), both.other().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      "SELECT name || ': ' || given_name FROM core.practice ORDER BY name"))
+              .containsExactly("Never Changed: Never Changed", "Typed Later: First");
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
   }
 }

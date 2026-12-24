@@ -18,6 +18,10 @@ public enum Action implements Gate.Rule {
   LIST_PRACTICES(Who.SUPER_ADMIN),
   CREATE_PRACTICE(Who.SUPER_ADMIN),
   LIST_PEOPLE_OF_PRACTICE(Who.SUPER_ADMIN),
+  /** Whether a practice is genuine, and what it says about itself. */
+  SEE_PRACTICE_CHECKS(Who.SUPER_ADMIN),
+  /** For the first time, or corrected. Whatever the condition of the practice. */
+  RECORD_PRACTICE_CHECK(Who.SUPER_ADMIN),
   INVITE_PRACTICE_ADMIN(Who.SUPER_ADMIN),
   /** To the same address, or to a corrected one. */
   SEND_INVITATION_AGAIN(Who.SUPER_ADMIN),
@@ -36,6 +40,8 @@ public enum Action implements Gate.Rule {
   EMAIL_INVITATION(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */
   EMAIL_REPLY_INBOX_CODE(Who.WORKER, Work.OPEN),
+  /** To the Super Admin, whatever the condition of the practice. */
+  EMAIL_PRACTICE_CHANGED(Who.WORKER),
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
   RESET_SUPER_ADMIN(Who.SERVER_COMMAND);

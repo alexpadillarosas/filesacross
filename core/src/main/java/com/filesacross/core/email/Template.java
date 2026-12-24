@@ -20,7 +20,10 @@ public enum Template {
   REPLY_INBOX_CODE(
       Audience.PEOPLE_OF_A_PRACTICE,
       Action.EMAIL_REPLY_INBOX_CODE,
-      EnumSet.of(Field.MINUTES, Field.CODE));
+      EnumSet.of(Field.MINUTES, Field.CODE)),
+  /** A checked practice has other details now, so it can't send until it is checked again. */
+  PRACTICE_CHANGED(
+      Audience.SUPER_ADMIN, Action.EMAIL_PRACTICE_CHANGED, EnumSet.of(Field.PRACTICE_NAME));
 
   private final Audience audience;
   private final Action action;
@@ -35,10 +38,10 @@ public enum Template {
     this.action = action;
     this.fields = Set.copyOf(fields);
     var secrets = fields.stream().filter(Field::isSecret).toList();
-    if (secrets.size() != 1) {
-      throw new IllegalArgumentException("Every email holds one link or one code");
+    if (secrets.size() > 1) {
+      throw new IllegalArgumentException("An email holds one link or one code at most");
     }
-    this.secret = secrets.getFirst();
+    this.secret = secrets.isEmpty() ? null : secrets.getFirst();
   }
 
   public Audience audience() {
@@ -54,7 +57,7 @@ public enum Template {
     return fields;
   }
 
-  /** The one that is encrypted while the email waits. */
+  /** The one that is encrypted while the email waits, or null when it holds none. */
   Field secret() {
     return secret;
   }

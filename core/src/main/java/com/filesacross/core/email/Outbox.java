@@ -30,7 +30,8 @@ public class Outbox {
 
     private enum Kind {
       INVITATION("invitation_id"),
-      ACCESS_CODE("access_code_id");
+      ACCESS_CODE("access_code_id"),
+      CHECKED_DETAILS("practice_identity_id");
 
       private final String column;
 
@@ -45,6 +46,11 @@ public class Outbox {
 
     public static Subject accessCode(UUID id) {
       return new Subject(Kind.ACCESS_CODE, id);
+    }
+
+    /** The details of a practice as they were checked. */
+    public static Subject checkedDetails(UUID id) {
+      return new Subject(Kind.CHECKED_DETAILS, id);
     }
   }
 
@@ -77,6 +83,36 @@ public class Outbox {
       ClosedSecret secret,
       Instant validUntil)
       throws SQLException {
+    if (letter.template().secret() == null) {
+      throw new IllegalArgumentException(letter.template() + " holds no secret");
+    }
+    insert(connection, secret.email(), subject, letter, recipient, secret.closed(), validUntil);
+  }
+
+  /**
+   * To the Super Admin, without a link or a code. Who that is belongs to no practice, so it isn't
+   * stored with the email.
+   *
+   * @param validUntil after it, the email isn't sent any more
+   */
+  public void addForSuperAdmin(
+      Connection connection, Subject subject, Letter letter, Instant validUntil)
+      throws SQLException {
+    if (letter.template().audience() != Audience.SUPER_ADMIN) {
+      throw new IllegalArgumentException(letter.template() + " is for somebody else");
+    }
+    insert(connection, Ids.next(clock.instant()), subject, letter, null, null, validUntil);
+  }
+
+  private void insert(
+      Connection connection,
+      UUID id,
+      Subject subject,
+      Letter letter,
+      String recipient,
+      byte[] closed,
+      Instant validUntil)
+      throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
@@ -85,13 +121,13 @@ public class Outbox {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\
             """
                 .formatted(subject.kind().column))) {
-      change.setObject(1, secret.email());
+      change.setObject(1, id);
       change.setString(2, letter.template().name());
       change.setObject(3, subject.id());
       change.setString(4, recipient);
       change.setString(5, letter.subject());
       change.setString(6, letter.body());
-      change.setBytes(7, secret.closed());
+      change.setBytes(7, closed);
       change.setObject(8, validUntil.atOffset(ZoneOffset.UTC));
       change.setObject(9, clock.instant().atOffset(ZoneOffset.UTC));
       change.executeUpdate();

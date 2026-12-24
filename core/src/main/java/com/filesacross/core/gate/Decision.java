@@ -7,6 +7,6 @@ public enum Decision {
   NOT_ALLOWED,
   PRACTICE_SUSPENDED,
   PRODUCT_OFF,
-  /** Nobody confirmed that the practice is genuine. */
+  /** A check that the practice is genuine is missing: {@link PracticeState#missingChecks}. */
   PRACTICE_NOT_CHECKED
 }

@@ -3,6 +3,7 @@ package com.filesacross.core.details;
 import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.history.Detail.OfPractice;
+import com.filesacross.core.identity.Standing;
 import com.filesacross.core.practices.Abn;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,9 +15,10 @@ import java.util.UUID;
  * @param version of the details without the Reply Inbox, which whoever saves them must name
  * @param inbox the Reply Inbox in use, or null while none was ever confirmed
  * @param newInbox one that waits for its code, or null
+ * @param standing what its checks say about it
  */
 public record PracticeOverview(
-    Abn abn, int version, Details details, Inbox inbox, NewInbox newInbox) {
+    Abn abn, int version, Details details, Inbox inbox, NewInbox newInbox, Standing standing) {
 
   /** Each one can be null, except the name. */
   public record Details(

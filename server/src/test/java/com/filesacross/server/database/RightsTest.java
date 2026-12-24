@@ -90,6 +90,13 @@ class RightsTest {
         "INSERT INTO core.setting VALUES ('sign-in.lock', 5)",
         "UPDATE core.practice SET status = 'ACTIVE'",
         "UPDATE core.practice SET abn = '28999999902'",
+        "UPDATE core.practice SET given_name = 'A'",
+        "UPDATE core.practice_identity SET name = 'A'",
+        "DELETE FROM core.practice_identity",
+        "UPDATE core.practice_check SET identity_id = gen_random_uuid()",
+        "UPDATE core.practice_check SET kind = 'ABN'",
+        "DELETE FROM core.practice_check",
+        "UPDATE core.email SET practice_identity_id = gen_random_uuid()",
         "UPDATE core.reply_inbox SET address = 'a@b.example'",
         "UPDATE core.access_code SET code_hash = ''",
         "UPDATE core.access_code SET expires_at = now()",
@@ -160,6 +167,8 @@ class RightsTest {
             "core.job INSERT SELECT",
             "core.person SELECT",
             "core.practice INSERT SELECT",
+            "core.practice_check INSERT SELECT",
+            "core.practice_identity INSERT SELECT",
             "core.practice_product INSERT SELECT",
             "core.recovery_code DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
@@ -180,7 +189,9 @@ class RightsTest {
             "core.invitation email expires_at sent_at state times_sent",
             "core.job done_at due_at",
             "core.person authenticator_last_step authenticator_secret password_hash set_up_at",
-            "core.practice colour details_version name phone software state time_zone",
+            "core.practice colour details_version identity_version name phone software state time_zone",
+            "core.practice_check admin_email admin_name checked_at checked_by listing"
+                + " practice_admin_id register_name times_recorded",
             "core.recovery_code saved_at used_at",
             "core.remembered_computer token_hash",
             "core.reply_inbox codes_sent confirmed_at state",
@@ -232,14 +243,14 @@ class RightsTest {
             + " now() + interval '1 hour', 'OTHER')",
         "INSERT INTO core.person (id, email, role, created_at)"
             + " VALUES (gen_random_uuid(), 'a@b.example', 'STAFF', now())",
-        "INSERT INTO core.practice (id, name, abn, form_id, created_at)"
-            + " VALUES (gen_random_uuid(), 'Invented', '4799999990', gen_random_uuid(), now())",
-        "INSERT INTO core.practice (id, name, abn, form_id, created_at)"
-            + " VALUES (gen_random_uuid(), ' ', '47999999901', gen_random_uuid(), now())",
-        "INSERT INTO core.practice (id, name, abn, form_id, created_at, status)"
-            + " VALUES (gen_random_uuid(), 'A', '47999999901', gen_random_uuid(), now(), 'X')",
-        "INSERT INTO core.practice (id, name, abn, form_id, created_at)"
-            + " VALUES ('00000000-0000-0000-0000-000000000000', 'A', '47999999901',"
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)"
+            + " VALUES (gen_random_uuid(), 'Invented', 'Invented', '4799999990', gen_random_uuid(), now())",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)"
+            + " VALUES (gen_random_uuid(), ' ', 'A', '47999999901', gen_random_uuid(), now())",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at, status)"
+            + " VALUES (gen_random_uuid(), 'A', 'A', '47999999901', gen_random_uuid(), now(), 'X')",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)"
+            + " VALUES ('00000000-0000-0000-0000-000000000000', 'A', 'A', '47999999901',"
             + " gen_random_uuid(), now())",
         "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'TRANSFERS', true)",
         "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'OTHER', true)",
@@ -262,6 +273,32 @@ class RightsTest {
         "INSERT INTO core.email (id, practice_id, template, state, message_id, valid_until, due_at)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), 'REPLY_INBOX_CODE', 'SENT', 'a', now(),"
             + " now())",
+        // The one to the Super Admin holds no address and no secret.
+        "INSERT INTO core.email (id, practice_id, template, practice_identity_id, recipient, subject,"
+            + " body, valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'PRACTICE_CHANGED', gen_random_uuid(), 'a@b.example', 'a', 'b', now(), now())",
+        // And the others never go without theirs.
+        "INSERT INTO core.email (id, practice_id, template, invitation_id, subject, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'INVITATION',"
+            + " gen_random_uuid(), 'a', 'b', now(), now())",
+        // Never checked with something missing.
+        "INSERT INTO core.practice_identity (id, practice_id, version, name, abn, phone)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 1, 'A', '47999999901', '0255501234')",
+        "INSERT INTO core.practice_check (practice_id, identity_id, kind, checked_by, checked_at,"
+            + " listing) VALUES (gen_random_uuid(), gen_random_uuid(), 'LISTING',"
+            + " gen_random_uuid(), now(), 'http://listing.example')",
+        "INSERT INTO core.practice_check (practice_id, identity_id, kind, checked_by, checked_at,"
+            + " listing) VALUES (gen_random_uuid(), gen_random_uuid(), 'LISTING',"
+            + " gen_random_uuid(), now(), 'https://a.example@b.example')",
+        "INSERT INTO core.practice_check (practice_id, identity_id, kind, checked_by, checked_at,"
+            + " register_name) VALUES (gen_random_uuid(), gen_random_uuid(), 'CALL',"
+            + " gen_random_uuid(), now(), 'A')",
+        "INSERT INTO core.practice_check (practice_id, identity_id, kind, checked_by, checked_at,"
+            + " practice_admin_id, admin_name) VALUES (gen_random_uuid(), gen_random_uuid(), 'CALL',"
+            + " gen_random_uuid(), now(), gen_random_uuid(), 'A')",
+        // A practice always has the name that it was given.
+        "INSERT INTO core.practice (id, name, abn, form_id, created_at)"
+            + " VALUES (gen_random_uuid(), 'A', '47999999901', gen_random_uuid(), now())",
         "INSERT INTO core.reply_inbox (id, practice_id, address, saved_at)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), 'Not one', now())",
         // Never confirmed without the moment when it was.

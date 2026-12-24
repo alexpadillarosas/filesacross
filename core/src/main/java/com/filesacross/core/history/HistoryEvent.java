@@ -55,5 +55,14 @@ public enum HistoryEvent {
   /** An emailed code didn't work. The reason is a detail. */
   CODE_REFUSED,
   /** With its code. From now on it is the one in use, and the one before isn't any more. */
-  REPLY_INBOX_CONFIRMED
+  REPLY_INBOX_CONFIRMED,
+  /**
+   * By the Super Admin, for the first time or corrected. Which one is a detail, with the old and
+   * the new value of what was found. Its subject is the practice, as in the two below.
+   */
+  PRACTICE_CHECK_RECORDED,
+  /** With the last of the three checks. From now on the practice may send. */
+  PRACTICE_CHECKED,
+  /** Somebody of the practice changed a detail that the checks were about, so none counts now. */
+  PRACTICE_CHECKS_ENDED
 }

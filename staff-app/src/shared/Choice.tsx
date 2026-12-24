@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { TextButton } from './TextButton';
 
 interface ChoiceProps<T extends string> {
@@ -12,13 +12,23 @@ interface ChoiceProps<T extends string> {
   onChange: (value: T | '') => void;
   /** Another choice that is more usual, and why. */
   offer?: { text: string; label: string; value: T } | undefined;
+  /** Why it wasn't accepted, under the list. */
+  problem?: string | undefined;
+  /** Not for the later ones when several fields have a problem. */
+  problemTakesFocus?: boolean;
 }
 
 /** One of a list. The browser's own, which every keyboard and screen reader knows. */
 export function Choice<T extends string>(props: ChoiceProps<T>) {
-  const { label, help, value, options, none, onChange, offer } = props;
+  const { label, help, value, options, none, onChange, offer, problem } = props;
+  const { problemTakesFocus = true } = props;
   const id = useId();
   const list = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (problem && problemTakesFocus) {
+      list.current?.focus();
+    }
+  }, [problem, problemTakesFocus]);
   return (
     <div className="grid gap-1">
       <label htmlFor={id} className="font-semibold">
@@ -33,7 +43,10 @@ export function Choice<T extends string>(props: ChoiceProps<T>) {
         ref={list}
         id={id}
         value={value}
-        aria-describedby={help && `${id}-help`}
+        aria-describedby={
+          [help && `${id}-help`, problem && `${id}-problem`].filter(Boolean).join(' ') || undefined
+        }
+        aria-invalid={problem !== undefined}
         onChange={(event) => {
           onChange(options.find((one) => one.value === event.target.value)?.value ?? '');
         }}
@@ -46,6 +59,11 @@ export function Choice<T extends string>(props: ChoiceProps<T>) {
           </option>
         ))}
       </select>
+      {problem && (
+        <p id={`${id}-problem`} className="rounded-xl bg-needbg px-4 py-3 text-need">
+          {problem}
+        </p>
+      )}
       <div aria-live="polite">
         {offer && (
           <>

@@ -15,6 +15,7 @@ import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.identity.Identities;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.names.TypedName;
 import com.filesacross.core.settings.Setting;
@@ -106,7 +107,7 @@ public class Invitations {
    */
   public InvitationResult invite(UUID superAdmin, UUID practice, NewInvitation typed) {
     var name = TypedName.clean(typed.name());
-    if (name.isEmpty()) {
+    if (TypedName.isMissing(name)) {
       return new InvitationResult.NameMissing();
     }
     if (TypedName.isTooLong(name)) {
@@ -361,7 +362,7 @@ public class Invitations {
                 Field.PERSON_NAME,
                 person.name(),
                 Field.PRACTICE_NAME,
-                practiceName(connection),
+                Identities.nameForEmails(connection),
                 Field.DAYS,
                 Letter.days(length.toDays()))),
         person.email(),

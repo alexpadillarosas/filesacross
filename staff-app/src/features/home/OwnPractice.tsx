@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { findOwnPractice } from '../../api/practices';
+import { findOwnPractice, type OwnPractice as Found } from '../../api/practices';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
+import { Stopped } from '../../shared/Stopped';
 
 interface OwnPracticeProps {
   practice: string;
   onSessionChanged: () => void;
 }
 
-/** The name of the practice that a person belongs to. There is nothing else to see yet. */
+/** The practice that a person belongs to, and why it can't send when it could before. */
 export function OwnPractice({ practice, onSessionChanged }: OwnPracticeProps) {
   const { t } = useTranslation();
-  const [name, setName] = useState<string>();
+  const [found, setFound] = useState<Found>();
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
 
@@ -29,7 +30,7 @@ export function OwnPractice({ practice, onSessionChanged }: OwnPracticeProps) {
       } else if (answer === 'session-changed') {
         onSessionChanged();
       } else {
-        setName(answer.name);
+        setFound(answer);
       }
     }
     void load();
@@ -38,10 +39,11 @@ export function OwnPractice({ practice, onSessionChanged }: OwnPracticeProps) {
     };
   }, [practice, tries, onSessionChanged]);
 
-  if (name !== undefined) {
+  if (found) {
     return (
       <>
-        <h2 className="text-lg font-bold wrap-anywhere">{name}</h2>
+        <h2 className="text-lg font-bold wrap-anywhere">{found.name}</h2>
+        <Stopped check={found.check} />
         <p>{t('home.empty')}</p>
       </>
     );

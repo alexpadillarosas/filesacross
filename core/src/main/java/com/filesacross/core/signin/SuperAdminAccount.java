@@ -19,6 +19,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -59,6 +62,25 @@ public class SuperAdminAccount {
     return Accounts.superAdmin(connection)
         .map(account -> account.finished() ? State.FINISHED : State.WAITING)
         .orElse(State.NONE);
+  }
+
+  /** Where the platform writes to the Super Admin. Nothing when there is none yet. */
+  public static Optional<String> emailAddress(Connection connection) throws SQLException {
+    return Accounts.superAdmin(connection).map(Accounts.SuperAdmin::email);
+  }
+
+  /** Who recorded something for the platform, by ID. The address stands for a missing name. */
+  public static Map<UUID, String> names(Connection connection) throws SQLException {
+    try (var question =
+            connection.prepareStatement(
+                "SELECT id, coalesce(name, email) FROM core.person WHERE role = 'SUPER_ADMIN'");
+        var answer = question.executeQuery()) {
+      var names = new HashMap<UUID, String>();
+      while (answer.next()) {
+        names.put(answer.getObject(1, UUID.class), answer.getString(2));
+      }
+      return names;
+    }
   }
 
   /** Creates the account, or gives one that is still waiting another address and a new link. */

@@ -37,7 +37,7 @@ public enum Work {
     if (!practice.switchedOn().contains(Product.TRANSFERS)) {
       return whenSwitchedOff;
     }
-    return this == SENDING && !practice.checked()
+    return this == SENDING && !practice.missingChecks().isEmpty()
         ? Decision.PRACTICE_NOT_CHECKED
         : Decision.ALLOWED;
   }

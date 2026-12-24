@@ -6,7 +6,8 @@ import java.util.Set;
 public enum Field {
   /** Of the reader. */
   PERSON_NAME(Audience.PEOPLE_OF_A_PRACTICE),
-  PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE),
+  /** The last checked one, or the one that the Super Admin gave it (AD-9). */
+  PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN),
   /** How long the link works. */
   DAYS(Audience.PEOPLE_OF_A_PRACTICE),
   /** How long the code works. */

@@ -13,6 +13,7 @@ import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.PracticeState;
 import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.practices.PracticeStates;
+import com.filesacross.core.signin.SuperAdminAccount;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -54,6 +55,8 @@ public class EmailWorker {
   private static final int MOST_TRIES = WAITS.size() + 1;
 
   /**
+   * @param recipient null when it is for the Super Admin and there is none
+   * @param secret null when the email holds none
    * @param number of this try, which begins with 1
    */
   private record Claimed(
@@ -125,7 +128,25 @@ public class EmailWorker {
   }
 
   private Optional<Claimed> claim(Lookups.Due due) {
-    return transactions.run(due.scope(), connection -> claim(connection, due));
+    var claimed = transactions.run(due.scope(), connection -> claim(connection, due));
+    return claimed.map(
+        email -> email.template().audience() == Audience.SUPER_ADMIN ? toSuperAdmin(email) : email);
+  }
+
+  /** In a transaction of its own, because no practice can see the Super Admin. */
+  private Claimed toSuperAdmin(Claimed email) {
+    var address =
+        transactions.run(PracticeScope.PLATFORM, SuperAdminAccount::emailAddress).orElse(null);
+    return new Claimed(
+        email.id(),
+        email.scope(),
+        email.practice(),
+        email.template(),
+        address,
+        email.subject(),
+        email.body(),
+        email.secret(),
+        email.number());
   }
 
   /** Nothing when another worker has it, when it isn't valid any more, or after the last try. */
@@ -155,6 +176,7 @@ public class EmailWorker {
           return Optional.empty();
         }
         take(connection, due.id(), tries, now.plus(CLAIM));
+        var closed = answer.getBytes(5);
         return Optional.of(
             new Claimed(
                 due.id(),
@@ -164,7 +186,7 @@ public class EmailWorker {
                 answer.getString(2),
                 answer.getString(3),
                 answer.getString(4),
-                new ClosedSecret(due.id(), answer.getBytes(5)),
+                closed == null ? null : new ClosedSecret(due.id(), closed),
                 tries + 1));
       }
     }
@@ -178,7 +200,13 @@ public class EmailWorker {
       if (decision != Decision.ALLOWED) {
         throw new EmailRefusedException("The gate says " + decision);
       }
-      var text = Letter.withSecret(email.template(), email.body(), outbox.open(email.secret()));
+      if (email.recipient() == null) {
+        throw new EmailRefusedException("There is nobody to send it to");
+      }
+      var text =
+          email.secret() == null
+              ? email.body()
+              : Letter.withSecret(email.template(), email.body(), outbox.open(email.secret()));
       messageId = sender.send(new Email(from.value(), email.recipient(), email.subject(), text));
     } catch (TemporarilyUnavailableException e) {
       LOG.warnf("Email %s: try %d failed: %s", email.id(), email.number(), ErrorSummary.of(e));

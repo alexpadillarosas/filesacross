@@ -24,6 +24,7 @@ public class TwoPractices {
   /**
    * @param invitation an open one, whose email was sent
    * @param replyInbox one that waits for its code, whose email was sent
+   * @param practiceAdmin whom an old call confirmed. It counts for nothing now
    */
   public record Practice(
       UUID id,
@@ -32,7 +33,8 @@ public class TwoPractices {
       UUID recoveryCodes,
       UUID invitation,
       UUID inviteForm,
-      UUID replyInbox) {}
+      UUID replyInbox,
+      UUID practiceAdmin) {}
 
   /**
    * @param link the token of an open set-up link
@@ -65,13 +67,16 @@ public class TwoPractices {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID());
     var id = practice.id();
     var now = clock.instant().atOffset(ZoneOffset.UTC);
     var later = now.plusDays(1);
     run(
-        "INSERT INTO core.practice (id, name, abn, form_id, created_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)"
+            + " VALUES (?, ?, ?, ?, ?, ?)",
         id,
+        name,
         name,
         abn,
         practice.formId(),
@@ -130,7 +135,7 @@ public class TwoPractices {
         id);
     run("INSERT INTO core.job (type, due_at, practice_id) VALUES ('CLEAN_UP', ?, ?)", later, id);
     for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
-      var person = UUID.randomUUID();
+      var person = role.equals("STAFF") ? UUID.randomUUID() : practice.practiceAdmin();
       run(
           """
           INSERT INTO core.person (id, name, email, role, created_at, practice_id)
@@ -176,6 +181,27 @@ public class TwoPractices {
           id);
       sessionOf(practice, role, null);
     }
+    var checked = UUID.randomUUID();
+    run(
+        """
+        INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)
+        VALUES (?, 1, ?, ?, '0255509999', 'checked@clinic.example', ?)\
+        """,
+        checked,
+        name,
+        abn,
+        id);
+    run(
+        """
+        INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at,
+          practice_admin_id, admin_name, admin_email, practice_id)
+        VALUES (?, 'CALL', ?, ?, ?, 'Invented Person', 'checked@clinic.example', ?)\
+        """,
+        checked,
+        UUID.randomUUID(),
+        now,
+        practice.practiceAdmin(),
+        id);
     return practice;
   }
 

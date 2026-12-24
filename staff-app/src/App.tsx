@@ -8,6 +8,7 @@ import type { Person } from './api/people';
 import { InvitationForm } from './features/people/InvitationForm';
 import { InviteForm } from './features/people/InviteForm';
 import { PeopleList } from './features/people/PeopleList';
+import { PracticeChecks } from './features/practice-checks/PracticeChecks';
 import { PracticeSettings } from './features/practice-settings/PracticeSettings';
 import { NewPracticeForm } from './features/practices/NewPracticeForm';
 import { PracticeList } from './features/practices/PracticeList';
@@ -32,6 +33,7 @@ export function App() {
       <Route path="/practice" element={<Start screen="practice" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
       <Route path="/people/:practice" element={<Start screen="people" />} />
+      <Route path="/checks/:practice" element={<Start screen="checks" />} />
       <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
       <Route path="/join" element={<SetUp key="join" address="/join" origin="invitation" />} />
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -44,7 +46,7 @@ interface Status {
   statusKind?: 'neutral' | 'problem';
 }
 
-type ScreenName = 'home' | 'security' | 'practice' | 'practices' | 'people';
+type ScreenName = 'home' | 'security' | 'practice' | 'practices' | 'people' | 'checks';
 
 /** Every time on the screens is in the time zone of the practice. */
 function Start({ screen }: { screen: ScreenName }) {
@@ -130,6 +132,9 @@ function Screen({ screen, found }: ScreenProps) {
       }
       if (screen === 'people' && isSuperAdmin) {
         return <People status={status} onSessionChanged={checkAgain} />;
+      }
+      if (screen === 'checks' && isSuperAdmin) {
+        return <Checks status={status} onSessionChanged={checkAgain} />;
       }
       return (
         <Page key="home" title={t('home.title')} {...status}>
@@ -221,6 +226,20 @@ function Practices({ status, onSessionChanged }: SignedInProps) {
 }
 
 /** Nothing of one practice stays on the page of another. */
+function Checks({ status, onSessionChanged }: SignedInProps) {
+  const { t } = useTranslation();
+  const { practice = '' } = useParams();
+  return (
+    <Page key="checks" title={t('checks.pageTitle')} {...status}>
+      <PracticeChecks key={practice} practice={practice} onSessionChanged={onSessionChanged} />
+      <Link to="/practices" className={LINK}>
+        {t('people.toPractices')}
+      </Link>
+    </Page>
+  );
+}
+
+/** As above. */
 function People(props: SignedInProps) {
   const { practice = '' } = useParams();
   return <PeopleOf key={practice} practice={practice} {...props} />;
