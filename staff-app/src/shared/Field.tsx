@@ -1,12 +1,6 @@
 import { Button } from 'primereact/button';
 import { InputText } from 'primereact/inputtext';
-import {
-  useLayoutEffect,
-  useId,
-  useRef,
-  useState,
-  type HTMLInputAutoCompleteAttribute,
-} from 'react';
+import { useLayoutEffect, useId, useState, type HTMLInputAutoCompleteAttribute } from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface FieldProps {
@@ -69,17 +63,17 @@ export function Field(props: FieldProps) {
   const id = useId();
   const [visible, setVisible] = useState(false);
   const isPassword = kind === 'password';
-  const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (problem && problemTakesFocus) {
-      input.current?.focus();
+      // Found by its ID, because PrimeReact fills a "ref" only later.
+      document.getElementById(id)?.focus();
     }
-  }, [problem, problemTakesFocus]);
+  }, [id, problem, problemTakesFocus]);
   useLayoutEffect(() => {
     if (startsWithFocus) {
-      input.current?.focus();
+      document.getElementById(id)?.focus();
     }
-  }, [startsWithFocus]);
+  }, [id, startsWithFocus]);
   return (
     <div className="grid gap-1">
       <div className="flex items-baseline justify-between gap-4">
@@ -103,7 +97,6 @@ export function Field(props: FieldProps) {
         </p>
       )}
       <InputText
-        ref={input}
         id={id}
         type={isPassword && !visible ? 'password' : 'text'}
         inputMode={INPUT_MODES[kind]}

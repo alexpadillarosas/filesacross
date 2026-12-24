@@ -1,5 +1,5 @@
 import { Button } from 'primereact/button';
-import { useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect } from 'react';
 
 interface TextButtonProps {
   label: string;
@@ -12,16 +12,16 @@ interface TextButtonProps {
 /** For what is less important than the main button. */
 export function TextButton(props: TextButtonProps) {
   const { label, onClick, busy = false, startsWithFocus = false } = props;
-  const button = useRef<Button>(null);
+  const id = useId();
   useLayoutEffect(() => {
     if (startsWithFocus) {
-      // Its types name the component, but it hands out the element.
-      (button.current as unknown as HTMLButtonElement | null)?.focus();
+      // Found by its ID, because PrimeReact fills a "ref" only later.
+      document.getElementById(id)?.focus();
     }
-  }, [startsWithFocus]);
+  }, [id, startsWithFocus]);
   return (
     <Button
-      ref={button}
+      id={id}
       type="button"
       label={label}
       className="cursor-pointer justify-self-start rounded py-1 text-left text-act underline aria-disabled:cursor-progress"

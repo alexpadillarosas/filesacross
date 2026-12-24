@@ -2,7 +2,10 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../i18n';
 import { Field } from '../shared/Field';
+import { TextButton } from '../shared/TextButton';
 import { Page } from './Page';
+
+const EMPTY = { value: '', onChange: vi.fn(), autoComplete: 'off' } as const;
 
 // As in a browser. Otherwise React does everything that is left before the test can look.
 beforeEach(() => {
@@ -39,14 +42,23 @@ it('moves to the heading in the moment when a page appears', async () => {
 it('moves to a wrong field in the moment when the problem appears', async () => {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const label = 'Invented';
-  const field = (problem?: string) => (
-    <Field label={label} value="" onChange={vi.fn()} autoComplete="off" problem={problem} />
-  );
+  const field = (problem?: string) => <Field label={label} problem={problem} {...EMPTY} />;
   const shown = focusWhenShown(label);
   root.render(field());
   await shown;
   const focus = focusWhenShown('This is wrong');
   root.render(field('This is wrong'));
   expect((await focus)?.tagName).toBe('INPUT');
+  root.unmount();
+});
+
+it.each([
+  ['INPUT', (label: string) => <Field startsWithFocus label={label} {...EMPTY} />],
+  ['BUTTON', (label: string) => <TextButton startsWithFocus label={label} onClick={vi.fn()} />],
+])('starts with the focus when it takes the place of something else: %s', async (tag, make) => {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const focus = focusWhenShown('Invented');
+  root.render(make('Invented'));
+  expect((await focus)?.tagName).toBe(tag);
   root.unmount();
 });
