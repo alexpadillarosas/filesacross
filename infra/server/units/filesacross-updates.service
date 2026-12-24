@@ -1,7 +1,8 @@
 [Unit]
 Description=Weekly security updates
 Wants=network-online.target
-After=network-online.target
+# Both can be due at the first start after the server was off. The restart must not cut off a backup.
+After=network-online.target filesacross-backup.service
 
 [Service]
 Type=oneshot

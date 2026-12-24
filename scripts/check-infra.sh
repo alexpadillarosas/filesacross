@@ -9,7 +9,7 @@ docker build --quiet --tag filesacross-cfn-lint infra/tests/cfn-lint >/dev/null 
 # "I" adds the advice to the errors and warnings.
 docker run --rm --network none --volume "$PWD/infra:/infra:ro" filesacross-cfn-lint \
   --regions ap-southeast-2 --include-checks I -- \
-  /infra/budget.yaml /infra/server.yaml /infra/github-release.yaml || result=1
+  /infra/budget.yaml /infra/backup.yaml /infra/server.yaml /infra/github-release.yaml || result=1
 
 scripts=()
 while IFS= read -r file; do

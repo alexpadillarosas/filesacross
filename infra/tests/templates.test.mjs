@@ -5,29 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { template } from './template.mjs';
 
 /** @typedef {any} Loose the content of a YAML file */
 
 const read = (/** @type {string} */ file) => readFileSync(file, 'utf8');
-
-/**
- * CloudFormation's short forms, such as !Ref, become the text of their value.
- *
- * @param {string} name
- * @returns {Loose}
- */
-function template(name) {
-  const tags = ['Ref', 'Sub', 'GetAtt', 'ImportValue'].map((short) => ({
-    tag: `!${short}`,
-    resolve: (/** @type {string} */ value) => `${short}:${value}`,
-  }));
-  const lists = ['Equals', 'If'].map((short) => ({
-    tag: `!${short}`,
-    collection: /** @type {const} */ ('seq'),
-    resolve: (/** @type {Loose} */ value) => value,
-  }));
-  return parse(read(`infra/${name}.yaml`), { customTags: [...tags, ...lists] });
-}
 
 /**
  * @param {Loose} content
@@ -38,6 +20,7 @@ const ofType = (content, type) =>
   Object.values(content.Resources).filter((/** @type {Loose} */ { Type }) => Type === type);
 
 const budget = template('budget');
+const backup = template('backup');
 const server = template('server');
 const release = template('github-release');
 
@@ -114,7 +97,7 @@ describe('the server', () => {
     expect(script).toContain("'${SetupResult}'");
   });
 
-  it('may read only its own two passwords', () => {
+  it('may read only its own two passwords and the passphrase of the backups', () => {
     const statements = server.Resources.ServerRole.Properties.Policies[0].PolicyDocument.Statement;
     const reading = statements.filter((/** @type {Loose} */ { Action }) =>
       [Action].flat().some((action) => /^ssm:(Get|\*)|^\*/.test(action)),
@@ -123,8 +106,12 @@ describe('the server', () => {
     expect(reading[0].Resource).toEqual([
       expect.stringMatching(/:parameter\/filesacross\/production\/db-password$/),
       expect.stringMatching(/:parameter\/filesacross\/production\/migration-db-password$/),
+      expect.stringMatching(/:parameter\/filesacross\/production\/backup-passphrase$/),
     ]);
-    expect(server.Resources.ServerRole.Properties).not.toHaveProperty('ManagedPolicyArns');
+    // None of the ready-made ones of AWS, which allow more.
+    expect(server.Resources.ServerRole.Properties.ManagedPolicyArns).toEqual([
+      'ImportValue:filesacross-backup-rights',
+    ]);
   });
 
   it('has the same Caddy as the tests', () => {
@@ -133,9 +120,107 @@ describe('the server', () => {
   });
 });
 
+describe('the backups', () => {
+  const { Backups, BackupKey, BackupRights } = backup.Resources;
+  const own = server.Resources.ServerRole.Properties.Policies[0].PolicyDocument.Statement;
+  const rights = BackupRights.Properties.PolicyDocument.Statement;
+  /** @param {string} effect */
+  const withEffect = (effect) =>
+    [...own, ...rights].filter((/** @type {Loose} */ { Effect }) => Effect === effect);
+
+  it('are private, encrypted with their own key, and kept with their older versions', () => {
+    const { Properties } = Backups;
+    expect(ofType(backup, 'AWS::S3::Bucket')).toEqual([Backups]);
+    expect(Properties.VersioningConfiguration).toEqual({ Status: 'Enabled' });
+    expect(new Set(Object.values(Properties.PublicAccessBlockConfiguration))).toEqual(
+      new Set([true]),
+    );
+    const [encryption] = Properties.BucketEncryption.ServerSideEncryptionConfiguration;
+    expect(encryption.ServerSideEncryptionByDefault).toEqual({
+      SSEAlgorithm: 'aws:kms',
+      KMSMasterKeyID: 'GetAtt:BackupKey.Arn',
+    });
+    for (const kept of [Backups, BackupKey]) {
+      expect(kept).toMatchObject({
+        DeletionPolicy: 'RetainExceptOnCreate',
+        UpdateReplacePolicy: 'Retain',
+      });
+    }
+  });
+
+  it('are gone within 30 days, and no backup in use is ever removed by its age', () => {
+    const rules = Backups.Properties.LifecycleConfiguration.Rules;
+    for (const rule of rules) {
+      expect(rule.Status).toBe('Enabled');
+      expect(rule).not.toHaveProperty('Prefix');
+      expect(rule).not.toHaveProperty('ExpirationInDays');
+    }
+    const [{ NoncurrentVersionExpiration }] = rules;
+    const settings = read('infra/server/etc/pgbackrest.conf');
+    expect(settings).toMatch(/^repo1-retention-full-type=time$/m);
+    const kept = Number(/^repo1-retention-full=(\d+)$/m.exec(settings)?.[1]);
+    expect(kept).toBe(14);
+    const hours = Number(
+      /-ge \$\(\((\d+) \* 3600\)\)/.exec(read('infra/server/bin/make-backup'))?.[1],
+    );
+    const untilNextFull = Math.ceil(hours / 24);
+    // Then a day until the next run, and a day for S3 itself. One night may fail.
+    expect(
+      kept + untilNextFull + 1 + Number(NoncurrentVersionExpiration.NoncurrentDays) + 1 + 1,
+    ).toBeLessThanOrEqual(30);
+  });
+
+  it('can never be deleted for good by the server, nor can their rules be changed', () => {
+    // Every right on S3 that the server has anywhere, by name. A "*" would show here too.
+    const allowed = withEffect('Allow').flatMap(({ Action, NotAction }) => {
+      expect(NotAction).toBeUndefined();
+      return [Action].flat();
+    });
+    expect(
+      allowed.filter((action) => !/^(ssm|ssmmessages|ec2messages|logs):\w+$/.test(action)),
+    ).toEqual([
+      's3:GetObject', // the packages of releases
+      's3:ListBucket',
+      's3:ListBucketVersions',
+      's3:GetObject',
+      's3:GetObjectVersion',
+      's3:PutObject',
+      's3:DeleteObject',
+      'kms:Decrypt',
+      'kms:GenerateDataKey',
+    ]);
+    const [refused, ...others] = withEffect('Deny');
+    expect(others).toEqual([]);
+    expect(refused.Resource).toEqual(['GetAtt:Backups.Arn', 'Sub:${Backups.Arn}/*']);
+    expect(refused).not.toHaveProperty('Condition');
+    for (const never of [
+      's3:DeleteObjectVersion',
+      's3:DeleteBucket',
+      's3:PutLifecycleConfiguration',
+      's3:PutBucketVersioning',
+      's3:PutBucketPolicy',
+      's3:*',
+    ]) {
+      expect(refused.NotAction).not.toContain(never);
+    }
+  });
+
+  it('go to the store that the server is told about', () => {
+    const [script, values] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nBACKUPS_BUCKET=${BackupsBucket}\n');
+    expect(values.BackupsBucket).toBe('ImportValue:filesacross-backups-bucket');
+    expect(backup.Outputs.BackupsBucket.Export.Name).toBe('filesacross-backups-bucket');
+    expect(backup.Outputs.BackupRightsArn.Export.Name).toBe('filesacross-backup-rights');
+  });
+
+  it('are made by the server before it is switched off, which never deletes it', () => {
+    expect(server.Resources.Server.Properties.InstanceInitiatedShutdownBehavior).toBe('stop');
+  });
+});
+
 describe('the files for AWS', () => {
   it('have no default for an account, address, email or amount', () => {
-    for (const { Parameters } of [budget, server, release]) {
+    for (const { Parameters = {} } of [budget, backup, server, release]) {
       const withDefault = Object.keys(Parameters).filter((name) => 'Default' in Parameters[name]);
       expect([
         'CreateServer',

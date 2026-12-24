@@ -1,8 +1,10 @@
 [Unit]
 Description=Web proxy
 Wants=network-online.target
-After=network-online.target
+After=network-online.target data.mount
 ConditionPathExists=/opt/filesacross/current/Caddyfile
+# No visitors after a restore: see filesacross.service.
+ConditionPathExists=!/data/filesacross/restored
 StartLimitIntervalSec=0
 
 [Service]

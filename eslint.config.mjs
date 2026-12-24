@@ -58,7 +58,7 @@ export default defineConfig(
   },
   {
     // Reads YAML files of any shape. A wrong name in it makes the test fail.
-    files: ['infra/tests/templates.test.mjs'],
+    files: ['infra/tests/templates.test.mjs', 'infra/tests/template.mjs'],
     rules: Object.fromEntries(
       ['call', 'member-access', 'return'].map((kind) => [
         `@typescript-eslint/no-unsafe-${kind}`,

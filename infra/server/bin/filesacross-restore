@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Brings the database back from its backups. The database must be stopped. It is replaced only after
+# the restored one is complete, and kept beside it until "--open".
+#   filesacross-restore                      as it was last
+#   filesacross-restore --to "2026-12-24 15:30:00 +1100"
+#                                            as it was at that moment. The time zone is needed
+#     --timeline <number>                    after an earlier restore: follows the changes from before
+#                                            it. The first database is 1, and each restore adds one
+#     --backups-as-of "<time as above>"      uses the backups as they were then, when they were
+#                                            deleted or damaged in the last 4 days
+#   filesacross-restore --open               ends the restore: jobs, email and visitors start again
+set -uo pipefail
+umask 077
+
+DATA=/data/postgresql
+NEW=/data/postgresql.restoring
+BEFORE=/data/postgresql.before-restore
+STATE=/data/filesacross
+RESTORED=$STATE/restored
+PROGRAMS=/usr/local/lib/filesacross
+
+usage() { echo "FAILED: $1. See the first lines of $0"; exit 2; }
+# One exact moment, written as PostgreSQL and pgBackRest read it.
+moment() {
+  local seconds
+  [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}(:[0-9]{2})?\ ?(\+|-)[0-9]{2}:?[0-9]{2}$ ]] &&
+    seconds=$(date -d "$1" +%s 2>/dev/null) && [ "$seconds" -le "$(date +%s)" ] &&
+    date -u -d "@$seconds" '+%F %T+00'
+}
+
+options=() open="" what="as it was last"
+[ "$*" != --open ] || { open=yes; shift; }
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || usage "a value is missing"
+  case $1 in
+    --to)
+      to=$(moment "$2") || usage "this is not a moment in the past with its time zone"
+      options+=(--type=time "--target=$to" --target-action=promote) what="as it was at $to"
+      ;;
+    --timeline)
+      [[ $2 =~ ^[1-9][0-9]{0,5}$ ]] || usage "this is not a timeline"
+      options+=("--target-timeline=$2")
+      ;;
+    --backups-as-of)
+      as_of=$(moment "$2") || usage "this is not a moment in the past with its time zone"
+      options+=(--repo=1 "--repo-target-time=$as_of")
+      ;;
+    *) usage "unknown option" ;;
+  esac
+  shift 2
+done
+[ "$(id -u)" -eq 0 ] || { echo "FAILED: only root can restore the database"; exit 1; }
+
+trap '' PIPE
+exec 9>/run/filesacross-release.lock
+flock --nonblock 9 || { echo "FAILED: a release or the weekly update is running"; exit 1; }
+exec 3>&1 >>/var/log/filesacross/release.log 2>&1
+say() {
+  local line
+  line="$(date -u +%FT%TZ) restore: $*"
+  printf '%s\n' "$line"
+  printf '%s\n' "$line" 2>/dev/null >&3 || true
+}
+fail() { say "FAILED: $*"; exit 1; }
+runs() { [ "$(systemctl show --property ActiveState --value "$1")" != inactive ] &&
+  [ "$(systemctl show --property ActiveState --value "$1")" != failed ]; }
+
+mountpoint -q /data && install -d -m 0700 "$STATE" || fail "the database disk is not there"
+
+if [ -n "$open" ]; then
+  # Half opened would be worse than a closed session.
+  trap '' INT TERM HUP
+  [ -e "$RESTORED" ] || fail "no restored database is waiting"
+  [ "$(<"$RESTORED")" = complete ] ||
+    fail "the last restore was cut off while it replaced the database. Run the restore again"
+  systemctl start postgresql.service || fail "the restored database doesn't start"
+  if [ -e /opt/filesacross/current/VERSION ]; then
+    version=$(</opt/filesacross/current/VERSION)
+    # The restored moment can be from before the last release, and before the last new password.
+    "$PROGRAMS/secret" roles /opt/filesacross/current || fail "the database roles could not be updated"
+    systemctl start "filesacross-migrate@$version.service" ||
+      fail "the database structure could not be updated. The database stays closed"
+  fi
+  # The new database begins its own line of changes, which needs its own full copy.
+  touch "$STATE/full-backup-needed" && rm -rf "$BEFORE" && sync && rm -f "$RESTORED" && sync ||
+    fail "the database disk can't be written"
+  say "OPENED: the restored database is in use. Making its first backup"
+  result=0
+  # Without a release, both do nothing yet.
+  systemctl restart filesacross.service caddy.service ||
+    { say "FAILED: the database is open, but the services don't start"; result=1; }
+  systemctl start filesacross-backup.timer
+  filesacross-backup
+  case $? in
+    0) say "it has its first backup" ;;
+    3) say "FAILED: it has its first backup, but deleted rows were not removed from the files"; result=1 ;;
+    *) say "FAILED: it is open, but there is no backup of it yet. Repeat it with: filesacross-backup"; result=1 ;;
+  esac
+  exit "$result"
+fi
+
+for service in postgresql filesacross caddy filesacross-backup; do
+  ! runs "$service.service" ||
+    fail "$service is running, and nothing was changed. To go on: systemctl stop caddy filesacross postgresql"
+done
+# However it was started.
+[ ! -e "$DATA/postmaster.pid" ] || ! runuser -u postgres -- pg_ctl status --pgdata="$DATA" >/dev/null ||
+  fail "the database is running, and nothing was changed"
+
+# What a power failure or a full disk left in the middle of the last steps below.
+put_back() {
+  [ -e "$DATA" ] || [ ! -e "$BEFORE" ] || mv -T "$BEFORE" "$DATA"
+}
+
+run_folder="" swapping=""
+# The restored copy runs apart from the service, without any address, until it is complete.
+stop_copy() {
+  [ ! -e "$NEW/postmaster.pid" ] ||
+    runuser -u postgres -- pg_ctl stop --pgdata="$NEW" --mode="$1" --wait --timeout=600 >/dev/null
+}
+clean_up() {
+  trap '' INT TERM HUP
+  if [ -z "$swapping" ]; then
+    stop_copy immediate
+    rm -rf "$NEW"
+  fi
+  rm -rf "$run_folder"
+  systemctl start filesacross-backup.timer
+}
+trap clean_up EXIT
+trap 'fail "interrupted. The database that was here is unchanged"' INT TERM HUP
+systemctl stop filesacross-backup.timer
+put_back || fail "the database from before the last restore can't be put back"
+# What an earlier one left, for example after a power failure.
+stop_copy immediate
+rm -rf "$NEW"
+
+unchanged="The database that was here is unchanged"
+say "restoring the database $what"
+install -d -m 0700 -o postgres -g postgres "$NEW" && run_folder=$(mktemp -d /run/filesacross-restore.XXXXXX) &&
+  chown postgres: "$run_folder" || fail "no place for the restored database. $unchanged"
+"$PROGRAMS/secret" backup pgbackrest --stanza=filesacross --pg1-path="$NEW" "${options[@]}" restore ||
+  fail "the backup can't be read: a wrong passphrase, no backup, or no connection. $unchanged"
+
+say "applying the later changes"
+# PostgreSQL takes any small number as "there are no more changes". pgBackRest says 1 for that, and
+# another one when it can't look. Only a number above 125 stops PostgreSQL then.
+{
+  printf 'pgbackrest --stanza=filesacross --pg1-path=%q' "$NEW"
+  [ -z "${as_of:-}" ] || printf ' %q' --repo=1 "--repo-target-time=$as_of"
+  # shellcheck disable=SC2016
+  printf ' archive-get "$1" "$2"\nresult=$?\n[ "$result" -le 1 ] || exit 200\nexit "$result"\n'
+} >"$run_folder/fetch" && chown postgres: "$run_folder/fetch" || fail "/run can't be written. $unchanged"
+# No file of changes is sent from here: the service does that after "--open".
+"$PROGRAMS/secret" backup pg_ctl start --pgdata="$NEW" --wait --timeout=86400 --log="$run_folder/log" \
+  --options="-c listen_addresses='' -c unix_socket_directories='$run_folder' -c archive_command=/bin/false -c log_min_messages=log \
+  -c restore_command='bash $run_folder/fetch %f %p'" \
+  </dev/null 9>&- 3>&-
+recovering() { runuser -u postgres -- psql -h "$run_folder" -XAtc 'SELECT pg_is_in_recovery()' 2>/dev/null; }
+until [ "$(recovering)" = f ]; do
+  runuser -u postgres -- pg_ctl status --pgdata="$NEW" >/dev/null || {
+    grep -E 'FATAL|PANIC' "$run_folder/log" | tail -n 5
+    ! grep -q 'could not restore file .* from archive' "$run_folder/log" ||
+      fail "not every change could be read: no connection, or no access any more. $unchanged"
+    ! grep -q 'recovery ended before configured recovery target' "$run_folder/log" ||
+      fail "nothing was changed after that moment. Restore without --to. $unchanged"
+    fail "the changes could not be applied up to that moment. After an earlier restore, see --timeline. $unchanged"
+  }
+  sleep 1
+done
+stop_copy fast || fail "the restored database can't be stopped. $unchanged"
+
+# From here to the end nothing may stop it. The mark comes first, so that whatever happens the
+# service stays closed. Only "complete" can be opened.
+trap '' INT TERM HUP
+! runs postgresql.service || fail "somebody started the database. $unchanged"
+echo swapping >"$RESTORED" && sync || fail "the database disk can't be written. $unchanged"
+swapping=yes
+if [ -e "$BEFORE" ]; then
+  # A second try before "--open": what was there first is kept, not the first try.
+  rm -rf "$DATA"
+elif [ -e "$DATA" ]; then
+  mv -T "$DATA" "$BEFORE" || fail "the database that was here can't be moved"
+fi
+mv -T "$NEW" "$DATA" && sync || {
+  put_back
+  fail "the restored database can't be put in place, and the one from before is back. It stays closed. Run the restore again"
+}
+echo complete >"$RESTORED.new" && sync && mv "$RESTORED.new" "$RESTORED" && sync ||
+  fail "the database disk can't be written. Run the restore again"
+systemctl start postgresql.service || fail "the restored database doesn't start. A person must look"
+say "RESTORED: the database is $what. Jobs, email and visitors stay off until: filesacross-restore --open"

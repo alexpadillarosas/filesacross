@@ -1,0 +1,16 @@
+# The narrow way from the database to its backups. Only the user postgres can open it, and all it can
+# ask is to send one file of changes. Everything else on the server has no way to the backups.
+[Unit]
+Description=Where PostgreSQL hands over its changes for the backups
+DefaultDependencies=no
+After=local-fs.target systemd-tmpfiles-setup.service
+
+[Socket]
+ListenStream=/run/filesacross-pgbackrest.sock
+SocketUser=postgres
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

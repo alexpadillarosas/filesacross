@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Sends one file of database changes to the backups. PostgreSQL asks for it with "GET /<name>", because
+# curl is on every server. Anything but "200" makes PostgreSQL keep the file and ask again.
+set -uo pipefail
+
+answer() { printf 'HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' "$1"; exit 0; }
+
+read -r -t 10 _ name _ || exit 0
+while read -r -t 10 line && [ -n "${line%$'\r'}" ]; do :; done
+name=${name#/}
+[[ $name =~ ^([0-9A-F]{24}(\.partial|\.[0-9A-F]{8}\.backup)?|[0-9A-F]{8}\.history)$ ]] ||
+  answer "400 Bad Request"
+# The same limit as pgBackRest's own, which can't work when it doesn't even start: below, or without
+# the passphrase. A full disk would stop the database. Each file is 1 MB: see setup.sh.
+limit=$(sed -n 's/^archive-push-queue-max=\([0-9]*\)MiB$/\1/p' /etc/pgbackrest/pgbackrest.conf)
+waiting=$(find /data/postgresql/pg_wal/archive_status -name '*.ready' | wc -l)
+if [ -n "$limit" ] && [ "$waiting" -gt "$limit" ]; then
+  echo "GIVEN UP: $name never reaches the backups, because more than $limit MB are waiting" >&2
+  answer "200 OK"
+fi
+# A restored database that isn't open yet, perhaps on a second server, must not change the backups.
+[ ! -e /data/filesacross/restored ] || answer "503 Service Unavailable"
+/usr/local/lib/filesacross/secret backup pgbackrest --stanza=filesacross archive-push \
+  "/data/postgresql/pg_wal/$name" </dev/null >&2 || answer "500 Internal Server Error"
+answer "200 OK"

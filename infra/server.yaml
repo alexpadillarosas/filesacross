@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: FilesAcross, step 2. One server in Sydney with its own database disk, address, logs and release packages.
+Description: FilesAcross, step 4. One server in Sydney with its own database disk, address, logs and release packages.
 
 Parameters:
   StaffHost:
@@ -216,6 +216,8 @@ Resources:
           - Effect: Allow
             Principal: { Service: ec2.amazonaws.com }
             Action: sts:AssumeRole
+      # Our own, from infra/backup.yaml.
+      ManagedPolicyArns: [!ImportValue filesacross-backup-rights]
       Policies:
         - PolicyName: server
           PolicyDocument:
@@ -239,12 +241,13 @@ Resources:
                   - ec2messages:GetMessages
                   - ec2messages:SendReply
                 Resource: '*'
-              - Sid: ReadItsTwoPasswords
+              - Sid: ReadItsPasswords
                 Effect: Allow
                 Action: ssm:GetParameter
                 Resource:
                   - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/db-password
                   - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/migration-db-password
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/backup-passphrase
               - Sid: ReadReleases
                 Effect: Allow
                 Action: s3:GetObject
@@ -303,6 +306,8 @@ Resources:
         Version: !GetAtt ServerTemplate.LatestVersionNumber
       ImageId: !Ref ImageId
       InstanceType: !Ref InstanceType
+      # "filesacross-switch off" runs on the server itself. It must never delete the server.
+      InstanceInitiatedShutdownBehavior: stop
       IamInstanceProfile: !Ref ServerProfile
       # No extra charge for a busy processor. It slows down instead.
       CreditSpecification: { CPUCredits: standard }
@@ -340,6 +345,7 @@ Resources:
               STAFF_HOST=${StaffHost}
               VISITOR_HOST=${VisitorHost}
               RELEASES_BUCKET=${Releases}
+              BACKUPS_BUCKET=${BackupsBucket}
               AWS_REGION=${AWS::Region}
               DATA_VOLUME_ID=${DataDiskId}
               END
@@ -350,6 +356,7 @@ Resources:
               tar -xzf /root/filesacross.tar.gz --strip-components=1 -C /root/filesacross
               /root/filesacross/infra/server/setup.sh all
             - DataDiskId: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
+              BackupsBucket: !ImportValue filesacross-backups-bucket
   DataDiskConnection:
     Type: AWS::EC2::VolumeAttachment
     Condition: HasServer

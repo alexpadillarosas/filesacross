@@ -152,6 +152,8 @@ is_older() {
 
 mountpoint -q /data && install -d -m 0700 "$(dirname "$HISTORY")" && touch "$HISTORY" ||
   fail "the database disk is not there"
+[ ! -e /data/filesacross/restored ] ||
+  fail "the database was restored and is still closed. Run filesacross-restore --open first"
 rm -rf "$RELEASES"/.new.*
 if [ -e "$HOME_FOLDER/unconfirmed" ]; then
   say "the last release was cut off before its health check. Returning first"

@@ -5,10 +5,10 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 . scripts/lib.sh
+. infra/tests/server/lib.sh
 
 SERVER=${1:-server/target/quarkus-app}
-IMAGE=filesacross-server-check
-NAME="$IMAGE-$$"
+NAME="filesacross-server-check-$$"
 work=$(mktemp -d "${TMPDIR:-/tmp}/filesacross-release.XXXXXX") || exit 1
 result=0
 
@@ -24,27 +24,6 @@ trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-box() { docker exec "$BOX" "$@"; }
-sum_of() { shasum -a 256 "$work/aws/releases/$1.tar.gz" | cut -d ' ' -f 1; }
-# $1: version, then other arguments. The checksum is added, as GitHub does.
-install_release() { box filesacross-release "$1" "$(sum_of "$1")" >"$answer" 2>&1; }
-passed() { say "ok      $1"; }
-# Shows what the server said, and goes on, so that every failure is seen.
-problem() { say "PROBLEM $1" "$(cat "$answer" 2>/dev/null)"; result=1; }
-check() {
-  local name=$1
-  shift
-  if "$@" >"$answer" 2>&1; then passed "$name"; else problem "$name"; fi
-}
-check_not() {
-  local name=$1
-  shift
-  if "$@" >"$answer" 2>&1; then problem "$name"; else passed "$name"; fi
-}
-# $1: what is tried, $2: what must be in the last answer
-says() {
-  if grep -q -- "$2" "$answer"; then passed "$1"; else problem "$1: it did not say \"$2\""; fi
-}
 # $1: what is tried, $2: what the command must say, then its arguments
 refuses_input() {
   local name=$1 words=$2
@@ -57,11 +36,6 @@ refuses() {
   if install_release "$3"; then problem "$1: it was accepted"; else says "$1" "$2"; fi
 }
 accepts() { check "$1" install_release "$2"; }
-current() { box readlink /opt/filesacross/current 2>/dev/null; }
-version_of() {
-  box curl -si --max-time 3 -H "Host: $1" "http://127.0.0.1:18080/api/$2/status" 2>/dev/null |
-    tr -d '\r' | sed -n 's/^filesacross-version: //Ip'
-}
 # The mark of a release in the settings that Caddy uses at this moment.
 proxy_uses() {
   box curl -s --unix-socket /run/caddy/admin.sock http://localhost/config/ | grep -q "settings-of-$1"
@@ -80,13 +54,6 @@ runs() {
 limits() {
   box sed -i "s/^HEALTH_SECONDS=.*/HEALTH_SECONDS=$1/; s/^RETURN_SECONDS=.*/RETURN_SECONDS=$2/" \
     /etc/filesacross/settings
-}
-wait_until() {
-  local limit=$((SECONDS + 40))
-  until "$@"; do
-    [ "$SECONDS" -lt "$limit" ] || return 1
-    sleep 0.2
-  done
 }
 is_current() { [ "$(current)" = "releases/$1" ]; }
 # Starts a release in its own process group, and waits until it has switched.
@@ -155,7 +122,6 @@ cp "$work/aws/releases/$A.tar.gz" "$work/aws/releases/$OTHER.tar.gz"
 
 SUM=$(sum_of "$A")
 
-random() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40; }
 app_password=$(random) migration_password=$(random)
 new_app_password=$(random) new_migration_password=$(random)
 # QUARKUS_PROFILE is a mistake that must have no effect.
@@ -168,48 +134,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
   -keyout "$work/aws/site.key" -out "$work/aws/site.crt" 2>/dev/null || fail "No certificate was made."
 chmod -R go+rX "$work"
 
-docker build --quiet --tag "$IMAGE" --file infra/tests/server/Dockerfile infra >/dev/null ||
-  fail "The throwaway server was not built."
-systemd_runs() { box systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded'; }
-# $1: number. Each server has its own stored passwords.
-start_server() {
-  BOX="$NAME-$1"
-  mkdir "$work/$1" && parameters="$work/$1/parameters" && mkdir "$parameters" || exit 1
-  answer="$work/$1/answer" first_answer="$work/$1/first"
-  printf '%s\n' "$app_password" >"$parameters/db-password"
-  printf '%s\n' "$migration_password" >"$parameters/migration-db-password"
-  chmod -R go+rX "$work/$1"
-  # Systemd needs these rights. Its own network has no way out, so no certificate is asked for.
-  docker run --detach --name "$BOX" --privileged --cgroupns private --network none \
-    --tmpfs /run --tmpfs /tmp --volume /data --volume "$work/aws:/aws:ro" \
-    --volume "$parameters:/aws/parameters:ro" "$IMAGE" >/dev/null ||
-    fail "The throwaway server did not start."
-  wait_until systemd_runs || fail "systemd did not start."
-  box mkdir -p /etc/filesacross
-  docker cp --quiet "$work/settings" "$BOX:/etc/filesacross/settings"
-  check "setup.sh prepares the server" box /setup/setup.sh configure
-}
-
-# From then on, a release is also asked over HTTPS. curl on the server checks the certificate.
-add_certificates() {
-  box sh -c 'cp /aws/site.crt /etc/pki/ca-trust/source/anchors/ && update-ca-trust
-    for host in app.filesacross.com secure.filesacross.com; do
-      folder=/var/lib/caddy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$host
-      mkdir -p $folder && cp /aws/site.crt $folder/$host.crt && cp /aws/site.key $folder/$host.key &&
-        echo "{\"sans\":[\"$host\"],\"issuer_data\":null}" >$folder/$host.json
-    done
-    chown -R caddy: /var/lib/caddy/caddy && systemctl restart caddy'
-}
-
-# The end of each part.
-show_logs() {
-  if [ "$result" -ne 0 ]; then
-    say "" "Logs of the server:"
-    box sh -c 'tail -n 40 /var/log/filesacross/release.log; tail -n 15 /var/log/filesacross/server.log \
-      /var/log/filesacross/web.log; journalctl --no-pager -n 40' 2>&1 | cut -c1-400
-  fi
-  exit "$result"
-}
+build_server_image
 
 part_1() {
   answer="$work/answer"

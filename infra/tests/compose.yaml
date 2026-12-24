@@ -5,6 +5,10 @@ services:
   # The same version as in infra/server/packages.sh.
   caddy:
     image: caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+  # Takes the place of S3 in check-backup.sh. No longer developed, so only for this test: it knows
+  # versions and the same access rules as AWS.
+  s3:
+    image: bitnamilegacy/minio:2025.7.23@sha256:8935e75fa5d11295c17171e4aa49efe390a1193cd7f12e4d21b92af9ffef09d7
   shellcheck:
     image: koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
     network_mode: none

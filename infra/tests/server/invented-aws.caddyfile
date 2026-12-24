@@ -1,0 +1,28 @@
+# The address that gives out the server's AWS access, as far as pgBackRest asks it (IMDSv2 only).
+{
+	admin off
+	auto_https off
+}
+http://:80, http://:8000 {
+	@refused {
+		path /latest/meta-data/*
+		not header X-aws-ec2-metadata-token invented-token
+	}
+	handle /latest/api/token {
+		respond invented-token
+	}
+	handle @refused {
+		respond 401
+	}
+	handle /latest/meta-data/iam/security-credentials {
+		respond invented-role
+	}
+	handle /latest/meta-data/iam/security-credentials/invented-role {
+		root * /aws/parameters
+		rewrite * /access.json
+		file_server
+	}
+	handle {
+		respond invented
+	}
+}

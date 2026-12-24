@@ -4,6 +4,7 @@
 # The programs come from packages.sh.
 #   disk       the database disk: formatted only when it is completely empty
 #   configure  users, services and the database
+#   backup     starts the first backup
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -58,15 +59,20 @@ configure() {
       useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
   done
   install -d -m 0755 /opt/filesacross /opt/filesacross/releases "$PROGRAMS"
-  install -d -m 0700 /var/log/filesacross
+  install -d -m 0700 /var/log/filesacross "$DATA/filesacross"
 
   say "programs and services"
-  install -m 0755 bin/run-java bin/secret bin/return-unconfirmed bin/weekly-updates "$PROGRAMS/"
-  install -m 0755 bin/filesacross-release /usr/local/sbin/filesacross-release
-  install -m 0644 units/*.service units/*.timer /etc/systemd/system/
+  install -m 0755 bin/run-java bin/secret bin/return-unconfirmed bin/weekly-updates \
+    bin/archive-one bin/make-backup "$PROGRAMS/"
+  install -m 0755 bin/filesacross-release bin/filesacross-backup bin/filesacross-restore \
+    bin/filesacross-switch /usr/local/sbin/
+  install -m 0644 units/*.service units/*.timer units/*.socket /etc/systemd/system/
   install -D -m 0644 units/postgresql.conf /etc/systemd/system/postgresql.service.d/filesacross.conf
   install -D -m 0644 units/logrotate-timer.conf /etc/systemd/system/logrotate.timer.d/filesacross.conf
   install -m 0644 etc/postgresql.conf etc/pg_hba.conf /etc/filesacross/
+  install -D -m 0644 etc/pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
+  install -D -m 0644 etc/tmpfiles.conf /etc/tmpfiles.d/filesacross.conf
+  systemd-tmpfiles --create /etc/tmpfiles.d/filesacross.conf
   install -m 0644 etc/zram-generator.conf /etc/systemd/zram-generator.conf
   install -D -m 0644 etc/journald.conf /etc/systemd/journald.conf.d/filesacross.conf
   install -m 0644 etc/logrotate /etc/logrotate.d/filesacross
@@ -76,23 +82,32 @@ configure() {
   if [ ! -e "$DATA/postgresql/PG_VERSION" ]; then
     say "creating the database"
     install -d -m 0700 -o postgres -g postgres "$DATA/postgresql"
-    # The same sorting as in development and the tests.
+    # The same sorting as in development and the tests. Changes go to the backups in whole files, so
+    # small files (1 MB, not 16) keep them cheap, and the disk free when the store can't be reached.
     runuser -u postgres -- initdb --pgdata="$DATA/postgresql" --encoding=UTF8 \
-      --locale=en_US.UTF-8 --auth=reject >/dev/null
+      --locale=en_US.UTF-8 --auth=reject --wal-segsize=1 >/dev/null
   fi
   # Apart from the step above, which could have been cut off in between.
   local include="include '/etc/filesacross/postgresql.conf'"
   grep -qxF "$include" "$DATA/postgresql/postgresql.conf" ||
     echo "$include" >>"$DATA/postgresql/postgresql.conf"
-  systemctl enable --now postgresql.service
+  systemctl enable --now filesacross-archive.socket postgresql.service
   local databases
   databases=$(runuser -u postgres -- psql -XAtc "SELECT datname FROM pg_database")
   grep -qx filesacross <<<"$databases" || runuser -u postgres -- createdb filesacross
 
   # These two wait for the first release.
   systemctl enable filesacross.service caddy.service filesacross-return.service
-  systemctl enable --now filesacross-updates.timer
+  systemctl enable --now filesacross-updates.timer filesacross-backup.timer
   say "ready for the first release"
+}
+
+# Without waiting for it: a large database takes long, and AWS would undo the new server. A problem
+# must not do that either: after the loss of the database disk, the empty database doesn't fit the
+# backups, and "filesacross-restore" is the next step.
+backup() {
+  say "the first backup starts. See its result with: filesacross-backup --list"
+  systemctl start --no-block filesacross-backup.service || say "the first backup didn't start" >&2
 }
 
 monitoring() {
@@ -107,8 +122,8 @@ monitoring() {
 }
 
 case ${1:-} in
-  configure | disk) "$1" ;;
+  configure | disk | backup) "$1" ;;
   format-if-empty) format_if_empty "$2" ;;
-  all) ./packages.sh; disk; configure; monitoring ;;
-  *) echo "Usage: setup.sh disk|configure|all" >&2; exit 2 ;;
+  all) ./packages.sh; disk; configure; monitoring; backup ;;
+  *) echo "Usage: setup.sh disk|configure|backup|all" >&2; exit 2 ;;
 esac

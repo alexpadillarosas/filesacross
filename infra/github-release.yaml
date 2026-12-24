@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: FilesAcross, step 3. Lets the release workflow of one GitHub repository install a release, and nothing else.
+Description: FilesAcross, step 7. Lets the release workflow of one GitHub repository install a release, and nothing else.
 
 Parameters:
   GitHubSubject:

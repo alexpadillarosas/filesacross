@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Switches the server off when nobody needs it, and checks it when it is on again.
+#   filesacross-switch off [--without-backup]   makes a backup, stops everything and the server itself
+#   filesacross-switch on                       after AWS started the server again: is all as before?
+set -uo pipefail
+
+SWITCHED_OFF=/data/filesacross/switched-off
+fail() { echo "FAILED: $*"; exit 1; }
+is_active() { systemctl --quiet is-active "$1.service"; }
+installed() { cat /opt/filesacross/current/VERSION 2>/dev/null || echo none; }
+# The number that PostgreSQL gave this database when it was made. A restored one keeps it.
+database() {
+  runuser -u postgres -- env LC_ALL=C pg_controldata /data/postgresql |
+    sed -n 's/^Database system identifier: *//p'
+}
+
+[ "$(id -u)" -eq 0 ] || fail "only root can switch the server off or on"
+mountpoint -q /data || fail "the database disk is not there"
+
+off() {
+  exec 9>/run/filesacross-release.lock
+  flock --nonblock 9 || fail "a release, a restore or the weekly update is running"
+  if [ -z "$1" ]; then
+    echo "Making a backup first"
+    filesacross-backup
+    case $? in
+      # With 3 there is a backup, and what it says is no reason to stay on.
+      0 | 3) ;;
+      *) fail "the server stays on. To switch it off anyway, add --without-backup" ;;
+    esac
+  fi
+  # From here to the end, also when the one who started this goes away.
+  trap '' INT TERM HUP PIPE
+  install -d -m 0700 /data/filesacross && { installed; database; } >"$SWITCHED_OFF" || fail "the database disk can't be written"
+  # The database last, so that it can hand over the last changes.
+  systemctl stop caddy.service filesacross.service && systemctl stop postgresql.service ||
+    fail "a service didn't stop"
+  sync
+  echo "SWITCHED OFF: the server stops now. To use it again, start it in AWS"
+  systemctl poweroff
+}
+
+site_runs() {
+  local version=$1 answer
+  # shellcheck source=/dev/null
+  . /etc/filesacross/settings
+  answer=$(curl --silent --fail --include --max-time 3 --header "Host: $STAFF_HOST" \
+    http://127.0.0.1:18080/api/staff/status) && [[ $answer == *'"status":"running"'* ]] &&
+    grep -qix "filesacross-version: $version" <<<"${answer//$'\r'/}" && is_active caddy
+}
+
+on() {
+  local before version limit=$((SECONDS + 120))
+  version=$(installed)
+  if [ -e "$SWITCHED_OFF" ]; then
+    mapfile -t before <"$SWITCHED_OFF"
+    # Only once: the difference can be wanted, for example after a rebuild.
+    rm -f "$SWITCHED_OFF"
+    [ "${before[0]:-}" = "$version" ] || fail "before it was ${before[0]:-unknown}, and now it is $version"
+    [ "${before[1]:-}" = "$(database)" ] || fail "this is not the same database as before"
+  fi
+  until runuser -u postgres -- psql -d filesacross -XAtc 'SELECT 1' >/dev/null 2>&1; do
+    [ "$SECONDS" -lt "$limit" ] || fail "the database doesn't answer"
+    sleep 1
+  done
+  if [ -e /data/filesacross/restored ]; then
+    echo "The database runs. It was restored, and is closed until: filesacross-restore --open"
+  elif [ "$version" = none ]; then
+    echo "The database runs. No release is installed"
+  else
+    until site_runs "$version"; do
+      [ "$SECONDS" -lt "$limit" ] || fail "$version doesn't answer. See /var/log/filesacross/server.log"
+      sleep 1
+    done
+    echo "$version runs"
+  fi
+  echo "SWITCHED ON"
+}
+
+case "$*" in
+  off) off "" ;;
+  "off --without-backup") off yes ;;
+  on) on ;;
+  *) echo "Usage: filesacross-switch off [--without-backup] | on"; exit 2 ;;
+esac

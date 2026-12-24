@@ -7,7 +7,7 @@ cd "$(dirname "$0")" || exit 1
 . scripts/lib.sh
 
 # The slow ones first, so that they don't wait for a free place.
-ALL="release java browsers start app-tests proxy format lint types css modules versions size java-format api secrets libraries infra migrations"
+ALL="release backup java browsers start app-tests proxy format lint types css modules versions size java-format api secrets libraries infra migrations"
 CHECKS=${*:-$ALL}
 
 for check in $CHECKS; do
@@ -39,6 +39,7 @@ run_check() {
     infra) scripts/check-infra.sh ;;
     migrations) node scripts/check-migrations.mjs ;;
     proxy) node --test infra/tests/proxy.check.mjs ;;
+    backup) infra/tests/check-backup.sh target/checked/quarkus-app ;;
     release) infra/tests/check-release.sh target/checked/quarkus-app ;;
   esac
 }
@@ -55,7 +56,7 @@ needs() {
     infra) echo docker ;;
     migrations) echo node packages ;;
     proxy) echo node packages docker ;;
-    release) echo java node docker packages server pages ;;
+    release | backup) echo java node docker packages server pages ;;
     secrets) echo docker ;;
     libraries) echo java node docker ;;
     *) echo node packages ;;
