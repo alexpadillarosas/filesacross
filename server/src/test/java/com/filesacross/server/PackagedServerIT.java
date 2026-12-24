@@ -1,0 +1,216 @@
+package com.filesacross.server;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.filesacross.server.testing.TestDatabase;
+import io.restassured.RestAssured;
+import io.restassured.response.Response;
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.ObjectMapper;
+
+/** Starts the finished package as production does, with production settings (Q-34, Q-29). */
+class PackagedServerIT {
+
+  private static final String STAFF_HOST = "app.filesacross.com";
+  private static final String VISITOR_HOST = "secure.filesacross.com";
+  private static final Path PACKAGE = Path.of("target/quarkus-app/quarkus-run.jar");
+  private static final String APP_PASSWORD = "invented-password-of-the-app";
+
+  @TempDir static Path folder;
+
+  private static TestDatabase database;
+  private static Process server;
+  private static Path log;
+  private static int port;
+
+  @BeforeAll
+  static void migrateAndStart() throws Exception {
+    database = new TestDatabase().start();
+    database.setAppPassword(APP_PASSWORD);
+
+    // The migration role has a development password here, which only a building profile accepts.
+    var migration =
+        start(
+            folder.resolve("migrate.log"),
+            Map.of(
+                "QUARKUS_PROFILE",
+                "test",
+                "FILESACROSS_DB_URL",
+                database.url(),
+                "FILESACROSS_MIGRATION_DB_USER",
+                TestDatabase.MIGRATOR,
+                "FILESACROSS_MIGRATION_DB_PASSWORD",
+                TestDatabase.MIGRATOR_PASSWORD),
+            "migrate");
+    assertThat(migration.waitFor(60, TimeUnit.SECONDS)).isTrue();
+    assertThat(migration.exitValue()).as(Files.readString(folder.resolve("migrate.log"))).isZero();
+
+    try (var free = new ServerSocket(0)) {
+      port = free.getLocalPort();
+    }
+    log = folder.resolve("server.log");
+    server = start(log, production());
+    waitUntil(() -> isStatus(200) || !server.isAlive());
+    assertThat(isStatus(200)).as(Files.readString(log)).isTrue();
+  }
+
+  @AfterAll
+  static void stop() throws InterruptedException {
+    if (server != null) {
+      server.destroy();
+      server.waitFor(20, TimeUnit.SECONDS);
+    }
+    if (database != null) {
+      database.close();
+    }
+  }
+
+  @Test
+  void answersOnlyOnTheRightAddress() {
+    var running = get(STAFF_HOST, "/api/staff/status");
+    assertThat(running.statusCode()).isEqualTo(200);
+    assertThat(running.asString()).isEqualTo("{\"status\":\"running\"}");
+    assertThat(get(VISITOR_HOST, "/api/visitor/status").statusCode()).isEqualTo(200);
+    assertThat(get(VISITOR_HOST, "/api/staff/status").statusCode()).isEqualTo(404);
+    assertThat(get("127.0.0.1:" + port, "/api/staff/status").statusCode()).isEqualTo(404);
+    assertThat(get(STAFF_HOST, "/q/openapi").statusCode()).isEqualTo(404);
+  }
+
+  @Test
+  void saysThereIsAProblemWhileTheDatabaseIsSilentAndRecovers() {
+    database.freeze();
+    try {
+      assertProblem(STAFF_HOST, "/api/staff/status");
+      assertProblem(VISITOR_HOST, "/api/visitor/status");
+    } finally {
+      database.unfreeze();
+    }
+    waitUntil(() -> isStatus(200));
+    assertThat(isStatus(200)).isTrue();
+  }
+
+  private static void assertProblem(String host, String path) {
+    var started = System.nanoTime();
+    var answer = get(host, path);
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(3));
+    assertThat(answer.statusCode()).isEqualTo(503);
+    assertThat(answer.contentType()).isEqualTo("application/problem+json");
+    assertThat(answer.jsonPath().getString("code")).isEqualTo("database-unavailable");
+  }
+
+  @Test
+  void logsJsonInUtcWithoutRequestDetails() throws IOException {
+    get(STAFF_HOST, "/api/staff/invented-name?born=1980-02-03");
+
+    var mapper = new ObjectMapper();
+    var lines = Files.readAllLines(log);
+    assertThat(lines).isNotEmpty();
+    for (var line : lines) {
+      assertThat(mapper.readTree(line).path("timestamp").asString()).matches(".*(Z|\\+00:00)");
+      assertThat(line).doesNotContain("invented-name", "1980-02-03", APP_PASSWORD);
+    }
+  }
+
+  @Test
+  void doesNotStartWithUnsafeSettings() throws Exception {
+    var settings = new HashMap<>(production());
+    settings.remove("FILESACROSS_STAFF_ORIGIN");
+    settings.put("FILESACROSS_VISITOR_ORIGIN", "https://secure.localhost");
+    settings.put("FILESACROSS_DB_PASSWORD", TestDatabase.APP_PASSWORD);
+    var output = folder.resolve("unsafe.log");
+
+    var process = start(output, settings);
+
+    assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+    assertThat(process.exitValue()).isEqualTo(1);
+    assertThat(Files.readString(output))
+        .contains("FILESACROSS_STAFF_ORIGIN is missing")
+        .contains("FILESACROSS_VISITOR_ORIGIN", "FILESACROSS_DB_PASSWORD")
+        .doesNotContain("secure.localhost", TestDatabase.APP_PASSWORD);
+  }
+
+  @Test
+  void refusesAnUnknownCommand() throws Exception {
+    var process = start(folder.resolve("unknown.log"), production(), "migrate-everything");
+
+    assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+    assertThat(process.exitValue()).isEqualTo(1);
+  }
+
+  private static Map<String, String> production() {
+    return Map.of(
+        "FILESACROSS_HTTP_PORT",
+        Integer.toString(port),
+        "FILESACROSS_STAFF_ORIGIN",
+        "https://" + STAFF_HOST,
+        "FILESACROSS_VISITOR_ORIGIN",
+        "https://" + VISITOR_HOST,
+        "FILESACROSS_DB_URL",
+        database.url(),
+        "FILESACROSS_DB_USER",
+        TestDatabase.APP,
+        "FILESACROSS_DB_PASSWORD",
+        APP_PASSWORD,
+        // The computer's own time zone must not matter.
+        "TZ",
+        "Australia/Sydney");
+  }
+
+  private static Process start(Path output, Map<String, String> settings, String... arguments)
+      throws IOException {
+    var command =
+        new ArrayList<>(
+            List.of(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-jar",
+                PACKAGE.toString()));
+    command.addAll(List.of(arguments));
+    var builder =
+        new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile());
+    builder.environment().keySet().removeIf(name -> name.matches("(FILESACROSS|QUARKUS)_.*"));
+    builder.environment().putAll(settings);
+    return builder.start();
+  }
+
+  private static Response get(String host, String path) {
+    return RestAssured.given()
+        .baseUri("http://127.0.0.1")
+        .port(port)
+        .header("Host", host)
+        .get(path);
+  }
+
+  private static boolean isStatus(int expected) {
+    try {
+      return get(STAFF_HOST, "/api/staff/status").statusCode() == expected;
+    } catch (Exception e) {
+      return false; // not listening yet
+    }
+  }
+
+  private static void waitUntil(BooleanSupplier condition) {
+    var limit = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+    while (!condition.getAsBoolean() && System.nanoTime() < limit) {
+      try {
+        Thread.sleep(200);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+    }
+  }
+}

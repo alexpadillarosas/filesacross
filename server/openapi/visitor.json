@@ -1,0 +1,73 @@
+{
+  "openapi" : "3.1.0",
+  "components" : {
+    "schemas" : {
+      "Problem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          }
+        }
+      },
+      "State" : {
+        "type" : "string",
+        "enum" : [ "running" ]
+      },
+      "SystemStatus" : {
+        "required" : [ "status" ],
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "$ref" : "#/components/schemas/State"
+          }
+        }
+      }
+    }
+  },
+  "paths" : {
+    "/api/visitor/status" : {
+      "get" : {
+        "operationId" : "getVisitorStatus",
+        "responses" : {
+          "200" : {
+            "description" : "The system is running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SystemStatus"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Visitor Status",
+        "tags" : [ "Visitor Status Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    }
+  },
+  "info" : {
+    "title" : "FilesAcross visitor API",
+    "version" : "1"
+  }
+}

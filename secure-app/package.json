@@ -1,0 +1,19 @@
+{
+  "name": "@filesacross/secure-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@filesacross/ui-tokens": "1.0.0",
+    "i18next": "27.2.16",
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-i18next": "18.0.4"
+  }
+}

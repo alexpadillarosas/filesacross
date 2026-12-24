@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import {
+  allProblems,
+  looseActions,
+  looseImages,
+  looseLibraries,
+  unlockedLibraries,
+} from './check-versions.mjs';
+
+const commit = 'a'.repeat(40);
+
+describe('versions', () => {
+  it('are all exact in this repository', () => {
+    expect(allProblems()).toEqual([]);
+  });
+
+  it.each(['^1.2.3', '~1.2.3', '>=1.2.3', '1.x', '1.2', '*', 'latest', 'github:a/b'])(
+    'of a library may not be "%s"',
+    (version) => {
+      const manifest = JSON.stringify({ devDependencies: { good: '1.2.3', bad: version } });
+      expect(looseLibraries('package.json', manifest)).toHaveLength(1);
+    },
+  );
+
+  it('are locked with a checksum, from the official source', () => {
+    const resolved = 'https://registry.npmjs.org/good/-/good-1.0.0.tgz';
+    const lock = JSON.stringify({
+      packages: {
+        '': {},
+        'staff-app': {},
+        'node_modules/staff-app': { link: true },
+        'node_modules/good': { resolved, integrity: 'sha512-x' },
+        'node_modules/unchecked': { resolved },
+        'node_modules/elsewhere': { resolved: 'https://elsewhere.example/x', integrity: 'x' },
+      },
+    });
+    expect(unlockedLibraries(lock)).toHaveLength(2);
+  });
+
+  it.each([
+    'actions/checkout@v7',
+    'actions/checkout@main',
+    `actions/checkout@${commit}`,
+    `actions/checkout@${commit.slice(1)} # v7.0.1`,
+  ])('of an action may not be "%s"', (used) => {
+    expect(looseActions('x.yml', `    steps:\n      - uses: ${used}\n`)).toHaveLength(1);
+    expect(looseActions('x.yml', `      - name: x\n        uses: ${used}\n`)).toHaveLength(1);
+  });
+
+  it('of an action may be a commit or a file of this repository', () => {
+    const text = `- uses: a/b/c@${commit} # v1.2.3\n  uses: ./.github/workflows/security.yml\n`;
+    expect(looseActions('x.yml', text)).toEqual([]);
+  });
+
+  it('of images are exact, with one PostgreSQL', () => {
+    expect(looseImages({ a: 'image: postgres:18.7' })).toEqual([]);
+    expect(looseImages({ a: 'image: postgres:18' })).toHaveLength(1);
+    expect(looseImages({ a: 'image: postgres' })).toHaveLength(2);
+    expect(
+      looseImages({ a: 'image: postgres:18.7', b: 'new PostgreSQLContainer("postgres:18.6")' }),
+    ).toHaveLength(1);
+  });
+});

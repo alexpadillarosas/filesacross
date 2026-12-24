@@ -1,0 +1,73 @@
+{
+  "openapi" : "3.1.0",
+  "components" : {
+    "schemas" : {
+      "Problem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          }
+        }
+      },
+      "State" : {
+        "type" : "string",
+        "enum" : [ "running" ]
+      },
+      "SystemStatus" : {
+        "required" : [ "status" ],
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "$ref" : "#/components/schemas/State"
+          }
+        }
+      }
+    }
+  },
+  "paths" : {
+    "/api/staff/status" : {
+      "get" : {
+        "operationId" : "getStaffStatus",
+        "responses" : {
+          "200" : {
+            "description" : "The system is running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SystemStatus"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Staff Status",
+        "tags" : [ "Staff Status Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    }
+  },
+  "info" : {
+    "title" : "FilesAcross staff API",
+    "version" : "1"
+  }
+}

@@ -1,0 +1,28 @@
+import { defineConfig } from 'vitest/config';
+
+const app = (name: string) => ({
+  define: { 'import.meta.env.VITE_ORIGIN': JSON.stringify('http://app.localhost') },
+  test: {
+    name,
+    environment: 'jsdom',
+    include: [`${name}/src/**/*.test.{ts,tsx}`],
+  },
+});
+
+export default defineConfig({
+  test: {
+    env: { TZ: 'UTC' },
+    projects: [
+      app('staff-app'),
+      app('secure-app'),
+      {
+        test: {
+          name: 'tools',
+          environment: 'node',
+          include: ['{config,scripts,ui-tokens}/**/*.test.{ts,mjs}'],
+          testTimeout: 30_000,
+        },
+      },
+    ],
+  },
+});

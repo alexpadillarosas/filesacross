@@ -1,0 +1,23 @@
+@import "./tokens.css";
+
+/* Makes the roles usable as Tailwind names, such as bg-paper and text-ink, and removes Tailwind's
+   own colours so that only roles exist. */
+@theme inline {
+  --color-*: initial;
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-paper: var(--paper);
+  --color-sea: var(--sea);
+  --color-sea2: var(--sea2);
+  --color-line: var(--line);
+  --color-land: var(--land);
+  --color-land2: var(--land2);
+  --color-act: var(--act);
+  --color-act2: var(--act2);
+  --color-on: var(--on);
+  --color-fold: var(--fold);
+  --color-need: var(--need);
+  --color-needbg: var(--needbg);
+  --color-ok: var(--ok);
+  --color-okbg: var(--okbg);
+}

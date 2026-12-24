@@ -2,17 +2,69 @@
 
 Source repository for [filesacross.com](https://filesacross.com).
 
-## Working on this project
+## Start it on a Mac
 
-The project uses the [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD) and is set up for Grok Build, Claude Code and Cursor.
+Install these free tools once:
 
-1. Open a terminal in this folder and start your agent (`grok` for Grok Build).
-2. Run `/bmad-help` to see where to begin.
+| Tool                                                              | Version                             |
+| ----------------------------------------------------------------- | ----------------------------------- |
+| [Amazon Corretto](https://aws.amazon.com/corretto/) (Java)        | 25                                  |
+| [Node.js](https://nodejs.org/)                                    | 26.15.1 (26.13 or later also works) |
+| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | A current version                   |
 
-| Folder | Contents |
-| --- | --- |
-| `_bmad/` | BMAD configuration |
-| `_bmad-output/` | Planning and implementation documents. Kept in a separate private repository and ignored here |
-| `docs/` | Project knowledge |
-| `.agents/skills/` | BMAD skills for Grok Build and Cursor |
-| `.claude/skills/` | BMAD skills for Claude Code |
+Maven needs no installation: `./mvnw` downloads the right version.
+
+```sh
+./start.sh
+```
+
+This starts a PostgreSQL database, the server and both apps, then shows their addresses:
+
+- Staff: <http://app.localhost:15173>
+- Visitors: <http://secure.localhost:15174>
+
+Press Ctrl-C to stop. The settings and passwords in `dev/` are fake, and the server refuses them in production. Use only invented people.
+
+## Check it
+
+```sh
+npx playwright install chromium   # once, and after a Playwright update
+./check.sh                        # every check, all failures at the end
+./check.sh lint app-tests         # only some
+```
+
+GitHub runs the same checks on every pull request.
+
+| To correct                      | Run                                            |
+| ------------------------------- | ---------------------------------------------- |
+| Formatting                      | `npm run format` and `./mvnw spotless:apply`   |
+| API types after a server change | `./mvnw -DskipTests package` and `npm run api` |
+
+## Folders
+
+| Folder        | Contents                                                                          |
+| ------------- | --------------------------------------------------------------------------------- |
+| `core/`       | Java: shared by every product, and not about one industry                         |
+| `transfers/`  | Java: record transfers                                                            |
+| `server/`     | Java: web endpoints, settings, database structure. The only part that is deployed |
+| `staff-app/`  | React app for staff, `app.filesacross.com`                                        |
+| `secure-app/` | Light React app for visitors, `secure.filesacross.com`                            |
+| `ui-tokens/`  | Every colour, by role                                                             |
+| `website/`    | Static public site                                                                |
+| `config/`     | Build settings shared by both apps                                                |
+| `infra/`      | Database roles and, later, hosting                                                |
+| `dev/`        | Settings for a developer's computer                                               |
+| `e2e/`        | Browser tests                                                                     |
+| `scripts/`    | The checks                                                                        |
+| `docs/`       | Project knowledge                                                                 |
+
+## BMAD
+
+The project uses the [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD) and is set up for Grok Build, Claude Code and Cursor. Start your agent in this folder and run `/bmad-help`.
+
+| Folder            | Contents                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `_bmad/`          | BMAD configuration                                                                            |
+| `_bmad-output/`   | Planning and implementation documents. Kept in a separate private repository and ignored here |
+| `.agents/skills/` | BMAD skills for Grok Build and Cursor                                                         |
+| `.claude/skills/` | BMAD skills for Claude Code                                                                   |

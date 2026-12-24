@@ -1,0 +1,3 @@
+import { appConfig } from '../config/app.ts';
+
+export default appConfig('FILESACROSS_STAFF_ORIGIN');

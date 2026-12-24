@@ -1,0 +1,67 @@
+package com.filesacross.server.testing;
+
+import com.filesacross.server.database.Migrations;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
+
+/** A throwaway PostgreSQL of the production version, set up with the same script (Q-10). */
+public final class TestDatabase implements AutoCloseable {
+
+  public static final String MIGRATOR = "filesacross_migrator";
+  public static final String MIGRATOR_PASSWORD = "dev-only-migrator-password";
+  public static final String APP = "filesacross_app";
+  public static final String APP_PASSWORD = "dev-only-app-password";
+
+  // The version is the same as in compose.yaml. scripts/check-versions.mjs compares them.
+  @SuppressWarnings("resource")
+  private final PostgreSQLContainer container =
+      new PostgreSQLContainer("postgres:18.7")
+          .withDatabaseName("filesacross")
+          .withEnv("FILESACROSS_MIGRATION_DB_PASSWORD", MIGRATOR_PASSWORD)
+          .withEnv("FILESACROSS_DB_PASSWORD", APP_PASSWORD)
+          .withCopyFileToContainer(
+              MountableFile.forHostPath(Path.of("../infra/database/create-roles.sh"), 0755),
+              "/docker-entrypoint-initdb.d/create-roles.sh");
+
+  /** Starts the database with its roles, without any structure. */
+  public TestDatabase start() {
+    container.start();
+    return this;
+  }
+
+  public TestDatabase migrate() {
+    Migrations.run(url(), MIGRATOR, MIGRATOR_PASSWORD);
+    return this;
+  }
+
+  /** Gives the application's role another password, for tests with production settings. */
+  public void setAppPassword(String password) throws SQLException {
+    try (var connection =
+            DriverManager.getConnection(url(), container.getUsername(), container.getPassword());
+        var statement = connection.createStatement()) {
+      statement.execute("ALTER ROLE %s PASSWORD '%s'".formatted(APP, password));
+    }
+  }
+
+  public String url() {
+    return "jdbc:postgresql://%s:%d/filesacross"
+        .formatted(container.getHost(), container.getFirstMappedPort());
+  }
+
+  /** Makes the database silent: connections stay open and nothing answers. */
+  public void freeze() {
+    container.getDockerClient().pauseContainerCmd(container.getContainerId()).exec();
+  }
+
+  public void unfreeze() {
+    container.getDockerClient().unpauseContainerCmd(container.getContainerId()).exec();
+  }
+
+  @Override
+  public void close() {
+    container.stop();
+  }
+}

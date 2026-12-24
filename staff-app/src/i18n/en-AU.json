@@ -1,0 +1,8 @@
+{
+  "product": "FilesAcross",
+  "status": {
+    "checking": "Checking the system",
+    "running": "The system is running",
+    "problem": "There is a problem. Please try again soon."
+  }
+}
