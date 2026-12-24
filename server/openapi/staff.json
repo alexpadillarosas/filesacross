@@ -212,6 +212,25 @@
         "format" : "date-time",
         "examples" : [ "2022-03-10T16:15:50Z" ]
       },
+      "InvitationLimitProblem" : {
+        "required" : [ "type", "status", "code", "nextAt" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
       "InvitationState" : {
         "type" : "string",
         "enum" : [ "JOINED", "WAITING", "EXPIRED" ]
@@ -703,6 +722,15 @@
         "type" : "string",
         "enum" : [ "SUPER_ADMIN", "PRACTICE_ADMIN", "STAFF" ]
       },
+      "RoleRequest" : {
+        "required" : [ "role" ],
+        "type" : "object",
+        "properties" : {
+          "role" : {
+            "$ref" : "#/components/schemas/TeamRole"
+          }
+        }
+      },
       "SavedRecoveryCodesRequest" : {
         "required" : [ "set" ],
         "type" : "object",
@@ -811,6 +839,43 @@
           }
         }
       },
+      "Team" : {
+        "required" : [ "you", "people" ],
+        "type" : "object",
+        "properties" : {
+          "you" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "people" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PersonOfPractice"
+            }
+          }
+        }
+      },
+      "TeamInvitationRequest" : {
+        "required" : [ "form", "name", "email" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "role" : {
+            "$ref" : "#/components/schemas/TeamRole"
+          }
+        }
+      },
+      "TeamRole" : {
+        "type" : "string",
+        "enum" : [ "PRACTICE_ADMIN", "STAFF" ]
+      },
       "ThisComputer" : {
         "required" : [ "remembered" ],
         "type" : "object",
@@ -882,6 +947,32 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/WrongDetail"
+            }
+          }
+        }
+      },
+      "WrongField" : {
+        "type" : "string",
+        "enum" : [ "NAME_MISSING", "NAME_TOO_LONG", "EMAIL_WRONG", "ROLE_MISSING" ]
+      },
+      "WrongInvitationProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongField"
             }
           }
         }
@@ -2069,11 +2160,11 @@
             }
           },
           "422" : {
-            "description" : "name-missing, name-too-long or email-wrong",
+            "description" : "invitation-wrong, with everything that must be corrected. Nobody was invited",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
+                  "$ref" : "#/components/schemas/WrongInvitationProblem"
                 }
               }
             }
@@ -2606,6 +2697,577 @@
         },
         "summary" : "Withdraw Reply Inbox",
         "tags" : [ "Reply Inbox Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/team" : {
+      "get" : {
+        "operationId" : "listTeam",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Everybody who belongs to the practice, and every open invitation, by name",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Team"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for what belongs to another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Team",
+        "tags" : [ "Team Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/team/invitations" : {
+      "post" : {
+        "operationId" : "inviteToTeam",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TeamInvitationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The email with the link waits to be sent. Also when the same form was sent before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PersonOfPractice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for what belongs to another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "email-taken, by a person or an open invitation of any practice, or form-used, when this form was sent before with other details",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "invitation-wrong, with everything that must be corrected. Nobody was invited",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongInvitationProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "invitation-limit, and nothing was sent or changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable, when this request sent nothing",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Invite To Team",
+        "tags" : [ "Team Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/team/invitations/{invitation}" : {
+      "delete" : {
+        "operationId" : "cancelTeamInvitation",
+        "parameters" : [ {
+          "name" : "invitation",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The link doesn't work any more. Also when it was cancelled before"
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for what belongs to another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "invitation-ended, when the person has joined",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Cancel Team Invitation",
+        "tags" : [ "Team Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/team/invitations/{invitation}/send-again" : {
+      "post" : {
+        "operationId" : "sendTeamInvitationAgain",
+        "parameters" : [ {
+          "name" : "invitation",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SendAgainRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "An email with a new link waits to be sent. The link before stopped working. Also when the same request was sent before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PersonOfPractice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for what belongs to another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "email-taken, invitation-ended, when the person joined or it was cancelled, or form-used, when it was sent to another address since",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "email-wrong",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "invitation-limit, and nothing was sent or changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable, when this request sent nothing",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Send Team Invitation Again",
+        "tags" : [ "Team Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/team/people/{person}" : {
+      "delete" : {
+        "operationId" : "removePerson",
+        "parameters" : [ {
+          "name" : "person",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The person can't sign in any more, and every session has ended. Also when the person was removed before"
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for what belongs to another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "last-practice-admin. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Remove Person",
+        "tags" : [ "Team Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/team/people/{person}/role" : {
+      "post" : {
+        "operationId" : "changeRole",
+        "parameters" : [ {
+          "name" : "person",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RoleRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It counts from the next request of the person. Also when the person had this role before"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for what belongs to another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "last-practice-admin. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Change Role",
+        "tags" : [ "Team Resource" ],
         "x-sign-in" : "PRACTICE_ADMIN",
         "x-roles" : [ ]
       }

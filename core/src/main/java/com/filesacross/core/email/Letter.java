@@ -1,5 +1,6 @@
 package com.filesacross.core.email;
 
+import com.filesacross.core.gate.Role;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
@@ -79,6 +80,11 @@ public record Letter(Template template, String subject, String body) {
     return "{" + field + "}";
   }
 
+  /** "a Practice Admin" or "Staff". */
+  public static String role(Role role) {
+    return words("ROLE." + role);
+  }
+
   /** "1 day" or "7 days". */
   public static String days(long number) {
     return number + (number == 1 ? " day" : " days");
@@ -90,9 +96,13 @@ public record Letter(Template template, String subject, String body) {
   }
 
   static String words(Template template, String part) {
-    var words = WORDS.getProperty(template + "." + part);
+    return words(template + "." + part);
+  }
+
+  private static String words(String name) {
+    var words = WORDS.getProperty(name);
     if (words == null) {
-      throw new IllegalStateException(template + " has no " + part);
+      throw new IllegalStateException("There are no words for " + name);
     }
     return words;
   }

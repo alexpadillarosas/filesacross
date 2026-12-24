@@ -11,6 +11,7 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.TwoPractices;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
 import java.util.List;
@@ -26,6 +27,7 @@ class RightsTest {
   @Inject Transactions transactions;
   @Inject History history;
   @Inject SignInHelper helper;
+  @Inject TwoPractices practices;
 
   @BeforeEach
   void oneEntry() {
@@ -75,7 +77,6 @@ class RightsTest {
         "UPDATE core.email SET valid_until = now()",
         "DELETE FROM core.job",
         "UPDATE core.person SET email = 'a@b.example'",
-        "UPDATE core.person SET role = 'SUPER_ADMIN'",
         "DELETE FROM core.person",
         "INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), '', now(), now())",
@@ -156,6 +157,61 @@ class RightsTest {
             SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23514"));
   }
 
+  /** A role that somebody forgets to name is never the higher one. */
+  @Test
+  void aForgottenRoleGivesNoRights() {
+    var practice = practices.add().one().id();
+    assertThat(
+            helper.asAdministrator(
+                """
+                INSERT INTO core.person (id, email, created_at, practice_id)
+                VALUES (gen_random_uuid(), 'a@b.example', now(), '%s') RETURNING role\
+                """
+                    .formatted(practice)))
+        .containsExactly("STAFF");
+    assertThatThrownBy(() ->
+            helper.asAdministrator(
+                """
+                INSERT INTO core.invitation (id, practice_id, form_id, name, email, sent_at,
+                  expires_at)
+                VALUES (gen_random_uuid(), '%s', gen_random_uuid(), 'A', 'c@b.example', now(),
+                  now() + interval '1 day')\
+                """
+                    .formatted(practice)))
+        .cause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23502"));
+  }
+
+  /** The application may change a role since Story 1.9, but never to or from this one. */
+  @Test
+  void theApplicationMakesNobodyTheSuperAdmin() {
+    helper.account();
+    var practice = PracticeScope.of(practices.add().one().id());
+    assertThatTheTableRefuses(practice, "UPDATE core.person SET role = 'SUPER_ADMIN'");
+    assertThatTheTableRefuses(PracticeScope.PLATFORM, "UPDATE core.person SET role = 'STAFF'");
+    assertThatTheTableRefuses(PracticeScope.PLATFORM, "UPDATE core.person SET removed_at = now()");
+    // Nothing to sign in with may stay.
+    helper.asAdministrator(
+        "UPDATE core.person SET password_hash = '$argon2id$invented', authenticator_secret = 'a',"
+            + " authenticator_last_step = 1, set_up_at = now() WHERE role = 'STAFF'");
+    assertThatTheTableRefuses(practice, "UPDATE core.person SET removed_at = now()");
+  }
+
+  private void assertThatTheTableRefuses(PracticeScope scope, String statement) {
+    assertThatThrownBy(() ->
+            transactions.run(
+                scope,
+                connection -> {
+                  try (var command = connection.createStatement()) {
+                    return command.execute(statement);
+                  }
+                }))
+        .cause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23514"));
+  }
+
   @Test
   void theApplicationHasExactlyTheseRights() {
     assertThat(helper.asAdministrator(TABLE_RIGHTS))
@@ -186,9 +242,10 @@ class RightsTest {
         .containsExactly(
             "core.access_code ended_at tries",
             "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
-            "core.invitation email expires_at sent_at state times_sent",
+            "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
-            "core.person authenticator_last_step authenticator_secret password_hash set_up_at",
+            "core.person authenticator_last_step authenticator_secret password_hash removed_at role"
+                + " set_up_at",
             "core.practice colour details_version identity_version name phone software state time_zone",
             "core.practice_check admin_email admin_name checked_at checked_by listing"
                 + " practice_admin_id register_name times_recorded",
@@ -259,8 +316,8 @@ class RightsTest {
         "INSERT INTO core.set_up_link (id, person_id, invitation_id, token_hash, made_at, expires_at)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'), now(),"
             + " now() + interval '1 hour')",
-        "INSERT INTO core.invitation (id, practice_id, form_id, name, email, sent_at, expires_at)"
-            + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'A', 'Not one', now(),"
+        "INSERT INTO core.invitation (id, practice_id, form_id, name, email, role, sent_at, expires_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'A', 'Not one', 'STAFF', now(),"
             + " now() + interval '1 day')",
         // Nothing of an email stays when it was sent.
         "INSERT INTO core.email (id, practice_id, template, invitation_id, state, message_id, body,"

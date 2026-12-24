@@ -7,7 +7,6 @@ import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.PracticeResource.PersonAnswer;
 import com.filesacross.server.web.Problem;
-import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
@@ -16,6 +15,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
@@ -105,11 +105,11 @@ public class InvitationResource {
           @Content(
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
-  public PersonAnswer sendInvitationAgain(
+  public Response sendInvitationAgain(
       @PathParam("invitation") UUID invitation, SendAgainRequest request) {
     var typed = ProblemException.unlessPresent(request);
     var timesSent = ProblemException.unlessPresent(typed.timesSent());
-    return PracticeResource.answer(
+    return InvitationAnswer.of(
         invitations.sendAgain(caller.id(), invitation, typed.email(), timesSent));
   }
 
@@ -154,12 +154,6 @@ public class InvitationResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
   public void cancelInvitation(@PathParam("invitation") UUID invitation) {
-    switch (invitations.cancel(caller.id(), invitation)) {
-      case DONE -> {
-        // nothing to say
-      }
-      case NOT_FOUND -> throw new ProblemException(ProblemCode.NOT_FOUND);
-      case JOINED -> throw new ProblemException(ProblemCode.INVITATION_ENDED);
-    }
+    InvitationAnswer.check(invitations.cancel(caller.id(), invitation));
   }
 }

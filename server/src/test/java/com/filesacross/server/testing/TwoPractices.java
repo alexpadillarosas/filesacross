@@ -93,8 +93,8 @@ public class TwoPractices {
         id);
     run(
         """
-        INSERT INTO core.invitation (id, form_id, name, email, sent_at, expires_at, practice_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?)\
+        INSERT INTO core.invitation (id, form_id, name, email, role, sent_at, expires_at, practice_id)
+        VALUES (?, ?, ?, ?, 'PRACTICE_ADMIN', ?, ?, ?)\
         """,
         practice.invitation(),
         practice.inviteForm(),
@@ -243,6 +243,23 @@ public class TwoPractices {
         step,
         practice.id(),
         role);
+    return token;
+  }
+
+  /** The token of a new session of somebody who is signed in completely. */
+  public String sessionOf(Person person) {
+    var token = remember("invented-session-" + UUID.randomUUID());
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, practice_id)
+        SELECT ?, sha256(?::text::bytea), id, ?, ?, practice_id FROM core.person WHERE id = ?\
+        """,
+        UUID.randomUUID(),
+        token,
+        now,
+        now.plus(Duration.ofHours(8)),
+        person.id());
     return token;
   }
 

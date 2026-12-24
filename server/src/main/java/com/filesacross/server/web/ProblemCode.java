@@ -27,6 +27,8 @@ public enum ProblemCode {
   EMAIL_WRONG(422, "email-wrong"),
   /** The answer names everything that must be corrected. */
   DETAILS_WRONG(422, "details-wrong"),
+  /** An invitation. The answer names everything that must be corrected. */
+  INVITATION_WRONG(422, "invitation-wrong"),
   /** A check of a practice. The answer names everything that must be corrected. */
   CHECK_WRONG(422, "check-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
@@ -38,10 +40,12 @@ public enum ProblemCode {
   CHECK_CHANGED(409, "check-changed"),
   /** Something is missing in the details of the practice, so it can't be checked yet. */
   PRACTICE_NOT_READY(409, "practice-not-ready"),
-  /** A person or an open invitation has it, in any practice. Only the Super Admin hears this. */
+  /** A person or an open invitation has it, in any practice. The answer never says which. */
   EMAIL_TAKEN(409, "email-taken"),
   /** The person has joined, or the invitation was cancelled. */
   INVITATION_ENDED(409, "invitation-ended"),
+  /** Nobody could manage the practice without this person, so nothing was changed. */
+  LAST_PRACTICE_ADMIN(409, "last-practice-admin"),
   CODES_REPLACED(409, "codes-replaced"),
   KEY_REPLACED(409, "key-replaced"),
   /** Another practice has it. The names of those are in the answer. */
@@ -51,6 +55,10 @@ public enum ProblemCode {
   TOO_MANY_TRIES(429, "too-many-tries"),
   /** No more codes by email for now. The answer says when the next one is possible. */
   CODE_LIMIT(429, "code-limit"),
+  /**
+   * The practice can send no more invitations for now. The answer says when the next one can go.
+   */
+  INVITATION_LIMIT(429, "invitation-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

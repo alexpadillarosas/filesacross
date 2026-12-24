@@ -4,6 +4,7 @@ import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.PracticeOverview.Details;
+import com.filesacross.core.gate.Action;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.Detail.OfPractice;
@@ -96,7 +97,7 @@ public class PracticeDetails {
     return transactions.run(
         own,
         connection -> {
-          PracticeLock.hold(connection);
+          PracticeLock.hold(connection, person, Action.CHANGE_PRACTICE_DETAILS);
           var before = read(connection, practice);
           if (before.isEmpty()) {
             return new DetailsResult.NotFound();

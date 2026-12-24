@@ -386,7 +386,7 @@ class PracticeTablesTest {
                 + " try_failed",
             "core.invitation SELECT email expires_at id practice_id state",
             "core.job SELECT due_at practice_id type",
-            "core.person SELECT email id practice_id",
+            "core.person SELECT email id practice_id removed_at",
             "core.practice SELECT abn colour created_at form_id id identity_version name phone software"
                 + " state time_zone",
             "core.practice_check SELECT checked_at checked_by identity_id kind practice_id",

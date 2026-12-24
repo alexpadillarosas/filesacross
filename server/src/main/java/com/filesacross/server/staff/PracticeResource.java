@@ -3,7 +3,6 @@ package com.filesacross.server.staff;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Role;
-import com.filesacross.core.invitations.InvitationResult;
 import com.filesacross.core.invitations.Invitations;
 import com.filesacross.core.practices.Practices;
 import com.filesacross.server.access.Access;
@@ -19,6 +18,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
@@ -218,11 +218,11 @@ public class PracticeResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "422",
-      description = "name-missing, name-too-long or email-wrong",
+      description = "invitation-wrong, with everything that must be corrected. Nobody was invited",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
-              schema = @Schema(implementation = Problem.class)))
+              schema = @Schema(implementation = InvitationAnswer.WrongInvitationProblem.class)))
   @APIResponse(
       responseCode = "503",
       description = "database-unavailable or temporarily-unavailable",
@@ -230,31 +230,14 @@ public class PracticeResource {
           @Content(
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
-  public PersonAnswer invitePracticeAdmin(
+  public Response invitePracticeAdmin(
       @PathParam("practice") UUID practice, NewInvitationRequest request) {
     var typed = ProblemException.unlessPresent(request);
     var form = ProblemException.unlessPresent(typed.form());
-    return answer(
+    return InvitationAnswer.of(
         invitations.invite(
             caller.id(),
             practice,
-            new Invitations.NewInvitation(form, typed.name(), typed.email())));
-  }
-
-  static PersonAnswer answer(InvitationResult result) {
-    if (result instanceof InvitationResult.Sent(var person)) {
-      return PersonAnswer.of(person);
-    }
-    throw new ProblemException(
-        switch (result) {
-          case InvitationResult.Sent _ -> throw new IllegalStateException("This is no problem");
-          case InvitationResult.NotFound _ -> ProblemCode.NOT_FOUND;
-          case InvitationResult.NameMissing _ -> ProblemCode.NAME_MISSING;
-          case InvitationResult.NameTooLong _ -> ProblemCode.NAME_TOO_LONG;
-          case InvitationResult.EmailWrong _ -> ProblemCode.EMAIL_WRONG;
-          case InvitationResult.EmailTaken _ -> ProblemCode.EMAIL_TAKEN;
-          case InvitationResult.FormUsed _ -> ProblemCode.FORM_USED;
-          case InvitationResult.Ended _ -> ProblemCode.INVITATION_ENDED;
-        });
+            new Invitations.NewInvitation(form, typed.name(), typed.email(), Role.PRACTICE_ADMIN)));
   }
 }

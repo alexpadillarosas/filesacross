@@ -9,6 +9,7 @@ import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import jakarta.inject.Inject;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -109,6 +110,33 @@ class CleanUpTest {
                 WHERE invitation_id IS NOT NULL\
                 """))
         .containsExactly("2 2");
+  }
+
+  /** Somebody ends several links at this moment, so the clean-up leaves them for the next run. */
+  @Test
+  void aLinkThatSomebodyHoldsIsLeftForTheNextRun() throws SQLException {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.set_up_link (id, invitation_id, practice_id, token_hash, made_at,
+          expires_at)
+        SELECT gen_random_uuid(), i.id, i.practice_id, sha256(i.id::text::bytea), i.sent_at,
+          i.sent_at + interval '1 hour'
+        FROM core.invitation i\
+        """);
+    clock.forward(Duration.ofHours(2));
+    try (var connection = helper.administratorDatabase().getConnection();
+        var statement = connection.createStatement()) {
+      connection.setAutoCommit(false);
+      statement.execute(
+          "SELECT 1 FROM core.set_up_link WHERE invitation_id = '%s' FOR UPDATE"
+              .formatted(both.one().invitation()));
+      cleanUp.runDue();
+      assertThat(rowsOf("set_up_link")).containsExactly("3", "2");
+      connection.rollback();
+    }
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    assertThat(rowsOf("set_up_link")).containsExactly("2", "2");
   }
 
   /** One that fails is due again when its claim runs out, and the others don't wait for it. */

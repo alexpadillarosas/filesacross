@@ -1,5 +1,6 @@
 package com.filesacross.core.history;
 
+import com.filesacross.core.gate.Role;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -21,7 +22,8 @@ public final class Detail {
     COMPUTERS,
     SESSIONS,
     /** Which one of a practice. */
-    CHECK
+    CHECK,
+    ROLE
   }
 
   /**
@@ -76,6 +78,10 @@ public final class Detail {
    */
   public static Detail changed(OfCheck what, String before, String after) {
     return change(what, before, after);
+  }
+
+  public static Detail changed(Role before, Role after) {
+    return change(Name.ROLE, before.name(), after.name());
   }
 
   private static Detail change(Enum<?> what, String before, String after) {

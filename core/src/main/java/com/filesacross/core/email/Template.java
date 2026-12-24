@@ -9,10 +9,11 @@ import java.util.Set;
  * words are in en-AU.properties. A test finds each one by itself.
  */
 public enum Template {
+  /** To an address that nobody has confirmed, so it doesn't hold the name that somebody typed. */
   INVITATION(
       Audience.PEOPLE_OF_A_PRACTICE,
       Action.EMAIL_INVITATION,
-      EnumSet.of(Field.PERSON_NAME, Field.PRACTICE_NAME, Field.DAYS, Field.LINK)),
+      EnumSet.of(Field.ROLE, Field.PRACTICE_NAME, Field.DAYS, Field.LINK)),
   /**
    * To an address that nobody has confirmed, so it may be wrong. It holds nothing that somebody
    * typed, not even the name of the practice, which nobody has checked (AD-9).

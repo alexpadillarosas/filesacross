@@ -4,8 +4,8 @@ import java.util.Set;
 
 /** Everything that can be filled in an email. Nothing else can get into one. */
 public enum Field {
-  /** Of the reader. */
-  PERSON_NAME(Audience.PEOPLE_OF_A_PRACTICE),
+  /** What the reader will be in the practice, in words of ours. */
+  ROLE(Audience.PEOPLE_OF_A_PRACTICE),
   /** The last checked one, or the one that the Super Admin gave it (AD-9). */
   PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN),
   /** How long the link works. */

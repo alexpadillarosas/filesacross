@@ -4,10 +4,11 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import type { NewCodes } from './api/recoveryCodes';
 import { OwnPractice } from './features/home/OwnPractice';
 import { SignOut } from './features/home/SignOut';
-import type { Person } from './api/people';
+import type { Person, Place } from './api/people';
 import { InvitationForm } from './features/people/InvitationForm';
 import { InviteForm } from './features/people/InviteForm';
 import { PeopleList } from './features/people/PeopleList';
+import { PersonForm, RemoveForm, StaffForm } from './features/people/PersonForm';
 import { PracticeChecks } from './features/practice-checks/PracticeChecks';
 import { PracticeSettings } from './features/practice-settings/PracticeSettings';
 import { NewPracticeForm } from './features/practices/NewPracticeForm';
@@ -32,6 +33,7 @@ export function App() {
       <Route path="/security" element={<Start screen="security" />} />
       <Route path="/practice" element={<Start screen="practice" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
+      <Route path="/people" element={<Start screen="team" />} />
       <Route path="/people/:practice" element={<Start screen="people" />} />
       <Route path="/checks/:practice" element={<Start screen="checks" />} />
       <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
@@ -46,7 +48,7 @@ interface Status {
   statusKind?: 'neutral' | 'problem';
 }
 
-type ScreenName = 'home' | 'security' | 'practice' | 'practices' | 'people' | 'checks';
+type ScreenName = 'home' | 'security' | 'practice' | 'practices' | 'people' | 'team' | 'checks';
 
 /** Every time on the screens is in the time zone of the practice. */
 function Start({ screen }: { screen: ScreenName }) {
@@ -127,6 +129,16 @@ function Screen({ screen, found }: ScreenProps) {
           </Page>
         );
       }
+      if (screen === 'team' && isPracticeAdmin && practice) {
+        return (
+          <PeopleOf
+            key={practice}
+            place={{ practice, own: true }}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
       if (screen === 'practices' && isSuperAdmin) {
         return <Practices status={status} onSessionChanged={checkAgain} />;
       }
@@ -149,9 +161,14 @@ function Screen({ screen, found }: ScreenProps) {
             )
           )}
           {isPracticeAdmin && practice && (
-            <Link to="/practice" className={LINK}>
-              {t('settings.title')}
-            </Link>
+            <>
+              <Link to="/practice" className={LINK}>
+                {t('settings.title')}
+              </Link>
+              <Link to="/people" className={LINK}>
+                {t('people.title')}
+              </Link>
+            </>
           )}
           <Link to="/security" className={LINK}>
             {t('home.security')}
@@ -242,43 +259,98 @@ function Checks({ status, onSessionChanged }: SignedInProps) {
 /** As above. */
 function People(props: SignedInProps) {
   const { practice = '' } = useParams();
-  return <PeopleOf key={practice} practice={practice} {...props} />;
+  return <PeopleOf key={practice} place={{ practice, own: false }} {...props} />;
 }
 
-/** The people of one practice, a new invitation, or one that was sent before. */
-function PeopleOf({ practice, status, onSessionChanged }: SignedInProps & { practice: string }) {
+type OpenPerson =
+  | { what: 'new' }
+  | { what: 'invitation'; person: Person }
+  | { what: 'person' | 'staff' | 'remove'; person: Person; isYou: boolean };
+
+/** The people of one practice, a new invitation, one that was sent before, or somebody who joined. */
+function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: Place }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState<'new' | Person>();
+  const { practice, own } = place;
+  const [open, setOpen] = useState<OpenPerson>();
   const [news, setNews] = useState<string>();
   const backToList = (text?: string) => {
     setOpen(undefined);
     setNews(text);
   };
   const ways = {
-    onSent: (email: string) => {
-      backToList(t('people.sent', { email }));
-    },
     onSessionChanged,
     onBack: () => {
       backToList();
     },
   };
-  if (open === 'new') {
+  const onSent = (email: string) => {
+    backToList(t('people.sent', { email }));
+  };
+  if (open?.what === 'new') {
     return (
-      <Page key="new" title={t('invite.title')} {...status}>
-        <InviteForm practice={practice} {...ways} />
+      <Page key="new" title={t(own ? 'team.inviteTitle' : 'invite.title')} {...status}>
+        <InviteForm place={place} onSent={onSent} {...ways} />
+      </Page>
+    );
+  }
+  if (open?.what === 'invitation') {
+    return (
+      <Page key="invitation" title={t('invitation.title')} {...status}>
+        <InvitationForm
+          place={place}
+          invitation={open.person}
+          onSent={onSent}
+          onCancelled={() => {
+            backToList(t('people.cancelled', { name: open.person.name }));
+          }}
+          {...ways}
+        />
       </Page>
     );
   }
   if (open) {
-    return (
-      <Page key="invitation" title={t('invitation.title')} {...status}>
-        <InvitationForm
-          invitation={open}
-          onCancelled={() => {
-            backToList(t('people.cancelled', { name: open.name }));
+    const { person, isYou } = open;
+    const name = person.name ?? person.email;
+    // Whoever changed the own role, or left, may see something else now.
+    const done = (text: string) => {
+      if (isYou) {
+        onSessionChanged();
+      } else {
+        backToList(text);
+      }
+    };
+    const about = { practice, person, isYou, onSessionChanged };
+    if (open.what === 'staff') {
+      return (
+        <Page key="staff" title={t('team.staffTitleYou')} {...status}>
+          <StaffForm {...about} onChanged={onSessionChanged} onBack={ways.onBack} />
+        </Page>
+      );
+    }
+    return open.what === 'person' ? (
+      <Page key="person" title={t('team.personTitle')} {...status}>
+        <PersonForm
+          {...about}
+          onChanged={(role) => {
+            done(t(`team.changed.${role}`, { name }));
           }}
-          {...ways}
+          onStaff={() => {
+            setOpen({ what: 'staff', person, isYou });
+          }}
+          onRemove={() => {
+            setOpen({ what: 'remove', person, isYou });
+          }}
+          onBack={ways.onBack}
+        />
+      </Page>
+    ) : (
+      <Page key="remove" title={t(isYou ? 'team.removeTitleYou' : 'team.removeTitle')} {...status}>
+        <RemoveForm
+          {...about}
+          onRemoved={() => {
+            done(t('team.removed', { name }));
+          }}
+          onBack={ways.onBack}
         />
       </Page>
     );
@@ -286,15 +358,21 @@ function PeopleOf({ practice, status, onSessionChanged }: SignedInProps & { prac
   return (
     <Page key="list" title={t('people.title')} {...(status.status ? status : { status: news })}>
       <PeopleList
-        practice={practice}
+        place={place}
         onInvite={() => {
-          setOpen('new');
+          setOpen({ what: 'new' });
         }}
-        onOpen={setOpen}
+        onOpen={(person, isYou) => {
+          setOpen(
+            person.state === 'JOINED'
+              ? { what: 'person', person, isYou }
+              : { what: 'invitation', person },
+          );
+        }}
         onSessionChanged={onSessionChanged}
       />
-      <Link to="/practices" className={LINK}>
-        {t('people.toPractices')}
+      <Link to={own ? '/' : '/practices'} className={LINK}>
+        {t(own ? 'security.toHome' : 'people.toPractices')}
       </Link>
     </Page>
   );

@@ -11,33 +11,42 @@ import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Outbox.ClosedSecret;
 import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
 import com.filesacross.core.ids.Ids;
+import com.filesacross.core.invitations.InvitationResult.WrongField;
 import com.filesacross.core.names.TypedName;
+import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.EmailAddress;
 import com.filesacross.core.signin.InvitationLinks;
+import com.filesacross.core.signin.RunningTries;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
- * The people of a practice, and those who are invited, as the Super Admin sees and changes them.
- * The gate has already said that this is allowed. Each transaction works for the practice that a
- * lookup found for the ID.
+ * The people of a practice, and those who are invited. The gate has already said that this is
+ * allowed. For the Super Admin, each transaction works for the practice that a lookup found for the
+ * ID. For a Practice Admin it is the one of the session.
  */
 @ApplicationScoped
 public class Invitations {
@@ -71,11 +80,30 @@ public class Invitations {
    * A form as it was typed. The texts can be null.
    *
    * @param form the same each time that this form is sent
+   * @param role one of a practice, or null
    */
-  public record NewInvitation(UUID form, String name, String email) {}
+  public record NewInvitation(UUID form, String name, String email, Role role) {}
+
+  /**
+   * Who invites.
+   *
+   * @param ofThePractice false for the Super Admin
+   */
+  private record Inviter(UUID id, PracticeScope scope, boolean ofThePractice) {
+
+    /** Null for the Super Admin, who belongs to no practice. */
+    UUID idInPractice() {
+      return ofThePractice ? id : null;
+    }
+  }
 
   /** What is prepared before the transaction, because encryption may call another service. */
   private record NewLink(String token, ClosedSecret closed) {}
+
+  private static final Duration DAY = Duration.ofDays(1);
+
+  /** One at a time for each practice, so that many at once leave places for the others. */
+  private final RunningTries<PracticeScope> running = new RunningTries<>(1);
 
   private final Transactions transactions;
   private final Outbox outbox;
@@ -101,60 +129,114 @@ public class Invitations {
                 connection -> new People(practice, practiceName(connection), list(connection))));
   }
 
-  /**
-   * Invites a Practice Admin: the invitation, its link and its email are added together, or not at
-   * all.
-   */
+  /** Those of the practice of the session. */
+  public List<Person> people(PracticeScope own) {
+    return transactions.run(own, this::list);
+  }
+
+  /** By the Super Admin. */
   public InvitationResult invite(UUID superAdmin, UUID practice, NewInvitation typed) {
+    return invite(
+        typed, () -> scopeOfPractice(practice).map(scope -> new Inviter(superAdmin, scope, false)));
+  }
+
+  /** By a Practice Admin, to the practice of the session. */
+  public InvitationResult invite(PracticeScope own, UUID practiceAdmin, NewInvitation typed) {
+    return invite(typed, () -> Optional.of(new Inviter(practiceAdmin, own, true)));
+  }
+
+  /** The invitation, its link and its email are added together, or not at all. */
+  private InvitationResult invite(NewInvitation typed, Supplier<Optional<Inviter>> find) {
+    var wrong = new ArrayList<WrongField>();
     var name = TypedName.clean(typed.name());
     if (TypedName.isMissing(name)) {
-      return new InvitationResult.NameMissing();
-    }
-    if (TypedName.isTooLong(name)) {
-      return new InvitationResult.NameTooLong();
+      wrong.add(WrongField.NAME_MISSING);
+    } else if (TypedName.isTooLong(name)) {
+      wrong.add(WrongField.NAME_TOO_LONG);
     }
     var email = EmailAddress.of(typed.email());
     if (email.isEmpty()) {
-      return new InvitationResult.EmailWrong();
+      wrong.add(WrongField.EMAIL_WRONG);
     }
-    var scope = scopeOfPractice(practice);
-    if (scope.isEmpty()) {
+    if (typed.role() == null) {
+      wrong.add(WrongField.ROLE_MISSING);
+    }
+    if (!wrong.isEmpty()) {
+      return new InvitationResult.Wrong(List.copyOf(wrong));
+    }
+    var inviter = find.get();
+    if (inviter.isEmpty()) {
       return new InvitationResult.NotFound();
     }
-    var address = email.get().value();
-    var link = newLink();
-    return transactions.run(
-        scope.get(),
-        connection -> {
-          onlyOneAtATime(connection);
-          var now = clock.instant();
-          var earlier = ofForm(connection, typed.form());
-          if (earlier.isPresent()) {
-            return sameAs(connection, earlier.get(), name, address);
-          }
-          if (isTaken(connection, address, null, now)) {
-            return new InvitationResult.EmailTaken();
-          }
-          var id = Ids.next(now);
-          var length = SettingValues.time(connection, Setting.INVITATION);
-          try (var change =
-              connection.prepareStatement(
-                  """
-                  INSERT INTO core.invitation (id, form_id, name, email, sent_at, expires_at)
-                  VALUES (?, ?, ?, ?, ?, ?)\
-                  """)) {
-            change.setObject(1, id);
-            change.setObject(2, typed.form());
-            change.setString(3, name);
-            change.setString(4, address);
-            change.setObject(5, now.atOffset(ZoneOffset.UTC));
-            change.setObject(6, now.plus(length).atOffset(ZoneOffset.UTC));
-            change.executeUpdate();
-          }
-          addLinkAndEmail(connection, id, link, now);
-          history.record(connection, HistoryEvent.INVITATION_SENT, Actor.person(superAdmin), id);
-          return new InvitationResult.Sent(person(connection, id));
-        });
+    var clean = new NewInvitation(typed.form(), name, email.get().value(), typed.role());
+    return withLink(
+        inviter.get(),
+        Action.INVITE_TO_OWN_PRACTICE,
+        (connection, link) -> invite(connection, inviter.get(), clean, link));
+  }
+
+  private InvitationResult invite(
+      Connection connection, Inviter inviter, NewInvitation wanted, NewLink link)
+      throws SQLException {
+    var now = clock.instant();
+    var earlier = ofForm(connection, wanted.form());
+    if (earlier.isPresent()) {
+      return sameAs(connection, earlier.get(), wanted);
+    }
+    var refused = refuse(connection, inviter, null, wanted.email(), now);
+    if (refused != null) {
+      return refused;
+    }
+    if (link == null) {
+      return null;
+    }
+    var id = Ids.next(now);
+    var length = SettingValues.time(connection, Setting.INVITATION);
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO core.invitation (id, form_id, name, email, role, invited_by, sent_at,
+              expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)\
+            """)) {
+      change.setObject(1, id);
+      change.setObject(2, wanted.form());
+      change.setString(3, wanted.name());
+      change.setString(4, wanted.email());
+      change.setString(5, wanted.role().name());
+      change.setObject(6, inviter.idInPractice(), Types.OTHER);
+      change.setObject(7, now.atOffset(ZoneOffset.UTC));
+      change.setObject(8, now.plus(length).atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
+    addLinkAndEmail(connection, id, link, now);
+    history.record(
+        connection,
+        HistoryEvent.INVITATION_SENT,
+        Actor.person(inviter.id()),
+        id,
+        Detail.of(Detail.Name.ROLE, wanted.role()));
+    return new InvitationResult.Sent(person(connection, id));
+  }
+
+  /** By the Super Admin, in any practice. */
+  public InvitationResult sendAgain(
+      UUID superAdmin, UUID invitation, String typedEmail, int timesSent) {
+    return sendAgain(
+        invitation,
+        typedEmail,
+        timesSent,
+        () -> scopeOfInvitation(invitation).map(scope -> new Inviter(superAdmin, scope, false)));
+  }
+
+  /** By a Practice Admin. One of another practice is not found. */
+  public InvitationResult sendAgain(
+      PracticeScope own, UUID practiceAdmin, UUID invitation, String typedEmail, int timesSent) {
+    return sendAgain(
+        invitation,
+        typedEmail,
+        timesSent,
+        () -> Optional.of(new Inviter(practiceAdmin, own, true)));
   }
 
   /**
@@ -163,63 +245,80 @@ public class Invitations {
    * @param timesSent as the person saw it. When it was sent again since, by a try whose answer was
    *     lost or in another window, nothing more is sent
    */
-  public InvitationResult sendAgain(
-      UUID superAdmin, UUID invitation, String typedEmail, int timesSent) {
+  private InvitationResult sendAgain(
+      UUID invitation, String typedEmail, int timesSent, Supplier<Optional<Inviter>> find) {
     var email = EmailAddress.of(typedEmail);
     if (email.isEmpty()) {
       return new InvitationResult.EmailWrong();
     }
-    var scope = scopeOfInvitation(invitation);
-    if (scope.isEmpty()) {
+    var inviter = find.get();
+    if (inviter.isEmpty()) {
       return new InvitationResult.NotFound();
     }
     var address = email.get().value();
-    var link = newLink();
-    return transactions.run(
-        scope.get(),
-        connection -> {
-          onlyOneAtATime(connection);
-          var now = clock.instant();
-          var before = openInvitation(connection, invitation);
-          if (before.isEmpty()) {
-            return new InvitationResult.Ended();
-          }
-          if (before.get().timesSent() != timesSent) {
-            return before.get().email().equals(address)
-                ? new InvitationResult.Sent(before.get())
-                : new InvitationResult.FormUsed();
-          }
-          if (isTaken(connection, address, invitation, now)) {
-            return new InvitationResult.EmailTaken();
-          }
-          InvitationLinks.end(connection, invitation, now);
-          var length = SettingValues.time(connection, Setting.INVITATION);
-          try (var change =
-              connection.prepareStatement(
-                  """
-                  UPDATE core.invitation SET email = ?, sent_at = ?, expires_at = ?,
-                    times_sent = times_sent + 1
-                  WHERE id = ? AND state = 'OPEN'\
-                  """)) {
-            change.setString(1, address);
-            change.setObject(2, now.atOffset(ZoneOffset.UTC));
-            change.setObject(3, now.plus(length).atOffset(ZoneOffset.UTC));
-            change.setObject(4, invitation);
-            if (change.executeUpdate() == 0) {
-              // The person joined while this waited for the link.
-              return new InvitationResult.Ended();
-            }
-          }
-          Outbox.remove(connection, Subject.invitation(invitation));
-          addLinkAndEmail(connection, invitation, link, now);
-          if (!before.get().email().equals(address)) {
-            history.record(
-                connection, HistoryEvent.EMAIL_CHANGED, Actor.person(superAdmin), invitation);
-          }
-          history.record(
-              connection, HistoryEvent.INVITATION_SENT_AGAIN, Actor.person(superAdmin), invitation);
-          return new InvitationResult.Sent(person(connection, invitation));
-        });
+    return withLink(
+        inviter.get(),
+        Action.SEND_OWN_INVITATION_AGAIN,
+        (connection, link) ->
+            sendAgain(connection, inviter.get(), invitation, address, timesSent, link));
+  }
+
+  private InvitationResult sendAgain(
+      Connection connection,
+      Inviter inviter,
+      UUID invitation,
+      String address,
+      int timesSent,
+      NewLink link)
+      throws SQLException {
+    var now = clock.instant();
+    if (stateOf(connection, invitation) == null) {
+      return new InvitationResult.NotFound();
+    }
+    var before = openInvitation(connection, invitation);
+    if (before.isEmpty()) {
+      return new InvitationResult.Ended();
+    }
+    if (before.get().timesSent() != timesSent) {
+      return before.get().email().equals(address)
+          ? new InvitationResult.Sent(before.get())
+          : new InvitationResult.FormUsed();
+    }
+    var refused = refuse(connection, inviter, invitation, address, now);
+    if (refused != null) {
+      return refused;
+    }
+    if (link == null) {
+      return null;
+    }
+    InvitationLinks.end(connection, invitation, now);
+    var length = SettingValues.time(connection, Setting.INVITATION);
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.invitation SET email = ?, sent_at = ?, expires_at = ?, invited_by = ?,
+              times_sent = times_sent + 1
+            WHERE id = ? AND state = 'OPEN'\
+            """)) {
+      change.setString(1, address);
+      change.setObject(2, now.atOffset(ZoneOffset.UTC));
+      change.setObject(3, now.plus(length).atOffset(ZoneOffset.UTC));
+      change.setObject(4, inviter.idInPractice(), Types.OTHER);
+      change.setObject(5, invitation);
+      if (change.executeUpdate() == 0) {
+        // The person joined while this waited for the link.
+        return new InvitationResult.Ended();
+      }
+    }
+    Outbox.remove(connection, Subject.invitation(invitation));
+    addLinkAndEmail(connection, invitation, link, now);
+    if (!before.get().email().equals(address)) {
+      history.record(
+          connection, HistoryEvent.EMAIL_CHANGED, Actor.person(inviter.id()), invitation);
+    }
+    history.record(
+        connection, HistoryEvent.INVITATION_SENT_AGAIN, Actor.person(inviter.id()), invitation);
+    return new InvitationResult.Sent(person(connection, invitation));
   }
 
   public enum Cancelled {
@@ -230,33 +329,124 @@ public class Invitations {
     JOINED
   }
 
-  /** The link stops working at once, and an email that still waits isn't sent. */
+  /** By the Super Admin, in any practice. */
   public Cancelled cancel(UUID superAdmin, UUID invitation) {
-    var scope = scopeOfInvitation(invitation);
-    if (scope.isEmpty()) {
-      return Cancelled.NOT_FOUND;
-    }
+    return scopeOfInvitation(invitation)
+        .map(scope -> cancel(new Inviter(superAdmin, scope, false), invitation))
+        .orElse(Cancelled.NOT_FOUND);
+  }
+
+  /** By a Practice Admin. One of another practice is not found. */
+  public Cancelled cancel(PracticeScope own, UUID practiceAdmin, UUID invitation) {
+    return cancel(new Inviter(practiceAdmin, own, true), invitation);
+  }
+
+  private Cancelled cancel(Inviter inviter, UUID invitation) {
     return transactions.run(
-        scope.get(),
+        inviter.scope(),
         connection -> {
-          onlyOneAtATime(connection);
-          InvitationLinks.end(connection, invitation, clock.instant());
-          try (var change =
-              connection.prepareStatement(
-                  "UPDATE core.invitation SET state = 'CANCELLED' WHERE id = ? AND state = 'OPEN'")) {
-            change.setObject(1, invitation);
-            if (change.executeUpdate() == 1) {
-              Outbox.remove(connection, Subject.invitation(invitation));
-              history.record(
-                  connection,
-                  HistoryEvent.INVITATION_CANCELLED,
-                  Actor.person(superAdmin),
-                  invitation);
-              return Cancelled.DONE;
-            }
+          hold(connection, inviter, Action.CANCEL_OWN_INVITATION);
+          if (cancelOpen(connection, invitation, inviter.id())) {
+            return Cancelled.DONE;
           }
-          return hasJoined(connection, invitation) ? Cancelled.JOINED : Cancelled.DONE;
+          return switch (stateOf(connection, invitation)) {
+            case null -> Cancelled.NOT_FOUND;
+            case "JOINED" -> Cancelled.JOINED;
+            default -> Cancelled.DONE;
+          };
         });
+  }
+
+  /**
+   * Everything that somebody sent and nobody has used, because that person leaves or may not invite
+   * any more. The practice is held.
+   */
+  public void cancelAllBy(Connection connection, UUID inviter, UUID actor) throws SQLException {
+    var open = new ArrayList<UUID>();
+    try (var question =
+        connection.prepareStatement(
+            "SELECT id FROM core.invitation WHERE invited_by = ? AND state = 'OPEN' ORDER BY id")) {
+      question.setObject(1, inviter);
+      try (var answer = question.executeQuery()) {
+        while (answer.next()) {
+          open.add(answer.getObject(1, UUID.class));
+        }
+      }
+    }
+    for (var invitation : open) {
+      cancelOpen(connection, invitation, actor);
+    }
+  }
+
+  /**
+   * The link stops working at once, and an email that still waits isn't sent. False when it ended
+   * before.
+   */
+  private boolean cancelOpen(Connection connection, UUID invitation, UUID actor)
+      throws SQLException {
+    InvitationLinks.end(connection, invitation, clock.instant());
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.invitation SET state = 'CANCELLED' WHERE id = ? AND state = 'OPEN'")) {
+      change.setObject(1, invitation);
+      if (change.executeUpdate() == 0) {
+        return false;
+      }
+    }
+    Outbox.remove(connection, Subject.invitation(invitation));
+    history.record(connection, HistoryEvent.INVITATION_CANCELLED, Actor.person(actor), invitation);
+    return true;
+  }
+
+  /** What to do in a transaction that holds the practice. */
+  private interface Change {
+
+    /**
+     * @param link null when none is prepared yet
+     * @return null when it needs one. Nothing has changed then
+     */
+    InvitationResult apply(Connection connection, NewLink link) throws SQLException;
+  }
+
+  /**
+   * Prepares a link only when everything else is right, because encryption may call another
+   * service. Meanwhile something can change, so with the link everything is checked again.
+   */
+  private InvitationResult withLink(Inviter inviter, Action action, Change change) {
+    // The places for encryption are few, and signing in needs them too.
+    return inviter.ofThePractice()
+        ? running.run(inviter.scope(), () -> prepareAndApply(inviter, action, change))
+        : prepareAndApply(inviter, action, change);
+  }
+
+  private InvitationResult prepareAndApply(Inviter inviter, Action action, Change change) {
+    var withoutLink = held(inviter, action, connection -> change.apply(connection, null));
+    if (withoutLink != null) {
+      return withoutLink;
+    }
+    var token = InvitationLinks.newToken();
+    var link = new NewLink(token, outbox.close(links.toJoin(token)));
+    return held(inviter, action, connection -> change.apply(connection, link));
+  }
+
+  private <T> T held(Inviter inviter, Action action, Transactions.Work<T> work) {
+    return transactions.run(
+        inviter.scope(),
+        connection -> {
+          hold(connection, inviter, action);
+          onlyOneAtATime(connection);
+          return work.run(connection);
+        });
+  }
+
+  /** The Super Admin can't lose that role, so only a Practice Admin is asked about again. */
+  private static void hold(Connection connection, Inviter inviter, Action action)
+      throws SQLException {
+    if (inviter.ofThePractice()) {
+      PracticeLock.hold(connection, inviter.id(), action);
+    } else {
+      PracticeLock.hold(connection);
+    }
   }
 
   private Optional<PracticeScope> scopeOfPractice(UUID practice) {
@@ -269,11 +459,6 @@ public class Invitations {
         PracticeScope.NONE, connection -> Lookups.invitation(connection, invitation));
   }
 
-  private NewLink newLink() {
-    var token = InvitationLinks.newToken();
-    return new NewLink(token, outbox.close(links.toJoin(token)));
-  }
-
   /**
    * So that two invitations at the same moment, in any practice, can't both find an address free.
    */
@@ -282,6 +467,57 @@ public class Invitations {
         connection.prepareStatement(
             "SELECT pg_advisory_xact_lock(hashtext('filesacross invitation'))")) {
       question.execute();
+    }
+  }
+
+  /**
+   * Null when an email can be sent to this address. The limit comes first, so that nobody can try
+   * addresses without end.
+   *
+   * @param invitation the one that is sent again, or null for a new one
+   */
+  private InvitationResult refuse(
+      Connection connection, Inviter inviter, UUID invitation, String email, Instant now)
+      throws SQLException {
+    if (inviter.ofThePractice()) {
+      var wait = waitUntil(connection, now);
+      if (wait.isPresent()) {
+        return new InvitationResult.Limit(wait.get());
+      }
+    }
+    if (isTaken(connection, email, invitation, now)) {
+      history.record(
+          connection, HistoryEvent.INVITATION_REFUSED, Actor.person(inviter.id()), invitation);
+      return new InvitationResult.EmailTaken();
+    }
+    return null;
+  }
+
+  /**
+   * Nothing when the practice can send another email now, or else the moment when it can. It counts
+   * in the History, which stays when an invitation is cancelled or a person is removed.
+   */
+  private static Optional<Instant> waitUntil(Connection connection, Instant now)
+      throws SQLException {
+    var limit = SettingValues.count(connection, Setting.INVITATION_EMAILS_PER_DAY);
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT h.happened_at FROM core.history h
+            JOIN core.person p ON p.id = h.actor_id AND p.practice_id = h.practice_id
+            WHERE h.happened_at > ? AND h.type IN (?, ?, ?)
+            ORDER BY h.happened_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, now.minus(DAY).atOffset(ZoneOffset.UTC));
+      question.setString(2, HistoryEvent.INVITATION_SENT.name());
+      question.setString(3, HistoryEvent.INVITATION_SENT_AGAIN.name());
+      question.setString(4, HistoryEvent.INVITATION_REFUSED.name());
+      question.setInt(5, limit - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant().plus(DAY))
+            : Optional.empty();
+      }
     }
   }
 
@@ -316,11 +552,14 @@ public class Invitations {
   }
 
   /** The answer to a form that was sent before. */
-  private InvitationResult sameAs(
-      Connection connection, UUID invitation, String name, String address) throws SQLException {
+  private InvitationResult sameAs(Connection connection, UUID invitation, NewInvitation wanted)
+      throws SQLException {
     return list(connection).stream()
         .filter(person -> person.id().equals(invitation))
-        .filter(person -> person.name().equals(name) && person.email().equals(address))
+        .filter(person ->
+            person.name().equals(wanted.name())
+                && person.email().equals(wanted.email())
+                && person.role() == wanted.role())
         .findFirst()
         .<InvitationResult>map(InvitationResult.Sent::new)
         .orElseGet(InvitationResult.FormUsed::new);
@@ -335,13 +574,13 @@ public class Invitations {
         .findFirst();
   }
 
-  private static boolean hasJoined(Connection connection, UUID invitation) throws SQLException {
+  /** Null when this practice has no such invitation. */
+  private static String stateOf(Connection connection, UUID invitation) throws SQLException {
     try (var question =
-        connection.prepareStatement(
-            "SELECT 1 FROM core.invitation WHERE id = ? AND state = 'JOINED'")) {
+        connection.prepareStatement("SELECT state FROM core.invitation WHERE id = ?")) {
       question.setObject(1, invitation);
       try (var answer = question.executeQuery()) {
-        return answer.next();
+        return answer.next() ? answer.getString(1) : null;
       }
     }
   }
@@ -359,8 +598,8 @@ public class Invitations {
         Letter.of(
             Template.INVITATION,
             Map.of(
-                Field.PERSON_NAME,
-                person.name(),
+                Field.ROLE,
+                Letter.role(person.role()),
                 Field.PRACTICE_NAME,
                 Identities.nameForEmails(connection),
                 Field.DAYS,
@@ -391,8 +630,9 @@ public class Invitations {
         connection.prepareStatement(
             """
             SELECT id, name, email, role, 'JOINED', NULL, 0 FROM core.person
+            WHERE removed_at IS NULL
             UNION ALL
-            SELECT i.id, i.name, i.email, 'PRACTICE_ADMIN',
+            SELECT i.id, i.name, i.email, i.role,
               CASE WHEN i.expires_at <= ? THEN 'EXPIRED' ELSE 'WAITING' END,
               %s,
               i.times_sent

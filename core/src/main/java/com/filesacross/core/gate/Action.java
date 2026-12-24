@@ -34,6 +34,15 @@ public enum Action implements Gate.Rule {
   CHANGE_REPLY_INBOX(Who.PRACTICE_ADMIN, Work.OPEN),
   /** With the code from that email. */
   CONFIRM_REPLY_INBOX(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** Everybody of the own practice, and who is invited. */
+  LIST_OWN_PEOPLE(Who.PRACTICE_ADMIN),
+  INVITE_TO_OWN_PRACTICE(Who.PRACTICE_ADMIN, Work.OPEN),
+  SEND_OWN_INVITATION_AGAIN(Who.PRACTICE_ADMIN, Work.OPEN),
+  CANCEL_OWN_INVITATION(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** Of somebody in the own practice, also the own one. */
+  CHANGE_ROLE(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** From the own practice, also oneself. */
+  REMOVE_PERSON(Who.PRACTICE_ADMIN, Work.OPEN),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** By the platform to somebody of a practice, whatever its condition. */

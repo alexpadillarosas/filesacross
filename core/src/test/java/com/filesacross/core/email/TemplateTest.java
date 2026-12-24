@@ -8,6 +8,7 @@ import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.PracticeState;
+import com.filesacross.core.gate.Role;
 import java.io.IOException;
 import java.net.URI;
 import java.text.Normalizer;
@@ -22,6 +23,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -63,8 +65,10 @@ class TemplateTest {
     }
     assertThat(words.stringPropertyNames())
         .containsExactlyInAnyOrderElementsOf(
-            Stream.of(Template.values())
-                .flatMap(template -> Stream.of(template + ".subject", template + ".body"))
+            Stream.concat(
+                    Stream.of(Template.values())
+                        .flatMap(template -> Stream.of(template + ".subject", template + ".body")),
+                    Stream.of("ROLE.PRACTICE_ADMIN", "ROLE.STAFF"))
                 .toList());
   }
 
@@ -117,22 +121,28 @@ class TemplateTest {
   @Test
   void aLetterNeedsExactlyItsFields() {
     var values = new EnumMap<Field, String>(Field.class);
-    values.put(Field.PERSON_NAME, "Kim Invented");
+    values.put(Field.DAYS, Letter.days(7));
     assertThatIllegalArgumentException().isThrownBy(() -> Letter.of(Template.INVITATION, values));
   }
 
-  @Test
-  void theInvitationReadsWell() {
+  /** Its address may be a wrong one too, so it doesn't hold the name that somebody typed. */
+  @ParameterizedTest
+  @CsvSource({"PRACTICE_ADMIN,a Practice Admin", "STAFF,Staff"})
+  void theInvitationReadsWell(Role role, String words) {
     var values = new EnumMap<Field, String>(Field.class);
-    values.put(Field.PERSON_NAME, "Dr. Kim Invented");
+    values.put(Field.ROLE, Letter.role(role));
     values.put(Field.PRACTICE_NAME, "Invented $1 Practice");
     values.put(Field.DAYS, Letter.days(7));
     var letter = Letter.of(Template.INVITATION, values);
 
+    assertThat(Template.INVITATION.fields())
+        .containsExactlyInAnyOrder(Field.ROLE, Field.PRACTICE_NAME, Field.DAYS, Field.LINK);
     assertThat(letter.subject()).isEqualTo("Your invitation to FilesAcross");
     assertThat(Letter.withSecret(Template.INVITATION, letter.body(), LINKS.toJoin("abc")))
-        .startsWith("Hello Dr. Kim Invented,\n\nYou are invited to FilesAcross")
-        .contains("as the Practice Admin of Invented $1 Practice.")
+        .startsWith(
+            "Hello,\n\nYou are invited to join FilesAcross as "
+                + words
+                + " of Invented $1 Practice.\n")
         .contains("\n\nhttps://app.filesacross.com/join#abc\n\n")
         .contains("It works once, for 7 days.");
     assertThat(Letter.days(1)).isEqualTo("1 day");

@@ -2,6 +2,7 @@ package com.filesacross.core.history;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.gate.Role;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +17,12 @@ class DetailTest {
                     Detail.of(Detail.Name.REASON, HistoryEvent.SIGNED_IN),
                     Detail.of(Detail.Name.MINUTES, 15))))
         .isEqualTo("{\"REASON\":\"SIGNED_IN\",\"MINUTES\":15}");
+  }
+
+  @Test
+  void holdsTheOldAndTheNewRole() {
+    assertThat(Detail.asJson(List.of(Detail.changed(Role.PRACTICE_ADMIN, Role.STAFF))))
+        .isEqualTo("{\"ROLE\":{\"OLD\":\"PRACTICE_ADMIN\",\"NEW\":\"STAFF\"}}");
   }
 
   @Test

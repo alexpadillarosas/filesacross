@@ -309,12 +309,19 @@
     "submit": "Send the invitation",
     "sending": "Sending…",
     "toList": "Back to the people",
-    "name-missing": "Fill in the name of the person.",
-    "name-too-long": "This name is too long. Use 200 characters at most.",
+    "wrong": {
+      "NAME_MISSING": "Fill in the name of the person.",
+      "NAME_TOO_LONG": "This name is too long. Use 200 characters at most.",
+      "EMAIL_WRONG": "This is not a complete email address.",
+      "ROLE_MISSING": "Choose the role of the person."
+    },
     "email-wrong": "This is not a complete email address.",
     "email-taken": "This address can't be invited, because somebody has it already, or an open invitation. One address belongs to one practice. Use another address, or look for the person in the lists of the practices.",
     "form-used": "An earlier try had worked with other details, and nothing was sent now. Go back to the people, and correct the invitation there.",
     "invitation-ended": "This invitation has ended. The person has joined, or it was cancelled in another window. Go back to the people to see it.",
+    "practice-suspended": "Nothing was changed, because your practice is suspended.",
+    "limit": "Nothing was sent, because there were too many invitations within 24 hours. You can send the next one at {{time}} on {{date}}.",
+    "temporarily-unavailable": "Nothing was sent this time. Please try again in a moment.",
     "problem": "There is a problem, and the invitation may have been sent although no answer came. Try again: this form never invites anybody twice."
   },
   "invitation": {
@@ -332,11 +339,58 @@
       "EXPIRED": "The link in the email doesn't work any more. Send a new one."
     },
     "emailHelp": "Correct it here if it was wrong. The person gets a new link, and the earlier one stops working at once.",
+    "becomesYours": "If you send it again, it counts as sent by you.",
     "sendAgain": "Send again",
     "cancel": "Cancel this invitation",
     "cancelling": "Cancelling…",
     "sentSince": "This invitation was sent to another address since, perhaps in another window, and nothing was sent now. Go back to the people to see it.",
     "problem": "There is a problem, and no answer came. Please try again, or go back to the people to see whether it worked."
+  },
+  "team": {
+    "you": "(you)",
+    "change": "Change or remove: {{name}}",
+    "invite": "Invite somebody",
+    "inviteTitle": "Invite somebody",
+    "role": "Role",
+    "roleHelp": "A Practice Admin also changes the settings of the practice, and invites, changes and removes people. Staff can't.",
+    "chooseRole": "Choose one",
+    "email-taken": "This address can't be invited, because somebody uses it already, or it has an open invitation. Ask the person for a different address.",
+    "personTitle": "Change a person",
+    "now": {
+      "PRACTICE_ADMIN": "Role: Practice Admin",
+      "STAFF": "Role: Staff"
+    },
+    "effect": {
+      "PRACTICE_ADMIN": "As a Practice Admin, this person can also change the settings of the practice, and invite, change and remove people. That starts at once.",
+      "STAFF": "As Staff, this person can't change the settings of the practice any more, or invite, change and remove people. That starts at once. Invitations that they were the last to send, and that nobody has used yet, are cancelled."
+    },
+    "isYou": "This is you.",
+    "make": {
+      "PRACTICE_ADMIN": "Make this person a Practice Admin",
+      "STAFF": "Change the role to Staff"
+    },
+    "changing": "Changing…",
+    "changed": {
+      "PRACTICE_ADMIN": "{{name}} is a Practice Admin now.",
+      "STAFF": "{{name}} is Staff now."
+    },
+    "staffTitleYou": "Change your role to Staff?",
+    "staffHelpYou": "As Staff, you can't change the settings of the practice any more, or invite, change and remove people. That starts at once, and only another Practice Admin can undo it. Invitations that you were the last to send, and that nobody has used yet, are cancelled.",
+    "staffYou": "Change my role to Staff",
+    "remove": "Remove from the practice",
+    "removeTitle": "Remove this person?",
+    "removeTitleYou": "Remove yourself?",
+    "removeHelp": "The person is signed out on every computer at once, and can't sign in any more. What they did stays in the History with their name. Invitations that they were the last to send, and that nobody has used yet, are cancelled. To come back, the person needs a new invitation.",
+    "removeHelpYou": "You are signed out on every computer at once, and can't sign in any more. What you did stays in the History with your name. Invitations that you were the last to send, and that nobody has used yet, are cancelled. To come back, you need a new invitation from another Practice Admin.",
+    "removeNow": "Remove this person",
+    "removeYou": "Remove myself",
+    "removing": "Removing…",
+    "keep": "Keep, and go back to the people",
+    "removed": "{{name}} doesn't belong to the practice any more.",
+    "last-practice-admin": "Nothing was changed, because this is the only Practice Admin. Without one, nobody could manage the practice. We recommend that a practice always has two Practice Admins: invite another one, or give somebody that role, and then try again.",
+    "not-found": "Nothing was changed, because this person doesn't belong to the practice any more. Go back to the people to see who does.",
+    "practice-suspended": "Nothing was changed, because your practice is suspended.",
+    "problem": "There is a problem, and it may have worked although no answer came. Try again: nothing is done twice."
   },
   "settings": {
     "title": "Practice settings",

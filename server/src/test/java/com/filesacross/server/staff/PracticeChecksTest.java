@@ -1,12 +1,15 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.SignInHelper.deleteIn;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 
 import com.filesacross.core.email.EmailSender.Email;
@@ -41,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** FR-1: whether a practice is genuine, and what happens when it changes afterwards. */
 @ServerTest
@@ -552,6 +556,32 @@ class PracticeChecksTest {
         "PRACTICE_ADMIN_MISSING",
         "PRACTICE_ADMIN_NOT_CONFIRMED",
         "REPLY_INBOX_NOT_CONFIRMED");
+  }
+
+  /** The checks belong to the name, ABN, phone and Reply Inbox, and not to this person (FR-1). */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theCheckStaysWhenWhoWasConfirmedLeavesOrGetsAnotherRole(boolean leaves) {
+    checkEverything();
+    var confirmed = practices.person(practice, "PRACTICE_ADMIN");
+    var other = practices.sessionOf(practices.person(practice, "STAFF"));
+    helper.asAdministrator(
+        "UPDATE core.person SET role = 'PRACTICE_ADMIN' WHERE practice_id = '%s'"
+            .formatted(practice.id()));
+    var person = path("/team/people/" + confirmed.id());
+    var answer =
+        leaves ? deleteIn(other, person) : postIn(other, person + "/role", Map.of("role", "STAFF"));
+    answer.then().statusCode(204);
+
+    getIn(superAdmin, path("/checks"))
+        .then()
+        .body("check", equalTo("CHECKED"))
+        .body("practiceAdmins.id", not(hasItem(confirmed.id().toString())))
+        .body(
+            "checks.find { it.kind == 'CALL' }.practiceAdmin.name",
+            equalTo("Invented Person " + confirmed.id()));
+    assertThat(gate.decide(sessions.find(other).orElseThrow().caller(), Action.SEND_REQUEST))
+        .isEqualTo(Decision.ALLOWED);
   }
 
   @Test
@@ -1127,7 +1157,7 @@ class PracticeChecksTest {
     SentEmails.all().stream()
         .filter(email -> email.to().equals(guest))
         .forEach(SentEmails::tokenIn);
-    var name = Pattern.compile("as the Practice Admin of (.*?)\\.").matcher(text);
+    var name = Pattern.compile("join FilesAcross as a Practice Admin of (.*)\\.\n").matcher(text);
     assertThat(name.find()).isTrue();
     return name.group(1);
   }

@@ -158,8 +158,8 @@ final class Accounts {
   }
 
   /**
-   * Makes the person of an open invitation, as its Practice Admin and without a password yet. False
-   * when the invitation has ended, or when somebody else has the email address by now.
+   * Makes the person of an open invitation, with its role and without a password yet. False when
+   * the invitation has ended, or when somebody else has the email address by now.
    */
   static boolean join(Connection connection, UUID invitation, Instant now) throws SQLException {
     try (var change =
@@ -182,7 +182,32 @@ final class Accounts {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
       change.setObject(2, invitation);
       change.executeUpdate();
+    }
+    // The application can't name a role while it adds somebody.
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.person p SET role = i.role FROM core.invitation i
+            WHERE i.id = p.id AND p.id = ?\
+            """)) {
+      change.setObject(1, invitation);
+      change.executeUpdate();
       return true;
+    }
+  }
+
+  /** Nothing is left to sign in with. The row stays, with the name. */
+  static void remove(Connection connection, UUID id, Instant now) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.person SET removed_at = ?, password_hash = NULL,
+              authenticator_secret = NULL, authenticator_last_step = NULL, set_up_at = NULL
+            WHERE id = ?\
+            """)) {
+      change.setObject(1, now.atOffset(ZoneOffset.UTC));
+      change.setObject(2, id);
+      change.executeUpdate();
     }
   }
 

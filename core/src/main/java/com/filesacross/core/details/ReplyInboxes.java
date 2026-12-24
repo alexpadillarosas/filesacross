@@ -8,6 +8,7 @@ import com.filesacross.core.access.AccessCodes.Try;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.PracticeOverview.NewInbox;
+import com.filesacross.core.gate.Action;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.Detail.OfPractice;
@@ -85,6 +86,7 @@ public class ReplyInboxes {
     var address = email.get().value();
     return withCode(
         own,
+        person,
         practice,
         (connection, code) -> save(connection, person, practice, seen, address, code));
   }
@@ -99,6 +101,7 @@ public class ReplyInboxes {
       PracticeScope own, UUID person, UUID practice, UUID inbox, int codesSent) {
     return withCode(
         own,
+        person,
         practice,
         (connection, code) -> {
           var ended = unlessWaiting(connection, practice, inbox);
@@ -126,24 +129,25 @@ public class ReplyInboxes {
    * Prepares a code only when everything else is right, because that takes a place which signing in
    * needs too. Meanwhile something can change, so with the code everything is checked again.
    */
-  private DetailsResult withCode(PracticeScope own, UUID practice, Change change) {
+  private DetailsResult withCode(PracticeScope own, UUID person, UUID practice, Change change) {
     return running.run(
         practice,
         () -> {
-          var withoutCode = locked(own, connection -> change.apply(connection, null));
+          var withoutCode = locked(own, person, connection -> change.apply(connection, null));
           if (withoutCode != null) {
             return withoutCode;
           }
           var code = codes.prepare();
-          return locked(own, connection -> change.apply(connection, code));
+          return locked(own, person, connection -> change.apply(connection, code));
         });
   }
 
-  private <T> T locked(PracticeScope own, Transactions.Work<T> work) {
+  /** The gate has the same rule for everything here. */
+  private <T> T locked(PracticeScope own, UUID person, Transactions.Work<T> work) {
     return transactions.run(
         own,
         connection -> {
-          PracticeLock.hold(connection);
+          PracticeLock.hold(connection, person, Action.CHANGE_REPLY_INBOX);
           return work.run(connection);
         });
   }
@@ -227,6 +231,7 @@ public class ReplyInboxes {
   public DetailsResult withdraw(PracticeScope own, UUID person, UUID practice, UUID inbox) {
     return locked(
         own,
+        person,
         connection -> {
           var before = details.read(connection, practice);
           var state = InboxRows.stateOf(connection, inbox);
@@ -266,13 +271,15 @@ public class ReplyInboxes {
     return running.run(
         practice,
         () -> {
-          var begun = locked(own, connection -> begin(connection, person, practice, inbox, digits));
+          var begun =
+              locked(own, person, connection -> begin(connection, person, practice, inbox, digits));
           if (begun.result() != null) {
             return begun.result();
           }
           var right = codes.isRight(begun.counted(), digits.orElseThrow());
           return locked(
               own,
+              person,
               connection -> {
                 // The address can have changed while the code was compared.
                 var ended = unlessWaitingForCode(connection, person, practice, inbox);

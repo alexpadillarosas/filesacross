@@ -71,7 +71,7 @@ public class Sessions {
                   SELECT p.id, p.role, s.step, s.expires_at, o.time_zone
                   FROM core.session s JOIN core.person p ON p.id = s.person_id
                     LEFT JOIN core.practice o ON o.id = p.practice_id
-                  WHERE s.token_hash = ?\
+                  WHERE s.token_hash = ? AND p.removed_at IS NULL\
                   """)) {
             question.setBytes(1, SecretToken.hash(token));
             try (var answer = question.executeQuery()) {
@@ -148,6 +148,13 @@ public class Sessions {
             "DELETE FROM core.session WHERE person_id = ? AND token_hash IS DISTINCT FROM ?")) {
       change.setObject(1, person);
       change.setBytes(2, token == null ? null : SecretToken.hash(token));
+      return change.executeUpdate();
+    }
+  }
+
+  static int endAll(Connection connection, UUID person) throws SQLException {
+    try (var change = connection.prepareStatement("DELETE FROM core.session WHERE person_id = ?")) {
+      change.setObject(1, person);
       return change.executeUpdate();
     }
   }

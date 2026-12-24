@@ -11,7 +11,7 @@ public record Problem(String type, int status, String code) {
   /** For errors of the framework that have no code of their own. */
   private static final String REFUSED = "request-refused";
 
-  static Problem of(ProblemCode problem) {
+  public static Problem of(ProblemCode problem) {
     return new Problem("about:blank", problem.status(), problem.code());
   }
 

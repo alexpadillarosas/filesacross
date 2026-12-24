@@ -14,7 +14,7 @@ import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
-import { timeOf, TimeZone } from '../../shared/times';
+import { roundedUp, timeOf, TimeZone } from '../../shared/times';
 import { News } from '../../shared/News';
 
 interface ReplyInboxPartProps {
@@ -25,11 +25,6 @@ interface ReplyInboxPartProps {
 }
 
 type Work = 'saving' | 'sending' | 'confirming' | 'withdrawing' | 'looking';
-
-const MINUTE = 60_000;
-/** The next full minute, so that nobody comes back a little too early. */
-const roundedUp = (moment: string) =>
-  new Date(Math.ceil(new Date(moment).getTime() / MINUTE) * MINUTE);
 
 /** The address for replies: the one in use, and a new one until its code was entered. */
 export function ReplyInboxPart(props: ReplyInboxPartProps) {

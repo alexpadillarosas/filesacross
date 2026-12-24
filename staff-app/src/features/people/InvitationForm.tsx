@@ -1,13 +1,22 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { cancelInvitation, sendAgain, type InvitationProblem, type Person } from '../../api/people';
+import {
+  cancelInvitation,
+  sendAgain,
+  type InvitationLimit,
+  type InvitationProblem,
+  type Person,
+  type Place,
+} from '../../api/people';
 import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { isProblem } from '../../shared/emailStates';
+import { useLimitText } from './useLimitText';
 
 interface InvitationFormProps {
+  place: Place;
   invitation: Person;
   onSent: (email: string) => void;
   onCancelled: () => void;
@@ -17,16 +26,17 @@ interface InvitationFormProps {
 
 /** One open invitation: correct the address, send it again or cancel it. */
 export function InvitationForm(props: InvitationFormProps) {
-  const { invitation, onSent, onCancelled, onSessionChanged, onBack } = props;
+  const { place, invitation, onSent, onCancelled, onSessionChanged, onBack } = props;
   const { t } = useTranslation();
+  const limitText = useLimitText();
   const [email, setEmail] = useState(invitation.email);
-  const [reason, setReason] = useState<InvitationProblem | 'problem'>();
+  const [reason, setReason] = useState<InvitationProblem | InvitationLimit | 'problem'>();
   const [busy, setBusy] = useState<'sending' | 'cancelling'>();
 
   async function send() {
     setBusy('sending');
     setReason(undefined);
-    const result = await sendAgain(invitation, email).catch(() => 'problem' as const);
+    const result = await sendAgain(place, invitation, email).catch(() => 'problem' as const);
     if (result === 'sent') {
       onSent(email.trim());
       return;
@@ -37,7 +47,7 @@ export function InvitationForm(props: InvitationFormProps) {
   async function cancel() {
     setBusy('cancelling');
     setReason(undefined);
-    const result = await cancelInvitation(invitation.id).catch(() => 'problem' as const);
+    const result = await cancelInvitation(place, invitation.id).catch(() => 'problem' as const);
     if (result === 'cancelled') {
       onCancelled();
       return;
@@ -45,7 +55,7 @@ export function InvitationForm(props: InvitationFormProps) {
     end(result);
   }
 
-  function end(result: InvitationProblem | 'problem' | 'session-changed') {
+  function end(result: InvitationProblem | InvitationLimit | 'problem' | 'session-changed') {
     if (result === 'session-changed') {
       onSessionChanged();
       return;
@@ -56,17 +66,20 @@ export function InvitationForm(props: InvitationFormProps) {
 
   const text = {
     'email-wrong': t('invite.email-wrong'),
-    'email-taken': t('invite.email-taken'),
+    'email-taken': place.own ? t('team.email-taken') : t('invite.email-taken'),
     'invitation-ended': t('invite.invitation-ended'),
     'form-used': t('invitation.sentSince'),
+    'practice-suspended': t('invite.practice-suspended'),
+    'temporarily-unavailable': t('invite.temporarily-unavailable'),
+    problem: t('invitation.problem'),
   };
   const aboutEmail = reason === 'email-wrong' || reason === 'email-taken';
   const other =
-    reason && !aboutEmail
-      ? reason === 'invitation-ended' || reason === 'form-used'
+    typeof reason === 'object'
+      ? limitText(reason)
+      : reason && !aboutEmail
         ? text[reason]
-        : t('invitation.problem')
-      : undefined;
+        : undefined;
   // Why the email didn't help comes first. Correcting the address isn't always the answer.
   const why =
     invitation.state === 'EXPIRED' && !isProblem(invitation.emailState)
@@ -93,6 +106,7 @@ export function InvitationForm(props: InvitationFormProps) {
         onChange={setEmail}
         problem={aboutEmail ? text[reason] : undefined}
       />
+      {place.own && <p>{t('invitation.becomesYours')}</p>}
       <Problem takesFocus text={other} />
       <MainButton
         label={t(busy === 'sending' ? 'invite.sending' : 'invitation.sendAgain')}

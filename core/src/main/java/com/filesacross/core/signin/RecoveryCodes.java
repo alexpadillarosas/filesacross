@@ -85,12 +85,16 @@ public class RecoveryCodes {
   /** For somebody who is signed in. Every earlier set stops working at once. */
   NewSet makeInstead(Connection connection, UUID person, Instant now) throws SQLException {
     Accounts.hold(connection, person);
+    deleteAll(connection, person);
+    return make(connection, person, now);
+  }
+
+  static void deleteAll(Connection connection, UUID person) throws SQLException {
     try (var change =
         connection.prepareStatement("DELETE FROM core.recovery_code WHERE person_id = ?")) {
       change.setObject(1, person);
       change.executeUpdate();
     }
-    return make(connection, person, now);
   }
 
   /**

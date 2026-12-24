@@ -37,13 +37,23 @@ public enum HistoryEvent {
   ALL_COMPUTERS_FORGOTTEN,
   /** By the Super Admin. It is the first entry of that practice. */
   PRACTICE_CREATED,
-  /** Its subject is the ID that the person gets with joining. */
+  /** With the role. Its subject is the ID that the person gets with joining. */
   INVITATION_SENT,
   /** With a new link. The one before stopped working. */
   INVITATION_SENT_AGAIN,
+  /**
+   * Somebody has the address already. Its subject is the invitation that was sent again, or nothing
+   * for a new one. It says neither the address nor who has it.
+   */
+  INVITATION_REFUSED,
+  /** By a person, or together with the end of the role of whoever sent it. */
   INVITATION_CANCELLED,
   /** The person finished the set-up, and belongs to the practice from then on. */
   INVITATION_ACCEPTED,
+  /** With the old and the new one. Its subject is the person, as in the next one. */
+  ROLE_CHANGED,
+  /** The person can't sign in any more. The name stays with the ID. */
+  PERSON_REMOVED,
   /** With the old and the new value of each one. Its subject is the practice. */
   PRACTICE_DETAILS_CHANGED,
   /** A new address waits for its code, or the one in use is kept after all. */

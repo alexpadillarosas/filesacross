@@ -70,6 +70,7 @@ final class EndpointRegistry {
           "registerName",
           "remember",
           "replyInboxConfirmed",
+          "role",
           "software",
           "state",
           "timeZone",
@@ -145,6 +146,23 @@ final class EndpointRegistry {
               "/api/staff/practices/{practice}/people",
               SignIn.SUPER_ADMIN,
               new Names(List.of(new Id("practice", Practice::id)), 403)),
+          // In the own practice, the IDs of the other one are tried in TeamTest.
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/team",
+              SignIn.PRACTICE_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          changeOfPractice("team/invitations", new Id("form", Practice::inviteForm)),
+          changeOfPractice(
+              "DELETE",
+              "team/invitations/{invitation}",
+              new Id("invitation", Practice::invitation)),
+          changeOfPractice(
+              "team/invitations/{invitation}/send-again",
+              new Id("invitation", Practice::invitation)),
+          changeOfPractice(
+              "DELETE", "team/people/{person}", new Id("person", Practice::practiceAdmin)),
+          changeOfPractice("team/people/{person}/role", new Id("person", Practice::practiceAdmin)),
           entry("POST", "/api/staff/recovery-codes", SignIn.SIGNED_IN, NOTHING),
           entry("POST", "/api/staff/recovery-codes/first", SignIn.SAVING_CODES, NOTHING),
           // Codes that aren't there any more were replaced by newer ones, and the app says so.
@@ -181,10 +199,14 @@ final class EndpointRegistry {
 
   /** By its own Practice Admin, and not while the practice is suspended. */
   private static Entry changeOfPractice(String path, Id... more) {
+    return changeOfPractice("POST", path, more);
+  }
+
+  private static Entry changeOfPractice(String method, String path, Id... more) {
     var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
     ids.addAll(List.of(more));
     return new Entry(
-        "POST",
+        method,
         "/api/staff/practices/{practice}/" + path,
         SignIn.PRACTICE_ADMIN,
         List.of(),

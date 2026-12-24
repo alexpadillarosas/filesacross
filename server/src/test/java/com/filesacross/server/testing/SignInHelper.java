@@ -327,16 +327,21 @@ public class SignInHelper {
     for (var work : works) {
       list.add(work);
     }
-    return whileLocked(sql, list, () -> {});
+    return whileLocked(sql, list, () -> {}, false);
   }
 
   /** Does something else while one work waits for what the statement locks. Gives its result. */
   public <T> T whileOneWaits(String sql, Callable<T> work, Runnable then) throws Exception {
-    return whileLocked(sql, List.of(work), then).getFirst().get();
+    return whileLocked(sql, List.of(work), then, false).getFirst().get();
   }
 
-  private <T> List<Future<T>> whileLocked(String sql, List<Callable<T>> works, Runnable then)
-      throws Exception {
+  /** The statement changes something that one work waits for, and counts from then on. */
+  public <T> T whileItChanges(String sql, Callable<T> work) throws Exception {
+    return whileLocked(sql, List.of(work), () -> {}, true).getFirst().get();
+  }
+
+  private <T> List<Future<T>> whileLocked(
+      String sql, List<Callable<T>> works, Runnable then, boolean keeps) throws Exception {
     var running = new ArrayList<Future<T>>();
     try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       try (var connection = administratorDatabase().getConnection();
@@ -348,7 +353,11 @@ public class SignInHelper {
           waitUntilWaiting(running.size());
         }
         then.run();
-        connection.rollback();
+        if (keeps) {
+          connection.commit();
+        } else {
+          connection.rollback();
+        }
       }
     }
     return running;

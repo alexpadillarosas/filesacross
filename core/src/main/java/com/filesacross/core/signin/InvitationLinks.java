@@ -39,16 +39,30 @@ public final class InvitationLinks {
 
   /**
    * Removes those that can't be used any more, with the secret of an authenticator app that
-   * somebody began to connect. A removed link gets the same answer as one that is too old.
+   * somebody began to connect. A removed link gets the same answer as one that is too old. Skips
+   * what another request holds, so that two never wait for each other. The next run gets it.
    */
   static void deleteOld(Connection connection, Instant now) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
-            DELETE FROM core.set_up_link
-            WHERE invitation_id IS NOT NULL AND (used_at IS NOT NULL OR expires_at <= ?)\
+            DELETE FROM core.set_up_link WHERE id IN (
+              SELECT id FROM core.set_up_link
+              WHERE invitation_id IS NOT NULL AND (used_at IS NOT NULL OR expires_at <= ?)
+              FOR UPDATE SKIP LOCKED)\
             """)) {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
+  }
+
+  /** Of somebody who is removed, whose ID is the one of the invitation too. */
+  static void deleteAllOf(Connection connection, UUID person) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.set_up_link WHERE invitation_id = ? OR person_id = ?")) {
+      change.setObject(1, person);
+      change.setObject(2, person);
       change.executeUpdate();
     }
   }

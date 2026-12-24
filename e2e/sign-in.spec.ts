@@ -264,6 +264,138 @@ function expectOnlyRefusals(complaints: string[]) {
   ).toEqual([]);
 }
 
+/** On the page of an invitation: a password, an app and the recovery codes. */
+async function finishJoining(guest: Page, practice: string, password: string) {
+  const key = secret((await guest.locator('code').innerText()).replace(/\s/g, ''));
+  await untilCodeLasts();
+  await fill(guest, 'New password', password);
+  await fill(guest, '6-digit code', secret(codeOf(key)));
+  await guest.keyboard.press('Enter');
+  await expectHeading(guest, 'Save your recovery codes');
+  await expect(guest.locator('body')).not.toContainText(practice);
+  await press(guest, 'Show my codes');
+  await saveCodes(guest);
+  await expectHeading(guest, 'Home');
+  await expect(guest.getByRole('heading', { name: practice })).toBeVisible();
+}
+
+/** What a Practice Admin does with the people of the practice, while one of them looks. */
+async function manageStaff(
+  page: Page,
+  browser: Browser,
+  scheme: 'light' | 'dark',
+  ownName: string,
+) {
+  const name = secret(`Lee ${scheme} Colleague`);
+  const email = secret(`${scheme}.colleague@clinic.example`);
+  await press(page, 'People', 'link');
+  await expectHeading(page, 'People');
+  await expect(page.getByRole('listitem')).toContainText('Practice Admin (you)');
+  await expectAccessible(page);
+
+  // LAST_ADMIN: neither another role nor leaving.
+  await press(page, `Change or remove: ${ownName}`);
+  await expectHeading(page, 'Change a person');
+  await expectAccessible(page);
+  await press(page, 'Change the role to Staff');
+  await expectHeading(page, 'Change your role to Staff?');
+  await expectAccessible(page);
+  await press(page, 'Change my role to Staff');
+  await expect(page.getByRole('alert')).toContainText('always has two Practice Admins');
+  await expect(page.getByRole('alert')).toBeFocused();
+  await expectAccessible(page);
+  await press(page, 'Keep, and go back to the people');
+  await press(page, `Change or remove: ${ownName}`);
+  await press(page, 'Remove from the practice');
+  await expectHeading(page, 'Remove yourself?');
+  await expectAccessible(page);
+  await press(page, 'Remove myself');
+  await expect(page.getByRole('alert')).toContainText('always has two Practice Admins');
+  await press(page, 'Keep, and go back to the people');
+  await expectHeading(page, 'People');
+
+  await press(page, 'Invite somebody');
+  await expectHeading(page, 'Invite somebody');
+  await expectAccessible(page);
+  await press(page, 'Send the invitation');
+  await expect(page.getByText('Fill in the name of the person.')).toBeVisible();
+  await expect(page.getByText('This is not a complete email address.')).toBeVisible();
+  await expect(page.getByText('Choose the role of the person.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Name of the person' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.type(name);
+  // The Super Admin has this one, in no practice at all.
+  await fill(page, 'Email address', EMAIL);
+  await tabTo(page, 'combobox', 'Role');
+  await page.keyboard.type('Staff');
+  await press(page, 'Send the invitation');
+  await expect(page.getByText('Ask the person for a different address.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Email address' })).toBeFocused();
+  await expectAccessible(page);
+  await fill(page, 'Email address', email);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status')).toHaveText(`The invitation for ${email} is on its way.`);
+  const listed = page.getByRole('listitem').filter({ hasText: name });
+  await expect(listed).toContainText('Staff');
+  await expect(listed).toContainText('Invited, waiting for the person');
+  await expectAccessible(page);
+
+  const colleagues = await browser.newContext({ colorScheme: scheme });
+  const colleague = await colleagues.newPage();
+  const complaints: string[] = [];
+  colleague.on('console', (message) => complaints.push(message.text()));
+  colleague.on('pageerror', (error) => complaints.push(error.message));
+  await colleague.goto(await invitationFor(email));
+  await expectHeading(colleague, 'Join FilesAcross');
+  await finishJoining(colleague, `Invented ${scheme} Clinic`, secret(`third ${scheme} password`));
+  const peopleLink = colleague.getByRole('link', { name: 'People' });
+  await expect(peopleLink).toHaveCount(0);
+
+  // The role counts at once, and the page of the other person follows by itself.
+  await page.reload();
+  await expect(listed).toContainText('Joined');
+  await press(page, `Change or remove: ${name}`);
+  await press(page, 'Make this person a Practice Admin');
+  await expect(page.getByRole('status')).toHaveText(`${name} is a Practice Admin now.`);
+  await expect(peopleLink).toBeVisible({ timeout: 10_000 });
+  await press(colleague, 'People', 'link');
+  await expectHeading(colleague, 'People');
+  await press(page, `Change or remove: ${name}`);
+  await press(page, 'Change the role to Staff');
+  await expect(page.getByRole('status')).toHaveText(`${name} is Staff now.`);
+  await expectHeading(colleague, 'Home');
+
+  await press(page, `Change or remove: ${name}`);
+  await press(page, 'Remove from the practice');
+  await expectHeading(page, 'Remove this person?');
+  await expectAccessible(page);
+  await press(page, 'Remove this person');
+  await expect(page.getByRole('status')).toHaveText(
+    `${name} doesn't belong to the practice any more.`,
+  );
+  await expect(listed).toHaveCount(0);
+  await expectAccessible(page);
+  await expectHeading(colleague, 'Sign in');
+  expectOnlyRefusals(complaints);
+  await colleagues.close();
+
+  // The same address can be invited again, and taken back.
+  await press(page, 'Invite somebody');
+  await fill(page, 'Name of the person', name);
+  await fill(page, 'Email address', email);
+  await tabTo(page, 'combobox', 'Role');
+  await page.keyboard.type('Practice Admin');
+  await press(page, 'Send the invitation');
+  await expect(listed).toContainText('Practice Admin');
+  await press(page, `Send again or cancel: ${name}`);
+  await expectHeading(page, 'Change an invitation');
+  await press(page, 'Cancel this invitation');
+  await expect(page.getByRole('status')).toHaveText(`The invitation for ${name} is cancelled.`);
+  await expect(listed).toHaveCount(0);
+  await press(page, 'Back to Home', 'link');
+  await expectHeading(page, 'Home');
+}
+
 /** From the list of practices to a Practice Admin who joined, in another browser. */
 async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'dark') {
   const practice = `Invented ${scheme} Clinic`;
@@ -326,17 +458,7 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   await expect(guest.getByText(`For ${right}`)).toBeVisible();
   expect(guest.url()).toBe(`${STAFF}/join`);
   await expectAccessible(guest);
-  const key = secret((await guest.locator('code').innerText()).replace(/\s/g, ''));
-  await untilCodeLasts();
-  await fill(guest, 'New password', secret(`another ${scheme} password`));
-  await fill(guest, '6-digit code', secret(codeOf(key)));
-  await guest.keyboard.press('Enter');
-  await expectHeading(guest, 'Save your recovery codes');
-  await expect(guest.locator('body')).not.toContainText(practice);
-  await press(guest, 'Show my codes');
-  await saveCodes(guest);
-  await expectHeading(guest, 'Home');
-  await expect(guest.getByRole('heading', { name: practice })).toBeVisible();
+  await finishJoining(guest, practice, secret(`another ${scheme} password`));
   await expect(guest.getByRole('link', { name: 'Practices' })).toHaveCount(0);
   await expectAccessible(guest);
   await fillInSettings(guest, scheme);
@@ -346,6 +468,7 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   await press(page, 'Back to the practices', 'link');
   await expectHeading(page, 'Practices');
   await checkPractice(page, scheme, name);
+  await manageStaff(guest, browser, scheme, name);
 
   // A checked detail changes: the practice sees why it can't send, and the Super Admin is told.
   await press(guest, 'Practice settings', 'link');

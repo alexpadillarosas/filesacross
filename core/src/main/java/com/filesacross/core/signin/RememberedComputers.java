@@ -3,6 +3,8 @@ package com.filesacross.core.signin;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.gate.Decision;
+import com.filesacross.core.gate.RefusedException;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
@@ -120,6 +122,10 @@ public class RememberedComputers {
         scope,
         connection -> {
           Accounts.hold(connection, person);
+          // It can have ended during the wait, also because the person was removed.
+          if (!Sessions.isAt(connection, sessionToken, null, clock.instant())) {
+            throw new RefusedException(Decision.NOT_SIGNED_IN);
+          }
           var computers = deleteAll(connection, person);
           var ended = sessions.endOthers(connection, person, sessionToken);
           history.record(

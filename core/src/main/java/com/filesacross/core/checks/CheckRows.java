@@ -125,6 +125,7 @@ final class CheckRows {
                 """
                 SELECT id, name, email FROM core.person
                 WHERE practice_id = core.current_practice() AND role = 'PRACTICE_ADMIN'
+                  AND removed_at IS NULL
                 ORDER BY lower(coalesce(name, email)), id\
                 """);
         var answer = question.executeQuery()) {

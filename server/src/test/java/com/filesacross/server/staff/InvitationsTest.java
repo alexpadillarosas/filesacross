@@ -171,7 +171,9 @@ class InvitationsTest {
         .satisfies(email -> {
           assertThat(email.from()).isEqualTo("no-reply@filesacross.com");
           assertThat(email.to()).isEqualTo(GUEST);
-          assertThat(email.text()).contains(NAME, both.one().name(), "for 7 days");
+          assertThat(email.text())
+              .contains("as a Practice Admin of " + both.one().name() + ".", "for 7 days")
+              .doesNotContain(NAME);
         });
     // Readable nowhere: encrypted while the email waited, and gone since.
     assertThat(waiting).contains(GUEST).doesNotContain(token);
@@ -214,7 +216,9 @@ class InvitationsTest {
       answer.then().statusCode(409).body("code", equalTo("email-taken"));
       assertThat(answer.asString()).doesNotContainIgnoringCase(taken).doesNotContain("Invented");
     }
-    assertThat(helper.history()).isEmpty();
+    assertThat(helper.history())
+        .hasSize(5)
+        .allMatch(entry -> entry.equals("INVITATION_REFUSED PERSON"));
 
     // Also for the correction of another one.
     var invitation = invited();
@@ -281,20 +285,25 @@ class InvitationsTest {
 
   @ParameterizedTest
   @CsvSource({
-    "' ', a@clinic.example, name-missing",
-    ", a@clinic.example, name-missing",
-    "A, not-an-address, email-wrong",
-    "A, , email-wrong",
-    "A, <kim@clinic.example>, email-wrong",
-    "A, 'kim@clinic.example,alex@clinic.example', email-wrong",
-    "A, kim@straße.example, email-wrong"
+    "' ', a@clinic.example, NAME_MISSING",
+    ", a@clinic.example, NAME_MISSING",
+    "A, not-an-address, EMAIL_WRONG",
+    "A, , EMAIL_WRONG",
+    "A, <kim@clinic.example>, EMAIL_WRONG",
+    "A, 'kim@clinic.example,alex@clinic.example', EMAIL_WRONG",
+    "A, kim@straße.example, EMAIL_WRONG",
+    "' ', wrong, NAME_MISSING EMAIL_WRONG"
   })
-  void aWrongFormSaysWhatIsWrong(String name, String email, String code) {
-    invite(UUID.randomUUID(), name, email).then().statusCode(422).body("code", equalTo(code));
+  void aWrongFormSaysEverythingThatIsWrong(String name, String email, String wrong) {
+    invite(UUID.randomUUID(), name, email)
+        .then()
+        .statusCode(422)
+        .body("code", equalTo("invitation-wrong"))
+        .body("wrong", equalTo(List.of(wrong.split(" "))));
     invite(UUID.randomUUID(), "a".repeat(201), GUEST)
         .then()
         .statusCode(422)
-        .body("code", equalTo("name-too-long"));
+        .body("wrong", equalTo(List.of("NAME_TOO_LONG")));
     invite(null, NAME, GUEST).then().statusCode(400);
     sendAgain(both.one().invitation().toString(), "wrong")
         .then()

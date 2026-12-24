@@ -39,6 +39,12 @@ public enum Setting {
    */
   INVITATION(
       "invitation.length", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /**
+   * What the people of one practice send, again too, and what is refused because somebody has the
+   * address. The Super Admin isn't limited.
+   */
+  INVITATION_EMAILS_PER_DAY(
+      "invitation.emails-per-day", Type.COUNT, 30, 10, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** For a code that is emailed. The clock starts when somebody asks for it. */
   EMAILED_CODE(
       "emailed-code.length",
