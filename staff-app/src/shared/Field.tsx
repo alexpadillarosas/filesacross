@@ -9,8 +9,8 @@ interface FieldProps {
   value: string;
   onChange: (value: string) => void;
   autoComplete: HTMLInputAutoCompleteAttribute;
-  /** "code" is for the digits of an authenticator app. */
-  kind?: 'email' | 'password' | 'code';
+  /** "code" is for the digits of an authenticator app, "recovery" for a recovery code. */
+  kind?: 'email' | 'password' | 'code' | 'recovery';
   wrong?: boolean;
 }
 
@@ -18,6 +18,7 @@ const LOOKS = {
   email: '',
   password: '',
   code: 'text-center text-2xl tracking-widest',
+  recovery: 'font-mono',
 };
 
 /** A text field with its label. A password can be shown. */

@@ -11,6 +11,17 @@ public sealed interface Caller {
   /** A signed-in person. */
   record Person(UUID id, Role role) implements Caller {}
 
+  /** Somebody whose sign-in misses a step. Until then, that step is all they may do. */
+  record Unfinished(UUID id, Role role, Step step) implements Caller {}
+
+  /** What can be missing. */
+  enum Step {
+    /** After a recovery code: the old authenticator app has stopped, and a new one is needed. */
+    NEW_APP,
+    /** The recovery codes must be saved. */
+    SAVE_CODES
+  }
+
   /** The private command, which only an administrator of the server can run. */
   record ServerCommand() implements Caller {}
 }

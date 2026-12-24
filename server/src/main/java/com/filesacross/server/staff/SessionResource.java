@@ -1,14 +1,15 @@
 package com.filesacross.server.staff;
 
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SignIn.Attempt;
 import com.filesacross.core.signin.SignInResult;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
-import com.filesacross.server.access.SessionCookie;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.access.TokenCookie;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
@@ -24,6 +25,8 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.time.Clock;
+import java.time.Duration;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -34,29 +37,54 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class SessionResource {
 
-  @Schema(name = "Session", requiredProperties = "role")
-  public record SessionAnswer(Role role) {}
+  /** What the person can do now, or must do first. */
+  public enum SessionState {
+    SIGNED_IN,
+    NEW_APP,
+    SAVE_CODES
+  }
 
-  @Schema(requiredProperties = {"email", "password", "code"})
-  public record SignInRequest(String email, String password, String code) {}
+  /**
+   * @param endsInSeconds a length and not a moment, because the clock of a computer can be wrong
+   * @param warnInSeconds zero when the warning is due
+   */
+  @Schema(
+      name = "Session",
+      requiredProperties = {"role", "state", "endsInSeconds", "warnInSeconds"})
+  public record SessionAnswer(
+      Role role, SessionState state, long endsInSeconds, long warnInSeconds) {}
+
+  /**
+   * @param code not needed on a computer that is remembered
+   * @param recoveryCode takes the place of the code
+   * @param remember whether this computer should need no code next time
+   */
+  @Schema(requiredProperties = {"email", "password"})
+  public record SignInRequest(
+      String email, String password, String code, String recoveryCode, Boolean remember) {}
 
   private final com.filesacross.core.signin.SignIn signIn;
   private final Sessions sessions;
   private final CurrentCaller caller;
+  private final Clock clock;
 
   SessionResource(
-      com.filesacross.core.signin.SignIn signIn, Sessions sessions, CurrentCaller caller) {
+      com.filesacross.core.signin.SignIn signIn,
+      Sessions sessions,
+      CurrentCaller caller,
+      Clock clock) {
     this.signIn = signIn;
     this.sessions = sessions;
     this.caller = caller;
+    this.clock = clock;
   }
 
   @GET
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.SEE_OWN_SESSION, signIn = SignIn.SUPER_ADMIN)
+  @Access(action = Action.SEE_OWN_SESSION, signIn = SignIn.ANY_SESSION)
   @APIResponse(
       responseCode = "200",
-      description = "Who is signed in",
+      description = "Who is signed in, and for how long",
       content = @Content(schema = @Schema(implementation = SessionAnswer.class)))
   @APIResponse(
       responseCode = "401",
@@ -73,13 +101,33 @@ public class SessionResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
   public SessionAnswer getSession() {
-    return new SessionAnswer(caller.person().role());
+    var session = caller.session();
+    var left = sessions.timeLeft(session.endsAt());
+    var ends = left.untilEnd().toSeconds();
+    var warns = left.untilWarning().toSeconds();
+    return switch (session.caller()) {
+      case Caller.Person(_, var role) ->
+          new SessionAnswer(role, SessionState.SIGNED_IN, ends, warns);
+      case Caller.Unfinished(_, var role, var step) ->
+          new SessionAnswer(
+              role,
+              switch (step) {
+                case NEW_APP -> SessionState.NEW_APP;
+                case SAVE_CODES -> SessionState.SAVE_CODES;
+              },
+              ends,
+              warns);
+      case Caller.Visitor _, Caller.ServerCommand _ ->
+          throw new IllegalStateException("This caller has no session");
+    };
   }
 
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
   @Access(action = Action.SIGN_IN, signIn = SignIn.NONE)
-  @APIResponse(responseCode = "204", description = "Signed in. The session is in the cookie")
+  @APIResponse(
+      responseCode = "204",
+      description = "Signed in. The session is in the cookie, and says what is still missing")
   @APIResponse(
       responseCode = "400",
       description = "bad-request",
@@ -109,28 +157,37 @@ public class SessionResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
   public Response signIn(
-      SignInRequest typed, @Context HttpHeaders headers, @Context HttpServerRequest request) {
-    if (typed == null) {
-      throw new ProblemException(ProblemCode.BAD_REQUEST);
-    }
+      SignInRequest body, @Context HttpHeaders headers, @Context HttpServerRequest request) {
+    var typed = ProblemException.unlessPresent(body);
     var result =
         signIn.signIn(
             new Attempt(
                 typed.email(),
                 typed.password(),
                 typed.code(),
+                typed.recoveryCode(),
+                Boolean.TRUE.equals(typed.remember()),
                 VisitorAddress.of(request),
-                SessionCookie.tokenIn(headers.getCookies())));
+                TokenCookie.SESSION.tokenIn(headers.getCookies()),
+                TokenCookie.COMPUTER.tokenIn(headers.getCookies())));
     return switch (result) {
-      case SignInResult.SignedIn(var token) ->
-          Response.noContent().header(HttpHeaders.SET_COOKIE, SessionCookie.holding(token)).build();
+      case SignInResult.SignedIn(var token, var computer) -> {
+        var answer =
+            Response.noContent().header(HttpHeaders.SET_COOKIE, TokenCookie.SESSION.holding(token));
+        computer.ifPresent(remembered ->
+            answer.header(
+                HttpHeaders.SET_COOKIE,
+                TokenCookie.COMPUTER.holding(
+                    remembered.token(), Duration.between(clock.instant(), remembered.endsAt()))));
+        yield answer.build();
+      }
       case SignInResult.Refused() -> throw new ProblemException(ProblemCode.SIGN_IN_REFUSED);
       case SignInResult.AddressBlocked() -> throw new ProblemException(ProblemCode.TOO_MANY_TRIES);
     };
   }
 
   @DELETE
-  @Access(action = Action.SIGN_OUT, signIn = SignIn.SUPER_ADMIN)
+  @Access(action = Action.SIGN_OUT, signIn = SignIn.ANY_SESSION)
   @APIResponse(responseCode = "204", description = "Signed out. The session has ended")
   @APIResponse(
       responseCode = "401",
@@ -146,8 +203,10 @@ public class SessionResource {
           @Content(
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
-  public Response signOut(@Context HttpHeaders headers) {
-    sessions.end(SessionCookie.tokenIn(headers.getCookies()));
-    return Response.noContent().header(HttpHeaders.SET_COOKIE, SessionCookie.removed()).build();
+  public Response signOut() {
+    sessions.end(caller.token());
+    return Response.noContent()
+        .header(HttpHeaders.SET_COOKIE, TokenCookie.SESSION.removed())
+        .build();
   }
 }

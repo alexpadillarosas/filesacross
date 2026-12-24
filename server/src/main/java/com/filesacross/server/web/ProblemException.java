@@ -12,6 +12,14 @@ public class ProblemException extends RuntimeException {
     this.problem = problem;
   }
 
+  /** The body of a request, which must not be missing. */
+  public static <T> T unlessPresent(T body) {
+    if (body == null) {
+      throw new ProblemException(ProblemCode.BAD_REQUEST);
+    }
+    return body;
+  }
+
   ProblemCode problem() {
     return problem;
   }

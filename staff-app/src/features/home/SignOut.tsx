@@ -22,9 +22,9 @@ export function SignOut({ onSignedOut }: { onSignedOut: () => void }) {
   }
 
   return (
-    <>
+    <div className="grid gap-5 print:hidden">
       <Problem text={failed ? t('home.signOutFailed') : undefined} />
       <MainButton label={t('home.signOut')} busy={busy} onClick={() => void send()} />
-    </>
+    </div>
   );
 }

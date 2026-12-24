@@ -14,6 +14,11 @@ class SettingTest {
     assertRange(Setting.WRONG_SIGN_IN_TRIES, 5, 3, 10);
     assertRange(Setting.SIGN_IN_LOCK, 15, 5, 60);
     assertRange(Setting.SESSION_LENGTH, 8, 1, 12);
+    assertRange(Setting.SESSION_WARNING, 10, 2, 30);
+    assertRange(Setting.REMEMBERED_COMPUTER, 30, 0, 30);
+    assertRange(Setting.REMEMBERED_COMPUTER_OF_SUPER_ADMIN, 7, 0, 30);
+    assertRange(Setting.RECOVERY_CODES, 10, 10, 10);
+    assertThat(Setting.REMEMBERED_COMPUTER.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.SIGN_IN_LOCK.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.SESSION_LENGTH.type()).isEqualTo(Setting.Type.HOURS);
   }
@@ -26,12 +31,27 @@ class SettingTest {
 
   /** Q-18: no value of any setting means "off". */
   @ParameterizedTest
-  @EnumSource(Setting.class)
+  @EnumSource(
+      value = Setting.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN"})
   void noneCanSwitchAProtectionOff(Setting setting) {
     assertThat(setting.lowest()).isPositive();
     assertThat(setting.allows(0)).isFalse();
     assertThat(setting.allows(-1)).isFalse();
     assertThat(setting.allows(Integer.MAX_VALUE)).isFalse();
+  }
+
+  /**
+   * Remembering a computer is no protection: 0 means that no more computers are remembered. The
+   * ones that are remembered already keep their end.
+   */
+  @ParameterizedTest
+  @EnumSource(names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN"})
+  void aRememberedComputerCanBeSwitchedOffButNeverLastsLonger(Setting setting) {
+    assertThat(setting.allows(0)).isTrue();
+    assertThat(setting.allows(-1)).isFalse();
+    assertThat(setting.allows(31)).isFalse();
   }
 
   @ParameterizedTest

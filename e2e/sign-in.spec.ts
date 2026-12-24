@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { expectAccessible, setting } from './apps';
@@ -26,10 +26,20 @@ function newLink(...options: string[]): string {
   return link;
 }
 
+/** Lets every session end soon, as if it had been open for hours. */
+function endSessionsIn(seconds: number) {
+  const change = `UPDATE core.session SET expires_at = now() + interval '${String(seconds)} seconds'`;
+  const project = setting('FILESACROSS_COMPOSE_PROJECT');
+  const psql = ['psql', '-qU', 'postgres', '-d', 'filesacross', '-c', change];
+  execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'database', ...psql]);
+}
+
+type Role = 'textbox' | 'button' | 'checkbox' | 'link';
+
 /** Moves with the Tab key only, as a person without a mouse. */
-async function tabTo(page: Page, role: 'textbox' | 'button', name: string) {
+async function tabTo(page: Page, role: Role, name: string) {
   const wanted = page.getByRole(role, { name, exact: true });
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 20; i++) {
     await page.keyboard.press('Tab');
     if (await wanted.evaluate((element) => element === document.activeElement)) {
       return;
@@ -42,14 +52,56 @@ async function fill(page: Page, name: string, text: string) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type(text);
 }
+async function press(page: Page, name: string, role: Role = 'button') {
+  await tabTo(page, role, name);
+  await page.keyboard.press(role === 'checkbox' ? 'Space' : 'Enter');
+}
 const expectHeading = (page: Page, text: string) =>
   expect(page.getByRole('heading', { level: 1 })).toHaveText(text, { timeout: 10_000 });
 
-async function signIn(page: Page, password: string, code: string) {
+async function fillIn(page: Page, password: string) {
   await fill(page, 'Email address', EMAIL);
   await fill(page, 'Password', password);
+}
+async function signIn(page: Page, password: string, code: string) {
+  await fillIn(page, password);
   await fill(page, '6-digit code', secret(code));
   await page.keyboard.press('Enter');
+}
+async function signOut(page: Page) {
+  await press(page, 'Sign out');
+  await expectHeading(page, 'Sign in');
+}
+
+/** The new codes are on the screen. Reads them, and says that they are saved. */
+async function saveCodes(page: Page): Promise<string[]> {
+  await expect(page.getByRole('listitem')).toHaveCount(10);
+  await expectAccessible(page);
+  const codes = await page.getByRole('listitem').allInnerTexts();
+  for (const code of codes) {
+    expect(code).toMatch(/^([A-Z2-7]{4}-){5}[A-Z2-7]{4}$/);
+    secret(code);
+    secret(code.replaceAll('-', ''));
+  }
+  await press(page, 'Continue');
+  await expect(page.getByRole('alert').first()).toContainText('Save the codes first');
+  await expectAccessible(page);
+  await press(page, 'I have saved these codes', 'checkbox');
+  await expect(page.getByRole('checkbox')).toBeChecked();
+  await press(page, 'Continue');
+  await expect(page.getByRole('listitem')).toHaveCount(0);
+  return codes;
+}
+
+/** The value of a cookie that no script can read. */
+async function cookieOf(context: BrowserContext, name: string) {
+  const cookie = (await context.cookies()).find((one) => one.name === name);
+  expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict' });
+  if (!cookie) {
+    throw new Error(`There is no cookie ${name}`);
+  }
+  secret(cookie.value);
+  return cookie;
 }
 
 // One after the other, because there is only one Super Admin.
@@ -60,8 +112,8 @@ for (const [colorScheme, option] of [
   ['light', []],
   ['dark', ['--reset']],
 ] as const) {
-  test(`set-up, sign-in and sign-out by keyboard in ${colorScheme}`, async ({ page, context }) => {
-    test.setTimeout(90_000);
+  test(`every step of an account by keyboard in ${colorScheme}`, async ({ page, context }) => {
+    test.setTimeout(150_000);
     const complaints: string[] = [];
     page.on('console', (message) => complaints.push(message.text()));
     page.on('pageerror', (error) => complaints.push(error.message));
@@ -86,17 +138,19 @@ for (const [colorScheme, option] of [
     await expectAccessible(page);
     await fill(page, 'New password', password);
     await page.keyboard.press('Enter');
-    await expectHeading(page, 'Your account is ready');
+    await expectHeading(page, 'Save your recovery codes');
     usedLink = link;
     await expectAccessible(page);
-    await tabTo(page, 'button', 'Go to sign in');
-    await page.keyboard.press('Enter');
+    await press(page, 'Show my codes');
+    const [firstCode = ''] = await saveCodes(page);
+    await expectHeading(page, 'Home');
+    await signOut(page);
 
-    await expectHeading(page, 'Sign in');
     await expectAccessible(page);
     await signIn(page, secret('another invented password'), codeOf(key));
     await expect(page.getByRole('alert')).toContainText("can't be used to sign in");
     await expectAccessible(page);
+    await press(page, 'Remember this computer', 'checkbox');
     await signIn(page, password, codeOf(key));
     await expectHeading(page, 'Home');
     await expectAccessible(page);
@@ -106,25 +160,21 @@ for (const [colorScheme, option] of [
     await second.goto(STAFF);
     await expectHeading(second, 'Home');
     expect(await page.evaluate(() => document.cookie)).toBe('');
-    const [cookie] = await context.cookies();
-    expect(cookie).toMatchObject({
-      name: '__Host-session',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Strict',
-      expires: -1,
-    });
-    secret(cookie?.value ?? '');
+    const cookie = await cookieOf(context, '__Host-session');
+    expect(cookie.expires).toBe(-1);
+    const computer = await cookieOf(context, '__Host-computer');
+    const days = (computer.expires - Date.now() / 1000) / (24 * 60 * 60);
+    expect(days).toBeGreaterThan(6.9);
+    expect(days).toBeLessThanOrEqual(7);
+    expect(await context.cookies()).toHaveLength(2);
 
     // One more page in the history, so that the Back button has somewhere to go.
     await page.goto(`${STAFF}/set-up`);
     await page.goto(STAFF);
     await expectHeading(page, 'Home');
-    await tabTo(page, 'button', 'Sign out');
-    await page.keyboard.press('Enter');
-    await expectHeading(page, 'Sign in');
+    await signOut(page);
     await expectHeading(second, 'Sign in');
-    expect(await context.cookies()).toEqual([]);
+    expect((await context.cookies()).map(({ name }) => name)).toEqual(['__Host-computer']);
 
     // None of the ways back shows a signed-in screen.
     for (let i = 0; i < 2; i++) {
@@ -133,11 +183,84 @@ for (const [colorScheme, option] of [
       await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
     }
     // The old cookie opens nothing.
-    if (cookie) {
-      await context.addCookies([cookie]);
-    }
+    await context.addCookies([cookie]);
     await second.goto(STAFF);
     await expectHeading(second, 'Sign in');
+
+    // This computer is remembered, so there is no code to fill in.
+    await page.goto(STAFF);
+    await expect(page.getByText('This computer is remembered')).toBeVisible();
+    await expect(page.getByLabel('6-digit code')).toHaveCount(0);
+    await expectAccessible(page);
+    await fillIn(page, password);
+    await page.keyboard.press('Enter');
+    await expectHeading(page, 'Home');
+    expect((await cookieOf(context, '__Host-computer')).value).not.toBe(computer.value);
+    await signOut(page);
+
+    // A lost phone: a recovery code, then a new app and new codes. No computer stays remembered.
+    await press(page, 'I lost my phone: use a recovery code');
+    await expectAccessible(page);
+    await fillIn(page, password);
+    await fill(page, 'Recovery code', firstCode.toLowerCase());
+    await page.keyboard.press('Enter');
+    await expectHeading(page, 'Connect a new authenticator app');
+    await expectAccessible(page);
+    await press(page, 'Show the key');
+    await expect(page.getByRole('img', { name: /^QR code/ })).toBeVisible();
+    await expectAccessible(page);
+    const newKey = secret((await page.locator('code').innerText()).replace(/\s/g, ''));
+    expect(newKey).not.toBe(key);
+    await untilCodeLasts();
+    await fill(page, '6-digit code', secret(codeOf(newKey, 1)));
+    await page.keyboard.press('Enter');
+    await expectHeading(page, 'Save your recovery codes');
+    await press(page, 'Show my codes');
+    const [oldCode = ''] = await saveCodes(page);
+    await expectHeading(page, 'Home');
+
+    // New codes, and all computers forgotten.
+    await press(page, 'Account security', 'link');
+    await expectHeading(page, 'Account security');
+    await expectAccessible(page);
+    await fill(page, 'Password', password);
+    await fill(page, '6-digit code', secret(codeOf(newKey)));
+    await page.keyboard.press('Enter');
+    await expectHeading(page, 'Save your recovery codes');
+    await saveCodes(page);
+    await expectHeading(page, 'Account security');
+    await expect(page.getByRole('status')).toContainText('Your new codes are saved');
+    await expectAccessible(page);
+    await press(page, 'Forget all my computers');
+    await expect(page.getByText('All computers are forgotten')).toBeVisible();
+    await expectAccessible(page);
+    await press(page, 'Back to Home', 'link');
+    await expectHeading(page, 'Home');
+
+    // The end of the time, in two tabs, which nobody touches.
+    await second.goto(`${STAFF}/security`);
+    await second.getByLabel('Password', { exact: true }).fill(password);
+    endSessionsIn(12);
+    for (const tab of [page, second]) {
+      await expect(tab.getByRole('status')).toContainText('You will be signed out at', {
+        timeout: 10_000,
+      });
+    }
+    await expectAccessible(page);
+    for (const tab of [page, second]) {
+      await expect(tab.getByRole('heading', { level: 1 })).toHaveText('Sign in', {
+        timeout: 30_000,
+      });
+      await expect(tab.getByLabel('Password', { exact: true })).toHaveValue('');
+      await expect(tab.getByLabel('6-digit code')).toBeVisible();
+    }
+    // An earlier set opens nothing.
+    await press(page, 'I lost my phone: use a recovery code');
+    await fillIn(page, password);
+    await fill(page, 'Recovery code', oldCode);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('Each recovery code works only once');
+    await expectAccessible(page);
 
     // Chrome writes down each answer that says no. Anything else would be a mistake.
     expect(

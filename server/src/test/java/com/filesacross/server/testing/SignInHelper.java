@@ -34,6 +34,7 @@ public class SignInHelper {
   public static final String PASSWORD = remember("invented horse battery");
   public static final String WRONG_PASSWORD = remember("invented wrong password");
   public static final String COOKIE = "__Host-session";
+  public static final String COMPUTER = "__Host-computer";
 
   /** The start of a time step of authenticator codes. */
   public static final Instant START = Instant.parse("2026-12-24T01:00:00Z");
@@ -51,7 +52,9 @@ public class SignInHelper {
 
   /** An empty system at a fixed time. */
   public void startEmpty() {
-    asOwner("TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting");
+    asOwner(
+        "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
+            + " core.recovery_code, core.remembered_computer");
     asOwner("TRUNCATE core.history");
     clock.stopAt(START);
   }
@@ -79,18 +82,96 @@ public class SignInHelper {
     return remember(command().reset(new Caller.ServerCommand()).token());
   }
 
-  /** Finishes the set-up with the code of now, which is used up then. */
+  /**
+   * Finishes the set-up with the code of now, which is used up then. Nobody saves recovery codes.
+   */
   public AuthenticatorApp finishSetUp(String token) {
     var app = open(token);
-    finish(token, PASSWORD, app.codeAt(clock.instant())).then().statusCode(204);
+    sessionIn(finish(token, PASSWORD, app.codeAt(clock.instant())));
     return app;
   }
 
-  /** A finished account, at a moment when a new code can be used. */
-  public AuthenticatorApp account() {
-    var app = finishSetUp(newLink());
+  /** Signed out, with recovery codes, and at a moment when a new code can be used. */
+  public record Account(AuthenticatorApp app, List<String> recoveryCodes) {}
+
+  public Account accountWithCodes() {
+    var token = newLink();
+    var app = open(token);
+    var session = sessionIn(finish(token, PASSWORD, app.codeAt(clock.instant())));
+    var made = firstCodes(session);
+    signOut(sessionIn(confirm(session, made))).then().statusCode(204);
     clock.forward(java.time.Duration.ofSeconds(30));
-    return app;
+    return new Account(app, codesIn(made));
+  }
+
+  public AuthenticatorApp account() {
+    return accountWithCodes().app();
+  }
+
+  /** The token of the session that a good answer starts. */
+  public static String sessionIn(Response answer) {
+    answer.then().statusCode(204);
+    return remember(answer.getCookie(COOKIE));
+  }
+
+  public Response firstCodes(String session) {
+    return postIn(session, "/api/staff/recovery-codes/first", "{}");
+  }
+
+  public Response newCodes(String session, String password, String code) {
+    return postIn(session, "/api/staff/recovery-codes", Map.of("password", password, "code", code));
+  }
+
+  /**
+   * @param made the answer with the codes that were saved
+   */
+  public Response confirm(String session, Response made) {
+    return postIn(
+        session,
+        "/api/staff/recovery-codes/saved",
+        Map.of("set", made.jsonPath().getString("set")));
+  }
+
+  public AuthenticatorApp openNewApp(String session) {
+    var answer = postIn(session, "/api/staff/new-app/open", "{}");
+    answer.then().statusCode(200);
+    return new AuthenticatorApp(remember(answer.jsonPath().getString("key")));
+  }
+
+  public Response finishNewApp(String session, String code) {
+    return postIn(session, "/api/staff/new-app/finish", Map.of("code", code));
+  }
+
+  public boolean isRemembered(String computer) {
+    var answer =
+        Sites.on(STAFF_HOST)
+            .header("Cookie", COMPUTER + "=" + computer)
+            .get("/api/staff/remembered-computers");
+    answer.then().statusCode(200);
+    return answer.jsonPath().getBoolean("remembered");
+  }
+
+  public Response forgetComputers(String session) {
+    return Sites.on(STAFF_HOST)
+        .header("Origin", STAFF_ORIGIN)
+        .header("Cookie", COOKIE + "=" + session)
+        .delete("/api/staff/remembered-computers");
+  }
+
+  /** What the session may do now, or its end. */
+  public String stateOf(String session) {
+    var answer = session(session);
+    return answer.statusCode() == 401 ? "ENDED" : answer.jsonPath().getString("state");
+  }
+
+  public static List<String> codesIn(Response made) {
+    made.then().statusCode(200);
+    List<String> codes = made.jsonPath().getList("codes");
+    codes.forEach(code -> {
+      remember(code);
+      remember(code.replace("-", ""));
+    });
+    return codes;
   }
 
   public AuthenticatorApp open(String token) {
@@ -115,23 +196,63 @@ public class SignInHelper {
   }
 
   public Response signInFrom(String address, String email, String password, String code) {
-    var body = new HashMap<String, String>();
+    var body = new HashMap<String, Object>();
     body.put("email", email);
     body.put("password", password);
     body.put("code", code);
-    return Sites.on(STAFF_HOST)
-        .header("Origin", STAFF_ORIGIN)
-        .header("X-Forwarded-For", address)
-        .contentType("application/json")
-        .body(body)
+    return signInWith(address, null, body);
+  }
+
+  /** With a recovery code instead of a code. */
+  public Response recover(String recoveryCode) {
+    return signInWith(
+        otherAddress(),
+        null,
+        Map.of("email", EMAIL, "password", PASSWORD, "recoveryCode", recoveryCode));
+  }
+
+  /** With "Remember this computer". Gives the token of the computer. */
+  public String rememberComputer(AuthenticatorApp app) {
+    var answer =
+        signInWith(
+            otherAddress(),
+            null,
+            Map.of(
+                "email",
+                EMAIL,
+                "password",
+                PASSWORD,
+                "code",
+                app.codeAt(clock.instant()),
+                "remember",
+                true));
+    answer.then().statusCode(204);
+    return remember(answer.getCookie(COMPUTER));
+  }
+
+  /** With the password only, on a computer that holds this token. */
+  public Response signInOn(String computer, String email, String password) {
+    return signInWith(
+        otherAddress(), COMPUTER + "=" + computer, Map.of("email", email, "password", password));
+  }
+
+  /**
+   * @param cookies of the browser, or null
+   */
+  public Response signInWith(String address, String cookies, Map<String, ?> body) {
+    var request =
+        Sites.on(STAFF_HOST)
+            .header("Origin", STAFF_ORIGIN)
+            .header("X-Forwarded-For", address)
+            .contentType("application/json")
+            .body(body);
+    return (cookies == null ? request : request.header("Cookie", cookies))
         .post("/api/staff/session");
   }
 
   /** The token of a new session. */
   public String signedIn(AuthenticatorApp app) {
-    var answer = signIn(EMAIL, PASSWORD, app.codeAt(clock.instant()));
-    answer.then().statusCode(204);
-    return remember(answer.getCookie(COOKIE));
+    return sessionIn(signIn(EMAIL, PASSWORD, app.codeAt(clock.instant())));
   }
 
   public Response session(String token) {
@@ -146,8 +267,14 @@ public class SignInHelper {
   }
 
   public static Response post(String path, Object body) {
+    return postIn("", path, body);
+  }
+
+  /** In a session. */
+  public static Response postIn(String session, String path, Object body) {
     return Sites.on(STAFF_HOST)
         .header("Origin", STAFF_ORIGIN)
+        .header("Cookie", COOKIE + "=" + session)
         .contentType("application/json")
         .body(body)
         .post(path);

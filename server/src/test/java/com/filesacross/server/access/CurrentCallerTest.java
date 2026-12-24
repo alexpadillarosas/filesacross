@@ -1,0 +1,28 @@
+package com.filesacross.server.access;
+
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+
+import com.filesacross.core.gate.Caller;
+import com.filesacross.core.signin.Sessions;
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+
+/** An endpoint that asks for a person never goes on without one. */
+class CurrentCallerTest {
+
+  private final CurrentCaller caller = new CurrentCaller();
+
+  @Test
+  void withoutASessionThereIsNobody() {
+    assertThatIllegalStateException().isThrownBy(caller::session);
+    assertThatIllegalStateException().isThrownBy(caller::token);
+    assertThatIllegalStateException().isThrownBy(caller::id);
+    assertThatIllegalStateException().isThrownBy(caller::isUnfinished);
+  }
+
+  @Test
+  void aCallerWithoutAnAccountIsNobody() {
+    caller.set(new Sessions.Found(new Caller.Visitor(), Instant.EPOCH), "invented");
+    assertThatIllegalStateException().isThrownBy(caller::id);
+  }
+}

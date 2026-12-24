@@ -2,6 +2,8 @@ package com.filesacross.core.signin;
 
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.encryption.SecretBox;
+import com.filesacross.core.gate.Caller.Step;
+import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
@@ -9,6 +11,9 @@ import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.Accounts.Finished;
+import com.filesacross.core.signin.RememberedComputers.Fit;
+import com.filesacross.core.signin.RememberedComputers.Found;
+import com.filesacross.core.signin.RememberedComputers.Remembered;
 import com.filesacross.core.signin.Tries.Scope;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.net.InetAddress;
@@ -22,9 +27,10 @@ import java.util.OptionalLong;
 import java.util.UUID;
 
 /**
- * Signs a person in with an email address, a password and an authenticator code. Whatever is wrong,
- * the same work is done and the same answer given, so neither the words nor the time reveal whether
- * an account exists, is locked, or which part was wrong.
+ * Signs a person in with an email address, a password and one more proof: a code of the
+ * authenticator app, a recovery code, or a computer that is remembered. Whatever is wrong, the same
+ * work is done and the same answer given, so neither the words nor the time reveal whether an
+ * account exists, is locked, or which part was wrong.
  */
 @ApplicationScoped
 public class SignIn {
@@ -33,26 +39,74 @@ public class SignIn {
   enum Reason {
     UNKNOWN_ACCOUNT,
     WRONG_PASSWORD,
+    /** Also when no code was typed, and this computer isn't remembered for this person. */
     WRONG_CODE,
     USED_CODE,
+    /** Also one that was used, or that belongs to an earlier set. */
+    WRONG_RECOVERY_CODE,
     LOCKED
+  }
+
+  /** What was shown beside the password. */
+  enum Method {
+    AUTHENTICATOR_CODE,
+    RECOVERY_CODE,
+    REMEMBERED_COMPUTER
   }
 
   /**
    * What somebody typed. Each text can be null.
    *
+   * @param recoveryCode takes the place of the code
+   * @param remember whether this computer should need no code next time
    * @param address where the visitor comes from
    * @param earlierToken of a session in the same browser, which the new one replaces, or null
+   * @param computerToken from an earlier sign-in on this computer, or null
    */
   public record Attempt(
-      String email, String password, String code, InetAddress address, String earlierToken) {}
+      String email,
+      String password,
+      String code,
+      String recoveryCode,
+      boolean remember,
+      InetAddress address,
+      String earlierToken,
+      String computerToken) {
+
+    private Method method() {
+      if (recoveryCode != null && !recoveryCode.isBlank()) {
+        return Method.RECOVERY_CODE;
+      }
+      return code == null || code.isBlank()
+          ? Method.REMEMBERED_COMPUTER
+          : Method.AUTHENTICATOR_CODE;
+    }
+  }
+
+  /** What a signed-in person typed again. Each text can be null. */
+  public record Confirmation(UUID person, String password, String code, InetAddress address) {}
+
+  /**
+   * Takes the place of the account in the statements that follow something wrong. No ID is like
+   * this one, so they find and change nothing.
+   */
+  private static final Finished NO_ACCOUNT =
+      new Finished(new UUID(0, 0), Role.SUPER_ADMIN, "", new byte[0]);
 
   private record Checked(Optional<Finished> account, boolean passwordFits, OptionalLong step) {}
+
+  /** The work that is left when nobody is locked, in the transaction that counts the tries. */
+  private interface Decision<T> {
+    T decide(Connection connection, Tries forAccount, Tries fromAddress, Instant now)
+        throws SQLException;
+  }
 
   private final Transactions transactions;
   private final SecretBox secretBox;
   private final Passwords passwords;
   private final Sessions sessions;
+  private final RecoveryCodes recoveryCodes;
+  private final RememberedComputers computers;
   private final History history;
   private final Clock clock;
 
@@ -64,12 +118,16 @@ public class SignIn {
       SecretBox secretBox,
       Passwords passwords,
       Sessions sessions,
+      RecoveryCodes recoveryCodes,
+      RememberedComputers computers,
       History history,
       Clock clock) {
     this.transactions = transactions;
     this.secretBox = secretBox;
     this.passwords = passwords;
     this.sessions = sessions;
+    this.recoveryCodes = recoveryCodes;
+    this.computers = computers;
     this.history = history;
     this.clock = clock;
     this.nobody = new Nobody(secretBox, passwords, clock, Duration.ofSeconds(8));
@@ -80,11 +138,16 @@ public class SignIn {
     return running.run(addressKey, () -> signIn(attempt, addressKey));
   }
 
+  /** Makes new recovery codes, after the password and a code. Wrong ones count as in a sign-in. */
+  public NewCodesResult makeRecoveryCodes(Confirmation typed) {
+    var addressKey = Tries.keyOf(typed.address());
+    return running.run(addressKey, () -> makeRecoveryCodes(typed, addressKey));
+  }
+
   private SignInResult signIn(Attempt attempt, byte[] addressKey) {
     // From here on the History has only the start of the block, and not each try. Its entries stay
     // forever, so otherwise one address could fill it.
-    if (transactions.run(
-        connection -> Tries.isLocked(connection, Scope.ADDRESS, addressKey, clock.instant()))) {
+    if (isBlocked(addressKey)) {
       return new SignInResult.AddressBlocked();
     }
     // Before anything depends on the account, so that this one time doesn't show either.
@@ -92,74 +155,166 @@ public class SignIn {
 
     var email = EmailAddress.of(attempt.email()).map(EmailAddress::value).orElse("");
     var account = transactions.run(connection -> Accounts.finished(connection, email));
-    var checked = check(account, account.orElse(standIn), attempt);
+    var checked = check(account, account.orElse(standIn), attempt.password(), attempt.code());
 
     // Apart from the next one, which must not hold old counts while it waits for its own.
     transactions.run(connection -> {
       Tries.deleteOld(connection, clock.instant());
+      RememberedComputers.deleteOld(connection, clock.instant());
       return null;
     });
-    // Its own transaction, and nothing follows it that could undo the count (AD-6).
+    return decide(
+        addressKey,
+        email,
+        new SignInResult.AddressBlocked(),
+        (connection, forAccount, fromAddress, now) -> {
+          var person = checked.account().map(Finished::id).orElse(null);
+          var computer = computers.find(connection, attempt.computerToken(), person, now);
+          var problem = problemWith(connection, checked, forAccount, attempt, computer, now);
+          // Whatever else was right or wrong, or it would show here.
+          computers.forgetWhenWrong(connection, computer);
+          if (problem.isPresent()) {
+            refuse(
+                connection,
+                HistoryEvent.SIGN_IN_REFUSED,
+                Actor.VISITOR,
+                problem.get(),
+                person,
+                forAccount,
+                fromAddress);
+            return new SignInResult.Refused();
+          }
+          forAccount.forget();
+          return start(connection, checked.account().orElseThrow(), attempt, computer, now);
+        });
+  }
+
+  private NewCodesResult makeRecoveryCodes(Confirmation typed, byte[] addressKey) {
+    if (isBlocked(addressKey)) {
+      return new SignInResult.AddressBlocked();
+    }
+    var person = typed.person();
+    var account = transactions.run(connection -> Accounts.finished(connection, person));
+    if (account.isEmpty()) {
+      return new SignInResult.Refused(); // reset at this moment
+    }
+    var email = transactions.run(connection -> Accounts.emailOf(connection, person));
+    var checked = check(account, account.get(), typed.password(), typed.code());
+    return decide(
+        addressKey,
+        email,
+        new SignInResult.AddressBlocked(),
+        (connection, forAccount, fromAddress, now) -> {
+          var problem =
+              problemWithCode(connection, checked, problemWithPassword(checked, forAccount));
+          if (problem.isPresent()) {
+            refuse(
+                connection,
+                HistoryEvent.CONFIRMATION_REFUSED,
+                Actor.person(person),
+                problem.get(),
+                person,
+                forAccount,
+                fromAddress);
+            return new SignInResult.Refused();
+          }
+          forAccount.forget();
+          return new NewCodesResult.Made(recoveryCodes.makeInstead(connection, person, now));
+        });
+  }
+
+  private boolean isBlocked(byte[] addressKey) {
+    return transactions.run(
+        connection -> Tries.isLocked(connection, Scope.ADDRESS, addressKey, clock.instant()));
+  }
+
+  /** Its own transaction, and nothing follows it that could undo the count (AD-6). */
+  private <T> T decide(byte[] addressKey, String email, T whenBlocked, Decision<T> decision) {
     return transactions.run(connection -> {
       var now = clock.instant();
       var fromAddress = Tries.hold(connection, Scope.ADDRESS, addressKey, now);
       if (fromAddress.isLocked()) {
-        return new SignInResult.AddressBlocked();
+        return whenBlocked;
       }
-      var accountKey = Tries.keyOf(email);
-      var forAccount = Tries.hold(connection, Scope.ACCOUNT, accountKey, now);
-      var problem = problemWith(connection, checked, forAccount);
-      if (problem.isPresent()) {
-        refuse(connection, problem.get(), checked, forAccount, fromAddress);
-        return new SignInResult.Refused();
-      }
-      Tries.forget(connection, Scope.ACCOUNT, accountKey);
-      return new SignInResult.SignedIn(
-          start(connection, checked.account().orElseThrow().id(), attempt, now));
+      var forAccount = Tries.hold(connection, Scope.ACCOUNT, Tries.keyOf(email), now);
+      return decision.decide(connection, forAccount, fromAddress, now);
     });
   }
 
   /** Always opens a secret, checks a password and checks a code. */
-  private Checked check(Optional<Finished> account, Finished compared, Attempt attempt) {
+  private Checked check(
+      Optional<Finished> account, Finished compared, String password, String code) {
     var secret = secretBox.open(compared.closedSecret(), compared.id());
-    var password = attempt.password();
     var usable = password != null && !Passwords.isTooLong(password);
     var fits = passwords.matches(usable ? password : "", compared.passwordHash());
     return new Checked(
-        account,
-        usable && fits,
-        AuthenticatorCodes.stepOf(attempt.code(), secret, clock.instant()));
+        account, usable && fits, AuthenticatorCodes.stepOf(code, secret, clock.instant()));
   }
 
+  /** Runs the same statements whatever was wrong before, and then they use nothing up. */
   private static Optional<Reason> problemWith(
-      Connection connection, Checked checked, Tries forAccount) throws SQLException {
+      Connection connection,
+      Checked checked,
+      Tries forAccount,
+      Attempt attempt,
+      Found computer,
+      Instant now)
+      throws SQLException {
+    var before = problemWithPassword(checked, forAccount);
+    if (attempt.method() == Method.AUTHENTICATOR_CODE) {
+      return problemWithCode(connection, checked, before);
+    }
+    var account = before.isEmpty() ? checked.account().orElseThrow() : NO_ACCOUNT;
+    var person = Accounts.holdUnchanged(connection, account) ? account.id() : NO_ACCOUNT.id();
+    if (attempt.method() == Method.RECOVERY_CODE) {
+      var used = RecoveryCodes.use(connection, person, attempt.recoveryCode(), now);
+      return before.or(() -> used ? Optional.empty() : Optional.of(Reason.WRONG_RECOVERY_CODE));
+    }
+    var fits = person.equals(account.id()) && computer.fit() == Fit.FITS;
+    var held =
+        RememberedComputers.holdUnchanged(
+            connection, fits ? computer.id() : NO_ACCOUNT.id(), attempt.computerToken());
+    // Without a complete set of recovery codes the code is needed, because new ones are made then.
+    var complete = RecoveryCodes.areComplete(connection, person);
+    return before.or(() -> held && complete ? Optional.empty() : Optional.of(Reason.WRONG_CODE));
+  }
+
+  private static Optional<Reason> problemWithPassword(Checked checked, Tries forAccount) {
     if (forAccount.isLocked()) {
       return Optional.of(Reason.LOCKED);
     }
     if (checked.account().isEmpty()) {
       return Optional.of(Reason.UNKNOWN_ACCOUNT);
     }
-    if (!checked.passwordFits()) {
-      return Optional.of(Reason.WRONG_PASSWORD);
+    return checked.passwordFits() ? Optional.empty() : Optional.of(Reason.WRONG_PASSWORD);
+  }
+
+  /**
+   * @param before what was wrong already, so that the code isn't used up
+   */
+  private static Optional<Reason> problemWithCode(
+      Connection connection, Checked checked, Optional<Reason> before) throws SQLException {
+    var step = checked.step();
+    var usable = before.isEmpty() && step.isPresent();
+    var used =
+        Accounts.useCode(
+            connection, usable ? checked.account().orElseThrow() : NO_ACCOUNT, step.orElse(0));
+    if (used || before.isPresent()) {
+      return before;
     }
-    if (checked.step().isEmpty()) {
-      return Optional.of(Reason.WRONG_CODE);
-    }
-    return Accounts.useCode(connection, checked.account().get(), checked.step().getAsLong())
-        ? Optional.empty()
-        : Optional.of(Reason.USED_CODE);
+    return Optional.of(step.isEmpty() ? Reason.WRONG_CODE : Reason.USED_CODE);
   }
 
   private void refuse(
-      Connection connection, Reason reason, Checked checked, Tries forAccount, Tries fromAddress)
+      Connection connection,
+      HistoryEvent event,
+      Actor actor,
+      Reason reason,
+      UUID subject,
+      Tries forAccount,
+      Tries fromAddress)
       throws SQLException {
-    var subject = checked.account().map(Finished::id).orElse(null);
-    history.record(
-        connection,
-        HistoryEvent.SIGN_IN_REFUSED,
-        Actor.VISITOR,
-        subject,
-        Detail.of(Detail.Name.REASON, reason));
+    history.record(connection, event, actor, subject, Detail.of(Detail.Name.REASON, reason));
     if (forAccount.addWrong()) {
       recordLock(connection, HistoryEvent.SIGN_IN_LOCKED, subject, forAccount);
     }
@@ -180,13 +335,54 @@ public class SignIn {
             Detail.Name.MINUTES, SettingValues.time(connection, Setting.SIGN_IN_LOCK).toMinutes()));
   }
 
-  private String start(Connection connection, UUID person, Attempt attempt, Instant now)
+  /** Everything was right, and the person is held. */
+  private SignInResult start(
+      Connection connection, Finished account, Attempt attempt, Found computer, Instant now)
       throws SQLException {
-    if (attempt.earlierToken() != null) {
-      sessions.end(connection, attempt.earlierToken());
+    var person = account.id();
+    var method = attempt.method();
+    var remembered = Optional.<Remembered>empty();
+    Step missing = null;
+    switch (method) {
+      case RECOVERY_CODE -> {
+        // Whoever has the old phone must not get in, also not through a computer or session.
+        Accounts.stopApp(connection, person);
+        var computersForgotten = RememberedComputers.deleteAll(connection, person);
+        var sessionsEnded = sessions.endOthers(connection, person, null);
+        history.record(
+            connection,
+            HistoryEvent.RECOVERY_CODE_USED,
+            Actor.person(person),
+            person,
+            Detail.of(Detail.Name.COMPUTERS, computersForgotten),
+            Detail.of(Detail.Name.SESSIONS, sessionsEnded));
+        missing = Step.NEW_APP;
+      }
+      case REMEMBERED_COMPUTER -> remembered = Optional.of(computers.use(connection, computer));
+      case AUTHENTICATOR_CODE -> {
+        if (attempt.remember()) {
+          remembered = computers.remember(connection, person, account.role(), now);
+        }
+        if (computer.fit() == Fit.FITS) {
+          if (remembered.isPresent()) {
+            RememberedComputers.delete(connection, computer); // the same one, remembered again
+          } else {
+            computers.forgetUnticked(connection, computer);
+          }
+        }
+        missing = RecoveryCodes.areComplete(connection, person) ? null : Step.SAVE_CODES;
+      }
     }
-    var token = sessions.start(connection, person, now);
-    history.record(connection, HistoryEvent.SIGNED_IN, Actor.person(person), person);
-    return token;
+    if (attempt.earlierToken() != null) {
+      sessions.end(connection, attempt.earlierToken(), now);
+    }
+    var token = sessions.start(connection, person, missing, now);
+    history.record(
+        connection,
+        HistoryEvent.SIGNED_IN,
+        Actor.person(person),
+        person,
+        Detail.of(Detail.Name.METHOD, method));
+    return new SignInResult.SignedIn(token, remembered);
   }
 }

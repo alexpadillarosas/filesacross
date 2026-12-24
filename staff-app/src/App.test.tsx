@@ -15,7 +15,12 @@ const problem = (status: number, code: string) => () =>
     { status, headers: { 'Content-Type': 'application/problem+json' } },
   );
 const running = () => Response.json({ status: 'running' });
-const signedIn = () => Response.json({ role: 'SUPER_ADMIN' });
+const session =
+  (state: string, endsInSeconds = 28_800, warnInSeconds = Math.max(0, endsInSeconds - 600)) =>
+  () =>
+    Response.json({ role: 'SUPER_ADMIN', state, endsInSeconds, warnInSeconds });
+const signedIn = session('SIGNED_IN');
+const remembered = (answer: boolean) => () => Response.json({ remembered: answer });
 const signedOut = problem(401, 'not-signed-in');
 const never = () => new Promise<Response>(() => undefined);
 const unreachable = () => Promise.reject(new TypeError('failed'));
@@ -33,7 +38,12 @@ let asked: { what: string; body: unknown }[];
 
 const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
 const status = () => screen.getByRole('status').textContent;
-const reason = () => screen.getByRole('alert').textContent;
+/** Some pages have a place for each action, and at most one is filled. */
+const reason = () =>
+  screen
+    .getAllByRole('alert')
+    .map((place) => place.textContent)
+    .join('');
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
 const type = (label: string, text: string) => {
   fireEvent.change(screen.getByLabelText(label), { target: { value: text } });
@@ -62,7 +72,11 @@ const times = (what: string) => asked.filter((one) => one.what === what).length;
 beforeEach(() => {
   vi.useFakeTimers();
   asked = [];
-  answers = { 'GET session': signedOut, 'GET status': running };
+  answers = {
+    'GET session': signedOut,
+    'GET status': running,
+    'GET remembered-computers': remembered(false),
+  };
   server.mockImplementation(async (request) => {
     expect(request.url).toMatch(/^http:\/\/app\.localhost\/api\/staff\//);
     const what = `${request.method} ${request.url.replace(/^.*\/api\/staff\//, '')}`;
@@ -172,6 +186,7 @@ describe('signing in', () => {
       email: 'robin@clinic.example',
       password: 'an invented password',
       code: '123456',
+      remember: false,
     });
   });
 
@@ -373,21 +388,21 @@ describe('setting up', () => {
     expect(asked).toEqual([]);
   });
 
-  it('finishes the account, and leads to the sign-in page', async () => {
+  it('finishes the account, and goes on to the recovery codes', async () => {
     await open('/set-up#invented-link');
     type('New password', 'an invented password');
     type('6-digit code', '123 456');
     answers['POST set-up/finish'] = nothing;
+    answers['GET session'] = session('SAVE_CODES');
     await press('Finish');
 
-    expect(heading()).toBe('Your account is ready');
-    expect(asked.at(-1)?.body).toEqual({
+    expect(asked.find(({ what }) => what === 'POST set-up/finish')?.body).toEqual({
       token: 'invented-link',
       password: 'an invented password',
       code: '123456',
     });
-    await press('Go to sign in');
-    expect(heading()).toBe('Sign in');
+    await pass(0);
+    expect(heading()).toBe('Save your recovery codes');
   });
 
   it.each<[string, Answer, RegExp]>([
@@ -442,5 +457,557 @@ describe('setting up', () => {
 
     expect(asked.at(-1)?.body).toEqual({ token: 'new-link' });
     expect(screen.getByText('For robin@clinic.example')).toBeTruthy();
+  });
+});
+
+const refused = problem(403, 'sign-in-refused');
+const bodyOf = (what: string) => asked.findLast((one) => one.what === what)?.body;
+const tick = (name: string) => {
+  fireEvent.click(screen.getByRole('checkbox', { name }));
+};
+const RECOVERY_CODE = 'ABCD-EFGH-IJKL-MNOP-QRST-UVWX';
+
+describe('signing in without the usual code', () => {
+  async function fillIn() {
+    await open('/');
+    type('Email address', 'robin@clinic.example');
+    type('Password', 'an invented password');
+  }
+
+  it('remembers this computer only with the tick', async () => {
+    await fillIn();
+    type('6-digit code', '123456');
+    expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
+    tick('Remember this computer');
+    answers['POST session'] = refused;
+    await press('Sign in');
+
+    expect(bodyOf('POST session')).toMatchObject({ code: '123456', remember: true });
+  });
+
+  it('asks for no code on a computer that is remembered', async () => {
+    answers['GET remembered-computers'] = remembered(true);
+    await fillIn();
+    expect(screen.queryByLabelText('6-digit code')).toBeNull();
+    answers['POST session'] = nothing;
+    answers['GET session'] = signedIn;
+    await press('Sign in');
+
+    expect(heading()).toBe('Home');
+    expect(bodyOf('POST session')).toEqual({
+      email: 'robin@clinic.example',
+      password: 'an invented password',
+    });
+  });
+
+  it('asks for the code when the computer is not remembered any more', async () => {
+    answers['GET remembered-computers'] = remembered(true);
+    await fillIn();
+    answers['POST session'] = refused;
+    answers['GET remembered-computers'] = remembered(false);
+    await press('Sign in');
+
+    expect(reason()).toMatch(/If a code is asked now/);
+    expect(screen.getByLabelText('6-digit code')).toBeTruthy();
+    expect(valueOf('Password')).toBe('an invented password');
+  });
+
+  it('lets another person use a code on a computer that is remembered', async () => {
+    answers['GET remembered-computers'] = remembered(true);
+    await fillIn();
+    type('Password', '');
+    await press('Sign in');
+    expect(reason()).toBe('Fill in your email address and your password.');
+    await press('Use a code from my app');
+
+    expect(screen.getByLabelText('6-digit code')).toBeTruthy();
+    expect(reason()).toBe('');
+  });
+
+  it.each<[string, Answer]>([
+    ['the server is unreachable', unreachable],
+    ['the database is down', problem(503, 'database-unavailable')],
+  ])('asks for the code when %s', async (_, answer) => {
+    answers['GET remembered-computers'] = answer;
+    await open('/');
+
+    expect(screen.getByLabelText('6-digit code')).toBeTruthy();
+  });
+
+  it('keeps a code that was typed before the answer came', async () => {
+    let decide: (answer: Response) => void = () => undefined;
+    answers['GET remembered-computers'] = () =>
+      new Promise<Response>((resolve) => {
+        decide = resolve;
+      });
+    await open('/');
+    type('6-digit code', '123');
+    decide(remembered(true)());
+    await pass(0);
+
+    expect(valueOf('6-digit code')).toBe('123');
+    type('6-digit code', '');
+    expect(valueOf('6-digit code')).toBe('');
+  });
+
+  it('keeps the field for the code after a refusal, and offers the way back', async () => {
+    answers['GET remembered-computers'] = remembered(true);
+    await fillIn();
+    await press('Use a code from my app');
+    type('6-digit code', '123456');
+    answers['POST session'] = refused;
+    await press('Sign in');
+    expect(valueOf('6-digit code')).toBe('');
+
+    await press('Use only my password on this computer');
+    expect(screen.queryByLabelText('6-digit code')).toBeNull();
+    expect(reason()).toBe('');
+    await press('Sign in');
+    expect(bodyOf('POST session')).toEqual({
+      email: 'robin@clinic.example',
+      password: 'an invented password',
+    });
+  });
+
+  it('offers only what works on a computer that is not remembered', async () => {
+    await fillIn();
+    await press('I lost my phone: use a recovery code');
+    expect(screen.queryByText('Use only my password on this computer')).toBeNull();
+  });
+
+  it('stays with one way while a sign-in is being sent', async () => {
+    answers['GET remembered-computers'] = remembered(true);
+    await fillIn();
+    answers['POST session'] = never;
+    await press('Sign in');
+    await press('Use a code from my app');
+    await press('I lost my phone: use a recovery code');
+
+    expect(screen.queryByLabelText('6-digit code')).toBeNull();
+    expect(screen.queryByLabelText('Recovery code')).toBeNull();
+  });
+
+  it('asks for another recovery code when no answer came', async () => {
+    await fillIn();
+    await press('I lost my phone: use a recovery code');
+    // As a program may copy it.
+    type('Recovery code', `\u00a0${RECOVERY_CODE.replaceAll('-', '\u2011')}\u200b`);
+    answers['POST session'] = unreachable;
+    await press('Sign in');
+
+    expect(times('POST session')).toBe(1);
+    expect(reason()).toMatch(/recovery code may be used up/);
+    expect(valueOf('Recovery code')).toBe('');
+  });
+
+  it('takes a recovery code instead', async () => {
+    await fillIn();
+    await press('I lost my phone: use a recovery code');
+    type('Recovery code', 'ABCD-EFGH');
+    await press('Sign in');
+    expect(reason()).toMatch(/24 letters and digits/);
+    expect(times('POST session')).toBe(0);
+
+    type('Recovery code', RECOVERY_CODE.toLowerCase());
+    answers['POST session'] = refused;
+    await press('Sign in');
+    expect(reason()).toMatch(/Each recovery code works only once/);
+    expect(bodyOf('POST session')).toEqual({
+      email: 'robin@clinic.example',
+      password: 'an invented password',
+      recoveryCode: RECOVERY_CODE.toLowerCase(),
+    });
+
+    answers['POST session'] = nothing;
+    answers['GET session'] = session('NEW_APP');
+    await press('Sign in');
+    expect(heading()).toBe('Connect a new authenticator app');
+    expect(screen.queryByText('Account security')).toBeNull();
+  });
+});
+
+describe('connecting a new app', () => {
+  const key = (letter: string) => () =>
+    Response.json({ email: 'robin@clinic.example', key: letter.repeat(32) });
+
+  beforeEach(async () => {
+    answers['GET session'] = session('NEW_APP');
+    await open('/security');
+  });
+
+  it('shows a key when asked, and goes on to the recovery codes', async () => {
+    expect(times('POST new-app/open')).toBe(0);
+    answers['POST new-app/open'] = key('A');
+    screen.getByRole('button', { name: 'Show the key' }).focus();
+    await press('Show the key');
+    expect(screen.getByRole('img', { name: /^QR code/ })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    type('6-digit code', '12');
+    await press('Connect');
+    expect(times('POST new-app/finish')).toBe(0);
+
+    type('6-digit code', '123 456');
+    answers['POST new-app/finish'] = problem(422, 'wrong-code');
+    await press('Connect');
+    expect(reason()).toMatch(/^This code is wrong/);
+    expect(valueOf('6-digit code')).toBe('');
+
+    type('6-digit code', '123 456');
+    answers['POST new-app/finish'] = nothing;
+    answers['GET session'] = session('SAVE_CODES');
+    await press('Connect');
+    expect(bodyOf('POST new-app/finish')).toEqual({ code: '123456' });
+    expect(heading()).toBe('Save your recovery codes');
+  });
+
+  it('can make another key, and keeps the last one when that fails', async () => {
+    answers['POST new-app/open'] = unreachable;
+    await press('Show the key');
+    expect(reason()).toMatch(/^There is a problem/);
+    answers['POST new-app/open'] = key('A');
+    await press('Show the key');
+    answers['POST new-app/open'] = key('B');
+    await press('Make another key');
+    const shown = 'BBBB BBBB BBBB BBBB BBBB BBBB BBBB BBBB';
+    expect(screen.getByText(shown)).toBeTruthy();
+
+    type('6-digit code', '123456');
+    answers['POST new-app/finish'] = unreachable;
+    await press('Connect');
+    expect(reason()).toMatch(/^There is a problem/);
+    expect(screen.getByText(shown)).toBeTruthy();
+    expect(valueOf('6-digit code')).toBe('123456');
+  });
+
+  it('shows a key no more that another window replaced', async () => {
+    answers['POST new-app/open'] = key('A');
+    await press('Show the key');
+    type('6-digit code', '123456');
+    answers['POST new-app/finish'] = problem(409, 'key-replaced');
+    await press('Connect');
+
+    expect(reason()).toMatch(/^A newer key was made in another window/);
+    expect(screen.queryByRole('img', { name: /^QR code/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    await press('Show the key');
+    expect(valueOf('6-digit code')).toBe('');
+    expect(reason()).toBe('');
+  });
+
+  it.each(['Show the key', 'Connect'])('sees at "%s" that the session ended', async (name) => {
+    answers['POST new-app/open'] = key('A');
+    if (name === 'Connect') {
+      await press('Show the key');
+      type('6-digit code', '123456');
+    }
+    answers['POST new-app/open'] = signedOut;
+    answers['POST new-app/finish'] = signedOut;
+    answers['GET session'] = signedOut;
+    await press(name);
+
+    expect(heading()).toBe('Sign in');
+  });
+});
+
+describe('recovery codes', () => {
+  const CODES = Array.from('ABCDEFGHIJ', (letter) =>
+    RECOVERY_CODE.replace('ABCD', letter.repeat(4)),
+  );
+  const made = (set: string) => () =>
+    Response.json({
+      set,
+      codes: CODES,
+      email: 'robin@clinic.example',
+      madeAt: '2026-12-24T01:00:00.123456Z',
+    });
+  const day = new Date('2026-12-24T01:00:00Z').toLocaleDateString('en-AU', { dateStyle: 'long' });
+  const OWNER = `For robin@clinic.example, made on ${day}`;
+  const shown = () => screen.queryAllByRole('listitem').map((item) => item.textContent);
+
+  describe('at the end of a sign-in', () => {
+    beforeEach(async () => {
+      answers['GET session'] = session('SAVE_CODES');
+      answers['POST recovery-codes/first'] = made('set-1');
+      await open('/');
+    });
+
+    it('are made when asked, and the way on needs the tick', async () => {
+      expect(times('POST recovery-codes/first')).toBe(0);
+      expect(screen.queryByText('Account security')).toBeNull();
+      screen.getByRole('button', { name: 'Show my codes' }).focus();
+      await press('Show my codes');
+      expect(shown()).toEqual(CODES);
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+      // During a sign-in the rest of an earlier set still works.
+      expect(screen.queryByText(/^Your earlier codes don't work/)).toBeNull();
+      await press('Continue');
+      expect(reason()).toMatch(/^Save the codes first/);
+      expect(times('POST recovery-codes/saved')).toBe(0);
+
+      tick('I have saved these codes');
+      answers['POST recovery-codes/saved'] = never;
+      await press('Continue');
+      await press('Saving…');
+      expect(times('POST recovery-codes/saved')).toBe(1);
+      expect(bodyOf('POST recovery-codes/saved')).toEqual({ set: 'set-1' });
+    });
+
+    it('are gone from the screen once they are saved', async () => {
+      await press('Show my codes');
+      tick('I have saved these codes');
+      answers['POST recovery-codes/saved'] = nothing;
+      answers['GET session'] = signedIn;
+      await press('Continue');
+
+      expect(heading()).toBe('Home');
+      expect(document.body.textContent).not.toContain(CODES[0]);
+    });
+
+    it('stay on the screen when no answer comes', async () => {
+      await press('Show my codes');
+      tick('I have saved these codes');
+      answers['POST recovery-codes/saved'] = unreachable;
+      await press('Continue');
+
+      expect(reason()).toMatch(/^There is a problem/);
+      expect(shown()).toEqual(CODES);
+    });
+
+    it('that another window replaced are shown no more', async () => {
+      await press('Show my codes');
+      tick('I have saved these codes');
+      answers['POST recovery-codes/saved'] = problem(409, 'codes-replaced');
+      await press('Continue');
+
+      expect(reason()).toMatch(/^Newer codes were made/);
+      expect(shown()).toEqual([]);
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+      expect(screen.getByRole('button', { name: 'Show my codes' })).toBeTruthy();
+    });
+
+    it('can be asked for again when no answer came', async () => {
+      answers['POST recovery-codes/first'] = unreachable;
+      await press('Show my codes');
+      expect(reason()).toMatch(/^There is a problem/);
+      answers['POST recovery-codes/first'] = made('set-2');
+      await press('Show my codes');
+      expect(shown()).toEqual(CODES);
+    });
+
+    it.each(['Show my codes', 'Continue'])('are not shown after the end: %s', async (name) => {
+      if (name === 'Continue') {
+        await press('Show my codes');
+        tick('I have saved these codes');
+      }
+      answers['POST recovery-codes/first'] = problem(403, 'not-allowed');
+      answers['POST recovery-codes/saved'] = signedOut;
+      answers['GET session'] = signedOut;
+      await press(name);
+
+      expect(heading()).toBe('Sign in');
+    });
+
+    it('can be copied and printed', async () => {
+      const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+      vi.stubGlobal('navigator', { clipboard: { writeText } });
+      const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+      await press('Show my codes');
+      await press('Copy all');
+      expect(writeText).toHaveBeenCalledWith(
+        ['FilesAcross recovery codes', OWNER, '', ...CODES].join('\n'),
+      );
+      expect(screen.getByText(/^The codes are copied/)).toBeTruthy();
+      writeText.mockRejectedValue(new Error('not allowed'));
+      await press('Copy all');
+      expect(screen.getByText(/^The codes couldn't be copied/)).toBeTruthy();
+      await press('Print');
+      expect(print).toHaveBeenCalledOnce();
+      expect(screen.getByText(OWNER).closest('.print\\:hidden')).toBeNull();
+      print.mockRestore();
+    });
+  });
+
+  describe('on the security page', () => {
+    beforeEach(async () => {
+      answers['GET session'] = signedIn;
+      await open('/security');
+    });
+
+    async function ask(answer: Answer) {
+      type('Password', 'an invented password');
+      type('6-digit code', '123 456');
+      answers['POST recovery-codes'] = answer;
+      await press('Make new codes');
+    }
+
+    it('are made with the password and a code', async () => {
+      expect(heading()).toBe('Account security');
+      expect(screen.getByText(/The earlier ones stop working at once/)).toBeTruthy();
+      await press('Make new codes');
+      expect(reason()).toMatch(/^Fill in/);
+      expect(times('POST recovery-codes')).toBe(0);
+
+      await ask(made('set-1'));
+      expect(bodyOf('POST recovery-codes')).toEqual({
+        password: 'an invented password',
+        code: '123456',
+      });
+      expect(shown()).toEqual(CODES);
+      expect(screen.getByText(/^Your earlier codes don't work any more/)).toBeTruthy();
+      expect(screen.getByText(OWNER)).toBeTruthy();
+      tick('I have saved these codes');
+      answers['POST recovery-codes/saved'] = nothing;
+      await press('Continue');
+      expect(heading()).toBe('Account security');
+      expect(status()).toMatch(/^Your new codes are saved/);
+      expect(shown()).toEqual([]);
+    });
+
+    it.each<[string, Answer, RegExp]>([
+      ['refused', refused, /^The password or the code/],
+      ['too many', problem(429, 'too-many-tries'), /^There were too many wrong tries/],
+      ['no answer', unreachable, /^There is a problem. Your earlier codes may have stopped/],
+    ])('say why not: %s', async (_, answer, words) => {
+      await ask(answer);
+      expect(reason()).toMatch(words);
+      expect(valueOf('6-digit code')).toBe('');
+      expect(valueOf('Password')).toBe('an invented password');
+    });
+
+    it('say when another window made newer ones', async () => {
+      await ask(made('set-1'));
+      tick('I have saved these codes');
+      answers['POST recovery-codes/saved'] = problem(409, 'codes-replaced');
+      await press('Continue');
+      expect(status()).toMatch(/^Newer codes were made/);
+    });
+
+    it.each(['asking', 'saving'])('lead to the sign-in page after the end: %s', async (when) => {
+      if (when === 'saving') {
+        await ask(made('set-1'));
+        tick('I have saved these codes');
+      }
+      answers['GET session'] = signedOut;
+      answers['POST recovery-codes/saved'] = signedOut;
+      await (when === 'saving' ? press('Continue') : ask(signedOut));
+      expect(heading()).toBe('Sign in');
+      expect(document.body.textContent).not.toContain(CODES[0]);
+    });
+  });
+});
+
+describe('forgetting all computers', () => {
+  beforeEach(async () => {
+    answers['GET session'] = signedIn;
+    await open('/');
+    fireEvent.click(screen.getByRole('link', { name: 'Account security' }));
+    await pass(0);
+  });
+
+  it('says that it is done, and only then', async () => {
+    answers['DELETE remembered-computers'] = unreachable;
+    await press('Forget all my computers');
+    expect(screen.getByText(/may still be remembered/)).toBeTruthy();
+    answers['DELETE remembered-computers'] = nothing;
+    await press('Forget all my computers');
+    expect(screen.getByText(/^All computers are forgotten/)).toBeTruthy();
+    expect(heading()).toBe('Account security');
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Home' }));
+    expect(heading()).toBe('Home');
+  });
+
+  it('leads to the sign-in page after the end', async () => {
+    answers['DELETE remembered-computers'] = signedOut;
+    answers['GET session'] = signedOut;
+    await press('Forget all my computers');
+    expect(heading()).toBe('Sign in');
+  });
+});
+
+describe('the end of a session', () => {
+  const time = (milliseconds: number) =>
+    new Date(Date.now() + milliseconds).toLocaleTimeString('en-AU', {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+
+  /** WARNING. The server says less each time, as a real one does. */
+  function lasts(seconds: number) {
+    const end = Date.now() + seconds * 1000;
+    answers['GET session'] = () =>
+      session('SIGNED_IN', Math.max(0, Math.floor((end - Date.now()) / 1000)))();
+  }
+
+  it('is announced ten minutes before, once', async () => {
+    lasts(603);
+    const end = time(603_000);
+    await open('/');
+    expect(status()).toBe('');
+    await pass(4000);
+    const words = `You will be signed out at ${end}. Finish what you are doing, then sign in again.`;
+    expect(status()).toBe(words);
+    // The same words stay, or a screen reader would repeat them.
+    await pass(120_000);
+    expect(status()).toBe(words);
+    expect(heading()).toBe('Home');
+  });
+
+  it('comes also when the server can not be reached, and leaves nothing on the screen', async () => {
+    lasts(60);
+    await open('/security');
+    type('Password', 'an invented password');
+    answers['GET session'] = unreachable;
+    await pass(30_000);
+    expect(status()).toMatch(/^There is a problem.* You will be signed out at/);
+    answers['GET status'] = unreachable;
+    answers['GET remembered-computers'] = unreachable;
+    await pass(30_000);
+
+    expect(heading()).toBe('FilesAcross');
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    await pass(60_000);
+    expect(heading()).toBe('FilesAcross');
+
+    answers['GET session'] = signedOut;
+    await pass(3000);
+    expect(heading()).toBe('Sign in');
+    expect(valueOf('Password')).toBe('');
+  });
+
+  it('is noticed after the computer slept', async () => {
+    lasts(3600);
+    await open('/');
+    answers['GET session'] = unreachable;
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await pass(1000);
+    expect(heading()).toBe('FilesAcross');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    answers['GET session'] = signedOut;
+    await pass(3000);
+    expect(heading()).toBe('Sign in');
+  });
+
+  it('is only what the server says when the clock of the computer jumps', async () => {
+    answers['GET session'] = session('SIGNED_IN', 3600);
+    await open('/');
+    answers['GET session'] = unreachable;
+    vi.setSystemTime(Date.now() + 2 * 3_600_000);
+    await pass(1000);
+    expect(heading()).toBe('FilesAcross');
+
+    answers['GET session'] = session('SIGNED_IN', 3590);
+    await pass(3000);
+    expect(heading()).toBe('Home');
+    expect(status()).toBe('');
+    await pass(60_000);
+    expect(heading()).toBe('Home');
+  });
+
+  it('hides the page in the last second', async () => {
+    answers['GET session'] = session('SIGNED_IN', 60);
+    await open('/');
+    answers['GET session'] = session('SIGNED_IN', 0);
+    await pass(3000);
+    expect(heading()).toBe('FilesAcross');
   });
 });

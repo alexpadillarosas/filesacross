@@ -387,6 +387,7 @@ part_4() {
   accepts "a good release" "$A"
 
   local email=robin@clinic.example password="an invented password" link key code session
+  local tokens="" recovery=""
   # $1: method, $2: the part after /api/staff/, $3: what is sent, then other options of curl
   asks() {
     local method=$1 path=$2 content=$3
@@ -413,7 +414,45 @@ part_4() {
     key=$(sed -n 's/.*"key":"\([A-Z2-7]*\)".*/\1/p' "$answer")
     # The code from before, so that the one of now is still unused for the sign-in.
     code=$(code 1)
-    answers 204 POST set-up/finish "{\"token\":\"$link\",\"password\":\"$password\",\"code\":\"$code\"}"
+    answers 204 POST set-up/finish "{\"token\":\"$link\",\"password\":\"$password\",\"code\":\"$code\"}" -i &&
+      keep_cookie session
+  }
+  # $1: session or computer. Keeps the cookie of the last answer.
+  keep_cookie() {
+    local value
+    value=$(sed -n "s/^[Ss]et-[Cc]ookie: __Host-$1=\([A-Za-z0-9._-]*\);.*/\1/p" "$answer")
+    [ -n "$value" ] || return 1
+    tokens="$tokens|$value"
+    printf -v "$1" '%s' "__Host-$1=$value"
+  }
+  state_is() {
+    answers 200 GET session "" -H "Cookie: $session" && grep -q "\"state\":\"$1\"" "$answer"
+  }
+  # Makes the first recovery codes, and says that they are saved.
+  saves_codes() {
+    local set new
+    answers 200 POST recovery-codes/first "" -H "Cookie: $session" || return 1
+    set=$(sed -n 's/.*"set":"\([0-9a-f-]*\)".*/\1/p' "$answer")
+    new=$(grep -oE '([A-Z2-7]{4}-){5}[A-Z2-7]{4}' "$answer")
+    [ "$(wc -l <<<"$new")" -eq 10 ] || return 1
+    # As they are shown, and as the server reads them.
+    recovery="$recovery|$(xargs <<<"$new" | tr ' ' '|')|$(tr -d - <<<"$new" | xargs | tr ' ' '|')"
+    recovery_code=$(head -n 1 <<<"$new")
+    answers 204 POST recovery-codes/saved "{\"set\":\"$set\"}" -H "Cookie: $session" -i &&
+      keep_cookie session
+  }
+  # $1: what is sent with the email address and the password, then what must work with the answer
+  enters_with() {
+    local proof=$1
+    shift
+    answers 204 POST session "{\"email\":\"$email\",\"password\":\"$password\",$proof}" -i \
+      -H "Cookie: ${computer:-none=}" && keep_cookie session && "$@"
+  }
+  connects_new_app() {
+    answers 200 POST new-app/open "" -H "Cookie: $session" || return 1
+    key=$(sed -n 's/.*"key":"\([A-Z2-7]*\)".*/\1/p' "$answer")
+    code=$(code 1)
+    answers 204 POST new-app/finish "{\"code\":\"$code\"}" -H "Cookie: $session" -i && keep_cookie session
   }
   signs_in_with() {
     answers "$1" POST session "{\"email\":\"$email\",\"password\":\"$password\",\"code\":\"$2\"}" -i
@@ -432,12 +471,23 @@ part_4() {
   check_link "the private command shows a link"
   local links=$link
   check "the link sets up the account" sets_up
-  local keys=$key codes=$code
+  local keys=$key codes=$code recovery_code computer=""
+  check "and the session waits for the recovery codes" state_is SAVE_CODES
+  check "ten recovery codes are made and saved" saves_codes
+  check "then nothing is missing" state_is SIGNED_IN
   code=$(code 0)
-  check "the Super Admin signs in" signs_in_with 204 "$code"
+  check "the Super Admin signs in, and this computer is remembered" enters_with \
+    "\"code\":\"$code\",\"remember\":true" keep_cookie computer
   codes="$codes|$code"
-  session=$(sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-session=[^;]*\).*/\1/p' "$answer")
-  check "and has a session" answers 200 GET session "" -H "Cookie: $session"
+  check "with nothing missing" state_is SIGNED_IN
+  check "so there the password is enough, and the computer gets a new token" enters_with \
+    '"remember":false' keep_cookie computer
+  check "a recovery code signs in without the app" enters_with "\"recoveryCode\":\"$recovery_code\"" true
+  check "which waits for a new app" state_is NEW_APP
+  check "a new app is connected" connects_new_app
+  keys="$keys|$key" codes="$codes|$code"
+  check "with new recovery codes" saves_codes
+  check "then nothing is missing" state_is SIGNED_IN
   check_not "a second account is refused" box filesacross-account
   says "and it says why" "already set up"
 
@@ -474,8 +524,8 @@ END
   check "it decrypts the secret of a person" test "$(kms_one "decrypt $one $closed")" = "ok c2VjcmV0"
   check "but not for another person" test "$(kms_one "decrypt $other $closed")" = failed
   check "no password is left in /run" box sh -c '[ -z "$(ls -A /run/filesacross)" ]'
-  local known="$email|$password|$links|$keys|${session#*=}|$app_password|$migration_password"
-  check_not "the email, password, links, keys, session and passwords are on no disk and in no log" sh -c \
+  local known="$email|$password|$links|$keys$recovery$tokens|$app_password|$migration_password"
+  check_not "the email, password, links, keys, recovery codes, tokens and passwords are on no disk and in no log" sh -c \
     "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$known' ||
       grep -rlE '$known' /etc /opt /var /root /home /usr/local /tmp\""
   check_not "nor are the codes in a log" sh -c \
@@ -489,12 +539,27 @@ END
     --data "{\"email\":\"visitor{}@clinic.example\",\"password\":\"invented\",\"code\":\"1\"}" \
     http://127.0.0.1:18080/api/staff/session' | sort | uniq -c >"$answer"
   check_not "400 sign-ins get only the normal answers" grep -vE '^ *[0-9]+ (403|503)$' "$answer"
+  check_not "and none of their questions was dropped" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -u filesacross-kms.socket | grep -i 'too many'"
   check "the way to AWS KMS stays open" box systemctl is-active filesacross-kms.socket
   check "and another visitor gets the normal answer" signs_in_with 403 000000
   box sh -c 'seq 400 | xargs -P 100 -I{} runuser -u filesacross -- curl -s --max-time 20 \
     --unix-socket /run/filesacross-kms.sock http://localhost/' >/dev/null 2>&1
+  check "the log would show dropped questions" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -u filesacross-kms.socket | grep -i 'too many'"
   check "nor do 400 connections close it" box systemctl is-active filesacross-kms.socket
   check "and the next visitor gets the normal answer" wait_until signs_in_with 403 000000
+
+  # Before the server gives up after 8 seconds, so that its places and the connections always match.
+  box sh -c 'mkdir /run/systemd/system/filesacross-kms@.service.d &&
+    printf "[Service]\nExecStart=\nExecStart=/bin/sleep 60\n" \
+      >/run/systemd/system/filesacross-kms@.service.d/slow.conf && systemctl daemon-reload'
+  check "a question that takes too long is ended after 7 seconds" box sh -c '
+    began=$(date +%s%N)
+    runuser -u filesacross -- curl -s --max-time 20 --unix-socket /run/filesacross-kms.sock http://localhost/
+    took=$((($(date +%s%N) - began) / 1000000))
+    echo "$took ms" && [ "$took" -ge 6000 ] && [ "$took" -lt 8000 ]'
+  box sh -c 'rm -r /run/systemd/system/filesacross-kms@.service.d && systemctl daemon-reload'
 
   box systemctl stop filesacross-kms.socket
   check "without AWS KMS nobody gets in, and it says so" signs_in_with 503 "$(code 0)"

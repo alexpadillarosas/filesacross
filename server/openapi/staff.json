@@ -2,6 +2,15 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
+      "FinishNewAppRequest" : {
+        "required" : [ "code" ],
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          }
+        }
+      },
       "FinishSetUpRequest" : {
         "required" : [ "token", "password", "code" ],
         "type" : "object",
@@ -17,11 +26,61 @@
           }
         }
       },
+      "Instant" : {
+        "type" : "string",
+        "format" : "date-time",
+        "examples" : [ "2022-03-10T16:15:50Z" ]
+      },
+      "MadeRecoveryCodes" : {
+        "required" : [ "set", "codes", "email", "madeAt" ],
+        "type" : "object",
+        "properties" : {
+          "set" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "codes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "madeAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "NewRecoveryCodesRequest" : {
+        "required" : [ "password", "code" ],
+        "type" : "object",
+        "properties" : {
+          "password" : {
+            "type" : "string"
+          },
+          "code" : {
+            "type" : "string"
+          }
+        }
+      },
       "OpenSetUpRequest" : {
         "required" : [ "token" ],
         "type" : "object",
         "properties" : {
           "token" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OpenedNewApp" : {
+        "required" : [ "email", "key" ],
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "key" : {
             "type" : "string"
           }
         }
@@ -58,17 +117,41 @@
         "type" : "string",
         "enum" : [ "SUPER_ADMIN" ]
       },
+      "SavedRecoveryCodesRequest" : {
+        "required" : [ "set" ],
+        "type" : "object",
+        "properties" : {
+          "set" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
       "Session" : {
-        "required" : [ "role" ],
+        "required" : [ "role", "state", "endsInSeconds", "warnInSeconds" ],
         "type" : "object",
         "properties" : {
           "role" : {
             "$ref" : "#/components/schemas/Role"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/SessionState"
+          },
+          "endsInSeconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "warnInSeconds" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
+      "SessionState" : {
+        "type" : "string",
+        "enum" : [ "SIGNED_IN", "NEW_APP", "SAVE_CODES" ]
+      },
       "SignInRequest" : {
-        "required" : [ "email", "password", "code" ],
+        "required" : [ "email", "password" ],
         "type" : "object",
         "properties" : {
           "email" : {
@@ -79,6 +162,12 @@
           },
           "code" : {
             "type" : "string"
+          },
+          "recoveryCode" : {
+            "type" : "string"
+          },
+          "remember" : {
+            "type" : "boolean"
           }
         }
       },
@@ -94,10 +183,438 @@
             "$ref" : "#/components/schemas/State"
           }
         }
+      },
+      "ThisComputer" : {
+        "required" : [ "remembered" ],
+        "type" : "object",
+        "properties" : {
+          "remembered" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "UUID" : {
+        "type" : "string",
+        "format" : "uuid",
+        "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
       }
     }
   },
   "paths" : {
+    "/api/staff/new-app/finish" : {
+      "post" : {
+        "operationId" : "finishNewApp",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FinishNewAppRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The app is connected. The session goes on in a new cookie"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "key-replaced, because a newer one was made meanwhile",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "wrong-code",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Finish New App",
+        "tags" : [ "New App Resource" ],
+        "x-sign-in" : "CONNECTING_APP",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/new-app/open" : {
+      "post" : {
+        "operationId" : "openNewApp",
+        "responses" : {
+          "200" : {
+            "description" : "A new key for the authenticator app. Any earlier one stops working",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenedNewApp"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Open New App",
+        "tags" : [ "New App Resource" ],
+        "x-sign-in" : "CONNECTING_APP",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/recovery-codes" : {
+      "post" : {
+        "operationId" : "makeNewRecoveryCodes",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewRecoveryCodesRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "New codes, which work when they are confirmed. The earlier ones stop working at once",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MadeRecoveryCodes"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "sign-in-refused, whatever the reason, or not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries from this address",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Make New Recovery Codes",
+        "tags" : [ "Recovery Codes Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/recovery-codes/first" : {
+      "post" : {
+        "operationId" : "makeFirstRecoveryCodes",
+        "responses" : {
+          "200" : {
+            "description" : "New codes, which work when they are confirmed",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MadeRecoveryCodes"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Make First Recovery Codes",
+        "tags" : [ "Recovery Codes Resource" ],
+        "x-sign-in" : "SAVING_CODES",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/recovery-codes/saved" : {
+      "post" : {
+        "operationId" : "confirmRecoveryCodes",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SavedRecoveryCodesRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Only these codes work now. If this step was missing, the session goes on in a new cookie"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "codes-replaced, because newer ones were made or one was used",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Confirm Recovery Codes",
+        "tags" : [ "Recovery Codes Resource" ],
+        "x-sign-in" : "SAVING_CODES_OR_SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/remembered-computers" : {
+      "get" : {
+        "operationId" : "isRemembered",
+        "responses" : {
+          "200" : {
+            "description" : "Whether this browser is remembered, so that the code can be left out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ThisComputer"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Is Remembered",
+        "tags" : [ "Remembered Computers Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      },
+      "delete" : {
+        "operationId" : "forgetComputers",
+        "responses" : {
+          "204" : {
+            "description" : "Every computer is forgotten, and every other session has ended"
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Forget Computers",
+        "tags" : [ "Remembered Computers Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/session" : {
       "delete" : {
         "operationId" : "signOut",
@@ -128,7 +645,7 @@
         },
         "summary" : "Sign Out",
         "tags" : [ "Session Resource" ],
-        "x-sign-in" : "SUPER_ADMIN",
+        "x-sign-in" : "ANY_SESSION",
         "x-roles" : [ ]
       },
       "post" : {
@@ -145,7 +662,7 @@
         },
         "responses" : {
           "204" : {
-            "description" : "Signed in. The session is in the cookie"
+            "description" : "Signed in. The session is in the cookie, and says what is still missing"
           },
           "400" : {
             "description" : "bad-request",
@@ -197,7 +714,7 @@
         "operationId" : "getSession",
         "responses" : {
           "200" : {
-            "description" : "Who is signed in",
+            "description" : "Who is signed in, and for how long",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -229,7 +746,7 @@
         },
         "summary" : "Get Session",
         "tags" : [ "Session Resource" ],
-        "x-sign-in" : "SUPER_ADMIN",
+        "x-sign-in" : "ANY_SESSION",
         "x-roles" : [ ]
       }
     },
@@ -248,7 +765,7 @@
         },
         "responses" : {
           "204" : {
-            "description" : "The account can be used, and the link no more"
+            "description" : "The link can't be used any more. A session has started, in which only the recovery codes are missing"
           },
           "400" : {
             "description" : "bad-request",

@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -52,7 +53,7 @@ class KmsSecretBoxTest {
   }
 
   private KmsSecretBox box() {
-    return new KmsSecretBox(folder.resolve("s"), Duration.ofSeconds(2));
+    return new KmsSecretBox(folder.resolve("s"), Duration.ofSeconds(2), Duration.ofSeconds(2));
   }
 
   private void answerWith(String answer) {
@@ -103,7 +104,8 @@ class KmsSecretBoxTest {
 
   @Test
   void aSilentServiceIsGivenUp() {
-    var impatient = new KmsSecretBox(folder.resolve("s"), Duration.ofMillis(200));
+    var impatient =
+        new KmsSecretBox(folder.resolve("s"), Duration.ofSeconds(2), Duration.ofMillis(200));
     assertThatThrownBy(() -> impatient.open("closed".getBytes(), OWNER))
         .isInstanceOf(TemporarilyUnavailableException.class);
   }
@@ -143,9 +145,81 @@ class KmsSecretBoxTest {
     assertThat(most).hasValue(3);
   }
 
+  /** As many as come at once, with the real limits and an answer that takes a second. */
   @Test
-  void waitingAndAskingTogetherHaveOneLimit() throws Exception {
-    var impatient = new KmsSecretBox(folder.resolve("s"), Duration.ofMillis(500));
+  void whoeverGetsAPlaceGetsAnAnswerAndNoConnectionIsTooMany() throws Exception {
+    var open = new AtomicInteger();
+    var dropped = new AtomicInteger();
+    var box = new KmsSecretBox(folder.resolve("s"));
+    var answered = 0;
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      threads.submit(() -> {
+        while (true) { // until the socket is closed below
+          var connection = server.accept();
+          var isTooMany = open.incrementAndGet() > 4; // MaxConnections of the socket
+          threads.submit(() -> {
+            lineFrom(connection);
+            if (isTooMany) {
+              dropped.incrementAndGet();
+            } else {
+              Thread.sleep(1000);
+            }
+            open.decrementAndGet();
+            if (!isTooMany) {
+              connection.write(ByteBuffer.wrap("ok c2VjcmV0\n".getBytes()));
+            }
+            connection.close();
+            return null;
+          });
+        }
+      });
+      var callers =
+          Stream.generate(() -> threads.submit(() -> box.open("closed".getBytes(), OWNER)))
+              .limit(30)
+              .toList();
+      for (var caller : callers) {
+        try {
+          assertThat(caller.get()).isEqualTo("secret".getBytes());
+          answered++;
+        } catch (ExecutionException e) {
+          assertThat(e.getCause()).hasMessage("Too many are waiting for the encryption service");
+        }
+      }
+      server.close();
+    }
+    assertThat(dropped).hasValue(0);
+    // Three at the start, and three more after each second of the longest wait.
+    assertThat(answered).isBetween(9, 12);
+  }
+
+  @Test
+  void aWaitForAPlaceTakesNothingFromTheTimeForTheAnswer() throws Exception {
+    var box = new KmsSecretBox(folder.resolve("s"), Duration.ofSeconds(1), Duration.ofSeconds(1));
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (var number = 0; number < 6; number++) {
+        threads.submit(() -> {
+          try (var connection = server.accept()) {
+            lineFrom(connection);
+            Thread.sleep(700);
+            connection.write(ByteBuffer.wrap("ok c2VjcmV0\n".getBytes()));
+          }
+          return null;
+        });
+      }
+      var answers =
+          Stream.generate(() -> threads.submit(() -> box.open("closed".getBytes(), OWNER)))
+              .limit(6)
+              .toList();
+      for (var answer : answers) {
+        assertThat(answer.get()).isEqualTo("secret".getBytes());
+      }
+    }
+  }
+
+  @Test
+  void waitingAndAskingEachHaveALimit() throws Exception {
+    var impatient =
+        new KmsSecretBox(folder.resolve("s"), Duration.ofMillis(300), Duration.ofMillis(500));
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       var times =
           Stream.generate(() -> threads.submit(() -> timeOfFailure(impatient))).limit(6).toList();
@@ -164,7 +238,8 @@ class KmsSecretBoxTest {
 
   @Test
   void aMissingServiceIsTheSameFailure() {
-    var nobody = new KmsSecretBox(folder.resolve("none"), Duration.ofSeconds(2));
+    var nobody =
+        new KmsSecretBox(folder.resolve("none"), Duration.ofSeconds(2), Duration.ofSeconds(2));
     assertThatThrownBy(() -> nobody.open("closed".getBytes(), OWNER))
         .isInstanceOf(TemporarilyUnavailableException.class);
   }

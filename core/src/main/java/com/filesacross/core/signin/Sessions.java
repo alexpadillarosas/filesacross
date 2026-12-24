@@ -2,6 +2,7 @@ package com.filesacross.core.signin;
 
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Caller.Step;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
@@ -11,9 +12,12 @@ import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,6 +25,16 @@ import java.util.UUID;
 /** Sessions are rows in the database, so ending one works on the next request (AD-13). */
 @ApplicationScoped
 public class Sessions {
+
+  /**
+   * @param caller a person, or somebody whose sign-in still misses a step
+   */
+  public record Found(Caller caller, Instant endsAt) {}
+
+  /**
+   * @param untilWarning zero when the warning is due
+   */
+  public record TimeLeft(Duration untilEnd, Duration untilWarning) {}
 
   private final Transactions transactions;
   private final History history;
@@ -33,84 +47,233 @@ public class Sessions {
   }
 
   /**
-   * Who is signed in with a token.
+   * Whose session a token belongs to. One whose time is over is removed.
    *
    * @param token from the browser, or null
    */
-  public Optional<Caller.Person> find(String token) {
+  public Optional<Found> find(String token) {
     if (token == null) {
       return Optional.empty();
     }
     return transactions.run(connection -> {
+      var now = clock.instant();
       try (var question =
           connection.prepareStatement(
               """
-              SELECT p.id, p.role FROM core.session s JOIN core.person p ON p.id = s.person_id
-              WHERE s.token_hash = ? AND s.expires_at > ?\
+              SELECT p.id, p.role, s.step, s.expires_at
+              FROM core.session s JOIN core.person p ON p.id = s.person_id WHERE s.token_hash = ?\
               """)) {
         question.setBytes(1, SecretToken.hash(token));
-        question.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
         try (var answer = question.executeQuery()) {
-          return answer.next()
-              ? Optional.of(
-                  new Caller.Person(
-                      answer.getObject(1, UUID.class), Role.valueOf(answer.getString(2))))
-              : Optional.empty();
+          if (!answer.next()) {
+            return Optional.empty();
+          }
+          var person = answer.getObject(1, UUID.class);
+          var role = Role.valueOf(answer.getString(2));
+          var step = answer.getString(3);
+          var endsAt = answer.getObject(4, OffsetDateTime.class).toInstant();
+          if (!now.isBefore(endsAt)) {
+            deleteOld(connection, now);
+            return Optional.empty();
+          }
+          return Optional.of(
+              new Found(
+                  step == null
+                      ? new Caller.Person(person, role)
+                      : new Caller.Unfinished(person, role, Step.valueOf(step)),
+                  endsAt));
         }
       }
     });
+  }
+
+  public TimeLeft timeLeft(Instant endsAt) {
+    var untilEnd = Duration.between(clock.instant(), endsAt);
+    var untilWarning =
+        untilEnd.minus(
+            transactions.run(
+                connection -> SettingValues.time(connection, Setting.SESSION_WARNING)));
+    return new TimeLeft(untilEnd, untilWarning.isNegative() ? Duration.ZERO : untilWarning);
   }
 
   /** Signs out. Nothing happens when the session has ended already. */
   public void end(String token) {
     transactions.run(connection -> {
-      end(connection, token);
+      end(connection, token, clock.instant());
       return null;
     });
   }
 
-  void end(Connection connection, String token) throws SQLException {
+  /** Leaves one whose time is over to {@link #deleteOld}, because nobody signed out of it. */
+  void end(Connection connection, String token, Instant now) throws SQLException {
     try (var change =
         connection.prepareStatement(
-            "DELETE FROM core.session WHERE token_hash = ? RETURNING person_id")) {
+            "DELETE FROM core.session WHERE token_hash = ? AND expires_at > ? RETURNING person_id")) {
       change.setBytes(1, SecretToken.hash(token));
-      try (var answer = change.executeQuery()) {
-        if (answer.next()) {
-          var person = answer.getObject(1, UUID.class);
-          history.record(connection, HistoryEvent.SIGNED_OUT, Actor.person(person), person);
-        }
-      }
+      change.setObject(2, now.atOffset(ZoneOffset.UTC));
+      recordEach(connection, change, HistoryEvent.SIGNED_OUT);
     }
   }
 
-  /** Starts a session and gives its token, which is never shown again. */
-  String start(Connection connection, UUID person, Instant now) throws SQLException {
+  /**
+   * Ends every session of a person except one.
+   *
+   * @param token of the one that stays, or null for none
+   */
+  int endOthers(Connection connection, UUID person, String token) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.session WHERE person_id = ? AND token_hash IS DISTINCT FROM ?")) {
+      change.setObject(1, person);
+      change.setBytes(2, token == null ? null : SecretToken.hash(token));
+      return change.executeUpdate();
+    }
+  }
+
+  /**
+   * Starts a session and gives its token, which is never shown again.
+   *
+   * @param step what the person must still do before anything else, or null
+   */
+  String start(Connection connection, UUID person, Step step, Instant now) throws SQLException {
     deleteOld(connection, now);
+    var end = now.plus(SettingValues.time(connection, Setting.SESSION_LENGTH));
+    return insert(connection, person, step, now, end);
+  }
+
+  private static String insert(
+      Connection connection, UUID person, Step step, Instant started, Instant end)
+      throws SQLException {
     var token = SecretToken.next();
     try (var change =
         connection.prepareStatement(
             """
-            INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at)
-            VALUES (?, ?, ?, ?, ?)\
+            INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, step)
+            VALUES (?, ?, ?, ?, ?, ?)\
             """)) {
-      change.setObject(1, Ids.next(now));
+      change.setObject(1, Ids.next(started));
       change.setBytes(2, SecretToken.hash(token));
       change.setObject(3, person);
-      change.setObject(4, now.atOffset(ZoneOffset.UTC));
-      change.setObject(
-          5,
-          now.plus(SettingValues.time(connection, Setting.SESSION_LENGTH))
-              .atOffset(ZoneOffset.UTC));
+      change.setObject(4, started.atOffset(ZoneOffset.UTC));
+      change.setObject(5, end.atOffset(ZoneOffset.UTC));
+      change.setString(6, step == null ? null : step.name());
       change.executeUpdate();
     }
     return token;
   }
 
-  private static void deleteOld(Connection connection, Instant now) throws SQLException {
+  /**
+   * Whether a session is still there, and at this step.
+   *
+   * @param step or null when none is missing
+   */
+  static boolean isAt(Connection connection, String token, Step step, Instant now)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.session
+            WHERE token_hash = ? AND step IS NOT DISTINCT FROM ? AND expires_at > ?\
+            """)) {
+      question.setBytes(1, SecretToken.hash(token));
+      question.setString(2, step == null ? null : step.name());
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /**
+   * A step is done. The session gets a new token, as after every change of what it may do, and ends
+   * when it would have ended before.
+   *
+   * @param next what is missing now, or null
+   * @return the new token, or nothing when no such session waits for this step
+   */
+  Optional<String> goOn(Connection connection, String token, Step done, Step next, Instant now)
+      throws SQLException {
+    return goOn(connection, token, done, null, next, now);
+  }
+
+  /**
+   * @param secret that the session must still hold
+   */
+  Optional<String> goOn(
+      Connection connection, String token, Step done, byte[] secret, Step next, Instant now)
+      throws SQLException {
     try (var change =
-        connection.prepareStatement("DELETE FROM core.session WHERE expires_at <= ?")) {
+        connection.prepareStatement(
+            """
+            DELETE FROM core.session WHERE token_hash = ? AND step = ? AND expires_at > ?
+              AND new_authenticator_secret IS NOT DISTINCT FROM ?
+            RETURNING person_id, started_at, expires_at\
+            """)) {
+      change.setBytes(1, SecretToken.hash(token));
+      change.setString(2, done.name());
+      change.setObject(3, now.atOffset(ZoneOffset.UTC));
+      change.setBytes(4, secret);
+      try (var answer = change.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                insert(
+                    connection,
+                    answer.getObject(1, UUID.class),
+                    next,
+                    answer.getObject(2, OffsetDateTime.class).toInstant(),
+                    answer.getObject(3, OffsetDateTime.class).toInstant()))
+            : Optional.empty();
+      }
+    }
+  }
+
+  /** False when no session waits for a new authenticator app with this token. */
+  static boolean keepSecret(Connection connection, String token, byte[] closed)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.session SET new_authenticator_secret = ?
+            WHERE token_hash = ? AND step = 'NEW_APP'\
+            """)) {
+      change.setBytes(1, closed);
+      change.setBytes(2, SecretToken.hash(token));
+      return change.executeUpdate() == 1;
+    }
+  }
+
+  static Optional<byte[]> secretOf(Connection connection, String token) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT new_authenticator_secret FROM core.session WHERE token_hash = ?")) {
+      question.setBytes(1, SecretToken.hash(token));
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? Optional.ofNullable(answer.getBytes(1)) : Optional.empty();
+      }
+    }
+  }
+
+  /** Skips what another request holds, so that two never wait for each other. */
+  private void deleteOld(Connection connection, Instant now) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            DELETE FROM core.session WHERE id IN (
+              SELECT id FROM core.session WHERE expires_at <= ? FOR UPDATE SKIP LOCKED)
+            RETURNING person_id\
+            """)) {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
-      change.executeUpdate();
+      recordEach(connection, change, HistoryEvent.SESSION_ENDED);
+    }
+  }
+
+  private void recordEach(Connection connection, PreparedStatement change, HistoryEvent event)
+      throws SQLException {
+    try (var answer = change.executeQuery()) {
+      while (answer.next()) {
+        var person = answer.getObject(1, UUID.class);
+        history.record(connection, event, Actor.person(person), person);
+      }
     }
   }
 }

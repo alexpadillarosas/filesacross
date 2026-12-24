@@ -5,8 +5,7 @@ import { digitsOf } from '../../shared/code';
 import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
-import { authenticatorAddress } from './address';
-import { QrCode } from './QrCode';
+import { AppKey } from './AppKey';
 
 type Reason = 'password-too-short' | 'password-too-long' | 'wrong-code' | 'problem';
 
@@ -66,20 +65,7 @@ export function SetUpForm({ token, account, onEnd }: SetUpFormProps) {
         }
       }}
     >
-      <p className="break-words text-soft">{t('setUp.account', { email: account.email })}</p>
-
-      <h2 className="font-bold">{t('setUp.scan')}</h2>
-      <p>{t('setUp.scanHelp')}</p>
-      <QrCode
-        text={authenticatorAddress(t('product'), account.email, account.key)}
-        label={t('setUp.picture')}
-      />
-      <p>
-        {t('setUp.keyHelp')}{' '}
-        <code className="block pt-1 font-mono font-semibold">
-          {account.key.match(/.{1,4}/g)?.join(' ')}
-        </code>
-      </p>
+      <AppKey account={account} />
 
       <h2 className="font-bold">{t('setUp.choose')}</h2>
       {/* So that a password manager saves the password with its account. */}

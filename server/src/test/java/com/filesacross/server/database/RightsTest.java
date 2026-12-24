@@ -66,6 +66,11 @@ class RightsTest {
         "UPDATE core.set_up_link SET expires_at = now()",
         "UPDATE core.set_up_link SET token_hash = ''",
         "UPDATE core.session SET expires_at = now()",
+        "UPDATE core.session SET step = NULL",
+        "UPDATE core.recovery_code SET code_hash = ''",
+        "UPDATE core.recovery_code SET person_id = gen_random_uuid()",
+        "UPDATE core.remembered_computer SET ends_at = now()",
+        "UPDATE core.remembered_computer SET person_id = gen_random_uuid()",
         "INSERT INTO core.setting VALUES ('sign-in.lock', 5)"
       })
   void theApplicationCannotCreateAnAccountOrALink(String statement) {
@@ -85,6 +90,8 @@ class RightsTest {
         .containsExactly(
             "history INSERT SELECT",
             "person SELECT",
+            "recovery_code DELETE INSERT SELECT",
+            "remembered_computer DELETE INSERT SELECT",
             "session DELETE INSERT SELECT",
             "set_up_link SELECT",
             "setting SELECT",
@@ -95,11 +102,14 @@ class RightsTest {
                 SELECT table_name || ' ' || string_agg(column_name, ' ' ORDER BY column_name)
                 FROM information_schema.column_privileges
                 WHERE grantee = 'filesacross_app' AND privilege_type = 'UPDATE'
-                  AND table_name IN ('person', 'set_up_link')
+                  AND table_name <> 'sign_in_try'
                 GROUP BY table_name ORDER BY table_name\
                 """))
         .containsExactly(
             "person authenticator_last_step authenticator_secret password_hash set_up_at",
+            "recovery_code saved_at used_at",
+            "remembered_computer token_hash",
+            "session new_authenticator_secret",
             "set_up_link authenticator_secret used_at");
   }
 
@@ -119,7 +129,16 @@ class RightsTest {
         "INSERT INTO core.history VALUES"
             + " (gen_random_uuid(), 'SIGNED_IN', now(), 'PERSON', NULL, NULL, '{}')",
         "INSERT INTO core.history VALUES"
-            + " (gen_random_uuid(), 'robin@b.example', now(), 'VISITOR', NULL, NULL, '{}')"
+            + " (gen_random_uuid(), 'robin@b.example', now(), 'VISITOR', NULL, NULL, '{}')",
+        "INSERT INTO core.recovery_code (person_id, code_hash, set_id, made_at)"
+            + " VALUES (gen_random_uuid(), 'plain', gen_random_uuid(), now())",
+        "INSERT INTO core.recovery_code (person_id, code_hash, set_id, made_at, used_at)"
+            + " VALUES (gen_random_uuid(), sha256('a'), gen_random_uuid(), now(), now())",
+        "INSERT INTO core.remembered_computer"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), sha256('a'), now(), now())",
+        "INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, step)"
+            + " VALUES (gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
+            + " now() + interval '1 hour', 'OTHER')"
       })
   void theDatabaseRefusesInvalidValues(String statement) {
     var owner = new Transactions(helper.ownerDatabase());

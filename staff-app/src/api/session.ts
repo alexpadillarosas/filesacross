@@ -2,14 +2,30 @@ import { api } from './client';
 
 export type SignInResult = 'signed-in' | 'refused' | 'too-many-tries';
 
-/** Rejects when the server can't say it, so that nobody is taken for signed out by mistake. */
-export async function isSignedIn(signal: AbortSignal): Promise<boolean> {
+export interface FoundSession {
+  state: 'signed-in' | 'new-app' | 'save-codes';
+  endsInSeconds: number;
+  warnInSeconds: number;
+}
+
+/** What is shown beside the email address and the password. */
+export type Proof =
+  { code: string; remember: boolean } | { recoveryCode: string } | 'remembered-computer';
+
+const STATES = { SIGNED_IN: 'signed-in', NEW_APP: 'new-app', SAVE_CODES: 'save-codes' } as const;
+
+/**
+ * Nothing when nobody is signed in. Rejects when the server can't say it, so that nobody is taken
+ * for signed out by mistake.
+ */
+export async function findSession(signal: AbortSignal): Promise<FoundSession | undefined> {
   const { data, response } = await api.GET('/api/staff/session', { signal });
   if (data?.role) {
-    return true;
+    const { state, endsInSeconds, warnInSeconds } = data;
+    return { state: STATES[state], endsInSeconds, warnInSeconds };
   }
   if (response.status === 401) {
-    return false;
+    return undefined;
   }
   throw new Error('No useful answer');
 }
@@ -18,11 +34,11 @@ export async function isSignedIn(signal: AbortSignal): Promise<boolean> {
 export async function signIn(
   email: string,
   password: string,
-  code: string,
+  proof: Proof,
   signal: AbortSignal,
 ): Promise<SignInResult> {
   const { error, response } = await api.POST('/api/staff/session', {
-    body: { email, password, code },
+    body: { email, password, ...(proof === 'remembered-computer' ? {} : proof) },
     signal,
   });
   if (response.status === 204) {

@@ -36,18 +36,15 @@ public class AccessFilter {
       throw new ProblemException(ProblemCode.NOT_ALLOWED);
     }
     // An open endpoint doesn't need to know who asks, and works while the database is down.
-    var caller =
-        access.signIn() == SignIn.NONE
-            ? new Caller.Visitor()
-            : sessions
-                .find(SessionCookie.tokenIn(request.getCookies()))
-                .<Caller>map(person -> person)
-                .orElseGet(Caller.Visitor::new);
+    var token =
+        access.signIn() == SignIn.NONE ? null : TokenCookie.SESSION.tokenIn(request.getCookies());
+    var session = sessions.find(token);
+    var caller = session.map(Sessions.Found::caller).orElseGet(Caller.Visitor::new);
     var decision = gate.decide(caller, access.action());
     if (decision != Decision.ALLOWED) {
       throw new ProblemException(
           decision == Decision.NOT_SIGNED_IN ? ProblemCode.NOT_SIGNED_IN : ProblemCode.NOT_ALLOWED);
     }
-    current.set(caller);
+    session.ifPresent(found -> current.set(found, token));
   }
 }

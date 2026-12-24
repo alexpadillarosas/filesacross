@@ -4,6 +4,7 @@ import com.filesacross.core.gate.Action;
 import com.filesacross.core.signin.SetUp;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.access.TokenCookie;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
@@ -11,7 +12,9 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -72,7 +75,7 @@ public class SetUpResource {
               schema = @Schema(implementation = Problem.class)))
   public OpenedSetUp openSetUp(OpenSetUpRequest request) {
     return setUp
-        .open(present(request).token())
+        .open(ProblemException.unlessPresent(request).token())
         .map(opened -> new OpenedSetUp(opened.email(), opened.key()))
         .orElseThrow(() -> new ProblemException(ProblemCode.LINK_REFUSED));
   }
@@ -81,7 +84,10 @@ public class SetUpResource {
   @Path("finish")
   @Consumes(MediaType.APPLICATION_JSON)
   @Access(action = Action.SET_UP_OWN_ACCOUNT, signIn = SignIn.NONE)
-  @APIResponse(responseCode = "204", description = "The account can be used, and the link no more")
+  @APIResponse(
+      responseCode = "204",
+      description =
+          "The link can't be used any more. A session has started, in which only the recovery codes are missing")
   @APIResponse(
       responseCode = "400",
       description = "bad-request",
@@ -110,21 +116,18 @@ public class SetUpResource {
           @Content(
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
-  public void finishSetUp(FinishSetUpRequest request) {
-    var typed = present(request);
-    switch (setUp.finish(typed.token(), typed.password(), typed.code())) {
-      case FINISHED -> {}
+  public Response finishSetUp(FinishSetUpRequest request) {
+    var typed = ProblemException.unlessPresent(request);
+    var answer = setUp.finish(typed.token(), typed.password(), typed.code());
+    return switch (answer.result()) {
+      case FINISHED ->
+          Response.noContent()
+              .header(HttpHeaders.SET_COOKIE, TokenCookie.SESSION.holding(answer.token()))
+              .build();
       case LINK_REFUSED -> throw new ProblemException(ProblemCode.LINK_REFUSED);
       case PASSWORD_TOO_SHORT -> throw new ProblemException(ProblemCode.PASSWORD_TOO_SHORT);
       case PASSWORD_TOO_LONG -> throw new ProblemException(ProblemCode.PASSWORD_TOO_LONG);
       case WRONG_CODE -> throw new ProblemException(ProblemCode.WRONG_CODE);
-    }
-  }
-
-  private static <T> T present(T request) {
-    if (request == null) {
-      throw new ProblemException(ProblemCode.BAD_REQUEST);
-    }
-    return request;
+    };
   }
 }

@@ -7,7 +7,7 @@ set -uo pipefail
 
 failed() { echo "$1" >&2; echo failed; exit 0; }
 
-read -r -t 10 -n 8000 what person content || failed "nothing was asked"
+read -r -t 2 -n 8000 what person content || failed "nothing was asked"
 [[ $person =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || failed "this is not the ID of a person"
 [[ $content =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || failed "this is not Base64"
 case $what in
@@ -15,10 +15,11 @@ case $what in
   decrypt) options=(--ciphertext-blob fileb:///dev/stdin --query Plaintext) ;;
   *) failed "unknown question" ;;
 esac
-export AWS_DEFAULT_REGION=$AWS_REGION
+# Two tries of at most 3 seconds, because filesacross-kms@.service ends all of it after 7.
+export AWS_DEFAULT_REGION=$AWS_REGION AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=2
 # KMS decrypts only with the same context, so the secret of one person can't be used for another.
 answer=$(base64 --decode <<<"$content" | aws kms "$what" --key-id "$AUTHENTICATOR_KEY" \
   --encryption-context "purpose=authenticator,person=$person" --output text \
-  --cli-connect-timeout 3 --cli-read-timeout 5 "${options[@]}") || failed "AWS KMS could not $what"
+  --cli-connect-timeout 1 --cli-read-timeout 2 "${options[@]}") || failed "AWS KMS could not $what"
 [[ $answer =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || failed "AWS KMS gave an unknown answer"
 echo "ok $answer"

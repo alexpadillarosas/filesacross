@@ -31,10 +31,12 @@ The one Super Admin is created by a command, never on a page. While `./start.sh`
 
 ```sh
 scripts/account.sh           # asks for an email address: use an invented one
-scripts/account.sh --reset   # when the password or the authenticator app is lost
+scripts/account.sh --reset   # when the password, or the app and all recovery codes are lost
 ```
 
-It shows a link that works once, for 30 minutes. Open it, scan the QR code with an authenticator app on your phone, and choose a password. Then sign in at the staff address with the **next** code of the app, because each code works only once.
+It shows a link that works once, for 30 minutes. Open it, scan the QR code with an authenticator app on your phone, and choose a password. Then save the ten recovery codes, which are shown only once, and you are signed in. The next time, sign in at the staff address with the **next** code of the app, because each code works only once.
+
+If you lose the phone, choose **I lost my phone: use a recovery code** on the sign-in page. Each recovery code works once, and then you connect a new app and get new codes. If you lose a computer, sign in on another one and choose **Account security**, then **Forget all my computers**. The command with `--reset` is the last way, when the password or all recovery codes are lost too.
 
 After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details. On the live server the command is another one: see [infra/README.md](infra/README.md#create-or-reset-the-super-admin).
 

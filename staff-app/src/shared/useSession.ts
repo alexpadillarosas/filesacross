@@ -1,30 +1,64 @@
 import { useCallback, useEffect, useState } from 'react';
-import { isSignedIn } from '../api/session';
+import { findSession } from '../api/session';
 import { isSystemRunning } from '../api/status';
 
-export type Session = 'checking' | 'signed-in' | 'signed-out';
-type Question = (signal: AbortSignal) => Promise<Session>;
+/** "new-app" and "save-codes" are steps that a sign-in still misses. */
+export type Session = 'checking' | 'signed-in' | 'new-app' | 'save-codes' | 'signed-out';
+/** Moments by the clock of this computer. */
+interface Times {
+  warnAt: number;
+  endAt: number;
+}
+interface Answer {
+  session: Session;
+  times?: Times;
+}
+type Question = (signal: AbortSignal) => Promise<Answer>;
 
 const LONGEST_WAIT = 4000;
 const PAUSE = 3000;
+/** Answers take a little longer or shorter each time. That isn't another end. */
+const SAME = 5000;
 
-const whoIsSignedIn: Question = async (signal) =>
-  (await isSignedIn(signal)) ? 'signed-in' : 'signed-out';
+const whoIsSignedIn: Question = async (signal) => {
+  const asked = Date.now();
+  const found = await findSession(signal);
+  return found === undefined
+    ? { session: 'signed-out' }
+    : {
+        // In its last second it is over before anybody could use it.
+        session: found.endsInSeconds < 1 ? 'checking' : found.state,
+        times: {
+          warnAt: asked + found.warnInSeconds * 1000,
+          endAt: asked + found.endsInSeconds * 1000,
+        },
+      };
+};
 
 const stillRunning: Question = async (signal) => {
   if (!(await isSystemRunning(signal))) {
     throw new Error('The system is not running');
   }
-  return 'signed-out';
+  return { session: 'signed-out' };
 };
+
+const isSame = (one: Times | undefined, other: Times | undefined) =>
+  one !== undefined &&
+  other !== undefined &&
+  Math.abs(one.endAt - other.endAt) < SAME &&
+  Math.abs(one.warnAt - other.warnAt) < SAME;
 
 /**
  * Asks the server again and again. So every tab notices within 10 seconds that the session has ended,
- * that the server has a problem, and that the problem is over.
+ * that the server has a problem, and that the problem is over. At the end by the clock of this
+ * computer everything private is hidden, also without the server. Only the server says whether the
+ * session has really ended, because that clock can jump.
  */
 export function useSession() {
   const [session, setSession] = useState<Session>('checking');
   const [problem, setProblem] = useState(false);
+  const [times, setTimes] = useState<Times>();
+  const [warned, setWarned] = useState(false);
 
   useEffect(() => {
     const closed = new AbortController();
@@ -38,7 +72,9 @@ export function useSession() {
       }
       setProblem(answer === undefined);
       if (answer !== undefined) {
-        setSession(answer);
+        setSession(answer.session);
+        setTimes((before) => (isSame(before, answer.times) ? before : answer.times));
+        setWarned(answer.times !== undefined && Date.now() >= answer.times.warnAt);
       }
       clearTimeout(next);
       next = setTimeout(() => void ask(usual), PAUSE);
@@ -69,11 +105,32 @@ export function useSession() {
     };
   }, [session]);
 
-  const signedIn = useCallback(() => {
-    setSession('signed-in');
+  // A short step each time, because a computer that slept would be late with a long one.
+  useEffect(() => {
+    if (!times) {
+      return;
+    }
+    const clock = setInterval(() => {
+      const now = Date.now();
+      setWarned(now >= times.warnAt);
+      if (now >= times.endAt) {
+        setTimes(undefined);
+        setSession('checking');
+      }
+    }, 1000);
+    return () => {
+      clearInterval(clock);
+    };
+  }, [times]);
+
+  /** Something changed. Until the server has said what, nothing private is shown. */
+  const checkAgain = useCallback(() => {
+    setSession('checking');
   }, []);
   const signedOut = useCallback(() => {
+    setTimes(undefined);
     setSession('signed-out');
   }, []);
-  return { session, problem, signedIn, signedOut };
+  const endsAt = warned && times ? new Date(times.endAt) : undefined;
+  return { session, problem, endsAt, checkAgain, signedOut };
 }

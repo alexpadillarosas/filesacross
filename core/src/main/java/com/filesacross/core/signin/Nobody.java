@@ -2,6 +2,7 @@ package com.filesacross.core.signin;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.encryption.SecretBox;
+import com.filesacross.core.gate.Role;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.signin.Accounts.Finished;
 import java.time.Clock;
@@ -42,6 +43,7 @@ final class Nobody {
         account =
             new Finished(
                 id,
+                Role.SUPER_ADMIN,
                 passwords.hash(SecretToken.next()),
                 secretBox.close(SecretToken.randomBytes(AuthenticatorCodes.SECRET_BYTES), id));
       }

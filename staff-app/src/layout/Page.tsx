@@ -30,7 +30,10 @@ export function Page({ title, step, status = '', statusKind = 'neutral', childre
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
           {title}
         </h1>
-        <p role="status" className={status && `rounded-xl px-4 py-3 font-semibold ${colours}`}>
+        <p
+          role="status"
+          className={status && `rounded-xl px-4 py-3 font-semibold ${colours} print:hidden`}
+        >
           {status}
         </p>
         {children}

@@ -14,6 +14,8 @@ import com.filesacross.core.database.Transactions;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.history.History;
 import com.filesacross.core.signin.Passwords;
+import com.filesacross.core.signin.RecoveryCodes;
+import com.filesacross.core.signin.RememberedComputers;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SignIn;
 import com.filesacross.core.signin.SignInResult;
@@ -25,17 +27,25 @@ import com.filesacross.server.testing.Sites;
 import com.filesacross.server.testing.TestClock;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.net.InetAddress;
+import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,7 +61,10 @@ class SignInTest {
   @Inject SecretBox secretBox;
   @Inject Passwords passwords;
   @Inject Sessions sessions;
+  @Inject RecoveryCodes recoveryCodes;
+  @Inject RememberedComputers computers;
   @Inject History history;
+  @Inject DataSource dataSource;
 
   private AuthenticatorApp app;
 
@@ -99,7 +112,12 @@ class SignInTest {
     assertThat(answer.getHeader("Set-Cookie").split(";\\s*"))
         .containsExactlyInAnyOrder(
             COOKIE + "=" + token, "Path=/", "Secure", "HttpOnly", "SameSite=Strict");
-    helper.session(token).then().statusCode(200).body("role", equalTo("SUPER_ADMIN"));
+    helper
+        .session(token)
+        .then()
+        .statusCode(200)
+        .body("role", equalTo("SUPER_ADMIN"))
+        .body("state", equalTo("SIGNED_IN"));
     assertThat(helper.history()).containsExactly("SIGNED_IN PERSON");
     assertThat(helper.asOwner("SELECT s::text FROM core.session s").toString())
         .doesNotContain(token);
@@ -398,6 +416,43 @@ class SignInTest {
     assertThat(fromOneNetwork.call()).isInstanceOf(SignInResult.Refused.class);
   }
 
+  /** Making new recovery codes checks a password too, so both share the five. */
+  @Test
+  void theFiveTriesOfAnAddressAreSharedWithNewRecoveryCodes() throws Exception {
+    var person = UUID.fromString(helper.asOwner("SELECT id FROM core.person").getFirst());
+    var five = new CountDownLatch(5);
+    var goOn = new CountDownLatch(1);
+    var slow =
+        signInWith((closed, owner) -> {
+          five.countDown();
+          await(goOn);
+          return secretBox.open(closed, owner);
+        });
+    var address = helper.otherAddress();
+    var typed =
+        new SignIn.Confirmation(person, WRONG_PASSWORD, "1", InetAddress.getByName(address));
+    var attempt = attempt(UNKNOWN, address);
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var running = new ArrayList<Future<?>>();
+      for (var number = 0; number < 3; number++) {
+        running.add(callers.submit(() -> slow.makeRecoveryCodes(typed)));
+      }
+      for (var number = 0; number < 2; number++) {
+        running.add(callers.submit(() -> slow.signIn(attempt)));
+      }
+      five.await();
+      assertThatThrownBy(() -> slow.makeRecoveryCodes(typed))
+          .isInstanceOf(TemporarilyUnavailableException.class);
+      assertThatThrownBy(() -> slow.signIn(attempt))
+          .isInstanceOf(TemporarilyUnavailableException.class);
+      goOn.countDown();
+      for (var one : running) {
+        assertThat(one.get()).isInstanceOf(SignInResult.Refused.class);
+      }
+    }
+    assertThat(slow.makeRecoveryCodes(typed)).isInstanceOf(SignInResult.Refused.class);
+  }
+
   private static void await(CountDownLatch latch) {
     try {
       latch.await();
@@ -458,6 +513,24 @@ class SignInTest {
     // The next sign-in removes what is left of it.
     helper.signedIn(app);
     assertThat(helper.asOwner("SELECT count(*) FROM core.session")).containsExactly("1");
+  }
+
+  /** Nobody signed out, although the next sign-in in the same browser replaces it. */
+  @Test
+  void aSessionWhoseTimeIsOverIsNeverRecordedAsSignedOut() {
+    var token = helper.signedIn(app);
+    clock.forward(Duration.ofHours(8));
+
+    helper
+        .signInWith(
+            helper.otherAddress(),
+            COOKIE + "=" + token,
+            Map.of("email", EMAIL, "password", PASSWORD, "code", code()))
+        .then()
+        .statusCode(204);
+
+    assertThat(helper.history())
+        .containsExactly("SIGNED_IN PERSON", "SESSION_ENDED PERSON", "SIGNED_IN PERSON");
   }
 
   @Test
@@ -526,7 +599,13 @@ class SignInTest {
   }
 
   private SignIn.Attempt attempt(String email, String address) throws Exception {
-    return new SignIn.Attempt(email, PASSWORD, code(), InetAddress.getByName(address), null);
+    return attempt(email, PASSWORD, code(), address);
+  }
+
+  private static SignIn.Attempt attempt(String email, String password, String code, String address)
+      throws Exception {
+    return new SignIn.Attempt(
+        email, password, code, null, false, InetAddress.getByName(address), null, null);
   }
 
   private interface Opening {
@@ -550,7 +629,8 @@ class SignInTest {
             return opening.open(closed, owner);
           }
         };
-    return new SignIn(transactions, box, checking, sessions, history, clock);
+    return new SignIn(
+        transactions, box, checking, sessions, recoveryCodes, computers, history, clock);
   }
 
   /** The first acceptance criterion: the times of a known and an unknown email don't differ. */
@@ -607,9 +687,7 @@ class SignInTest {
       }
       for (var email : List.of(EMAIL, UNKNOWN)) {
         for (var password : List.of(WRONG_PASSWORD, "a".repeat(500_000))) {
-          var address = InetAddress.getByName(helper.otherAddress());
-          var result =
-              counting.signIn(new SignIn.Attempt(email, password, "123456", address, null));
+          var result = counting.signIn(attempt(email, password, "123456", helper.otherAddress()));
           assertThat(result).isInstanceOf(SignInResult.Refused.class);
           tries++;
           assertThat(opened).as("%s, locked: %s", email, locked).hasValue(tries);
@@ -618,6 +696,177 @@ class SignInTest {
       }
     }
     assertThat(helper.history()).endsWith("SIGN_IN_REFUSED VISITOR LOCKED");
+
+    helper.asOwner("DELETE FROM core.sign_in_try");
+    var computer = helper.rememberComputer(app);
+    var address = InetAddress.getByName(helper.otherAddress());
+    for (var recoveryCode : new String[] {null, "invented", null}) {
+      // The last one is right, and needs no code.
+      var password = tries % 2 == 0 && recoveryCode == null ? PASSWORD : WRONG_PASSWORD;
+      counting.signIn(
+          new SignIn.Attempt(EMAIL, password, null, recoveryCode, false, address, null, computer));
+      tries++;
+      assertThat(opened).hasValue(tries);
+      assertThat(checked).hasValue(tries);
+    }
+  }
+
+  /** For each way to sign in, whatever was wrong. Nothing may be used up. */
+  @Test
+  void everyRefusedTryRunsTheSameStatements() throws Exception {
+    var codes = freshAccount().recoveryCodes();
+    var computer = helper.rememberComputer(app);
+    clock.forward(Duration.ofSeconds(30));
+    var statements = new AtomicInteger();
+    var counting =
+        new SignIn(
+            new Transactions(countingIn(statements)),
+            secretBox,
+            passwords,
+            sessions,
+            recoveryCodes,
+            computers,
+            history,
+            clock);
+    counting.signIn(attempt(UNKNOWN)); // makes what later ones only read
+    var usedCode = app.codeAt(clock.instant().minusSeconds(30));
+    var wrongComputer = UUID.randomUUID() + ".invented";
+    for (var locked : List.of(false, true)) {
+      // Email address, password, code, recovery code and token of the computer.
+      var ways =
+          Map.of(
+              "code",
+              List.of(
+                  tried(UNKNOWN, PASSWORD, "000000", null, null),
+                  tried(EMAIL, WRONG_PASSWORD, "000000", null, null),
+                  tried(EMAIL, WRONG_PASSWORD, code(), null, null),
+                  tried(EMAIL, PASSWORD, "000000", null, null),
+                  tried(EMAIL, PASSWORD, usedCode, null, null)),
+              "recovery code",
+              List.of(
+                  tried(UNKNOWN, PASSWORD, null, codes.getFirst(), null),
+                  tried(EMAIL, WRONG_PASSWORD, null, "invented", null),
+                  tried(EMAIL, WRONG_PASSWORD, null, codes.getFirst(), null),
+                  tried(EMAIL, PASSWORD, null, "invented", null)),
+              "computer",
+              List.of(
+                  tried(UNKNOWN, PASSWORD, null, null, wrongComputer),
+                  tried(UNKNOWN, PASSWORD, null, null, null),
+                  tried(EMAIL, WRONG_PASSWORD, null, null, wrongComputer),
+                  tried(EMAIL, WRONG_PASSWORD, null, null, computer),
+                  tried(EMAIL, PASSWORD, null, null, wrongComputer),
+                  tried(EMAIL, PASSWORD, null, null, null)));
+      for (var way : ways.entrySet()) {
+        var counts = new ArrayList<Integer>();
+        for (var attempt : way.getValue()) {
+          helper.asOwner("DELETE FROM core.sign_in_try");
+          if (locked) {
+            for (var number = 0; number < 5; number++) {
+              helper.signIn(attempt.email(), WRONG_PASSWORD, "000000");
+            }
+          }
+          statements.set(0);
+          assertThat(counting.signIn(attempt)).isInstanceOf(SignInResult.Refused.class);
+          counts.add(statements.get());
+        }
+        assertThat(Set.copyOf(counts))
+            .as("%s, locked: %s: %s", way.getKey(), locked, counts)
+            .hasSize(1);
+      }
+    }
+    helper.asOwner("DELETE FROM core.sign_in_try");
+    helper.signInOn(computer, EMAIL, PASSWORD).then().statusCode(204);
+    goodTry().then().statusCode(204);
+    helper.recover(codes.getFirst()).then().statusCode(204);
+  }
+
+  private SignIn.Attempt tried(
+      String email, String password, String code, String recoveryCode, String computer)
+      throws Exception {
+    var address = InetAddress.getByName(helper.otherAddress());
+    return new SignIn.Attempt(email, password, code, recoveryCode, false, address, null, computer);
+  }
+
+  /** The same database, with a count of the statements that are prepared. */
+  private DataSource countingIn(AtomicInteger statements) {
+    return counting(
+        DataSource.class,
+        dataSource,
+        (method, result) -> {
+          if (method.equals("getConnection")) {
+            return counting(
+                Connection.class,
+                (Connection) result,
+                (asked, answer) -> {
+                  if (asked.equals("prepareStatement")) {
+                    statements.incrementAndGet();
+                  }
+                  return answer;
+                });
+          }
+          return result;
+        });
+  }
+
+  private static <T> T counting(
+      Class<T> type, T real, BiFunction<String, Object, Object> afterEach) {
+    return type.cast(
+        Proxy.newProxyInstance(
+            type.getClassLoader(),
+            new Class<?>[] {type},
+            (_, method, arguments) -> {
+              try {
+                return afterEach.apply(method.getName(), method.invoke(real, arguments));
+              } catch (InvocationTargetException e) {
+                throw e.getCause();
+              }
+            }));
+  }
+
+  /** A recovery code stops the app after its code was checked, and before the session starts. */
+  @Test
+  void aCodeOfTheOldAppStopsWithIt() throws Exception {
+    var account = freshAccount();
+    var disturbed =
+        signInWith((closed, owner) -> {
+          var opened = secretBox.open(closed, owner);
+          var session = SignInHelper.sessionIn(helper.recover(account.recoveryCodes().getFirst()));
+          var newApp = helper.openNewApp(session);
+          // Its code belongs to an earlier step, so that only the change of the app counts.
+          helper
+              .finishNewApp(session, newApp.codeAt(clock.instant().minusSeconds(30)))
+              .then()
+              .statusCode(204);
+          return opened;
+        });
+
+    assertThat(disturbed.signIn(attempt(EMAIL))).isInstanceOf(SignInResult.Refused.class);
+  }
+
+  /** The command resets the account while its owner asks for new recovery codes. */
+  @Test
+  void aResetInTheMiddleOfNewRecoveryCodesWins() throws Exception {
+    var person = UUID.fromString(helper.asOwner("SELECT id FROM core.person").getFirst());
+    var typed =
+        new SignIn.Confirmation(
+            person, PASSWORD, code(), InetAddress.getByName(helper.otherAddress()));
+    var disturbed =
+        signInWith((closed, owner) -> {
+          helper.reset();
+          return secretBox.open(closed, owner);
+        });
+
+    assertThat(disturbed.makeRecoveryCodes(typed)).isInstanceOf(SignInResult.Refused.class);
+    // Now there is no finished account at all.
+    assertThat(disturbed.makeRecoveryCodes(typed)).isInstanceOf(SignInResult.Refused.class);
+    assertThat(helper.asOwner("SELECT 1 FROM core.recovery_code")).isEmpty();
+  }
+
+  private SignInHelper.Account freshAccount() {
+    helper.startEmpty();
+    var account = helper.accountWithCodes();
+    app = account.app();
+    return account;
   }
 
   private long time(SignIn signIn, String email) throws Exception {
@@ -627,9 +876,7 @@ class SignInTest {
         return change.executeUpdate();
       }
     });
-    var attempt =
-        new SignIn.Attempt(
-            email, WRONG_PASSWORD, "123456", InetAddress.getByName(helper.otherAddress()), null);
+    var attempt = attempt(email, WRONG_PASSWORD, "123456", helper.otherAddress());
     var started = System.nanoTime();
     var result = signIn.signIn(attempt);
     var time = System.nanoTime() - started;

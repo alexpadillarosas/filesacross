@@ -44,16 +44,25 @@ public class KmsSecretBox implements SecretBox {
   private final Semaphore places = new Semaphore(AT_ONCE, true);
   private final Path socket;
 
-  /** For waiting and asking together. */
   private final Duration longestWait;
 
+  /**
+   * Always the whole time, however long the wait for a place was. It is longer than RuntimeMaxSec
+   * in filesacross-kms@.service, so a place is never free while its connection is still open there.
+   */
+  private final Duration longestAnswer;
+
   public KmsSecretBox(Path socket) {
-    this(socket, Duration.ofSeconds(8));
+    this(socket, Duration.ofSeconds(3), Duration.ofSeconds(8));
   }
 
-  KmsSecretBox(Path socket, Duration longestWait) {
+  /**
+   * @param longestWait for a place
+   */
+  KmsSecretBox(Path socket, Duration longestWait, Duration longestAnswer) {
     this.socket = socket;
     this.longestWait = longestWait;
+    this.longestAnswer = longestAnswer;
   }
 
   @Override
@@ -76,14 +85,13 @@ public class KmsSecretBox implements SecretBox {
   }
 
   private String answerTo(String question) {
-    var limit = System.nanoTime() + longestWait.toNanos();
     try {
       if (!places.tryAcquire(longestWait.toNanos(), TimeUnit.NANOSECONDS)) {
         throw new TemporarilyUnavailableException(
             "Too many are waiting for the encryption service");
       }
       try {
-        return ask(question, limit - System.nanoTime());
+        return askInTime(question);
       } finally {
         places.release();
       }
@@ -93,12 +101,12 @@ public class KmsSecretBox implements SecretBox {
     }
   }
 
-  private String ask(String question, long nanoseconds) throws InterruptedException {
+  private String askInTime(String question) throws InterruptedException {
     var answer = new CompletableFuture<String>();
     try (var channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
       // Such a connection has no time limit of its own. Closing it ends the other thread.
       Thread.ofVirtual().start(() -> exchange(channel, socket, question, answer));
-      return answer.get(nanoseconds, TimeUnit.NANOSECONDS);
+      return answer.get(longestAnswer.toNanos(), TimeUnit.NANOSECONDS);
     } catch (IOException | ExecutionException | TimeoutException e) {
       throw new TemporarilyUnavailableException("The encryption service doesn't answer", e);
     }

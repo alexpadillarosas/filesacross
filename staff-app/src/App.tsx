@@ -1,46 +1,159 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import type { NewCodes } from './api/recoveryCodes';
 import { SignOut } from './features/home/SignOut';
+import { FirstCodes } from './features/security/FirstCodes';
+import { ForgetComputers } from './features/security/ForgetComputers';
+import { RenewCodes } from './features/security/RenewCodes';
+import { SaveCodes } from './features/security/SaveCodes';
+import { NewApp } from './features/set-up/NewApp';
 import { SetUpPage } from './features/set-up/SetUpPage';
 import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
 import { useSession } from './shared/useSession';
 
+const LINK = 'justify-self-start rounded py-1 text-act underline';
+
 export function App() {
   return (
     <Routes>
-      <Route path="/" element={<Start />} />
+      <Route path="/" element={<Start screen="home" />} />
+      <Route path="/security" element={<Start screen="security" />} />
       <Route path="/set-up" element={<SetUp />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }
 
+interface Status {
+  status?: string | undefined;
+  statusKind?: 'neutral' | 'problem';
+}
+
 /** What is shown depends only on what the server says, never on where the browser has been. */
-function Start() {
-  const { t } = useTranslation();
-  const { session, problem, signedIn, signedOut } = useSession();
-  const status = problem
-    ? ({ status: t('status.problem'), statusKind: 'problem' } as const)
-    : { status: session === 'checking' ? t('status.checking') : undefined };
+function Start({ screen }: { screen: 'home' | 'security' }) {
+  const { t, i18n } = useTranslation();
+  const { session, problem, endsAt, checkAgain, signedOut } = useSession();
+  const time = endsAt?.toLocaleTimeString(i18n.language, { hour: 'numeric', minute: '2-digit' });
+  const news = [
+    ...(problem ? [t('status.problem')] : []),
+    ...(time ? [t('session.warning', { time })] : []),
+  ];
+  const status: Status =
+    news.length > 0
+      ? { status: news.join(' '), statusKind: 'problem' }
+      : { status: session === 'checking' ? t('status.checking') : undefined };
   switch (session) {
     case 'checking':
       return <Page key={session} title={t('product')} {...status} />;
     case 'signed-out':
       return (
         <Page key={session} title={t('signIn.title')} {...status}>
-          <SignInForm onSignedIn={signedIn} />
+          <SignInForm onSignedIn={checkAgain} />
         </Page>
       );
-    case 'signed-in':
+    case 'new-app':
       return (
-        <Page key={session} title={t('home.title')} {...status}>
+        <StepPage key={session} title={t('newApp.title')} status={status}>
+          {(onStep) => (
+            <>
+              <NewApp onStep={onStep} onChanged={checkAgain} />
+              <SignOut onSignedOut={signedOut} />
+            </>
+          )}
+        </StepPage>
+      );
+    case 'save-codes':
+      return (
+        <StepPage key={session} title={t('recovery.title')} status={status}>
+          {(onStep) => (
+            <>
+              <FirstCodes onStep={onStep} onChanged={checkAgain} />
+              <SignOut onSignedOut={signedOut} />
+            </>
+          )}
+        </StepPage>
+      );
+    case 'signed-in':
+      return screen === 'security' ? (
+        <Security status={status} onSessionChanged={checkAgain} />
+      ) : (
+        <Page key={screen} title={t('home.title')} {...status}>
           <p>{t('home.empty')}</p>
+          <Link to="/security" className={LINK}>
+            {t('home.security')}
+          </Link>
           <SignOut onSignedOut={signedOut} />
         </Page>
       );
   }
+}
+
+interface StepPageProps {
+  title: string;
+  status: Status;
+  children: (onStep: (step: string) => void) => ReactNode;
+}
+
+/** A page that tells when what it shows changes under the same title. */
+function StepPage({ title, status, children }: StepPageProps) {
+  const [step, setStep] = useState('start');
+  return (
+    <Page title={title} step={step} {...status}>
+      {children(setStep)}
+    </Page>
+  );
+}
+
+interface SecurityProps {
+  status: Status;
+  onSessionChanged: () => void;
+}
+
+function Security({ status, onSessionChanged }: SecurityProps) {
+  const { t } = useTranslation();
+  const [made, setMade] = useState<NewCodes>();
+  const [ended, setEnded] = useState<'done' | 'replaced'>();
+  if (made) {
+    return (
+      <Page title={t('recovery.title')} {...status}>
+        <SaveCodes
+          made={made}
+          earlierGone
+          onEnd={(result) => {
+            if (result === 'session-changed') {
+              onSessionChanged();
+            } else {
+              setMade(undefined);
+              setEnded(result === 'saved' ? 'done' : result);
+            }
+          }}
+        />
+      </Page>
+    );
+  }
+  const texts = { done: t('recovery.done'), replaced: t('recovery.replaced') };
+  const news: Status =
+    ended && !status.status
+      ? { status: texts[ended], statusKind: ended === 'done' ? 'neutral' : 'problem' }
+      : status;
+  return (
+    <Page title={t('security.title')} {...news}>
+      <RenewCodes
+        onMade={(codes) => {
+          setEnded(undefined);
+          setMade(codes);
+        }}
+        onSessionChanged={onSessionChanged}
+      />
+      <hr className="border-line" />
+      <ForgetComputers onSessionChanged={onSessionChanged} />
+      <Link to="/" className={LINK}>
+        {t('security.toHome')}
+      </Link>
+    </Page>
+  );
 }
 
 /** The part of the link after "#" is a secret, so it leaves the address and the history at once. */

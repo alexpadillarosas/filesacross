@@ -15,6 +15,8 @@ public enum ProblemCode {
   PASSWORD_TOO_SHORT(422, "password-too-short"),
   PASSWORD_TOO_LONG(422, "password-too-long"),
   WRONG_CODE(422, "wrong-code"),
+  CODES_REPLACED(409, "codes-replaced"),
+  KEY_REPLACED(409, "key-replaced"),
   TOO_MANY_TRIES(429, "too-many-tries"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),

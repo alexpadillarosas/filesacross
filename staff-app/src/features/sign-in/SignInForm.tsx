@@ -1,50 +1,114 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { signIn } from '../../api/session';
-import { digitsOf, isCode } from '../../shared/code';
+import { isComputerRemembered } from '../../api/computers';
+import { signIn, type Proof } from '../../api/session';
+import { digitsOf, isCode, isRecoveryCode } from '../../shared/code';
 import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
+import { TextButton } from '../../shared/TextButton';
+import { Tick } from '../../shared/Tick';
 
+type Method = 'code' | 'recovery' | 'remembered';
 type Reason = 'incomplete' | 'refused' | 'too-many-tries' | 'problem';
+
+const askServer = () => isComputerRemembered(AbortSignal.timeout(20_000));
 
 export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
   const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [reason, setReason] = useState<Reason>();
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [remember, setRemember] = useState(false);
+  const [remembered, setRemembered] = useState(false);
+  const [chosen, setChosen] = useState<'code' | 'recovery'>();
+  const [reason, setReason] = useState<{ why: Reason; method: Method }>();
   const [busy, setBusy] = useState(false);
+  const method: Method = chosen ?? (remembered ? 'remembered' : 'code');
+
+  useEffect(() => {
+    let closed = false;
+    void askServer().then((answer) => {
+      if (!closed) {
+        setRemembered(answer);
+      }
+    });
+    return () => {
+      closed = true;
+    };
+  }, []);
+
+  const complete = { code: isCode(code), recovery: isRecoveryCode(recoveryCode), remembered: true };
+  const proofs: Record<Method, Proof> = {
+    code: { code: digitsOf(code), remember },
+    recovery: { recoveryCode },
+    remembered: 'remembered-computer',
+  };
 
   async function send() {
     // The server would count it as a wrong try.
-    if (!email.trim() || !password || !isCode(code)) {
-      setReason('incomplete');
+    if (!email.trim() || !password || !complete[method]) {
+      setReason({ why: 'incomplete', method });
       return;
     }
     setBusy(true);
     setReason(undefined);
-    const result = await signIn(email, password, digitsOf(code), AbortSignal.timeout(20_000)).catch(
+    const result = await signIn(email, password, proofs[method], AbortSignal.timeout(20_000)).catch(
       () => 'problem' as const,
     );
-    setBusy(false);
     if (result === 'signed-in') {
       onSignedIn();
       return;
     }
-    setReason(result);
+    if (method === 'remembered') {
+      // Perhaps not any more, and then the code is asked.
+      setRemembered(await askServer());
+    }
+    setBusy(false);
+    setReason({ why: result, method });
     // Without an answer the code may be used up, and each one works only once.
     if (result === 'refused' || result === 'problem') {
       setCode('');
     }
+    if (result === 'problem') {
+      setRecoveryCode('');
+    }
   }
 
-  const text = {
-    incomplete: t('signIn.incomplete'),
-    refused: t('signIn.refused'),
-    'too-many-tries': t('signIn.too-many-tries'),
-    problem: t('status.problem'),
+  /** Without a choice, a computer that is remembered needs only the password. */
+  function choose(next: 'code' | 'recovery' | undefined) {
+    // What is being sent belongs to the method that is shown.
+    if (!busy) {
+      setChosen(next);
+      setReason(undefined);
+    }
+  }
+
+  const texts = {
+    incomplete: {
+      code: t('signIn.incomplete'),
+      recovery: t('signIn.incompleteRecovery'),
+      remembered: t('signIn.incompleteRemembered'),
+    },
+    refused: {
+      code: t('signIn.refused'),
+      recovery: t('signIn.refusedRecovery'),
+      remembered: t('signIn.refusedRemembered'),
+    },
   };
+  function textOf({ why, method }: { why: Reason; method: Method }) {
+    switch (why) {
+      case 'incomplete':
+      case 'refused':
+        return texts[why][method];
+      case 'too-many-tries':
+        return t('signIn.too-many-tries');
+      case 'problem':
+        return t(method === 'recovery' ? 'signIn.problemRecovery' : 'status.problem');
+    }
+  }
+  const incomplete = reason?.why === 'incomplete';
   return (
     <form
       noValidate
@@ -61,7 +125,7 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
         autoComplete="username"
         value={email}
         onChange={setEmail}
-        wrong={reason === 'incomplete' && !email.trim()}
+        wrong={incomplete && !email.trim()}
       />
       <Field
         kind="password"
@@ -69,19 +133,69 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
         autoComplete="current-password"
         value={password}
         onChange={setPassword}
-        wrong={reason === 'incomplete' && !password}
+        wrong={incomplete && !password}
       />
-      <Field
-        kind="code"
-        label={t('signIn.code')}
-        help={t('signIn.codeHelp')}
-        autoComplete="one-time-code"
-        value={code}
-        onChange={setCode}
-        wrong={reason === 'incomplete' && !isCode(code)}
-      />
-      <Problem text={reason && text[reason]} />
+      {method === 'code' && (
+        <>
+          <Field
+            kind="code"
+            label={t('signIn.code')}
+            help={t('signIn.codeHelp')}
+            autoComplete="one-time-code"
+            value={code}
+            onChange={(typed) => {
+              setCode(typed);
+              // The answer about this computer can come later, and must not take the field away.
+              setChosen('code');
+            }}
+            wrong={incomplete && !complete.code}
+          />
+          <Tick
+            label={t('signIn.remember')}
+            help={t('signIn.rememberHelp')}
+            checked={remember}
+            onChange={setRemember}
+          />
+        </>
+      )}
+      {method === 'recovery' && (
+        <Field
+          kind="recovery"
+          label={t('signIn.recoveryCode')}
+          help={t('signIn.recoveryHelp')}
+          autoComplete="off"
+          value={recoveryCode}
+          onChange={setRecoveryCode}
+          wrong={incomplete && !complete.recovery}
+        />
+      )}
+      {method === 'remembered' && <p className="text-soft">{t('signIn.remembered')}</p>}
+      <Problem text={reason && textOf(reason)} />
       <MainButton label={t(busy ? 'signIn.sending' : 'signIn.submit')} busy={busy} />
+      {remembered && method !== 'remembered' && (
+        <TextButton
+          label={t('signIn.useRemembered')}
+          onClick={() => {
+            choose(undefined);
+          }}
+        />
+      )}
+      {method !== 'code' && (
+        <TextButton
+          label={t('signIn.useCode')}
+          onClick={() => {
+            choose('code');
+          }}
+        />
+      )}
+      {method !== 'recovery' && (
+        <TextButton
+          label={t('signIn.useRecovery')}
+          onClick={() => {
+            choose('recovery');
+          }}
+        />
+      )}
     </form>
   );
 }

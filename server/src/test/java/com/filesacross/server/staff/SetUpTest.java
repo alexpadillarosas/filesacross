@@ -14,6 +14,7 @@ import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.History;
 import com.filesacross.core.signin.EmailAddress;
 import com.filesacross.core.signin.Passwords;
+import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SetUp;
 import com.filesacross.core.signin.SuperAdminAccount.NewLink;
 import com.filesacross.core.signin.SuperAdminAccount.State;
@@ -45,6 +46,7 @@ class SetUpTest {
   @Inject Transactions transactions;
   @Inject SecretBox secretBox;
   @Inject Passwords passwords;
+  @Inject Sessions sessions;
   @Inject History history;
   @Inject SetUp setUp;
 
@@ -257,7 +259,7 @@ class SetUpTest {
             });
     var first = helper.open(token);
 
-    assertThat(disturbed.finish(token, PASSWORD, first.codeAt(clock.instant())))
+    assertThat(disturbed.finish(token, PASSWORD, first.codeAt(clock.instant())).result())
         .isEqualTo(SetUp.Result.LINK_REFUSED);
 
     assertThat(helper.command().state()).isEqualTo(State.WAITING);
@@ -337,18 +339,19 @@ class SetUpTest {
 
     var token = helper.newLink();
     var app = helper.open(token);
-    assertThat(disturbed.finish(token, PASSWORD, app.codeAt(clock.instant())))
+    assertThat(disturbed.finish(token, PASSWORD, app.codeAt(clock.instant())).result())
         .isEqualTo(SetUp.Result.LINK_REFUSED);
     assertThat(helper.command().state()).isEqualTo(State.WAITING);
   }
 
   private SetUp setUpWith(SecretBox box) {
-    return new SetUp(transactions, box, passwords, history, clock);
+    return new SetUp(transactions, box, passwords, sessions, history, clock);
   }
 
   @Test
   void aMissingTokenIsRefused() {
     assertThat(setUp.open(null)).isEmpty();
-    assertThat(setUp.finish(null, PASSWORD, "123456")).isEqualTo(SetUp.Result.LINK_REFUSED);
+    assertThat(setUp.finish(null, PASSWORD, "123456").result())
+        .isEqualTo(SetUp.Result.LINK_REFUSED);
   }
 }

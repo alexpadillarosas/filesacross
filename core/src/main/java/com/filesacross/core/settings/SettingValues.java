@@ -26,6 +26,7 @@ public final class SettingValues {
     return switch (setting.type()) {
       case MINUTES -> Duration.ofMinutes(value);
       case HOURS -> Duration.ofHours(value);
+      case DAYS -> Duration.ofDays(value);
       case COUNT -> throw new IllegalArgumentException(setting + " is not a time");
     };
   }

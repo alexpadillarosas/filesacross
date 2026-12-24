@@ -163,9 +163,11 @@ Only this command on the server can do it. No page of the website can.
 sudo filesacross-account
 ```
 
-It asks for the email address and shows a link that works once, for 30 minutes. Open it in your own browser at once, scan the QR code with an authenticator app, and choose a password. Then sign in with the next code of the app.
+It asks for the email address and shows a link that works once, for 30 minutes. Open it in your own browser at once, scan the QR code with an authenticator app, and choose a password. Then save the ten recovery codes, which are shown only once. Keep them in a password manager or on paper, not only on the phone.
 
-- **When the password or the phone is lost:** `sudo filesacross-account --reset`. The old password, the old authenticator app, all sessions and a lock end immediately, and it shows a new link. The email address stays.
+- **When only the phone is lost:** choose **I lost my phone: use a recovery code** on the sign-in page. It needs no command. The old app, all remembered computers and all other sessions stop at once. Then connect a new app and save the new codes.
+- **When a computer is lost:** sign in on another one, choose **Account security**, then **Forget all my computers**. Every computer then needs a code again, and all other sessions end. If the recovery codes were on it, make new ones on the same page.
+- **The last way, when the password is lost, or the phone and all recovery codes:** `sudo filesacross-account --reset`. The old password, the old authenticator app, the recovery codes, all remembered computers, all sessions and a lock end immediately, and it shows a new link. The email address stays.
 - **The link is a secret until it is used.** The log `/filesacross/administration` keeps everything that the terminal shows, so it keeps the link and the email address too. Whoever can read that log could use the link before you. Use it at once. If it says that it can't be used although you never opened it, run the command with `--reset` immediately.
 - After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details.
 
@@ -282,7 +284,7 @@ Tested on a developer's computer, by `./check.sh`:
 - The CloudFormation files with cfn-lint, and their promises in `tests/templates.test.mjs`: only ports 80 and 443, IMDSv2, encrypted disks, a kept database disk, narrow access.
 - `Caddyfile` in the real Caddy: both sites, the security headers, invented visitor addresses, unknown hosts, limits for size and slow visitors, compression, and logs without tokens or whole addresses.
 - `setup.sh`, the services and the release command on a throwaway Amazon Linux with the real PostgreSQL, Caddy and server: good, crashing, silent, half-working and interrupted releases, a wrong package, bad input, older versions, replaced passwords, a restart and a power failure. AWS is replaced by a small stand-in there, the certificates are invented, and the processor is the computer's own, not always ARM.
-- The command for the Super Admin with the real package: set-up, sign-in and reset, and that the link, email address, passwords and codes are in no log of the server. The key in AWS KMS is replaced by a small stand-in there.
+- The command for the Super Admin with the real package: set-up, sign-in, a remembered computer, a recovery code with a new app, and reset, and that the link, email address, passwords, codes and tokens are in no log of the server. The key in AWS KMS is replaced by a small stand-in there.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
 - The weekly update with stand-ins for the package manager and the restart.

@@ -15,7 +15,20 @@
     "sending": "Signing in…",
     "incomplete": "Fill in your email address, your password and the 6 digits of the code.",
     "refused": "These details can't be used to sign in. Check all three, and use the next code that your app shows. After several wrong tries, signing in stays closed for a while, also with the right details.",
-    "too-many-tries": "There were too many wrong tries from your internet connection. Please wait a while, then try again."
+    "too-many-tries": "There were too many wrong tries from your internet connection. Please wait a while, then try again.",
+    "remember": "Remember this computer",
+    "rememberHelp": "For some days you then need only your password here. Don't tick this on a computer that other people use.",
+    "remembered": "This computer is remembered, so you don't need a code.",
+    "useCode": "Use a code from my app",
+    "useRecovery": "I lost my phone: use a recovery code",
+    "recoveryCode": "Recovery code",
+    "recoveryHelp": "One of the codes that you saved. Your old authenticator app then stops working, and you connect a new one.",
+    "incompleteRecovery": "Fill in your email address, your password and the whole recovery code, which has 24 letters and digits.",
+    "incompleteRemembered": "Fill in your email address and your password.",
+    "refusedRecovery": "These details can't be used to sign in. Check all three. Each recovery code works only once, and only the newest set works. After several wrong tries, signing in stays closed for a while, also with the right details.",
+    "refusedRemembered": "These details can't be used to sign in. Check your email address and password. If a code is asked now, this computer isn't remembered any more. After several wrong tries, signing in stays closed for a while, also with the right details.",
+    "useRemembered": "Use only my password on this computer",
+    "problemRecovery": "There is a problem. Your recovery code may be used up although no answer came, so take another one. Please try again soon."
   },
   "setUp": {
     "title": "Set up your account",
@@ -40,8 +53,6 @@
     "password-too-short": "This password is too short. Use at least 12 characters.",
     "password-too-long": "This password is too long. Use 128 characters at most.",
     "wrong-code": "This code is wrong or too old. Enter the one that your app shows now. If it stays wrong, check that the time on your phone is set automatically.",
-    "done": "Your account is ready",
-    "doneHelp": "Now sign in. Wait for the next code in your app, because each code works only once.",
     "toSignIn": "Go to sign in"
   },
   "password": {
@@ -52,6 +63,63 @@
     "title": "Home",
     "empty": "You are signed in. There is nothing here yet.",
     "signOut": "Sign out",
-    "signOutFailed": "You are still signed in, because the server didn't answer. Please try again."
+    "signOutFailed": "You are still signed in, because the server didn't answer. Please try again.",
+    "security": "Account security"
+  },
+  "session": {
+    "warning": "You will be signed out at {{time}}. Finish what you are doing, then sign in again."
+  },
+  "newApp": {
+    "title": "Connect a new authenticator app",
+    "why": "Your recovery code was right, and your old authenticator app doesn't work any more. Before you go on, connect an app on the phone that you use now.",
+    "open": "Show the key",
+    "opening": "Making the key…",
+    "confirm": "2. Enter the code that the app shows",
+    "submit": "Connect",
+    "sending": "Connecting…",
+    "again": "Make another key",
+    "replaced": "A newer key was made in another window, so the one shown here doesn't work any more. Show a new key, and add that one to your app."
+  },
+  "recovery": {
+    "title": "Save your recovery codes",
+    "why": "If you lose your phone, a recovery code lets you sign in. Each one works once. You will see the codes now, and never again.",
+    "show": "Show my codes",
+    "making": "Making the codes…",
+    "once": "Print these codes, or keep them in a password manager, and not only on your phone. They work once you have confirmed below that they are saved. They are never shown again.",
+    "list": "Your recovery codes",
+    "copy": "Copy all",
+    "print": "Print",
+    "copied": "The codes are copied. Now paste them where you keep them safe.",
+    "copyFailed": "The codes couldn't be copied. Select them with the mouse, print them or write them down.",
+    "saved": "I have saved these codes",
+    "notSaved": "Save the codes first, then tick the box.",
+    "submit": "Continue",
+    "sending": "Saving…",
+    "replaced": "Newer codes were made in another window, so the ones shown here don't work. Show new ones, and save those.",
+    "done": "Your new codes are saved. All earlier ones have stopped working.",
+    "owner": "For {{email}}, made on {{date}}",
+    "copyTitle": "FilesAcross recovery codes",
+    "earlierGone": "Your earlier codes don't work any more. If you leave before you confirm, you get other codes the next time you sign in."
+  },
+  "security": {
+    "title": "Account security",
+    "toHome": "Back to Home"
+  },
+  "renew": {
+    "title": "Make new recovery codes",
+    "help": "Do this when somebody may have seen your codes, or when you can't find them. The earlier ones stop working at once, so save the new ones straight away.",
+    "codeHelp": "The next one from your authenticator app, because each code works only once",
+    "submit": "Make new codes",
+    "incomplete": "Fill in your password and the 6 digits of the code.",
+    "refused": "The password or the code can't be used. Check both, and use the next code that your app shows. After several wrong tries, this stays closed for a while, also with the right details.",
+    "problem": "There is a problem. Your earlier codes may have stopped working although no answer came. Please try again soon, with the next code that your app shows."
+  },
+  "forget": {
+    "title": "Forget all my computers",
+    "help": "Every computer then needs a code again, this one too. You stay signed in here, and are signed out everywhere else.",
+    "submit": "Forget all my computers",
+    "sending": "Forgetting…",
+    "done": "All computers are forgotten, and all your other sessions have ended.",
+    "failed": "The server didn't answer, so your computers may still be remembered. Please try again."
   }
 }

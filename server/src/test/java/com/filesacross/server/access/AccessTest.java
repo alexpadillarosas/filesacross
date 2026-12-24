@@ -12,6 +12,8 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
+import java.time.Duration;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +50,10 @@ class AccessTest {
         .isEqualTo(
             switch (access.signIn()) {
               case NONE -> Action.Who.ANYONE;
+              case ANY_SESSION -> Action.Who.ANY_SESSION;
+              case CONNECTING_APP -> Action.Who.CONNECTING_APP;
+              case SAVING_CODES -> Action.Who.SAVING_CODES;
+              case SAVING_CODES_OR_SUPER_ADMIN -> Action.Who.SAVING_CODES_OR_SUPER_ADMIN;
               case SUPER_ADMIN -> Action.Who.SUPER_ADMIN;
             });
   }
@@ -65,10 +71,53 @@ class AccessTest {
 
   @ParameterizedTest
   @MethodSource("endpoints")
-  void theSuperAdminReachesEveryOne(Endpoints.Endpoint endpoint) {
+  void theSuperAdminReachesEveryOneExceptTheStepsOfASignIn(Endpoints.Endpoint endpoint) {
     var token = helper.signedIn(helper.account());
-    // An empty body reaches the endpoint too, which then says that it is a bad request.
-    assertThat(call(endpoint, token).statusCode()).isIn(200, 204, 400);
+    assertReaches(
+        endpoint,
+        token,
+        Set.of(
+            SignIn.NONE,
+            SignIn.ANY_SESSION,
+            SignIn.SAVING_CODES_OR_SUPER_ADMIN,
+            SignIn.SUPER_ADMIN));
+  }
+
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void whoMustConnectANewAppReachesNothingElse(Endpoints.Endpoint endpoint) {
+    var token = SignInHelper.sessionIn(helper.recover(recoveryCode()));
+    assertReaches(endpoint, token, Set.of(SignIn.NONE, SignIn.ANY_SESSION, SignIn.CONNECTING_APP));
+  }
+
+  private String recoveryCode() {
+    return helper.accountWithCodes().recoveryCodes().getFirst();
+  }
+
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void whoMustSaveRecoveryCodesReachesNothingElse(Endpoints.Endpoint endpoint) {
+    var app = helper.finishSetUp(helper.newLink());
+    clock.forward(Duration.ofSeconds(30));
+    assertReaches(
+        endpoint,
+        helper.signedIn(app),
+        Set.of(
+            SignIn.NONE,
+            SignIn.ANY_SESSION,
+            SignIn.SAVING_CODES,
+            SignIn.SAVING_CODES_OR_SUPER_ADMIN));
+  }
+
+  private static void assertReaches(
+      Endpoints.Endpoint endpoint, String token, Set<SignIn> reachable) {
+    var answer = call(endpoint, token);
+    if (reachable.contains(endpoint.access().orElseThrow().signIn())) {
+      // An empty body reaches the endpoint too, which then says that it is a bad request.
+      assertThat(answer.statusCode()).isIn(200, 204, 400);
+    } else {
+      answer.then().statusCode(403).body("code", equalTo("not-allowed"));
+    }
   }
 
   private static Response call(Endpoints.Endpoint endpoint, String token) {

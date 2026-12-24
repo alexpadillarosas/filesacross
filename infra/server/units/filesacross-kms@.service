@@ -11,7 +11,9 @@ StandardOutput=socket
 StandardError=journal
 # A user that exists only while this runs. It must reach AWS, so nothing else runs here.
 DynamicUser=yes
-RuntimeMaxSec=20
+# Less than the 8 seconds that the server waits (KmsSecretBox), and it ends at once.
+RuntimeMaxSec=7
+KillSignal=SIGKILL
 
 MemoryMax=192M
 LimitCORE=0

@@ -33,12 +33,43 @@ public enum Setting {
       5,
       60,
       ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** How long before its end a session warns. */
+  SESSION_WARNING(
+      "session.warning", Type.MINUTES, 10, 2, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** The clock starts when a computer is remembered. With 0, none is. */
+  REMEMBERED_COMPUTER(
+      "remembered-computer.length",
+      Type.DAYS,
+      30,
+      0,
+      30,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** The same for a Super Admin. */
+  REMEMBERED_COMPUTER_OF_SUPER_ADMIN(
+      "remembered-computer.length-super-admin",
+      Type.DAYS,
+      7,
+      0,
+      30,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** In one set. The product requirements give this number and no range. */
+  RECOVERY_CODES(
+      "recovery-codes.count",
+      Type.COUNT,
+      10,
+      10,
+      10,
+      ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START);
 
   public enum Type {
     COUNT,
     MINUTES,
-    HOURS
+    HOURS,
+    DAYS
   }
 
   public enum ChangedBy {

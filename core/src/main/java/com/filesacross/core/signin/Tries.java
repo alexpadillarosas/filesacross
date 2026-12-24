@@ -162,6 +162,10 @@ final class Tries {
     return wrong;
   }
 
+  void forget() throws SQLException {
+    forget(connection, scope, key);
+  }
+
   static void forget(Connection connection, Scope scope, byte[] key) throws SQLException {
     try (var change =
         connection.prepareStatement(

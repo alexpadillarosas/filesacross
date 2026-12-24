@@ -104,7 +104,10 @@ public class SuperAdminAccount {
     });
   }
 
-  /** Ends the password, authenticator app, sessions and lock at once, and gives a new link. */
+  /**
+   * Ends the password, authenticator app, recovery codes, remembered computers, sessions and lock
+   * at once, and gives a new link.
+   */
   public NewLink reset(Caller caller) {
     check(caller, Action.RESET_SUPER_ADMIN);
     return transactions.run(connection -> {
@@ -124,6 +127,8 @@ public class SuperAdminAccount {
           WHERE id = ?\
           """,
           person);
+      RememberedComputers.deleteAll(connection, person);
+      update(connection, "DELETE FROM core.recovery_code WHERE person_id = ?", person);
       update(connection, "DELETE FROM core.session WHERE person_id = ?", person);
       history.record(connection, HistoryEvent.SIGN_IN_RESET, Actor.SERVER_COMMAND, person);
       return newLink(connection, person, clock.instant());

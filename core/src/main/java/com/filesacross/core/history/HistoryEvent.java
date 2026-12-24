@@ -14,5 +14,22 @@ public enum HistoryEvent {
   SIGN_IN_LOCKED,
   /** Too many wrong tries from one address, whatever the accounts were. */
   ADDRESS_BLOCKED,
-  SIGNED_OUT
+  SIGNED_OUT,
+  /** Its time was over. Recorded when somebody notices: by using it, or at the next sign-in. */
+  SESSION_ENDED,
+  /** Shown to the person. They don't work yet, and the earlier ones still do. */
+  RECOVERY_CODES_MADE,
+  /** From now on only these work. */
+  RECOVERY_CODES_SAVED,
+  /** The old authenticator app, the other sessions and the remembered computers stopped with it. */
+  RECOVERY_CODE_USED,
+  /** A new authenticator app, after a recovery code. */
+  AUTHENTICATOR_CONNECTED,
+  /** A signed-in person asked for something that needs the password and a code again. */
+  CONFIRMATION_REFUSED,
+  COMPUTER_REMEMBERED,
+  /** One computer, because its token didn't fit. The reason is a detail. */
+  COMPUTER_FORGOTTEN,
+  /** All of them, with the other sessions, because the person asked for it. */
+  ALL_COMPUTERS_FORGOTTEN
 }

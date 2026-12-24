@@ -111,10 +111,12 @@ trap 'exit 143' TERM
 
 # $1: file for the result, then the command
 keep_result() {
-  file=$1
+  file=$1 began=$SECONDS
   shift
   ("$@") >"$file.log" 2>&1
-  echo $? >"$file.result"
+  ended=$?
+  echo "$((SECONDS - began)) s" >"$file.time"
+  echo "$ended" >"$file.result"
 }
 result_of() { cat "$LOGS/$1.result" 2>/dev/null || echo unknown; }
 
@@ -179,7 +181,7 @@ say ""
 for check in $CHECKS; do
   case " $failed " in
     *" $check "*) say "FAILED  $check" ;;
-    *) say "passed  $check" ;;
+    *) say "passed  $check ($(cat "$LOGS/$check.time"))" ;;
   esac
 done
 [ -z "$failed" ]

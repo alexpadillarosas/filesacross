@@ -2,6 +2,7 @@ package com.filesacross.core.signin;
 
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.encryption.SecretBox;
+import com.filesacross.core.gate.Caller.Step;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
@@ -35,12 +36,23 @@ public class SetUp {
    */
   public record Opened(String email, String key) {}
 
+  /**
+   * @param token of the new session, when the set-up is finished. It still misses the recovery
+   *     codes
+   */
+  public record Answer(Result result, String token) {
+    private Answer(Result result) {
+      this(result, null);
+    }
+  }
+
   /** A link that works now. The secret is null until somebody opens it. */
   private record Link(UUID id, UUID person, String email, byte[] closedSecret) {}
 
   private final Transactions transactions;
   private final SecretBox secretBox;
   private final Passwords passwords;
+  private final Sessions sessions;
   private final History history;
   private final Clock clock;
 
@@ -48,11 +60,13 @@ public class SetUp {
       Transactions transactions,
       SecretBox secretBox,
       Passwords passwords,
+      Sessions sessions,
       History history,
       Clock clock) {
     this.transactions = transactions;
     this.secretBox = secretBox;
     this.passwords = passwords;
+    this.sessions = sessions;
     this.history = history;
     this.clock = clock;
   }
@@ -77,21 +91,21 @@ public class SetUp {
   }
 
   /** Each text can be null. Nothing changes unless everything is right. */
-  public Result finish(String token, String password, String code) {
+  public Answer finish(String token, String password, String code) {
     var link = find(token);
     if (link.isEmpty() || link.get().closedSecret() == null) {
-      return Result.LINK_REFUSED;
+      return new Answer(Result.LINK_REFUSED);
     }
     if (password == null || !Passwords.isTooLong(password) && isTooShort(password)) {
-      return Result.PASSWORD_TOO_SHORT;
+      return new Answer(Result.PASSWORD_TOO_SHORT);
     }
     if (Passwords.isTooLong(password)) {
-      return Result.PASSWORD_TOO_LONG;
+      return new Answer(Result.PASSWORD_TOO_LONG);
     }
     var secret = secretBox.open(link.get().closedSecret(), link.get().person());
     var step = AuthenticatorCodes.stepOf(code, secret, clock.instant());
     if (step.isEmpty()) {
-      return Result.WRONG_CODE;
+      return new Answer(Result.WRONG_CODE);
     }
     var hash = passwords.hash(password);
     return transactions.run(connection -> {
@@ -100,14 +114,14 @@ public class SetUp {
       var key = Tries.keyOf(link.get().email());
       Tries.hold(connection, Scope.ACCOUNT, key, now);
       if (!useUp(connection, link.get(), now)) {
-        return Result.LINK_REFUSED;
+        return new Answer(Result.LINK_REFUSED);
       }
       var person = link.get().person();
       Accounts.finish(connection, person, hash, link.get().closedSecret(), step.getAsLong(), now);
       // Wrong tries from before the account could be used must not lock it now.
       Tries.forget(connection, Scope.ACCOUNT, key);
       history.record(connection, HistoryEvent.SET_UP_FINISHED, Actor.person(person), person);
-      return Result.FINISHED;
+      return new Answer(Result.FINISHED, sessions.start(connection, person, Step.SAVE_CODES, now));
     });
   }
 

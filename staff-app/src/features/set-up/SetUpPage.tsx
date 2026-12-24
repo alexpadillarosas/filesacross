@@ -6,7 +6,7 @@ import { MainButton } from '../../shared/MainButton';
 import { SetUpForm } from './SetUpForm';
 
 type State =
-  | { step: 'opening' | 'problem' | 'link-missing' | 'link-refused' | 'maybe-done' | 'done' }
+  | { step: 'opening' | 'problem' | 'link-missing' | 'link-refused' | 'maybe-done' }
   | { step: 'opened'; account: OpenedSetUp };
 
 interface SetUpPageProps {
@@ -76,13 +76,6 @@ export function SetUpPage({ token, onDone }: SetUpPageProps) {
           <MainButton label={t('setUp.toSignIn')} onClick={onDone} />
         </Page>
       );
-    case 'done':
-      return (
-        <Page title={t('setUp.done')}>
-          <p>{t('setUp.doneHelp')}</p>
-          <MainButton label={t('setUp.toSignIn')} onClick={onDone} />
-        </Page>
-      );
     case 'opened':
       return (
         <Page title={t('setUp.title')} step={state.step}>
@@ -90,7 +83,12 @@ export function SetUpPage({ token, onDone }: SetUpPageProps) {
             token={token}
             account={state.account}
             onEnd={(step) => {
-              setState({ step });
+              // The session has started, and shows what comes next.
+              if (step === 'done') {
+                onDone();
+              } else {
+                setState({ step });
+              }
             }}
           />
         </Page>

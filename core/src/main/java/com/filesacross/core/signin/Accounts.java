@@ -1,5 +1,6 @@
 package com.filesacross.core.signin;
 
+import com.filesacross.core.gate.Role;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -12,27 +13,85 @@ import java.util.UUID;
 final class Accounts {
 
   /** What signing in needs. The authenticator secret is still encrypted. */
-  record Finished(UUID id, String passwordHash, byte[] closedSecret) {}
+  record Finished(UUID id, Role role, String passwordHash, byte[] closedSecret) {}
 
   record SuperAdmin(UUID id, String email, boolean finished) {}
+
+  /** Later than every step, so that no code of the authenticator app can be used any more. */
+  private static final long NO_STEP_LEFT = Long.MAX_VALUE;
 
   private Accounts() {}
 
   /** An account whose set-up isn't finished can't be used, so it isn't found. */
   static Optional<Finished> finished(Connection connection, String email) throws SQLException {
+    return finished(connection, "email", email);
+  }
+
+  static Optional<Finished> finished(Connection connection, UUID id) throws SQLException {
+    return finished(connection, "id", id);
+  }
+
+  private static Optional<Finished> finished(Connection connection, String column, Object value)
+      throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, password_hash, authenticator_secret FROM core.person
-            WHERE email = ? AND set_up_at IS NOT NULL\
-            """)) {
-      question.setString(1, email);
+            SELECT id, role, password_hash, authenticator_secret FROM core.person
+            WHERE set_up_at IS NOT NULL AND\
+            """
+                + " "
+                + column
+                + " = ?")) {
+      question.setObject(1, value);
       try (var answer = question.executeQuery()) {
         return answer.next()
             ? Optional.of(
                 new Finished(
-                    answer.getObject(1, UUID.class), answer.getString(2), answer.getBytes(3)))
+                    answer.getObject(1, UUID.class),
+                    Role.valueOf(answer.getString(2)),
+                    answer.getString(3),
+                    answer.getBytes(4)))
             : Optional.empty();
+      }
+    }
+  }
+
+  static String emailOf(Connection connection, UUID id) throws SQLException {
+    try (var question = connection.prepareStatement("SELECT email FROM core.person WHERE id = ?")) {
+      question.setObject(1, id);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getString(1);
+      }
+    }
+  }
+
+  /**
+   * Holds a person until the transaction ends. Everything that changes how somebody signs in takes
+   * its locks in this order, so that two never wait for each other: tries, set-up link, person,
+   * remembered computers, recovery codes, sessions.
+   */
+  static void hold(Connection connection, UUID id) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT 1 FROM core.person WHERE id = ? FOR UPDATE")) {
+      question.setObject(1, id);
+      question.executeQuery();
+    }
+  }
+
+  /** Holds a person too. False when the password or the app changed since they were read. */
+  static boolean holdUnchanged(Connection connection, Finished account) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.person
+            WHERE id = ? AND password_hash = ? AND authenticator_secret = ? FOR UPDATE\
+            """)) {
+      question.setObject(1, account.id());
+      question.setString(2, account.passwordHash());
+      question.setBytes(3, account.closedSecret());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
       }
     }
   }
@@ -53,20 +112,48 @@ final class Accounts {
 
   /**
    * Uses up a code. False when that code or a later one was used before, also at the same moment,
-   * or when the account was reset since its password was read.
+   * when the account was reset since its password was read, or when the app was stopped.
    */
   static boolean useCode(Connection connection, Finished account, long step) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             UPDATE core.person SET authenticator_last_step = ?
-            WHERE id = ? AND password_hash = ? AND authenticator_last_step < ?\
+            WHERE id = ? AND password_hash = ? AND authenticator_secret = ?
+              AND authenticator_last_step < ?\
             """)) {
       change.setLong(1, step);
       change.setObject(2, account.id());
       change.setString(3, account.passwordHash());
-      change.setLong(4, step);
+      change.setBytes(4, account.closedSecret());
+      change.setLong(5, step);
       return change.executeUpdate() == 1;
+    }
+  }
+
+  /** The app stays stopped until another one is connected. */
+  static void stopApp(Connection connection, UUID id) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.person SET authenticator_last_step = ? WHERE id = ?")) {
+      change.setLong(1, NO_STEP_LEFT);
+      change.setObject(2, id);
+      change.executeUpdate();
+    }
+  }
+
+  static void connectApp(Connection connection, UUID id, byte[] closedSecret, long step)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.person SET authenticator_secret = ?, authenticator_last_step = ?
+            WHERE id = ?\
+            """)) {
+      change.setBytes(1, closedSecret);
+      change.setLong(2, step);
+      change.setObject(3, id);
+      change.executeUpdate();
     }
   }
 

@@ -113,6 +113,10 @@ class PackagedServerIT {
             .post("/api/staff/session"));
     assertProblem(staff().header("Cookie", "__Host-session=x").get("/api/staff/session"));
     assertProblem(staff().header("Cookie", "__Host-session=x").delete("/api/staff/session"));
+    assertProblem(
+        staff()
+            .header("Cookie", "__Host-computer=0190c1a0-0000-7000-8000-00000000000a.x")
+            .get("/api/staff/remembered-computers"));
     assertProblem(openSetUp("invented"));
     assertProblem(
         staff()

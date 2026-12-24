@@ -1,23 +1,47 @@
 package com.filesacross.server.access;
 
 import com.filesacross.core.gate.Caller;
+import com.filesacross.core.signin.Sessions;
 import jakarta.enterprise.context.RequestScoped;
+import java.util.UUID;
 
 /** Who makes this request, as the gate saw it. */
 @RequestScoped
 public class CurrentCaller {
 
-  private Caller caller = new Caller.Visitor();
+  private Sessions.Found session;
+  private String token;
 
-  void set(Caller caller) {
-    this.caller = caller;
+  void set(Sessions.Found session, String token) {
+    this.session = session;
+    this.token = token;
   }
 
-  /** For an endpoint that needs a sign-in. */
-  public Caller.Person person() {
-    if (caller instanceof Caller.Person person) {
-      return person;
+  /** For an endpoint that needs a session. */
+  public Sessions.Found session() {
+    if (session == null) {
+      throw new IllegalStateException("This endpoint is open to visitors");
     }
-    throw new IllegalStateException("This endpoint is open to visitors");
+    return session;
+  }
+
+  /** Of the session. */
+  public String token() {
+    session();
+    return token;
+  }
+
+  public UUID id() {
+    return switch (session().caller()) {
+      case Caller.Person person -> person.id();
+      case Caller.Unfinished unfinished -> unfinished.id();
+      case Caller.Visitor _, Caller.ServerCommand _ ->
+          throw new IllegalStateException("This caller has no session");
+    };
+  }
+
+  /** Whether a step of the sign-in is still missing. */
+  public boolean isUnfinished() {
+    return session().caller() instanceof Caller.Unfinished;
   }
 }

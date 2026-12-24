@@ -13,7 +13,12 @@ public final class Detail {
   public enum Name {
     REASON,
     WRONG_TRIES,
-    MINUTES
+    MINUTES,
+    DAYS,
+    /** How somebody signed in. */
+    METHOD,
+    COMPUTERS,
+    SESSIONS
   }
 
   private final Name name;
