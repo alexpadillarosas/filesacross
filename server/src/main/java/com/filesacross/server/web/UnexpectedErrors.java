@@ -1,5 +1,7 @@
 package com.filesacross.server.web;
 
+import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.log.ErrorSummary;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.jboss.logging.Logger;
 
@@ -14,6 +16,16 @@ class UnexpectedErrors {
 
   void record(Throwable error) {
     LOG.error("Unexpected error", new WithoutMessage(error, 0));
+  }
+
+  /** For something outside that doesn't answer. One line, because many can come at once. */
+  void recordUnavailable(Throwable error) {
+    LOG.warnf("Unavailable: %s", ErrorSummary.of(error));
+  }
+
+  /** The same, with our own fixed text. */
+  void recordUnavailable(TemporarilyUnavailableException error) {
+    LOG.warnf("%s: %s", error.getMessage(), ErrorSummary.of(error));
   }
 
   /** For a failure that came without an error. */

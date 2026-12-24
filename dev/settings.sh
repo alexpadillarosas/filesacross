@@ -13,5 +13,6 @@ export FILESACROSS_VISITOR_ORIGIN=${FILESACROSS_VISITOR_ORIGIN:-http://secure.lo
 export FILESACROSS_DB_URL="jdbc:postgresql://127.0.0.1:$FILESACROSS_DB_PORT/filesacross"
 export FILESACROSS_DB_USER=filesacross_app
 export FILESACROSS_DB_PASSWORD=dev-only-app-password
+export FILESACROSS_AUTHENTICATOR_KEY=dev-only-authenticator-key
 export FILESACROSS_MIGRATION_DB_USER=filesacross_migrator
 export FILESACROSS_MIGRATION_DB_PASSWORD=dev-only-migrator-password

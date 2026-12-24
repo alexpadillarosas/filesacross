@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Encrypts or decrypts one secret of an authenticator app with the key in AWS KMS. The server asks for
+# it through filesacross-kms.socket, because it can't reach AWS itself. One line comes in, and one goes
+# back: "ok <Base64>", or "failed". The secret is only in pipes, never in an argument or a file.
+#   encrypt|decrypt <ID of the person> <Base64>
+set -uo pipefail
+
+failed() { echo "$1" >&2; echo failed; exit 0; }
+
+read -r -t 10 -n 8000 what person content || failed "nothing was asked"
+[[ $person =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || failed "this is not the ID of a person"
+[[ $content =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || failed "this is not Base64"
+case $what in
+  encrypt) options=(--plaintext fileb:///dev/stdin --query CiphertextBlob) ;;
+  decrypt) options=(--ciphertext-blob fileb:///dev/stdin --query Plaintext) ;;
+  *) failed "unknown question" ;;
+esac
+export AWS_DEFAULT_REGION=$AWS_REGION
+# KMS decrypts only with the same context, so the secret of one person can't be used for another.
+answer=$(base64 --decode <<<"$content" | aws kms "$what" --key-id "$AUTHENTICATOR_KEY" \
+  --encryption-context "purpose=authenticator,person=$person" --output text \
+  --cli-connect-timeout 3 --cli-read-timeout 5 "${options[@]}") || failed "AWS KMS could not $what"
+[[ $answer =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || failed "AWS KMS gave an unknown answer"
+echo "ok $answer"

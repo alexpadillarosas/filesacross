@@ -1,15 +1,19 @@
 import { PrimeReactProvider } from 'primereact/api';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { StatusPage } from './features/status/StatusPage';
+import { BrowserRouter } from 'react-router';
+import { App } from './App';
 import './i18n';
+import { PRIMEREACT } from './shared/primereact';
 
 const root = document.getElementById('root');
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <PrimeReactProvider value={{ unstyled: true }}>
-        <StatusPage />
+      <PrimeReactProvider value={PRIMEREACT}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
       </PrimeReactProvider>
     </StrictMode>,
   );

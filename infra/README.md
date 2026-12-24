@@ -67,10 +67,10 @@ Upload `server.yaml`, name the stack `filesacross-server`, and enter:
 | `ImageId`                  | The value that you copied                          |
 | The others                 | Leave them as they are                             |
 
-- **Creates:** a network, a server, an encrypted system disk, an encrypted database disk, a fixed address, a store for release packages, four logs that keep 90 days, and the server's own access rights. **From here on it costs money**, also while the server is switched off: the disks and the address are still charged.
-- **Can't be undone:** the database disk can grow but never shrink. Deleting the database disk or a stored password loses it.
-- **To undo:** delete the stack `filesacross-github` first if it exists, because it uses this one. Write down `DataDiskId` from the **Outputs**, then delete this stack. The database disk, the store and the logs stay on purpose, and are charged until you delete them by hand.
-- **To create it again with the same data:** enter that disk as `ExistingDataDisk` and set `CreateLogs` to `no` while the four logs still exist. Then do step 7 again, because the store is a new one.
+- **Creates:** a network, a server, an encrypted system disk, an encrypted database disk, a fixed address, a store for release packages, four logs that keep 90 days, a key for the authenticator apps, and the server's own access rights. **From here on it costs money**, also while the server is switched off: the disks, the address and the key are still charged.
+- **Can't be undone:** the database disk can grow but never shrink. Deleting the database disk or a stored password loses it. **Never delete the key `FilesAcross authenticator apps` in KMS:** without it nobody can sign in, until each account is [set up again](#create-or-reset-the-super-admin).
+- **To undo:** delete the stack `filesacross-github` first if it exists, because it uses this one. Write down `DataDiskId` from the **Outputs**, then delete this stack. The database disk, the store, the key and the logs stay on purpose, and are charged until you delete them by hand.
+- **To create it again with the same data:** enter that disk as `ExistingDataDisk` and set `CreateLogs` to `no` while the four logs still exist. Then do step 7 again, because the store is a new one. The key is a new one too, so [reset the Super Admin](#create-or-reset-the-super-admin).
 
 The server prepares itself in about 15 minutes and then reports to CloudFormation, so `CREATE_COMPLETE` means that the set-up worked. If it fails, or says nothing for 45 minutes, AWS undoes the stack. To see the reason, create it again with **Preserve successfully provisioned resources**, open the server as in [Work on the server](#work-on-the-server), and read `/var/log/cloud-init-output.log`.
 
@@ -118,6 +118,8 @@ Then add two **environment secrets** to `production` in GitHub. They are not pas
 
 In GitHub, **Actions**, **Release**, **Run workflow**, on `main`. It runs every check, builds the package, and then waits for your approval. After that, open both addresses.
 
+Then [create the Super Admin](#create-or-reset-the-super-admin).
+
 ## What a release does
 
 1. It checks the version, and refuses it when another release or the weekly update is running.
@@ -152,6 +154,22 @@ Everything typed and shown is kept in the log `/filesacross/administration`. The
 | What went wrong?    | `sudo tail /var/log/filesacross/release.log`, or `server.log`, `web.log` |
 | When is the update? | `systemctl list-timers filesacross-updates`                              |
 | Which backups?      | `sudo filesacross-backup --list`                                         |
+
+### Create or reset the Super Admin
+
+Only this command on the server can do it. No page of the website can.
+
+```sh
+sudo filesacross-account
+```
+
+It asks for the email address and shows a link that works once, for 30 minutes. Open it in your own browser at once, scan the QR code with an authenticator app, and choose a password. Then sign in with the next code of the app.
+
+- **When the password or the phone is lost:** `sudo filesacross-account --reset`. The old password, the old authenticator app, all sessions and a lock end immediately, and it shows a new link. The email address stays.
+- **The link is a secret until it is used.** The log `/filesacross/administration` keeps everything that the terminal shows, so it keeps the link and the email address too. Whoever can read that log could use the link before you. Use it at once. If it says that it can't be used although you never opened it, run the command with `--reset` immediately.
+- After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details.
+
+The secret of the authenticator app is encrypted with its own key in AWS KMS. The Java server has no way to AWS, so it asks a small program on the same server, which can only do that: `filesacross-kms.socket`. If AWS KMS can't be reached, nobody can sign in, but whoever is signed in stays so. `journalctl -t kms-one` shows why.
 
 ### Replace a database password
 
@@ -264,6 +282,7 @@ Tested on a developer's computer, by `./check.sh`:
 - The CloudFormation files with cfn-lint, and their promises in `tests/templates.test.mjs`: only ports 80 and 443, IMDSv2, encrypted disks, a kept database disk, narrow access.
 - `Caddyfile` in the real Caddy: both sites, the security headers, invented visitor addresses, unknown hosts, limits for size and slow visitors, compression, and logs without tokens or whole addresses.
 - `setup.sh`, the services and the release command on a throwaway Amazon Linux with the real PostgreSQL, Caddy and server: good, crashing, silent, half-working and interrupted releases, a wrong package, bad input, older versions, replaced passwords, a restart and a power failure. AWS is replaced by a small stand-in there, the certificates are invented, and the processor is the computer's own, not always ARM.
+- The command for the Super Admin with the real package: set-up, sign-in and reset, and that the link, email address, passwords and codes are in no log of the server. The key in AWS KMS is replaced by a small stand-in there.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
 - The weekly update with stand-ins for the package manager and the restart.
@@ -281,10 +300,11 @@ Tested on a developer's computer, by `./check.sh`:
 - Starting backups again in a store where some of them were deleted or damaged. In the test the store was empty by then.
 - Replacing a lost database disk.
 - Switching the real server off and on, and what it costs while it is off.
+- **AWS KMS:** that the real AWS command encrypts and decrypts the secrets of the authenticator apps, that AWS accepts the right as written, and how long a sign-in takes with it on the small server.
 - Session Manager, the logs in CloudWatch, and the extra memory (zram).
 - A real weekly update with its restart.
 - Whether 2 GB is enough under load.
 
-Certificates and their keys are stored on the server's encrypted system disk, because Caddy needs them there. Passwords are not: they are read from Parameter Store at each start and stay in memory.
+Certificates and their keys are stored on the server's encrypted system disk, because Caddy needs them there. Database passwords are not: they are read from Parameter Store at each start and stay in memory.
 
 Backups were never tried on AWS. **Until a restore has worked there, no real information may be stored.**

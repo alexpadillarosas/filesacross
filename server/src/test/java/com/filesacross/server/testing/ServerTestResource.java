@@ -15,7 +15,8 @@ public class ServerTestResource implements QuarkusTestResourceLifecycleManager {
         "filesacross.visitor-origin", Sites.VISITOR_ORIGIN,
         "filesacross.db.url", database.url(),
         "filesacross.db.user", TestDatabase.APP,
-        "filesacross.db.password", TestDatabase.APP_PASSWORD);
+        "filesacross.db.password", TestDatabase.APP_PASSWORD,
+        "filesacross.authenticator-key", "dev-only-authenticator-key");
   }
 
   @Override

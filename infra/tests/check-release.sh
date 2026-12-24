@@ -17,7 +17,7 @@ clean_up() {
   trap - EXIT
   # shellcheck disable=SC2046
   kill $(jobs -p) 2>/dev/null
-  docker rm --force --volumes "$NAME-1" "$NAME-2" "$NAME-3" >/dev/null 2>&1
+  docker rm --force --volumes "$NAME-1" "$NAME-2" "$NAME-3" "$NAME-4" >/dev/null 2>&1
   rm -rf "$work"
 }
 trap clean_up EXIT
@@ -127,7 +127,7 @@ new_app_password=$(random) new_migration_password=$(random)
 # QUARKUS_PROFILE is a mistake that must have no effect.
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
-  QUARKUS_PROFILE=dev >"$work/settings"
+  AUTHENTICATOR_KEY=invented-key QUARKUS_PROFILE=dev >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -154,7 +154,8 @@ part_1() {
   check "the units have no mistakes" box systemd-analyze verify /etc/systemd/system/filesacross.service \
     /etc/systemd/system/filesacross-migrate@1.service /etc/systemd/system/caddy.service \
     /etc/systemd/system/filesacross-secret@server.service \
-    /etc/systemd/system/filesacross-return.service /etc/systemd/system/filesacross-updates.timer
+    /etc/systemd/system/filesacross-return.service /etc/systemd/system/filesacross-updates.timer \
+    /etc/systemd/system/filesacross-kms.socket /etc/systemd/system/filesacross-kms@1.service
   check "the size of the logs is looked at every hour" box sh -c \
     'systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* *:00:00" &&
       ! systemctl show -p TimersCalendar logrotate.timer | grep -F "00:00:00"'
@@ -378,9 +379,135 @@ runs "after a power failure during a release the previous one serves" "$C"
 show_logs
 }
 
-# Three servers at the same time, because each start of the real server takes some seconds.
+part_4() {
+  say "" "The Super Admin"
+  start_server 4
+  check_not "there is no account without a release" box filesacross-account
+  says "and it says why" "no release is installed"
+  accepts "a good release" "$A"
+
+  local email=robin@clinic.example password="an invented password" link key code session
+  # $1: method, $2: the part after /api/staff/, $3: what is sent, then other options of curl
+  asks() {
+    local method=$1 path=$2 content=$3
+    shift 3
+    docker exec -i "$BOX" curl -s -w '\n%{http_code}\n' -X "$method" "$@" -H 'Host: app.filesacross.com' \
+      -H 'Origin: https://app.filesacross.com' -H 'Content-Type: application/json' \
+      --data-binary @- "http://127.0.0.1:18080/api/staff/$path" <<<"$content"
+  }
+  # $1: the answer that is expected, then as above
+  answers() {
+    local status=$1
+    shift
+    asks "$@" >"$answer" 2>&1
+    [ "$(tail -n 1 "$answer")" = "$status" ]
+  }
+  code() { node infra/tests/server/authenticator.mjs "$key" "$1"; }
+  # Reads the link from the last answer.
+  new_link() {
+    link=$(sed -n 's|^  https://app.filesacross.com/set-up#\([A-Za-z0-9_-]\{43\}\)$|\1|p' "$answer")
+    [ -n "$link" ]
+  }
+  sets_up() {
+    answers 200 POST set-up/open "{\"token\":\"$link\"}" || return 1
+    key=$(sed -n 's/.*"key":"\([A-Z2-7]*\)".*/\1/p' "$answer")
+    # The code from before, so that the one of now is still unused for the sign-in.
+    code=$(code 1)
+    answers 204 POST set-up/finish "{\"token\":\"$link\",\"password\":\"$password\",\"code\":\"$code\"}"
+  }
+  signs_in_with() {
+    answers "$1" POST session "{\"email\":\"$email\",\"password\":\"$password\",\"code\":\"$2\"}" -i
+  }
+
+  check_not "a wrong option is refused" box filesacross-account --all
+  box sh -c 'mkdir -p /data/filesacross && touch /data/filesacross/restored'
+  check_not "there is no account in a restored database that is still closed" box filesacross-account
+  says "and it says why" "is still closed"
+  box rm /data/filesacross/restored
+  check_not "nor during a release" box flock /run/filesacross-release.lock filesacross-account
+  says "and it says why" "a release, a restore or the weekly update is running"
+  check_not "there is nothing to reset" box filesacross-account --reset
+  says "and it says why" "no Super Admin yet"
+  docker exec -i "$BOX" filesacross-account <<<"$email" >"$answer" 2>&1
+  check_link "the private command shows a link"
+  local links=$link
+  check "the link sets up the account" sets_up
+  local keys=$key codes=$code
+  code=$(code 0)
+  check "the Super Admin signs in" signs_in_with 204 "$code"
+  codes="$codes|$code"
+  session=$(sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-session=[^;]*\).*/\1/p' "$answer")
+  check "and has a session" answers 200 GET session "" -H "Cookie: $session"
+  check_not "a second account is refused" box filesacross-account
+  says "and it says why" "already set up"
+
+  box filesacross-account --reset >"$answer" 2>&1
+  check_link "a reset shows a new link"
+  check "and ends the session" answers 401 GET session "" -H "Cookie: $session"
+  check "and the old password" signs_in_with 403 "$(code 0)"
+  check "the new link sets it up again" sets_up
+  links="$links|$link" keys="$keys|$key" codes="$codes|$code"
+
+  say "" "What it may not do"
+  check "only the server can ask for encryption" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-kms.sock)" = "filesacross 600" ]'
+  # The program behind it, with questions that the server never asks.
+  local one=0190c1a0-0000-7000-8000-00000000000a
+  while IFS= read -r question; do
+    check "it refuses: $question" sh -c "echo '$question' | docker exec -i --env AWS_REGION=invented \
+      --env AUTHENTICATOR_KEY=invented-key '$BOX' /usr/local/lib/filesacross/kms-one | grep -qx failed"
+  done <<END
+
+describe-key $one c2VjcmV0
+encrypt $one c2VjcmV0 --debug
+encrypt $one,purpose=other c2VjcmV0
+encrypt $one
+decrypt $one c2VjcmV0
+END
+  # $1: the question. Gives the answer.
+  kms_one() {
+    docker exec -i --env AWS_REGION=invented --env AUTHENTICATOR_KEY=invented-key "$BOX" \
+      /usr/local/lib/filesacross/kms-one <<<"$1"
+  }
+  local other=0190c1a0-0000-7000-8000-00000000000b closed
+  closed=$(kms_one "encrypt $one c2VjcmV0" | sed -n 's/^ok //p')
+  check "it decrypts the secret of a person" test "$(kms_one "decrypt $one $closed")" = "ok c2VjcmV0"
+  check "but not for another person" test "$(kms_one "decrypt $other $closed")" = failed
+  check "no password is left in /run" box sh -c '[ -z "$(ls -A /run/filesacross)" ]'
+  local known="$email|$password|$links|$keys|${session#*=}|$app_password|$migration_password"
+  check_not "the email, password, links, keys, session and passwords are on no disk and in no log" sh -c \
+    "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$known' ||
+      grep -rlE '$known' /etc /opt /var /root /home /usr/local /tmp\""
+  check_not "nor are the codes in a log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } | grep -wE '$codes'\""
+
+  say "" "Many at once"
+  # Each from another visitor address, as the web proxy tells it.
+  box sh -c 'seq 400 | xargs -P 100 -I{} curl -s -o /dev/null -w "%{http_code}\n" --max-time 60 \
+    -H "Host: app.filesacross.com" -H "Origin: https://app.filesacross.com" \
+    -H "Content-Type: application/json" -H "X-Forwarded-For: 2001:db8:0:{}::1" \
+    --data "{\"email\":\"visitor{}@clinic.example\",\"password\":\"invented\",\"code\":\"1\"}" \
+    http://127.0.0.1:18080/api/staff/session' | sort | uniq -c >"$answer"
+  check_not "400 sign-ins get only the normal answers" grep -vE '^ *[0-9]+ (403|503)$' "$answer"
+  check "the way to AWS KMS stays open" box systemctl is-active filesacross-kms.socket
+  check "and another visitor gets the normal answer" signs_in_with 403 000000
+  box sh -c 'seq 400 | xargs -P 100 -I{} runuser -u filesacross -- curl -s --max-time 20 \
+    --unix-socket /run/filesacross-kms.sock http://localhost/' >/dev/null 2>&1
+  check "nor do 400 connections close it" box systemctl is-active filesacross-kms.socket
+  check "and the next visitor gets the normal answer" wait_until signs_in_with 403 000000
+
+  box systemctl stop filesacross-kms.socket
+  check "without AWS KMS nobody gets in, and it says so" signs_in_with 503 "$(code 0)"
+  box systemctl start filesacross-kms.socket
+
+  show_logs
+}
+# After the private command: reads its link.
+check_link() { if new_link; then passed "$1"; else problem "$1"; fi; }
+
+# Four servers at the same time, because each start of the real server takes some seconds.
 parts=""
-for part in 1 2 3; do
+for part in 1 2 3 4; do
   "part_$part" >"$work/part-$part" 2>&1 &
   parts="$parts $!"
 done

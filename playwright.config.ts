@@ -16,7 +16,11 @@ export default defineConfig({
   },
   projects: [
     { name: 'start', testMatch: 'start.spec.ts', outputDir: 'test-results/start' },
-    { name: 'running', testMatch: 'running.spec.ts', outputDir: 'test-results/running' },
+    {
+      name: 'running',
+      testMatch: ['running.spec.ts', 'sign-in.spec.ts'],
+      outputDir: 'test-results/running',
+    },
     { name: 'outage', testMatch: 'outage.spec.ts', outputDir: 'test-results/outage', workers: 1 },
   ],
 });

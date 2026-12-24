@@ -20,6 +20,7 @@ class SettingsTest {
 
   private static final Map<String, String> GOOD =
       Map.of(
+          Settings.AUTHENTICATOR_KEY, Settings.AWS_KMS,
           Settings.VERSION, "1.0.0-0123456789abcdef0123456789abcdef01234567",
           Settings.STAFF_ORIGIN, "https://app.filesacross.com",
           Settings.VISITOR_ORIGIN, "https://secure.filesacross.com",
@@ -35,6 +36,7 @@ class SettingsTest {
 
     assertThatCode(settings::checkForServer).doesNotThrowAnyException();
     assertThatCode(settings::checkForMigration).doesNotThrowAnyException();
+    assertThatCode(settings::checkForAccount).doesNotThrowAnyException();
   }
 
   @ParameterizedTest
@@ -44,7 +46,8 @@ class SettingsTest {
         Settings.VISITOR_ORIGIN,
         Settings.DB_URL,
         Settings.DB_USER,
-        Settings.DB_PASSWORD
+        Settings.DB_PASSWORD,
+        Settings.AUTHENTICATOR_KEY
       })
   void namesAMissingSettingInEveryProfile(String name) {
     for (var profile : List.of("prod", "dev", "test")) {
@@ -54,6 +57,35 @@ class SettingsTest {
             .hasMessageContaining(name + " is missing");
       }
     }
+  }
+
+  /** Production never holds the key itself, however long it is. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "dev-only-authenticator-key",
+        "invented-value-for-this-test-0123456789",
+        "AWS-KMS"
+      })
+  void refusesAnAuthenticatorKeyOfItsOwnInProductionWithoutRepeatingIt(String key) {
+    assertThatThrownBy(() -> with(Settings.AUTHENTICATOR_KEY, key, "prod").checkForServer())
+        .hasMessageContaining(Settings.AUTHENTICATOR_KEY + " must be aws-kms")
+        .hasMessageNotContaining(key);
+    assertThatCode(() -> with(Settings.AUTHENTICATOR_KEY, key, "dev").checkForServer())
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        Settings.STAFF_ORIGIN,
+        Settings.DB_URL,
+        Settings.MIGRATION_DB_USER,
+        Settings.MIGRATION_DB_PASSWORD
+      })
+  void namesASettingMissingForTheAccountCommand(String name) {
+    assertThatThrownBy(() -> with(name, null, "prod").checkForAccount())
+        .hasMessageContaining(name + " is missing");
   }
 
   @ParameterizedTest

@@ -20,4 +20,6 @@
   --color-needbg: var(--needbg);
   --color-ok: var(--ok);
   --color-okbg: var(--okbg);
+  --color-code: var(--code);
+  --color-codebg: var(--codebg);
 }

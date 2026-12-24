@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Starts a release's Java package. Used only by the service units.
+# Starts a release's Java package. Used only by the service units and filesacross-account.
 #   run-java server              the installed release
 #   run-java migrate <version>   updates the database structure, and stops
+#   run-java account [--reset]   creates or resets the Super Admin: see filesacross-account
 set -euo pipefail
 
 case $1 in
   # The real folder, not the link: a running server must never load parts of the next release.
   server) release=$(readlink -e /opt/filesacross/current) command=() ;;
   migrate) release=/opt/filesacross/releases/$2 command=(migrate) ;;
+  account) release=$(readlink -e /opt/filesacross/current) command=("$@") ;;
   *) exit 2 ;;
 esac
 
@@ -21,6 +23,8 @@ export FILESACROSS_VISITOR_ORIGIN="https://$VISITOR_HOST"
 export FILESACROSS_DB_URL=jdbc:postgresql://127.0.0.1:5432/filesacross
 export FILESACROSS_DB_USER=filesacross_app
 export FILESACROSS_MIGRATION_DB_USER=filesacross_migrator
+# Secrets of authenticator apps are encrypted by AWS KMS: see filesacross-kms.socket.
+export FILESACROSS_AUTHENTICATOR_KEY=aws-kms
 
 # A folder without settings files. The limits together stay below MemoryMax of the unit.
 cd "$release/server"

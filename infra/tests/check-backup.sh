@@ -46,7 +46,7 @@ app_password=$(random) migration_password=$(random) backup_passphrase=$(random)
 administrator=$(random) server_key=$(random)
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented "BACKUPS_BUCKET=$BUCKET" AWS_REGION=ap-southeast-2 HEALTH_SECONDS=90 \
-  RETURN_SECONDS=90 >"$work/settings"
+  RETURN_SECONDS=90 AUTHENTICATOR_KEY=invented-key >"$work/settings"
 # $1: file, $2: names. Certificates that only the throwaway servers trust.
 certificate() {
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 -subj /CN=invented \

@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.equalTo;
 
+import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.database.DatabaseException;
+import com.filesacross.core.database.Transactions;
 import com.filesacross.server.testing.ServerTest;
 import io.vertx.ext.web.Router;
 import jakarta.enterprise.event.Observes;
@@ -18,6 +21,7 @@ import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.RedirectionException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
+import java.net.SocketException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +38,7 @@ class ErrorAnswersTest {
   private static final String PRIVATE = "Invented Person 1980-02-03";
 
   @Inject ErrorAnswers answers;
+  @Inject Transactions transactions;
 
   private final List<LogRecord> logged = new ArrayList<>();
   private final Handler recorder =
@@ -94,6 +99,29 @@ class ErrorAnswersTest {
     assertThat(thrown.getStackTrace()).isEqualTo(error.getStackTrace());
     assertThat(thrown).hasMessage(IllegalStateException.class.getName());
     assertThat(thrown).cause().hasMessage(IllegalArgumentException.class.getName());
+  }
+
+  @Test
+  void whatIsUnavailableIsOneLineInTheLog() {
+    var silent = new SocketException(PRIVATE);
+
+    var service = answers.unavailable(new TemporarilyUnavailableException("No answer", silent));
+
+    assertThat(service.getEntity())
+        .isEqualTo(new Problem("about:blank", 503, "temporarily-unavailable"));
+    assertThat(logged).hasSize(1);
+    assertThat(logged.getFirst().getThrown()).isNull();
+    assertThat(logged.getFirst().getMessage()).contains("No answer").doesNotContain(PRIVATE, "\n");
+  }
+
+  @Test
+  void aStatementThatTheDatabaseRefusesIsOurOwnMistake() {
+    assertThatThrownBy(() ->
+            transactions.run(
+                connection -> connection.prepareStatement("DROP TABLE core.person").execute()))
+        .isInstanceOfSatisfying(
+            DatabaseException.class,
+            error -> assertThat(answers.database(error).getStatus()).isEqualTo(500));
   }
 
   @Test

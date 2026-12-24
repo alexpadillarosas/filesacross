@@ -1,5 +1,6 @@
 package com.filesacross.server.staff;
 
+import com.filesacross.core.gate.Action;
 import com.filesacross.core.status.DatabaseStatus;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.SignIn;
@@ -26,7 +27,7 @@ public class StaffStatusResource {
 
   @GET
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(signIn = SignIn.NONE)
+  @Access(action = Action.SEE_SYSTEM_STATUS, signIn = SignIn.NONE)
   @APIResponse(
       responseCode = "200",
       description = "The system is running",

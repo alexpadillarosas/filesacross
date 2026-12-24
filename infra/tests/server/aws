@@ -5,5 +5,20 @@ curl --silent --fail --max-time 2 --output /dev/null http://169.254.169.254:8000
 case "$1 $2" in
   "ssm get-parameter") cat "/aws/parameters/$(basename "$4")" ;;
   "s3 cp") cp "/aws/releases/$(basename "$4")" "$5" ;;
+  # Not encrypted, but bound to the key and to the context, as in KMS. The right in server.yaml needs
+  # the purpose, and the person keeps the secrets of two people apart.
+  "kms encrypt" | "kms decrypt")
+    [ "$3 $4 $5" = "--key-id invented-key --encryption-context" ] || exit 1
+    [[ $6 =~ ^purpose=authenticator,person=[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || exit 1
+    case "$2 ${*:13}" in
+      "encrypt --plaintext fileb:///dev/stdin --query CiphertextBlob")
+        { echo "invented $6"; cat; } | base64 --wrap=0
+        ;;
+      "decrypt --ciphertext-blob fileb:///dev/stdin --query Plaintext")
+        IFS= read -r context && [ "$context" = "invented $6" ] && base64 --wrap=0
+        ;;
+      *) exit 1 ;;
+    esac
+    ;;
   *) exit 1 ;;
 esac

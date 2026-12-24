@@ -89,7 +89,9 @@ describe('calls to the server', () => {
     "navigator.sendBeacon('/api')",
     'export const x = new XMLHttpRequest()',
   ])('%s is refused outside api/', async (statement) => {
-    expect(await broken(statement, 'staff-app/src/features/status/StatusPage.tsx')).toHaveLength(1);
+    expect(await broken(statement, 'staff-app/src/features/sign-in/SignInForm.tsx')).toHaveLength(
+      1,
+    );
     expect(await broken(statement, 'staff-app/src/api/status.ts')).toEqual([]);
   });
 });
@@ -216,5 +218,48 @@ describe('module boundaries', () => {
         .map(([file, , rule]) => [file, rule])
         .sort(),
     );
+  });
+});
+
+describe('the search for known secrets in the logs of a test run', () => {
+  /** @type {string} */
+  let folder;
+  beforeAll(() => {
+    folder = mkdtempSync(join(tmpdir(), 'filesacross-logs-'));
+    writeFileSync(join(folder, 'secrets'), 'robin@clinic.example\n123456\n-token_x\n');
+    writeFileSync(join(folder, 'nothing'), '');
+  });
+  afterAll(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  /**
+   * @param {string} log
+   * @param {string} [secrets]
+   */
+  function check(log, secrets = 'secrets') {
+    writeFileSync(join(folder, 'log'), log);
+    return spawnSync('scripts/check-logs.sh', [join(folder, secrets), join(folder, 'log')], {
+      encoding: 'utf8',
+    });
+  }
+
+  it.each(['mail to robin@clinic.example', 'code=123456', '"#-token_x"'])(
+    'finds "%s", and does not repeat it',
+    (line) => {
+      const { status, stdout, stderr } = check(`fine\n${line}\n`);
+      expect(status).toBe(1);
+      expect(stderr).toContain('line 2');
+      expect(stdout + stderr).not.toMatch(/robin|123456|token_x/);
+    },
+  );
+
+  it('accepts a clean log, also with longer numbers', () => {
+    expect(check('01:02:03.123456789 started\n').status).toBe(0);
+  });
+
+  it('refuses an empty log or list, which would prove nothing', () => {
+    expect(check('').status).toBe(1);
+    expect(check('started\n', 'nothing').status).toBe(1);
   });
 });

@@ -33,10 +33,13 @@ trap 'exit 143' TERM
 compose down --volumes --timeout 2 >/dev/null 2>&1
 start_database
 migrate "$SERVER" || fail "The database structure could not be updated."
-start_program java -jar "$SERVER/quarkus-run.jar"
+OUTPUT="$PWD/target/e2e"
+rm -rf "$OUTPUT" && mkdir -p "$OUTPUT"
+start_program java -jar "$SERVER/quarkus-run.jar" >"$OUTPUT/server.log" 2>&1
+# The browser tests run the private command, and write down every invented secret that they use.
+export FILESACROSS_SERVER=$SERVER FILESACROSS_KNOWN_SECRETS="$OUTPUT/known-secrets.txt"
 
 vite() { node node_modules/vite/bin/vite.js "$@"; }
-OUTPUT="$PWD/target/e2e"
 for app in staff-app secure-app; do
   # Its own folder: "npm run build" makes the production version in dist/.
   vite build "$app" --mode e2e --outDir "$OUTPUT/$app" --emptyOutDir --logLevel warn ||
@@ -50,4 +53,7 @@ wait_for "$FILESACROSS_VISITOR_ORIGIN/api/visitor/status" 60
 result=0
 npx playwright test --project running || result=1
 npx playwright test --project outage || result=1
+# None of the secrets may be in the log of the server (Q-15).
+scripts/check-logs.sh "$FILESACROSS_KNOWN_SECRETS" "$OUTPUT/server.log" || result=1
+[ "$result" -eq 0 ] || tail -n 40 "$OUTPUT/server.log"
 exit $result

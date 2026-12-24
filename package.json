@@ -23,7 +23,7 @@
     "modules": "depcruise --config .dependency-cruiser.mjs staff-app/src secure-app/src ui-tokens/src website/src",
     "size": "size-limit",
     "test": "vitest run",
-    "types": "tsc --noEmit",
+    "types": "tsc --noEmit && tsc --noEmit --project secure-app",
     "versions": "node scripts/check-versions.mjs"
   },
   "devDependencies": {

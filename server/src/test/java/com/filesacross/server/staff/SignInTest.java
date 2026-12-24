@@ -1,0 +1,663 @@
+package com.filesacross.server.staff;
+
+import static com.filesacross.server.testing.SignInHelper.COOKIE;
+import static com.filesacross.server.testing.SignInHelper.EMAIL;
+import static com.filesacross.server.testing.SignInHelper.PASSWORD;
+import static com.filesacross.server.testing.SignInHelper.WRONG_PASSWORD;
+import static com.filesacross.server.testing.SignInHelper.post;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.equalTo;
+
+import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.encryption.SecretBox;
+import com.filesacross.core.history.History;
+import com.filesacross.core.signin.Passwords;
+import com.filesacross.core.signin.Sessions;
+import com.filesacross.core.signin.SignIn;
+import com.filesacross.core.signin.SignInResult;
+import com.filesacross.server.testing.AuthenticatorApp;
+import com.filesacross.server.testing.KnownSecrets;
+import com.filesacross.server.testing.ServerTest;
+import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.Sites;
+import com.filesacross.server.testing.TestClock;
+import io.restassured.response.Response;
+import jakarta.inject.Inject;
+import java.net.InetAddress;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+@ServerTest
+class SignInTest {
+
+  private static final String UNKNOWN = KnownSecrets.remember("nobody.invented@clinic.example");
+
+  @Inject SignInHelper helper;
+  @Inject TestClock clock;
+  @Inject Transactions transactions;
+  @Inject SecretBox secretBox;
+  @Inject Passwords passwords;
+  @Inject Sessions sessions;
+  @Inject History history;
+
+  private AuthenticatorApp app;
+
+  @BeforeEach
+  void oneAccount() {
+    helper.startEmpty();
+    app = helper.account();
+    helper.asOwner("TRUNCATE core.history");
+  }
+
+  @AfterEach
+  void runNormally() {
+    clock.runNormally();
+  }
+
+  private String code() {
+    return app.codeAt(clock.instant());
+  }
+
+  private Response goodTry() {
+    return helper.signIn(EMAIL, PASSWORD, code());
+  }
+
+  private void wrongTries(int count) {
+    for (var number = 0; number < count; number++) {
+      assertRefused(helper.signIn(EMAIL, WRONG_PASSWORD, code()));
+    }
+  }
+
+  private static void assertRefused(Response answer) {
+    assertThat(answer.statusCode()).isEqualTo(403);
+    assertThat(answer.asString())
+        .isEqualTo("{\"type\":\"about:blank\",\"status\":403,\"code\":\"sign-in-refused\"}");
+    assertThat(answer.getHeaders().hasHeaderWithName("Set-Cookie")).isFalse();
+  }
+
+  /** SIGN_IN_OK. */
+  @Test
+  void theRightEmailPasswordAndCodeStartASession() {
+    var answer = helper.signIn(" Robin.INVENTED@Clinic.Example", PASSWORD, code());
+
+    answer.then().statusCode(204);
+    var token = KnownSecrets.remember(answer.getCookie(COOKIE));
+    assertThat(token).hasSize(43);
+    assertThat(answer.getHeader("Set-Cookie").split(";\\s*"))
+        .containsExactlyInAnyOrder(
+            COOKIE + "=" + token, "Path=/", "Secure", "HttpOnly", "SameSite=Strict");
+    helper.session(token).then().statusCode(200).body("role", equalTo("SUPER_ADMIN"));
+    assertThat(helper.history()).containsExactly("SIGNED_IN PERSON");
+    assertThat(helper.asOwner("SELECT s::text FROM core.session s").toString())
+        .doesNotContain(token);
+    assertThat(helper.asOwner("SELECT expires_at - started_at FROM core.session"))
+        .containsExactly("08:00:00");
+  }
+
+  @Test
+  void everySignInHasANewTokenAndEndsTheOneBeforeInTheSameBrowser() {
+    var first = helper.signedIn(app);
+    clock.forward(Duration.ofSeconds(30));
+    var otherBrowser = helper.signedIn(app);
+    clock.forward(Duration.ofSeconds(30));
+
+    var again =
+        Sites.on(Sites.STAFF_HOST)
+            .header("Origin", Sites.STAFF_ORIGIN)
+            .header("Cookie", COOKIE + "=" + first)
+            .contentType("application/json")
+            .body(java.util.Map.of("email", EMAIL, "password", PASSWORD, "code", code()))
+            .post("/api/staff/session");
+
+    again.then().statusCode(204);
+    assertThat(List.of(first, otherBrowser)).doesNotContain(again.getCookie(COOKIE));
+    helper.session(first).then().statusCode(401);
+    helper.session(otherBrowser).then().statusCode(200);
+  }
+
+  /** UNKNOWN_OR_WRONG. The body is compared as a whole, and the History knows the reason. */
+  @Test
+  void everyWrongTryGetsTheSameAnswer() {
+    var good = code();
+    assertRefused(helper.signIn(UNKNOWN, PASSWORD, good));
+    assertRefused(helper.signIn(EMAIL, WRONG_PASSWORD, good));
+    assertRefused(helper.signIn(EMAIL, PASSWORD, "000000"));
+    assertRefused(helper.signIn(EMAIL, PASSWORD, null));
+    assertRefused(helper.signIn(EMAIL, PASSWORD, app.codeAt(clock.instant().minusSeconds(90))));
+    assertRefused(helper.signIn(null, null, null));
+    assertRefused(helper.signIn("a".repeat(500_000), PASSWORD, good));
+    helper.asOwner("DELETE FROM core.sign_in_try");
+    assertRefused(helper.signIn(EMAIL, "a".repeat(500_000), good));
+
+    assertThat(helper.history())
+        .containsExactly(
+            "SIGN_IN_REFUSED VISITOR UNKNOWN_ACCOUNT",
+            "SIGN_IN_REFUSED VISITOR WRONG_PASSWORD",
+            "SIGN_IN_REFUSED VISITOR WRONG_CODE",
+            "SIGN_IN_REFUSED VISITOR WRONG_CODE",
+            "SIGN_IN_REFUSED VISITOR WRONG_CODE",
+            "SIGN_IN_REFUSED VISITOR UNKNOWN_ACCOUNT",
+            "SIGN_IN_REFUSED VISITOR UNKNOWN_ACCOUNT",
+            "SIGN_IN_REFUSED VISITOR WRONG_PASSWORD");
+  }
+
+  @Test
+  void anAccountBeforeItsSetUpIsLikeNone() {
+    helper.reset();
+    assertRefused(helper.signIn(EMAIL, PASSWORD, code()));
+    assertThat(helper.history()).last().isEqualTo("SIGN_IN_REFUSED VISITOR UNKNOWN_ACCOUNT");
+  }
+
+  /** CODE_TWICE. */
+  @Test
+  void aCodeWorksOnce() {
+    var code = code();
+    helper.signIn(EMAIL, PASSWORD, code).then().statusCode(204);
+
+    assertRefused(helper.signIn(EMAIL, PASSWORD, code));
+    // Nor the one before it, which would otherwise still be accepted.
+    assertRefused(helper.signIn(EMAIL, PASSWORD, app.codeAt(clock.instant().minusSeconds(30))));
+
+    assertThat(helper.history())
+        .containsExactly(
+            "SIGNED_IN PERSON",
+            "SIGN_IN_REFUSED VISITOR USED_CODE",
+            "SIGN_IN_REFUSED VISITOR USED_CODE");
+  }
+
+  @Test
+  void theSameCodeAtTheSameMomentWorksOnce() throws Exception {
+    var code = code();
+    var answers = atTheSameTime(4, () -> helper.signIn(EMAIL, PASSWORD, code).statusCode());
+
+    assertThat(answers).containsExactlyInAnyOrder(204, 403, 403, 403);
+    assertThat(helper.asOwner("SELECT count(*) FROM core.session")).containsExactly("1");
+  }
+
+  /** LOCKED. */
+  @Test
+  void afterFiveWrongTriesInARowEvenTheRightOneIsRefused() {
+    wrongTries(3);
+    assertRefused(helper.signIn(EMAIL, PASSWORD, "000000"));
+    assertRefused(helper.signIn(EMAIL, PASSWORD, null));
+
+    assertRefused(goodTry());
+    clock.forward(Duration.ofMinutes(14).plusSeconds(59));
+    assertRefused(goodTry());
+
+    assertThat(helper.history()).filteredOn(entry -> entry.startsWith("SIGN_IN_LOCKED")).hasSize(1);
+    assertThat(helper.history()).endsWith("SIGN_IN_REFUSED VISITOR LOCKED");
+    assertThat(
+            helper.asOwner("SELECT details::text FROM core.history WHERE type = 'SIGN_IN_LOCKED'"))
+        .containsExactly("{\"MINUTES\": 15, \"WRONG_TRIES\": 5}");
+  }
+
+  /** LOCK_ENDS. */
+  @Test
+  void fifteenMinutesLaterTheCountStartsAtZero() {
+    wrongTries(5);
+    clock.forward(Duration.ofMinutes(15));
+    goodTry().then().statusCode(204);
+
+    clock.forward(Duration.ofSeconds(30));
+    wrongTries(4);
+    goodTry().then().statusCode(204);
+  }
+
+  @Test
+  void afterALockAWrongTryIsTheFirstAgain() {
+    wrongTries(5);
+    clock.forward(Duration.ofMinutes(15));
+    wrongTries(4);
+    goodTry().then().statusCode(204);
+  }
+
+  /** "In a row" has no time limit for one account. */
+  @Test
+  void slowWrongTriesCountToo() {
+    for (var number = 0; number < 5; number++) {
+      wrongTries(1);
+      clock.forward(Duration.ofHours(3));
+    }
+    clock.forward(Duration.ofHours(-3));
+    assertRefused(goodTry());
+  }
+
+  @Test
+  void triesAtTheSameMomentAreCountedOneByOne() throws Exception {
+    var code = code();
+    atTheSameTime(8, () -> helper.signIn(EMAIL, WRONG_PASSWORD, code).statusCode());
+
+    assertRefused(goodTry());
+    assertThat(helper.history()).filteredOn(entry -> entry.startsWith("SIGN_IN_LOCKED")).hasSize(1);
+  }
+
+  @Test
+  void anUnknownEmailLocksInTheSameWay() {
+    for (var number = 0; number < 6; number++) {
+      assertRefused(helper.signIn(UNKNOWN, PASSWORD, code()));
+    }
+    assertThat(helper.history())
+        .contains("SIGN_IN_LOCKED VISITOR")
+        .endsWith("SIGN_IN_REFUSED VISITOR LOCKED");
+    goodTry().then().statusCode(204);
+  }
+
+  /** AD-11: both numbers come from the registry, and are read each time. */
+  @Test
+  void theNumbersComeFromTheSettings() {
+    helper.asOwner(
+        "INSERT INTO core.setting VALUES ('sign-in.wrong-tries', 3), ('sign-in.lock', 5),"
+            + " ('session.length', 1)");
+    wrongTries(3);
+    assertRefused(goodTry());
+    clock.forward(Duration.ofMinutes(5));
+    var token = helper.signedIn(app);
+
+    clock.forward(Duration.ofMinutes(59));
+    helper.session(token).then().statusCode(200);
+    clock.forward(Duration.ofMinutes(1));
+    helper.session(token).then().statusCode(401);
+  }
+
+  /** LIVE: a new number counts at once, also for tries in a row that began before. */
+  @Test
+  void aNewNumberOfTriesCountsInTheMiddleOfARow() {
+    wrongTries(3);
+    helper.asOwner("INSERT INTO core.setting VALUES ('sign-in.wrong-tries', 4)");
+    wrongTries(1);
+    assertRefused(goodTry());
+    assertThat(helper.history()).filteredOn(entry -> entry.startsWith("SIGN_IN_LOCKED")).hasSize(1);
+  }
+
+  /** FIXED_AT_START: a session and a lock keep the length that they began with. */
+  @Test
+  void aNewLengthCountsOnlyForWhatStartsLater() {
+    var before = helper.signedIn(app);
+    wrongTries(5);
+    helper.asOwner("INSERT INTO core.setting VALUES ('session.length', 1), ('sign-in.lock', 5)");
+    clock.forward(Duration.ofMinutes(14));
+    assertRefused(goodTry());
+    clock.forward(Duration.ofMinutes(1));
+    var after = helper.signedIn(app);
+
+    clock.forward(Duration.ofHours(1));
+    helper.session(after).then().statusCode(401);
+    helper.session(before).then().statusCode(200);
+  }
+
+  /** Q-18: whatever is stored, the lock stays. */
+  @Test
+  void aStoredValueOutOfItsRangeIsNotUsed() {
+    helper.asOwner("INSERT INTO core.setting VALUES ('sign-in.wrong-tries', 1000000)");
+    wrongTries(5);
+    assertRefused(goodTry());
+  }
+
+  @Test
+  void oneAddressCannotTryManyAccounts() {
+    var address = helper.otherAddress();
+    for (var number = 0; number < 20; number++) {
+      assertRefused(
+          helper.signInFrom(address, "invented" + number + "@clinic.example", PASSWORD, "1"));
+    }
+
+    var blocked = helper.signInFrom(address, EMAIL, PASSWORD, code());
+    blocked.then().statusCode(429).body("code", equalTo("too-many-tries"));
+    goodTry().then().statusCode(204);
+
+    // The block is in the History once, and not each try that it stopped.
+    var before = helper.history();
+    assertThat(before).filteredOn("ADDRESS_BLOCKED VISITOR"::equals).hasSize(1);
+    for (var number = 0; number < 3; number++) {
+      helper.signInFrom(address, EMAIL, WRONG_PASSWORD, "1").then().statusCode(429);
+    }
+    assertThat(helper.history()).isEqualTo(before);
+
+    clock.forward(Duration.ofMinutes(15));
+    helper.signInFrom(address, EMAIL, PASSWORD, code()).then().statusCode(204);
+  }
+
+  @Test
+  void theTriesOfAnAddressAreForgottenAfterTheSameTime() {
+    var address = helper.otherAddress();
+    for (var round = 0; round < 2; round++) {
+      for (var number = 0; number < 19; number++) {
+        assertRefused(helper.signInFrom(address, "x" + number + "@clinic.example", "x", "1"));
+      }
+      clock.forward(Duration.ofMinutes(15));
+    }
+    helper.signInFrom(address, EMAIL, PASSWORD, code()).then().statusCode(204);
+  }
+
+  @Test
+  void anAddressIsBlockedAlsoWhenItsTriesComeAtTheSameMoment() throws Exception {
+    helper.asOwner("INSERT INTO core.setting VALUES ('sign-in.wrong-tries-per-address', 10)");
+    var address = helper.otherAddress();
+    var number = new AtomicInteger();
+    var answers = new ArrayList<Integer>();
+    // Fewer at once than one address may have, and the limit is reached inside a round.
+    for (var round = 0; round < 4; round++) {
+      answers.addAll(
+          atTheSameTime(
+              4,
+              () ->
+                  helper
+                      .signInFrom(
+                          address, "y" + number.incrementAndGet() + "@clinic.example", "x", "1")
+                      .statusCode()));
+    }
+
+    assertThat(Collections.frequency(answers, 403)).isEqualTo(10);
+    assertThat(Collections.frequency(answers, 429)).isEqualTo(6);
+  }
+
+  /** The others of that address hear at once that they must come back, and do no work. */
+  @Test
+  void oneAddressHasAtMostFiveTriesRunningAtOnce() throws Exception {
+    var opened = new AtomicInteger();
+    var five = new CountDownLatch(5);
+    var goOn = new CountDownLatch(1);
+    var slow =
+        signInWith((closed, owner) -> {
+          opened.incrementAndGet();
+          five.countDown();
+          await(goOn);
+          return secretBox.open(closed, owner);
+        });
+    // One IPv6 network is one visitor, as for the counts.
+    var host = new AtomicInteger();
+    Callable<SignInResult> fromOneNetwork =
+        () -> slow.signIn(attempt(UNKNOWN, "2001:db8:1:2::" + host.incrementAndGet()));
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var running = Stream.generate(() -> callers.submit(fromOneNetwork)).limit(5).toList();
+      five.await();
+      assertThatThrownBy(fromOneNetwork::call).isInstanceOf(TemporarilyUnavailableException.class);
+      assertThat(opened).hasValue(5);
+
+      var other = callers.submit(() -> slow.signIn(attempt(EMAIL, helper.otherAddress())));
+      goOn.countDown();
+      assertThat(other.get()).isInstanceOf(SignInResult.SignedIn.class);
+      for (var one : running) {
+        assertThat(one.get()).isInstanceOf(SignInResult.Refused.class);
+      }
+    }
+    assertThat(fromOneNetwork.call()).isInstanceOf(SignInResult.Refused.class);
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      latch.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  @Test
+  void oldCountsAreDeleted() {
+    wrongTries(1);
+    clock.forward(Duration.ofDays(31));
+    assertRefused(helper.signIn(UNKNOWN, PASSWORD, "1"));
+    assertThat(helper.asOwner("SELECT count(*) FROM core.sign_in_try")).containsExactly("2");
+  }
+
+  /** SIGNED_OUT. */
+  @Test
+  void signingOutEndsTheSessionOnTheServer() {
+    var token = helper.signedIn(app);
+
+    var answer = helper.signOut(token);
+
+    answer.then().statusCode(204);
+    assertThat(answer.getHeader("Set-Cookie")).contains(COOKIE + "=;", "Max-Age=0", "Secure");
+    helper
+        .session(token)
+        .then()
+        .statusCode(401)
+        .contentType("application/problem+json")
+        .body("code", equalTo("not-signed-in"));
+    helper.signOut(token).then().statusCode(401);
+    assertThat(helper.history()).containsExactly("SIGNED_IN PERSON", "SIGNED_OUT PERSON");
+  }
+
+  @Test
+  void twoSignOutsAtTheSameMomentAreRecordedOnce() throws Exception {
+    var token = helper.signedIn(app);
+    Callable<Integer> signOut = () -> helper.signOut(token).statusCode();
+    // Both have found the session before the first one ends it.
+    var answers = helper.whileLocked("SELECT 1 FROM core.session FOR UPDATE", signOut, signOut);
+    for (var answer : answers) {
+      assertThat(answer.get()).isEqualTo(204);
+    }
+    assertThat(helper.history()).containsExactly("SIGNED_IN PERSON", "SIGNED_OUT PERSON");
+  }
+
+  /** SESSION_OLD. */
+  @Test
+  void aSessionEndsAfterEightHours() {
+    var token = helper.signedIn(app);
+    clock.forward(Duration.ofHours(8).minusSeconds(1));
+    helper.session(token).then().statusCode(200);
+
+    clock.forward(Duration.ofSeconds(1));
+
+    helper.session(token).then().statusCode(401);
+    // The next sign-in removes what is left of it.
+    helper.signedIn(app);
+    assertThat(helper.asOwner("SELECT count(*) FROM core.session")).containsExactly("1");
+  }
+
+  @Test
+  void anInventedOrVeryLongCookieIsNoSession() {
+    for (var token : List.of("", "invented", "a".repeat(5000))) {
+      helper.session(token).then().statusCode(401);
+    }
+  }
+
+  @Test
+  void theHistoryHoldsNoPersonalDetails() {
+    var code = code();
+    assertRefused(helper.signIn(UNKNOWN, WRONG_PASSWORD, code));
+    wrongTries(5);
+    clock.forward(Duration.ofMinutes(15));
+    var token = helper.signedIn(app);
+    helper.signOut(token);
+
+    var entries = String.join("\n", helper.asOwner("SELECT h::text FROM core.history h"));
+    assertThat(entries)
+        .contains("SIGNED_OUT", "SIGN_IN_LOCKED")
+        .doesNotContain(EMAIL, UNKNOWN, "clinic", token, WRONG_PASSWORD, "\"" + code, "198.18");
+  }
+
+  @Test
+  void aBodyThatIsNoJsonIsRefusedWithoutRepeatingIt() {
+    for (var body : List.of("{\"password\": \"" + PASSWORD, "[\"" + PASSWORD + "\"]")) {
+      var answer = post("/api/staff/session", body);
+      answer.then().statusCode(400).contentType("application/problem+json");
+      assertThat(answer.asString()).doesNotContain(PASSWORD);
+    }
+    post("/api/staff/session", "").then().statusCode(400);
+    post("/api/staff/session", "null").then().statusCode(400);
+  }
+
+  /** The key can't be reached: nobody can sign in, and nobody is counted as wrong. */
+  @Test
+  void withoutTheEncryptionServiceNothingIsCounted() throws Exception {
+    var broken =
+        signInWith((closed, owner) -> {
+          throw new TemporarilyUnavailableException("invented");
+        });
+    for (var email : List.of(EMAIL, UNKNOWN)) {
+      assertThatThrownBy(() -> broken.signIn(attempt(email)))
+          .isInstanceOf(TemporarilyUnavailableException.class);
+    }
+    assertThat(helper.history()).isEmpty();
+    assertThat(helper.asOwner("SELECT 1 FROM core.sign_in_try")).isEmpty();
+  }
+
+  /** The command resets the account after its password was read, and before the session starts. */
+  @Test
+  void aResetInTheMiddleOfASignInWins() throws Exception {
+    var disturbed =
+        signInWith((closed, owner) -> {
+          helper.reset();
+          return secretBox.open(closed, owner);
+        });
+
+    assertThat(disturbed.signIn(attempt(EMAIL))).isInstanceOf(SignInResult.Refused.class);
+    assertThat(helper.asOwner("SELECT 1 FROM core.session")).isEmpty();
+  }
+
+  private SignIn.Attempt attempt(String email) throws Exception {
+    return attempt(email, helper.otherAddress());
+  }
+
+  private SignIn.Attempt attempt(String email, String address) throws Exception {
+    return new SignIn.Attempt(email, PASSWORD, code(), InetAddress.getByName(address), null);
+  }
+
+  private interface Opening {
+    byte[] open(byte[] closed, UUID owner);
+  }
+
+  private SignIn signInWith(Opening opening) {
+    return signInWith(opening, passwords);
+  }
+
+  private SignIn signInWith(Opening opening, Passwords checking) {
+    var box =
+        new SecretBox() {
+          @Override
+          public byte[] close(byte[] secret, UUID owner) {
+            return secretBox.close(secret, owner);
+          }
+
+          @Override
+          public byte[] open(byte[] closed, UUID owner) {
+            return opening.open(closed, owner);
+          }
+        };
+    return new SignIn(transactions, box, checking, sessions, history, clock);
+  }
+
+  /** The first acceptance criterion: the times of a known and an unknown email don't differ. */
+  @Test
+  void theTimeDoesNotRevealWhetherAnAccountExists() throws Exception {
+    var signIn = signInWith(secretBox::open);
+    var known = new ArrayList<Long>();
+    var unknown = new ArrayList<Long>();
+    for (var number = -10; number < 200; number++) {
+      // In turns, so that whatever else this computer does hits both alike.
+      var knownFirst = number % 2 == 0;
+      var first = time(signIn, knownFirst ? EMAIL : UNKNOWN);
+      var second = time(signIn, knownFirst ? UNKNOWN : EMAIL);
+      if (number >= 0) { // the first ones only warm up
+        known.add(knownFirst ? first : second);
+        unknown.add(knownFirst ? second : first);
+      }
+    }
+
+    var difference = Math.abs(quarter(known, 2) - quarter(unknown, 2));
+    var spread =
+        Math.max(quarter(known, 3) - quarter(known, 1), quarter(unknown, 3) - quarter(unknown, 1));
+    assertThat(difference)
+        .as("difference of the middle times, compared with the normal spread, in nanoseconds")
+        .isLessThan(spread);
+    assertThat(helper.history()).noneMatch(entry -> entry.contains("LOCKED"));
+  }
+
+  /** The same work is what makes the times alike, also for an account that is locked. */
+  @Test
+  void everyTryDoesTheSameWork() throws Exception {
+    var opened = new AtomicInteger();
+    var checked = new AtomicInteger();
+    var counting =
+        signInWith(
+            (closed, owner) -> {
+              opened.incrementAndGet();
+              return secretBox.open(closed, owner);
+            },
+            new Passwords() {
+              @Override
+              public boolean matches(String password, String stored) {
+                checked.incrementAndGet();
+                return super.matches(password, stored);
+              }
+            });
+    var tries = 0;
+    for (var locked : List.of(false, true)) {
+      if (locked) {
+        wrongTries(5);
+        for (var number = 0; number < 5; number++) {
+          helper.signIn(UNKNOWN, PASSWORD, "1");
+        }
+      }
+      for (var email : List.of(EMAIL, UNKNOWN)) {
+        for (var password : List.of(WRONG_PASSWORD, "a".repeat(500_000))) {
+          var address = InetAddress.getByName(helper.otherAddress());
+          var result =
+              counting.signIn(new SignIn.Attempt(email, password, "123456", address, null));
+          assertThat(result).isInstanceOf(SignInResult.Refused.class);
+          tries++;
+          assertThat(opened).as("%s, locked: %s", email, locked).hasValue(tries);
+          assertThat(checked).as("%s, locked: %s", email, locked).hasValue(tries);
+        }
+      }
+    }
+    assertThat(helper.history()).endsWith("SIGN_IN_REFUSED VISITOR LOCKED");
+  }
+
+  private long time(SignIn signIn, String email) throws Exception {
+    // Neither may be locked, or only two locked ones would be compared.
+    transactions.run(connection -> {
+      try (var change = connection.prepareStatement("DELETE FROM core.sign_in_try")) {
+        return change.executeUpdate();
+      }
+    });
+    var attempt =
+        new SignIn.Attempt(
+            email, WRONG_PASSWORD, "123456", InetAddress.getByName(helper.otherAddress()), null);
+    var started = System.nanoTime();
+    var result = signIn.signIn(attempt);
+    var time = System.nanoTime() - started;
+    assertThat(result).isInstanceOf(SignInResult.Refused.class);
+    return time;
+  }
+
+  private static long quarter(List<Long> times, int number) {
+    return times.stream().sorted().toList().get(times.size() * number / 4);
+  }
+
+  private static <T> List<T> atTheSameTime(int count, Callable<T> work) throws Exception {
+    var start = new CountDownLatch(1);
+    try (var callers = Executors.newFixedThreadPool(count)) {
+      var running =
+          Collections.nCopies(count, work).stream()
+              .map(one ->
+                  callers.submit(() -> {
+                    start.await();
+                    return one.call();
+                  }))
+              .toList();
+      start.countDown();
+      var results = new ArrayList<T>();
+      for (var one : running) {
+        results.add(one.get());
+      }
+      return results;
+    }
+  }
+}

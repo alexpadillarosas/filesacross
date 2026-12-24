@@ -9,6 +9,10 @@
   --ok: light-dark(#1c6b40, #8fdcae);
   --okbg: light-dark(#dff2e6, #1b4330);
 
+  /* A QR code: dark on light in both, because not every camera reads the opposite. */
+  --code: light-dark(#171129, #171129);
+  --codebg: light-dark(#ffffff, #ffffff);
+
   /* Lavender, the default palette. */
   --ink: light-dark(#2a2145, #eeeafa);
   --soft: light-dark(#5f5679, #b5acd0);

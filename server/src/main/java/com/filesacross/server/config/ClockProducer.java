@@ -10,6 +10,11 @@ public class ClockProducer {
   @Produces
   @Singleton
   Clock clock() {
+    return shared();
+  }
+
+  /** Only for the commands that run without the server. */
+  public static Clock shared() {
     return Clock.systemUTC();
   }
 }

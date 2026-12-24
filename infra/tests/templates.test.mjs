@@ -114,6 +114,30 @@ describe('the server', () => {
     ]);
   });
 
+  it('encrypts the secrets of authenticator apps with a key of its own, which is kept', () => {
+    const { AuthenticatorKey, ServerRole, Server } = server.Resources;
+    expect(ofType(server, 'AWS::KMS::Key')).toEqual([AuthenticatorKey]);
+    expect(AuthenticatorKey).toMatchObject({
+      DeletionPolicy: 'RetainExceptOnCreate',
+      UpdateReplacePolicy: 'Retain',
+      Properties: { EnableKeyRotation: true },
+    });
+    const rights = ServerRole.Properties.Policies[0].PolicyDocument.Statement.filter(
+      (/** @type {Loose} */ { Action }) => /kms:|\*/.test([Action].flat().join()),
+    );
+    expect(rights).toEqual([
+      {
+        Sid: 'UseTheAuthenticatorKey',
+        Effect: 'Allow',
+        Action: ['kms:Encrypt', 'kms:Decrypt'],
+        Resource: 'GetAtt:AuthenticatorKey.Arn',
+        Condition: { StringEquals: { 'kms:EncryptionContext:purpose': 'authenticator' } },
+      },
+    ]);
+    const [script] = Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nAUTHENTICATOR_KEY=${AuthenticatorKey.Arn}\n');
+  });
+
   it('has the same Caddy as the tests', () => {
     const [, tested] = /caddy:([\d.]+)@/.exec(read('infra/tests/compose.yaml')) ?? [];
     expect(read('infra/server/packages.sh')).toContain(`\nCADDY_VERSION=${tested ?? '?'}\n`);
@@ -179,6 +203,8 @@ describe('the backups', () => {
     expect(
       allowed.filter((action) => !/^(ssm|ssmmessages|ec2messages|logs):\w+$/.test(action)),
     ).toEqual([
+      'kms:Encrypt', // the secrets of authenticator apps
+      'kms:Decrypt',
       's3:GetObject', // the packages of releases
       's3:ListBucket',
       's3:ListBucketVersions',

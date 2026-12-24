@@ -3,12 +3,21 @@ package com.filesacross.server.web;
 /** The stable error codes. The apps own the wording, so a code never changes its meaning. */
 public enum ProblemCode {
   BAD_REQUEST(400, "bad-request"),
+  NOT_SIGNED_IN(401, "not-signed-in"),
+  NOT_ALLOWED(403, "not-allowed"),
+  SIGN_IN_REFUSED(403, "sign-in-refused"),
+  LINK_REFUSED(403, "link-refused"),
   ORIGIN_NOT_ALLOWED(403, "origin-not-allowed"),
   NOT_FOUND(404, "not-found"),
   METHOD_NOT_ALLOWED(405, "method-not-allowed"),
   TOO_LARGE(413, "too-large"),
   UNSUPPORTED_MEDIA_TYPE(415, "unsupported-media-type"),
+  PASSWORD_TOO_SHORT(422, "password-too-short"),
+  PASSWORD_TOO_LONG(422, "password-too-long"),
+  WRONG_CODE(422, "wrong-code"),
+  TOO_MANY_TRIES(429, "too-many-tries"),
   INTERNAL_ERROR(500, "internal-error"),
+  TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");
 
   private final int status;

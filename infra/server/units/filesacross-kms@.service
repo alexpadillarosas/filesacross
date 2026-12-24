@@ -1,0 +1,28 @@
+[Unit]
+Description=Encrypt or decrypt one secret with AWS KMS
+CollectMode=inactive-or-failed
+
+[Service]
+EnvironmentFile=/etc/filesacross/settings
+Environment=HOME=/tmp
+ExecStart=/usr/local/lib/filesacross/kms-one
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# A user that exists only while this runs. It must reach AWS, so nothing else runs here.
+DynamicUser=yes
+RuntimeMaxSec=20
+
+MemoryMax=192M
+LimitCORE=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077

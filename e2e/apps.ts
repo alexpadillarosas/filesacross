@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 
-function setting(name: string): string {
+export function setting(name: string): string {
   const value = process.env[name];
   if (!value) {
     throw new Error(`${name} is missing. Run scripts/e2e.sh`);
@@ -9,12 +9,27 @@ function setting(name: string): string {
   return value;
 }
 
+/** What the first page of each app shows while the system runs. Without a problem, staff see none. */
 export const APPS = [
-  { name: 'staff-app', address: setting('FILESACROSS_STAFF_ORIGIN') },
-  { name: 'secure-app', address: setting('FILESACROSS_VISITOR_ORIGIN') },
+  {
+    name: 'staff-app',
+    address: setting('FILESACROSS_STAFF_ORIGIN'),
+    heading: 'Sign in',
+    running: '',
+    // Chrome writes this for the first question, whether somebody is signed in.
+    complaints: [
+      'Failed to load resource: the server responded with a status of 401 (Unauthorized)',
+    ],
+  },
+  {
+    name: 'secure-app',
+    address: setting('FILESACROSS_VISITOR_ORIGIN'),
+    heading: 'FilesAcross',
+    running: 'The system is running',
+    complaints: [],
+  },
 ];
 
-export const RUNNING = 'The system is running';
 export const PROBLEM = 'There is a problem. Please try again soon.';
 
 /** WCAG 2.2 AA, which includes a contrast of 4.5:1 for text (Q-27). */

@@ -26,6 +26,14 @@ public class Settings {
   public static final String MIGRATION_DB_USER = "FILESACROSS_MIGRATION_DB_USER";
   public static final String MIGRATION_DB_PASSWORD = "FILESACROSS_MIGRATION_DB_PASSWORD";
 
+  /** How the secrets of authenticator apps are encrypted: a key of its own, or {@link #AWS_KMS}. */
+  public static final String AUTHENTICATOR_KEY = "FILESACROSS_AUTHENTICATOR_KEY";
+
+  /**
+   * The only value that production accepts for it. The key itself then never leaves AWS (AD-13).
+   */
+  public static final String AWS_KMS = "aws-kms";
+
   /** The two roles that infra/database/create-roles.sh creates. */
   static final String APPLICATION_ROLE = "filesacross_app";
 
@@ -108,7 +116,9 @@ public class Settings {
       problems.add(VISITOR_ORIGIN + " must differ from " + STAFF_ORIGIN);
     }
     checkDatabase(DB_USER, APPLICATION_ROLE, DB_PASSWORD, problems);
-    for (var name : List.of(STAFF_ORIGIN, VISITOR_ORIGIN, DB_URL, DB_USER, DB_PASSWORD)) {
+    checkAuthenticatorKey(problems);
+    for (var name :
+        List.of(STAFF_ORIGIN, VISITOR_ORIGIN, DB_URL, DB_USER, DB_PASSWORD, AUTHENTICATOR_KEY)) {
       if (get(name).contains("${")) {
         problems.add(name + " must not contain ${, which Quarkus would try to fill in");
       }
@@ -124,6 +134,23 @@ public class Settings {
     var problems = new ArrayList<String>();
     checkDatabase(MIGRATION_DB_USER, MIGRATION_ROLE, MIGRATION_DB_PASSWORD, problems);
     stopOn(problems);
+  }
+
+  /** For the private command that creates or resets the Super Admin. */
+  public void checkForAccount() {
+    var problems = new ArrayList<String>();
+    checkOrigin(STAFF_ORIGIN, problems);
+    checkDatabase(MIGRATION_DB_USER, MIGRATION_ROLE, MIGRATION_DB_PASSWORD, problems);
+    stopOn(problems);
+  }
+
+  private void checkAuthenticatorKey(List<String> problems) {
+    if (!missing(AUTHENTICATOR_KEY, problems)
+        && production
+        && !get(AUTHENTICATOR_KEY).equals(AWS_KMS)) {
+      problems.add(
+          AUTHENTICATOR_KEY + " must be " + AWS_KMS + ": a key of its own is only for development");
+    }
   }
 
   private void checkVersion(List<String> problems) {

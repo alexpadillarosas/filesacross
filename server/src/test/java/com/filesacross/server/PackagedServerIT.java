@@ -2,10 +2,13 @@ package com.filesacross.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
+import com.filesacross.server.testing.KnownSecrets;
 import com.filesacross.server.testing.TestDatabase;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
@@ -21,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -93,6 +97,8 @@ class PackagedServerIT {
     try {
       assertProblem(STAFF_HOST, "/api/staff/status");
       assertProblem(VISITOR_HOST, "/api/visitor/status");
+      // No thread may wait long for such a database.
+      assertTimeout(Duration.ofSeconds(25), PackagedServerIT::assertProblemsWithTheAccount);
     } finally {
       database.unfreeze();
     }
@@ -100,10 +106,28 @@ class PackagedServerIT {
     assertThat(isStatus(200)).isTrue();
   }
 
+  private static void assertProblemsWithTheAccount() {
+    assertProblem(
+        staff()
+            .body(Map.of("email", "a@clinic.example", "password", "invented", "code", "1"))
+            .post("/api/staff/session"));
+    assertProblem(staff().header("Cookie", "__Host-session=x").get("/api/staff/session"));
+    assertProblem(staff().header("Cookie", "__Host-session=x").delete("/api/staff/session"));
+    assertProblem(openSetUp("invented"));
+    assertProblem(
+        staff()
+            .body(Map.of("token", "invented", "password", "invented", "code", "1"))
+            .post("/api/staff/set-up/finish"));
+  }
+
   private static void assertProblem(String host, String path) {
     var started = System.nanoTime();
     var answer = get(host, path);
     assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(3));
+    assertProblem(answer);
+  }
+
+  private static void assertProblem(Response answer) {
     assertThat(answer.statusCode()).isEqualTo(503);
     assertThat(answer.contentType()).isEqualTo("application/problem+json");
     assertThat(answer.jsonPath().getString("code")).isEqualTo("database-unavailable");
@@ -207,12 +231,65 @@ class PackagedServerIT {
     }
   }
 
+  /** Production encrypts only with AWS KMS, which isn't here. The rest of the way is real. */
+  @Test
+  void thePrivateCommandMakesALinkThatOnlyItsTerminalShows() throws Exception {
+    var email = KnownSecrets.remember("packaged.invented@clinic.example");
+    var typed = Files.writeString(folder.resolve("typed"), email + "\n");
+
+    var first = tokenOf(account(typed));
+    assertThat(openSetUp(first).statusCode()).isEqualTo(503);
+    var second = tokenOf(account(typed, "--reset"));
+    assertThat(openSetUp(first).statusCode()).isEqualTo(403);
+    assertThat(openSetUp(second).statusCode()).isEqualTo(503);
+
+    assertThat(Files.readString(log)).doesNotContain(first, second, email);
+  }
+
+  private static String tokenOf(Path output) throws IOException {
+    var link =
+        Pattern.compile("https://" + STAFF_HOST + "/set-up#([\\w-]{43})\\s")
+            .matcher(Files.readString(output));
+    assertThat(link.find()).as("a link in the terminal").isTrue();
+    return KnownSecrets.remember(link.group(1));
+  }
+
+  private static Path account(Path typed, String... options) throws Exception {
+    var settings = new HashMap<>(migrationSettings());
+    settings.put("FILESACROSS_STAFF_ORIGIN", "https://" + STAFF_HOST);
+    var output = Files.createTempFile(folder, "account", ".txt");
+    var arguments = new ArrayList<>(List.of("account"));
+    arguments.addAll(List.of(options));
+    var process =
+        builder(Path.of("."), output, settings, arguments.toArray(String[]::new))
+            .redirectInput(typed.toFile())
+            .start();
+    assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+    assertThat(process.exitValue()).isZero();
+    return output;
+  }
+
+  private static Response openSetUp(String token) {
+    return staff().body(Map.of("token", token)).post("/api/staff/set-up/open");
+  }
+
+  private static RequestSpecification staff() {
+    return RestAssured.given()
+        .baseUri("http://127.0.0.1")
+        .port(port)
+        .header("Host", STAFF_HOST)
+        .header("Origin", "https://" + STAFF_HOST)
+        .contentType("application/json");
+  }
+
   @Test
   void refusesAnUnknownCommand() throws Exception {
-    var process = start(folder.resolve("unknown.log"), production(), "migrate-everything");
+    for (var command : List.of("migrate-everything", "account --everything", "account --reset x")) {
+      var process = start(folder.resolve("unknown.log"), production(), command.split(" "));
 
-    assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
-    assertThat(process.exitValue()).isEqualTo(1);
+      assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+      assertThat(process.exitValue()).isEqualTo(1);
+    }
   }
 
   private static Map<String, String> migrationSettings() {
@@ -245,6 +322,7 @@ class PackagedServerIT {
                 "TZ",
                 "Australia/Sydney"));
     settings.put("FILESACROSS_VERSION", VERSION);
+    settings.put("FILESACROSS_AUTHENTICATOR_KEY", "aws-kms");
     return settings;
   }
 
@@ -256,6 +334,11 @@ class PackagedServerIT {
   private static Process startIn(
       Path startFolder, Path output, Map<String, String> settings, String... arguments)
       throws IOException {
+    return builder(startFolder, output, settings, arguments).start();
+  }
+
+  private static ProcessBuilder builder(
+      Path startFolder, Path output, Map<String, String> settings, String... arguments) {
     var command =
         new ArrayList<>(
             List.of(
@@ -270,7 +353,7 @@ class PackagedServerIT {
             .redirectOutput(output.toFile());
     builder.environment().keySet().removeIf(name -> name.matches("(FILESACROSS|QUARKUS)_.*"));
     builder.environment().putAll(settings);
-    return builder.start();
+    return builder;
   }
 
   private static Response get(String host, String path) {

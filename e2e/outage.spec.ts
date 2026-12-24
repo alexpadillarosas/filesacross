@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { APPS, PROBLEM, RUNNING } from './apps';
+import { APPS, PROBLEM } from './apps';
 
 function database(...command: string[]) {
   const project = process.env.FILESACROSS_COMPOSE_PROJECT;
@@ -9,6 +9,14 @@ function database(...command: string[]) {
   }
   execFileSync('docker', ['compose', '-p', project, ...command], { stdio: 'ignore' });
 }
+
+/** The status alone is empty in staff-app, so it would prove nothing on an empty page. */
+const expectHeadings = (pages: Page[]) =>
+  Promise.all(
+    pages.map((page, i) =>
+      expect(page.getByRole('heading', { level: 1 })).toHaveText(APPS[i]?.heading ?? '?'),
+    ),
+  );
 
 test('both pages notice that the database stopped, and that it is back', async ({ browser }) => {
   test.setTimeout(90_000);
@@ -19,18 +27,26 @@ test('both pages notice that the database stopped, and that it is back', async (
       return page;
     }),
   );
-  const expectAll = (words: string) =>
+  const expectAll = (words: (app: (typeof APPS)[number]) => string) =>
     Promise.all(
-      pages.map((page) => expect(page.getByRole('status')).toHaveText(words, { timeout: 10_000 })),
+      pages.map((page, i) => {
+        const app = APPS[i];
+        if (!app) {
+          throw new Error('There are more pages than apps');
+        }
+        return expect(page.getByRole('status')).toHaveText(words(app), { timeout: 10_000 });
+      }),
     );
+  const running = () => Promise.all([expectHeadings(pages), expectAll((app) => app.running)]);
+  const problem = () => expectAll(() => PROBLEM);
 
-  await expectAll(RUNNING);
+  await running();
   database('stop', '--timeout', '5', 'database');
-  await expectAll(PROBLEM);
+  await problem();
   // Still a problem on a page that is opened now.
   await Promise.all(pages.map((page) => page.reload()));
-  await expectAll(PROBLEM);
+  await problem();
 
   database('up', '--detach', '--wait', 'database');
-  await expectAll(RUNNING);
+  await running();
 });

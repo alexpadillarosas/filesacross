@@ -51,6 +51,11 @@ done
 
 npx playwright test --project start || problem "The pages did not show the running system."
 
+# The command from README.md. Its link is not shown here.
+echo robin.invented@clinic.example | "$work/scripts/account.sh" >"$work/account.log" 2>&1
+grep -qE "^  $FILESACROSS_STAFF_ORIGIN/set-up#[A-Za-z0-9_-]{43}\$" "$work/account.log" ||
+  problem "scripts/account.sh gave no link."
+
 kill -TERM "$starter"
 wait "$starter"
 [ $? -eq 143 ] || problem "start.sh did not end because of the signal."

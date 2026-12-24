@@ -5,11 +5,16 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 # Results of an earlier run must not count.
-rm -rf ./*/target/surefire-reports ./*/target/failsafe-reports ./*/target/jacoco-quarkus.exec
+rm -rf ./*/target/surefire-reports ./*/target/failsafe-reports ./*/target/jacoco-quarkus.exec \
+  server/target/known-secrets.txt target/java.log
+mkdir -p target
 
 result=0
-./mvnw --batch-mode --no-transfer-progress --fail-at-end -Dmaven.test.failure.ignore=true verify ||
-  result=1
+./mvnw --batch-mode --no-transfer-progress --fail-at-end -Dmaven.test.failure.ignore=true verify 2>&1 |
+  tee target/java.log
+[ "${PIPESTATUS[0]}" -eq 0 ] || result=1
+# Everything the servers of the tests logged is in there (Q-15).
+scripts/check-logs.sh server/target/known-secrets.txt target/java.log || result=1
 
 # $1: module, $2: end of the names of the tests, $3: the plugin that runs them
 expect_reports() {

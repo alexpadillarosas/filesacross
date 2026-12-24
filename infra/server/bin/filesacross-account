@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Creates the one Super Admin, or resets that sign-in. It shows a link that works once, for a short
+# time, and only here. Nothing on the website can do this.
+#   filesacross-account           asks for the email address
+#   filesacross-account --reset   stops the password, the authenticator app and the sessions at once
+set -uo pipefail
+
+fail() { echo "FAILED: $*"; exit 1; }
+
+case "$*" in
+  "" | --reset) ;;
+  *) echo "Usage: filesacross-account [--reset]"; exit 2 ;;
+esac
+[ "$(id -u)" -eq 0 ] || fail "only root can do this"
+exec 9>/run/filesacross-release.lock
+flock --nonblock 9 || fail "a release, a restore or the weekly update is running"
+[ -e /opt/filesacross/current/VERSION ] || fail "no release is installed"
+[ ! -e /data/filesacross/restored ] ||
+  fail "the database was restored and is still closed. Run filesacross-restore --open first"
+
+# As in filesacross-migrate@.service: the role that owns the tables, whose password the running server
+# never has, and no way to a network. What it shows goes only to this terminal, and to no log.
+trap 'rm -f /run/filesacross/migrate' EXIT
+systemctl start filesacross-secret@migrate.service || fail "the password of the database can't be read"
+systemd-run --pipe --wait --collect --quiet --service-type=exec \
+  --uid=filesacross-migrate \
+  --property=EnvironmentFile=/etc/filesacross/settings \
+  --property=EnvironmentFile=/run/filesacross/migrate \
+  --property=RuntimeMaxSec=300 --property=MemoryMax=512M --property=LimitCORE=0 \
+  --property=IPAddressDeny=any --property=IPAddressAllow=localhost \
+  --property=NoNewPrivileges=yes --property=CapabilityBoundingSet= \
+  --property=PrivateDevices=yes --property=PrivateTmp=yes --property=ProtectHome=yes \
+  --property=ProtectProc=invisible --property=ProtectSystem=strict --property=UMask=0077 \
+  /usr/local/lib/filesacross/run-java account "$@"

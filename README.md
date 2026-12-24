@@ -25,6 +25,19 @@ This starts a PostgreSQL database, the server and both apps, then shows their ad
 
 Press Ctrl-C to stop. The settings and passwords in `dev/` are fake, and the server refuses them in production. Use only invented people.
 
+### Sign in as the Super Admin
+
+The one Super Admin is created by a command, never on a page. While `./start.sh` runs, in a second terminal:
+
+```sh
+scripts/account.sh           # asks for an email address: use an invented one
+scripts/account.sh --reset   # when the password or the authenticator app is lost
+```
+
+It shows a link that works once, for 30 minutes. Open it, scan the QR code with an authenticator app on your phone, and choose a password. Then sign in at the staff address with the **next** code of the app, because each code works only once.
+
+After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details. On the live server the command is another one: see [infra/README.md](infra/README.md#create-or-reset-the-super-admin).
+
 ## Check it
 
 ```sh

@@ -1,13 +1,38 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-/** One message in the middle of the page, under the product name. */
-export function Page({ children }: { children: ReactNode }) {
+interface PageProps {
+  title: string;
+  /** For a screen with several steps under one title. */
+  step?: string;
+  /** What everybody must know at once. Its place is always there, so screen readers notice it. */
+  status?: string | undefined;
+  statusKind?: 'neutral' | 'problem';
+  children?: ReactNode;
+}
+
+/** One narrow card in the middle of the page, under the product name. */
+export function Page({ title, step, status = '', statusKind = 'neutral', children }: PageProps) {
   const { t } = useTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // A new screen: the keyboard and a screen reader continue at its beginning.
+  useEffect(() => {
+    document.title = t('pageTitle', { page: title });
+    heading.current?.focus();
+  }, [t, title, step]);
+
+  const colours = statusKind === 'problem' ? 'bg-needbg text-need' : 'bg-sea text-ink';
   return (
-    <main className="grid min-h-dvh place-items-center bg-sea p-6 text-ink">
-      <section className="grid w-full max-w-md gap-6 rounded-3xl border border-line bg-paper p-8 text-center">
-        <h1 className="text-3xl font-bold">{t('product')}</h1>
+    <main className="grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink">
+      <p className="text-lg font-bold">{t('product')}</p>
+      <section className="grid w-full max-w-md gap-5 rounded-3xl border border-line bg-paper p-6 sm:p-8">
+        <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
+          {title}
+        </h1>
+        <p role="status" className={status && `rounded-xl px-4 py-3 font-semibold ${colours}`}>
+          {status}
+        </p>
         {children}
       </section>
     </main>

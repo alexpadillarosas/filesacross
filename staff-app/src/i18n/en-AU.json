@@ -1,8 +1,57 @@
 {
   "product": "FilesAcross",
+  "pageTitle": "{{page}} - FilesAcross",
   "status": {
     "checking": "Checking the system",
-    "running": "The system is running",
     "problem": "There is a problem. Please try again soon."
+  },
+  "signIn": {
+    "title": "Sign in",
+    "email": "Email address",
+    "password": "Password",
+    "code": "6-digit code",
+    "codeHelp": "From your authenticator app",
+    "submit": "Sign in",
+    "sending": "Signing in…",
+    "incomplete": "Fill in your email address, your password and the 6 digits of the code.",
+    "refused": "These details can't be used to sign in. Check all three, and use the next code that your app shows. After several wrong tries, signing in stays closed for a while, also with the right details.",
+    "too-many-tries": "There were too many wrong tries from your internet connection. Please wait a while, then try again."
+  },
+  "setUp": {
+    "title": "Set up your account",
+    "opening": "Opening your link",
+    "again": "Try again",
+    "linkRefused": "This link can't be used. It may be too old, used already, replaced by a newer one, or not complete.",
+    "linkMissing": "Open the link from the terminal again. This page forgets it when it is loaded again.",
+    "maybeDone": "Your account may be ready",
+    "maybeDoneHelp": "The link can't be used any more. Perhaps your last try worked, although no answer arrived. Try to sign in with your new password and the next code in your app.",
+    "account": "For {{email}}",
+    "scan": "1. Add FilesAcross to your authenticator app",
+    "scanHelp": "Scan this picture with the app on your phone.",
+    "picture": "QR code with the key below",
+    "keyHelp": "Or type this key in the app:",
+    "choose": "2. Choose a password",
+    "password": "New password",
+    "passwordHelp": "At least 12 characters. A few words that don't belong together work well.",
+    "confirm": "3. Enter the code that the app shows",
+    "code": "6-digit code",
+    "submit": "Finish",
+    "sending": "Finishing…",
+    "password-too-short": "This password is too short. Use at least 12 characters.",
+    "password-too-long": "This password is too long. Use 128 characters at most.",
+    "wrong-code": "This code is wrong or too old. Enter the one that your app shows now. If it stays wrong, check that the time on your phone is set automatically.",
+    "done": "Your account is ready",
+    "doneHelp": "Now sign in. Wait for the next code in your app, because each code works only once.",
+    "toSignIn": "Go to sign in"
+  },
+  "password": {
+    "show": "Show password",
+    "hide": "Hide password"
+  },
+  "home": {
+    "title": "Home",
+    "empty": "You are signed in. There is nothing here yet.",
+    "signOut": "Sign out",
+    "signOutFailed": "You are still signed in, because the server didn't answer. Please try again."
   }
 }

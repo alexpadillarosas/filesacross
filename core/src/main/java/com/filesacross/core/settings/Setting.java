@@ -1,0 +1,111 @@
+package com.filesacross.core.settings;
+
+/**
+ * Every setting of the platform, declared once (AD-11). Each one is a number with a range, so none
+ * can switch a protection off (Q-18).
+ */
+public enum Setting {
+  WRONG_SIGN_IN_TRIES(
+      "sign-in.wrong-tries", Type.COUNT, 5, 3, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** The clock starts with the last wrong try. */
+  SIGN_IN_LOCK(
+      "sign-in.lock", Type.MINUTES, 15, 5, 60, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /**
+   * Higher than for one account, because a practice shares one address. They are counted, and the
+   * address stays blocked, for as long as an account stays locked.
+   */
+  WRONG_SIGN_IN_TRIES_PER_ADDRESS(
+      "sign-in.wrong-tries-per-address",
+      Type.COUNT,
+      20,
+      10,
+      100,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The clock starts with the sign-in. */
+  SESSION_LENGTH(
+      "session.length", Type.HOURS, 8, 1, 12, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /** For the link of the private command. The clock starts when the command makes it. */
+  SET_UP_LINK(
+      "set-up-link.length",
+      Type.MINUTES,
+      30,
+      5,
+      60,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START);
+
+  public enum Type {
+    COUNT,
+    MINUTES,
+    HOURS
+  }
+
+  public enum ChangedBy {
+    SUPER_ADMIN
+  }
+
+  public enum Behaviour {
+    /** The deadline is calculated and stored when its clock starts. */
+    FIXED_AT_START,
+    /** Read each time. */
+    LIVE
+  }
+
+  private final String key;
+  private final Type type;
+  private final int startingValue;
+  private final int lowest;
+  private final int highest;
+  private final ChangedBy changedBy;
+  private final Behaviour behaviour;
+
+  Setting(
+      String key,
+      Type type,
+      int startingValue,
+      int lowest,
+      int highest,
+      ChangedBy changedBy,
+      Behaviour behaviour) {
+    this.key = key;
+    this.type = type;
+    this.startingValue = startingValue;
+    this.lowest = lowest;
+    this.highest = highest;
+    this.changedBy = changedBy;
+    this.behaviour = behaviour;
+  }
+
+  public String key() {
+    return key;
+  }
+
+  public Type type() {
+    return type;
+  }
+
+  public int startingValue() {
+    return startingValue;
+  }
+
+  public int lowest() {
+    return lowest;
+  }
+
+  public int highest() {
+    return highest;
+  }
+
+  public ChangedBy changedBy() {
+    return changedBy;
+  }
+
+  public Behaviour behaviour() {
+    return behaviour;
+  }
+
+  public boolean allows(int value) {
+    return value >= lowest && value <= highest;
+  }
+}
