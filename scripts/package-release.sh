@@ -25,4 +25,8 @@ cp infra/database/create-roles.sh "$work/create-roles.sh"
 # Readable by the services, whatever the rights here are.
 chmod -R u=rwX,go=rX "$work"
 mkdir -p "$output"
-COPYFILE_DISABLE=1 tar --no-xattrs -czf "$output/$version.tar.gz" -C "$work" .
+# The same content always gives the same package, so that it can be compared: one time for all files,
+# and a fixed order.
+find "$work" -exec touch -h -t 202001010000 {} +
+(cd "$work" && find . | LC_ALL=C sort |
+  COPYFILE_DISABLE=1 TZ=UTC tar --no-xattrs --no-recursion -cf - -T -) | gzip -n >"$output/$version.tar.gz"

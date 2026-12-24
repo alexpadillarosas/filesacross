@@ -13,5 +13,7 @@ RUN systemctl mask systemd-udevd.service systemd-udev-trigger.service systemd-sy
 
 COPY server /setup
 COPY tests/server/aws /usr/bin/aws
+COPY tests/server/invented-aws.service /etc/systemd/system/invented-aws.service
+RUN systemctl enable invented-aws.service
 STOPSIGNAL SIGRTMIN+3
 CMD ["/usr/sbin/init"]

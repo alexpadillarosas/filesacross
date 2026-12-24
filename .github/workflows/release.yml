@@ -20,15 +20,25 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: Only from main, and only with a person who approves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "Start it from main."; exit 1; }
-          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/production" \
-            --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length')
-          [ "$reviewers" -gt 0 ] || { echo "The environment production needs a required reviewer."; exit 1; }
+          answer="repos/$GITHUB_REPOSITORY/environments/production"
+          gh api "$answer" >"$RUNNER_TEMP/environment.json"
+          # GitHub has no such list when every branch is allowed.
+          gh api "$answer/deployment-branch-policies" >"$RUNNER_TEMP/branches.json" ||
+            echo '{}' >"$RUNNER_TEMP/branches.json"
+          node scripts/check-approval.mjs "$RUNNER_TEMP/environment.json" "$RUNNER_TEMP/branches.json"
 
   checks:
     name: Checks
@@ -43,6 +53,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       version: ${{ steps.package.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,7 +76,10 @@ jobs:
           npm run build
           ./mvnw --batch-mode --no-transfer-progress -DskipTests package
           scripts/package-release.sh "$version" server/target/quarkus-app release
-          echo "version=$version" >>"$GITHUB_OUTPUT"
+          sha256=$(sha256sum "release/$version.tar.gz" | cut -d ' ' -f 1)
+          printf 'version=%s\nsha256=%s\n' "$version" "$sha256" >>"$GITHUB_OUTPUT"
+          # For the person who approves.
+          printf 'Release %s\n\nSHA-256 of its package: %s\n' "$version" "$sha256" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -82,8 +96,11 @@ jobs:
     environment: production
     permissions:
       id-token: write
+      # Only for the tag below.
+      contents: write
     env:
       VERSION: ${{ needs.package.outputs.version }}
+      SHA256: ${{ needs.package.outputs.sha256 }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -98,27 +115,48 @@ jobs:
         env:
           BUCKET: ${{ secrets.RELEASES_BUCKET }}
         run: |
-          # A stored package can never be replaced. The same version again uses the stored one.
-          aws s3api put-object --bucket "$BUCKET" --key "releases/$VERSION.tar.gz" \
-            --body "$VERSION.tar.gz" --if-none-match '*' >answer.txt 2>&1 ||
+          package="$VERSION.tar.gz"
+          echo "$SHA256  $package" | sha256sum --check
+          checksum=$(printf '%s' "$SHA256" | xxd -r -p | base64)
+          # A stored package can never be replaced. If this version is there already, it must be the same.
+          aws s3api put-object --bucket "$BUCKET" --key "releases/$package" --body "$package" \
+            --checksum-sha256 "$checksum" --if-none-match '*' >answer.txt 2>&1 || {
             grep -q PreconditionFailed answer.txt || { echo "The package was not stored."; exit 1; }
+            stored=$(aws s3api head-object --bucket "$BUCKET" --key "releases/$package" \
+              --checksum-mode ENABLED --query ChecksumSHA256 --output text 2>/dev/null)
+            [ "$stored" = "$checksum" ] || { echo "Another package of $VERSION is stored."; exit 1; }
+          }
+      # Before the command, because its database changes stay even when the release fails afterwards.
+      # scripts/check-migrations.mjs protects them from then on.
+      - name: Mark the version whose database changes may run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: database-v${{ needs.package.outputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1 ||
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
+      # Tested in infra/tests/templates.test.mjs.
       - name: Install it on the server
         run: |
+          # Not delivered within 2 minutes: AWS gives up, so it can't install after a reported failure.
           command=$(aws ssm send-command --document-name filesacross-install-release \
-            --targets Key=tag:filesacross-release-target,Values=production \
-            --parameters "version=$VERSION" --query Command.CommandId --output text)
+            --targets Key=tag:filesacross-release-target,Values=production --timeout-seconds 120 \
+            --parameters "version=$VERSION,sha256=$SHA256" --query Command.CommandId --output text)
           for _ in $(seq 180); do
             sleep 10
+            # A question that fails says nothing about the release. The next one may work.
             status=$(aws ssm list-command-invocations --command-id "$command" \
-              --query 'CommandInvocations[].Status' --output text)
+              --query 'CommandInvocations[].Status' --output text 2>/dev/null) || status=unknown
             case $status in
               Success) echo "$VERSION is running."; exit 0 ;;
-              '' | Pending | InProgress | Delayed) ;;
               # Not shown here, because this log is public.
-              *) echo "$status. The reason is in the log /filesacross/release in CloudWatch."; exit 1 ;;
+              Failed | Cancelled | TimedOut)
+                echo "$status. The reason is in the log /filesacross/release in CloudWatch."
+                exit 1
+                ;;
             esac
           done
-          echo "No server answered in time."
+          echo "No result in time. Look at the server before you try again."
           exit 1
 
   tag:

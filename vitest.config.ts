@@ -20,7 +20,8 @@ export default defineConfig({
           name: 'tools',
           environment: 'node',
           include: ['{config,infra,scripts,ui-tokens}/**/*.test.{ts,mjs}'],
-          testTimeout: 30_000,
+          // The code checkers start slowly on a busy computer.
+          testTimeout: 120_000,
         },
       },
     ],

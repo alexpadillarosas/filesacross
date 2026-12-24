@@ -1,5 +1,8 @@
 /** What the CloudFormation files and the release workflow promise, read from the files themselves. */
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
@@ -18,12 +21,12 @@ function template(name) {
     tag: `!${short}`,
     resolve: (/** @type {string} */ value) => `${short}:${value}`,
   }));
-  const equals = {
-    tag: '!Equals',
+  const lists = ['Equals', 'If'].map((short) => ({
+    tag: `!${short}`,
     collection: /** @type {const} */ ('seq'),
     resolve: (/** @type {Loose} */ value) => value,
-  };
-  return parse(read(`infra/${name}.yaml`), { customTags: [...tags, equals] });
+  }));
+  return parse(read(`infra/${name}.yaml`), { customTags: [...tags, ...lists] });
 }
 
 /**
@@ -80,8 +83,14 @@ describe('the server', () => {
     expect(ofType(server, 'AWS::EC2::Volume')).toEqual([DataDisk]);
     expect(DataDisk.Properties.Encrypted).toBe(true);
     expect(DataDisk).toMatchObject({ DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' });
-    expect(DataDisk).not.toHaveProperty('Condition');
-    expect(DataDiskConnection.Properties.VolumeId).toBe('Ref:DataDisk');
+    // Only another disk, named by hand, takes its place. Switching the server off never does.
+    expect(DataDisk.Condition).toBe('NewDataDisk');
+    expect(server.Conditions.NewDataDisk).toEqual(['Ref:ExistingDataDisk', '']);
+    expect(DataDiskConnection.Properties.VolumeId).toEqual([
+      'NewDataDisk',
+      'Ref:DataDisk',
+      'Ref:ExistingDataDisk',
+    ]);
     for (const { Ebs } of Server.Properties.BlockDeviceMappings) {
       expect(Ebs.Encrypted).toBe(true);
     }
@@ -95,6 +104,14 @@ describe('the server', () => {
     for (const file of agent.logs.logs_collected.files.collect_list) {
       expect(names).toContain(file.log_group_name);
     }
+  });
+
+  it('is ready only when its set-up says so', () => {
+    const { Setup, Server } = server.Resources;
+    expect(Setup.DependsOn).toEqual(['Server', 'DataDiskConnection', 'AddressConnection']);
+    const [script] = Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toMatch(/trap finish EXIT[^]*setup\.sh all\n$/);
+    expect(script).toContain("'${SetupResult}'");
   });
 
   it('may read only its own two passwords', () => {
@@ -120,9 +137,13 @@ describe('the files for AWS', () => {
   it('have no default for an account, address, email or amount', () => {
     for (const { Parameters } of [budget, server, release]) {
       const withDefault = Object.keys(Parameters).filter((name) => 'Default' in Parameters[name]);
-      expect(['CreateServer', 'InstanceType', 'DataDiskSize']).toEqual(
-        expect.arrayContaining(withDefault),
-      );
+      expect([
+        'CreateServer',
+        'InstanceType',
+        'DataDiskSize',
+        'ExistingDataDisk',
+        'CreateLogs',
+      ]).toEqual(expect.arrayContaining(withDefault));
     }
   });
 
@@ -170,12 +191,13 @@ describe('the access of GitHub', () => {
     }
   });
 
-  it('allows one command, and adding a package', () => {
+  it('allows one command, and adding or comparing a package', () => {
     const allowed = role.Policies[0].PolicyDocument.Statement.filter(
       (/** @type {Loose} */ { Effect }) => Effect === 'Allow',
     );
     expect(allowed.flatMap((/** @type {Loose} */ { Action }) => Action)).toEqual([
       's3:PutObject',
+      's3:GetObject',
       'ssm:SendCommand',
       'ssm:SendCommand',
       'ssm:ListCommandInvocations',
@@ -189,7 +211,7 @@ describe('the access of GitHub', () => {
     });
   });
 
-  it('checks the version before the command sees it', () => {
+  it('checks the version and the checksum before the command sees it', () => {
     const { parameters, mainSteps } = release.Resources.InstallRelease.Properties.Content;
     const version = new RegExp(parameters.version.allowedPattern);
     const commit = '0123456789abcdef0123456789abcdef01234567';
@@ -203,9 +225,14 @@ describe('the access of GitHub', () => {
     ]) {
       expect(bad).not.toMatch(version);
     }
+    const sum = new RegExp(parameters.sha256.allowedPattern);
+    expect('a'.repeat(64)).toMatch(sum);
+    for (const bad of ['', 'a'.repeat(63), `${'a'.repeat(64)};id`, 'A'.repeat(64)]) {
+      expect(bad).not.toMatch(sum);
+    }
     expect(mainSteps).toHaveLength(1);
     expect(mainSteps[0].inputs.runCommand).toEqual([
-      "/usr/local/sbin/filesacross-release '{{ version }}'",
+      "/usr/local/sbin/filesacross-release '{{ version }}' '{{ sha256 }}'",
     ]);
   });
 });
@@ -255,6 +282,72 @@ describe('the release workflow', () => {
         expect(step).not.toHaveProperty('continue-on-error');
       }
     }
+  });
+
+  it('marks the version before its database changes can run', () => {
+    const names = workflow.jobs.release.steps.map((/** @type {Loose} */ { name }) => name);
+    const mark = names.indexOf('Mark the version whose database changes may run');
+    expect(mark).toBeGreaterThan(-1);
+    expect(mark).toBeLessThan(names.indexOf('Install it on the server'));
+  });
+
+  describe('waits for the server', () => {
+    const { run } = workflow.jobs.release.steps.find(
+      (/** @type {Loose} */ { name }) => name === 'Install it on the server',
+    );
+
+    /**
+     * Runs the step with an "aws" that gives these answers, one for each question.
+     *
+     * @param {string[]} answers "error" is a question that fails
+     */
+    function install(...answers) {
+      const folder = mkdtempSync(join(tmpdir(), 'filesacross-install-'));
+      try {
+        const aws = `#!/bin/bash
+          echo "$*" >>"$FOLDER/calls"
+          [ "$2" = send-command ] && { echo command-1; exit 0; }
+          answer=$(head -n 1 "$FOLDER/answers")
+          sed 1d "$FOLDER/answers" >"$FOLDER/rest" && mv "$FOLDER/rest" "$FOLDER/answers"
+          [ "$answer" != error ] || exit 255
+          echo "$answer"\n`;
+        writeFileSync(join(folder, 'aws'), aws, { mode: 0o755 });
+        writeFileSync(join(folder, 'sleep'), '#!/bin/bash\n', { mode: 0o755 });
+        // Fewer tries, so that the test is quick.
+        writeFileSync(join(folder, 'seq'), '#!/bin/bash\necho 1 2 3 4 5 6 7 8\n', { mode: 0o755 });
+        writeFileSync(join(folder, 'answers'), answers.join('\n') + '\n');
+        const { status } = spawnSync('bash', ['-e', '-c', run], {
+          env: {
+            PATH: `${folder}:${process.env.PATH ?? ''}`,
+            FOLDER: folder,
+            VERSION: 'v',
+            SHA256: 's',
+          },
+        });
+        const left = readFileSync(join(folder, 'answers'), 'utf8').trim();
+        return { status, left, calls: readFileSync(join(folder, 'calls'), 'utf8') };
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }
+
+    it('also when a question fails or nothing is known yet', () => {
+      const { status, calls } = install('', 'error', 'Pending', 'error', 'InProgress', 'Success');
+      expect(status).toBe(0);
+      expect(calls).toContain('--timeout-seconds 120');
+      expect(calls).toContain('version=v,sha256=s');
+    });
+
+    it.each(['Failed', 'TimedOut', 'Cancelled'])('and stops at "%s"', (answer) => {
+      expect(install('InProgress', answer, 'Success')).toMatchObject({
+        status: 1,
+        left: 'Success',
+      });
+    });
+
+    it('but not forever', () => {
+      expect(install('InProgress').status).toBe(1);
+    });
   });
 
   it('runs the same checks as a pull request, and all of them', () => {

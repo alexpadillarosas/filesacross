@@ -8,14 +8,16 @@ cd "$(dirname "$0")/../.." || exit 1
 
 SERVER=${1:-server/target/quarkus-app}
 IMAGE=filesacross-server-check
-BOX="$IMAGE-$$"
+NAME="$IMAGE-$$"
 work=$(mktemp -d "${TMPDIR:-/tmp}/filesacross-release.XXXXXX") || exit 1
 result=0
 
 clean_up() {
   trap '' INT TERM
   trap - EXIT
-  docker rm --force --volumes "$BOX" >/dev/null 2>&1
+  # shellcheck disable=SC2046
+  kill $(jobs -p) 2>/dev/null
+  docker rm --force --volumes "$NAME-1" "$NAME-2" "$NAME-3" >/dev/null 2>&1
   rm -rf "$work"
 }
 trap clean_up EXIT
@@ -23,61 +25,102 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 box() { docker exec "$BOX" "$@"; }
-install_release() { box filesacross-release "$@" >"$work/answer" 2>&1; }
+sum_of() { shasum -a 256 "$work/aws/releases/$1.tar.gz" | cut -d ' ' -f 1; }
+# $1: version, then other arguments. The checksum is added, as GitHub does.
+install_release() { box filesacross-release "$1" "$(sum_of "$1")" >"$answer" 2>&1; }
 passed() { say "ok      $1"; }
 # Shows what the server said, and goes on, so that every failure is seen.
-problem() { say "PROBLEM $1" "$(cat "$work/answer" 2>/dev/null)"; result=1; }
-# $1: what is tried, $2: what the command must say, then the arguments of the release command
-refuses() {
-  local name=$1 words=$2
-  shift 2
-  if install_release "$@"; then problem "$name: it was accepted"
-  elif ! grep -q -- "$words" "$work/answer"; then problem "$name: it did not say \"$words\""
-  else passed "$name"; fi
-}
-accepts() {
-  if install_release "$2"; then passed "$1"; else problem "$1: it was refused"; fi
-}
-current() { box readlink /opt/filesacross/current 2>/dev/null; }
-status() {
-  box curl -s --max-time 3 -H "Host: $1" "http://127.0.0.1:18080/api/$2/status"
-}
-# $1: what is tried, $2: the version that must be there
-runs() {
-  if [ "$(current)" = "releases/$2" ] &&
-    [ "$(status app.filesacross.com staff)" = "{\"status\":\"running\",\"version\":\"$2\"}" ]; then
-    passed "$1"
-  else
-    problem "$1: $(current) is installed, and the server says: $(status app.filesacross.com staff)"
-  fi
-}
+problem() { say "PROBLEM $1" "$(cat "$answer" 2>/dev/null)"; result=1; }
 check() {
   local name=$1
   shift
-  if "$@" >"$work/answer" 2>&1; then passed "$name"; else problem "$name"; fi
+  if "$@" >"$answer" 2>&1; then passed "$name"; else problem "$name"; fi
 }
 check_not() {
   local name=$1
   shift
-  if "$@" >"$work/answer" 2>&1; then problem "$name"; else passed "$name"; fi
+  if "$@" >"$answer" 2>&1; then problem "$name"; else passed "$name"; fi
 }
+# $1: what is tried, $2: what must be in the last answer
+says() {
+  if grep -q -- "$2" "$answer"; then passed "$1"; else problem "$1: it did not say \"$2\""; fi
+}
+# $1: what is tried, $2: what the command must say, then its arguments
+refuses_input() {
+  local name=$1 words=$2
+  shift 2
+  if box filesacross-release "$@" >"$answer" 2>&1; then problem "$name: it was accepted"
+  else says "$name" "$words"; fi
+}
+# $1: what is tried, $2: what the command must say, $3: version
+refuses() {
+  if install_release "$3"; then problem "$1: it was accepted"; else says "$1" "$2"; fi
+}
+accepts() { check "$1" install_release "$2"; }
+current() { box readlink /opt/filesacross/current 2>/dev/null; }
+version_of() {
+  box curl -si --max-time 3 -H "Host: $1" "http://127.0.0.1:18080/api/$2/status" 2>/dev/null |
+    tr -d '\r' | sed -n 's/^filesacross-version: //Ip'
+}
+# The mark of a release in the settings that Caddy uses at this moment.
+proxy_uses() {
+  box curl -s --unix-socket /run/caddy/admin.sock http://localhost/config/ | grep -q "settings-of-$1"
+}
+# $1: what is tried, $2: the version that must be there, in every part
+runs() {
+  if [ "$(current)" = "releases/$2" ] && [ "$(version_of app.filesacross.com staff)" = "$2" ] &&
+    [ "$(version_of secure.filesacross.com visitor)" = "$2" ] && proxy_uses "$2" &&
+    ! box test -e /opt/filesacross/unconfirmed; then
+    passed "$1"
+  else
+    problem "$1: $(current) is installed, and the server says: $(version_of app.filesacross.com staff)"
+  fi
+}
+# $1: seconds for a new release, $2: seconds for a return
+limits() {
+  box sed -i "s/^HEALTH_SECONDS=.*/HEALTH_SECONDS=$1/; s/^RETURN_SECONDS=.*/RETURN_SECONDS=$2/" \
+    /etc/filesacross/settings
+}
+wait_until() {
+  local limit=$((SECONDS + 40))
+  until "$@"; do
+    [ "$SECONDS" -lt "$limit" ] || return 1
+    sleep 0.2
+  done
+}
+is_current() { [ "$(current)" = "releases/$1" ]; }
+# Starts a release in its own process group, and waits until it has switched.
+start_release() {
+  box setsid --wait sh -c 'echo $$ >/tmp/release.pid; exec filesacross-release "$@"' - \
+    "$1" "$(sum_of "$1")" >"$first_answer" 2>&1 &
+  first=$!
+  wait_until is_current "$1" || problem "$1 was never switched to"
+}
+signal_group() { box sh -c 'kill "-$1" -- "-$(cat /tmp/release.pid)"' - "$1"; }
 
 version() { printf '1.0.%s-%040d' "$1" "$1"; }
-A=$(version 1) B=$(version 2)
-SILENT=$(version 3) CRASH=$(version 4) MIGRATION=$(version 5) PROXY=$(version 6) OTHER=$(version 7)
+CRASH=$(version 1) A=$(version 2) SILENT=$(version 3) MIGRATION=$(version 4) PROXY=$(version 5)
+OTHER=$(version 6) WRONG=$(version 7) STAFF=$(version 8) B=$(version 9) C=$(version 10)
+OLDER=$(version 0)
+# Used after B and after C, because the server refuses what is older.
+SILENT_B=$(version 11) MIGRATION_C=$(version 12) SILENT_C=$(version 13)
 
 say "Building the packages and the server"
-mkdir -p "$work/aws/releases" "$work/aws/parameters" "$work/broken"
-scripts/package-release.sh "$A" "$SERVER" "$work/aws/releases" || fail "The package was not built."
+mkdir -p "$work/aws/releases" "$work/aws/parameters" "$work/broken" "$work/package"
+scripts/package-release.sh "$A" "$SERVER" "$work/first-package" || fail "The package was not built."
+scripts/package-release.sh "$A" "$SERVER" "$work/second-package" || fail "The package was not built."
 javac -d "$work/broken" infra/tests/server/Broken.java &&
   jar --create --file "$work/broken/quarkus-run.jar" --main-class Broken -C "$work/broken" Broken.class ||
   fail "The broken server was not built."
+tar -xzf "$work/first-package/$A.tar.gz" -C "$work/package" || fail "The package can't be unpacked."
 
 # $1: version, $2: what is wrong with it, or nothing
 variant() {
-  local folder="$work/variant"
-  rm -rf "$folder" && mkdir "$folder" && tar -xzf "$work/aws/releases/$A.tar.gz" -C "$folder" &&
-    echo "$1" >"$folder/VERSION" || return 1
+  local folder="$work/variant-$1"
+  cp -R "$work/package" "$folder" && echo "$1" >"$folder/VERSION" || return 1
+  # Each release has its own mark in the settings of Caddy and in its pages.
+  printf '\nhttp://settings-of-%s.localhost {\n\trespond 404\n}\n' "$1" >>"$folder/Caddyfile"
+  for app in staff-app secure-app; do echo "<!-- $1 -->" >>"$folder/$app/index.html"; done
   case $2 in
     "") ;;
     proxy) printf '\nother.localhost {\n\tnot_a_setting\n}\n' >>"$folder/Caddyfile" ;;
@@ -87,105 +130,252 @@ variant() {
       ;;
   esac && COPYFILE_DISABLE=1 tar --no-xattrs -czf "$work/aws/releases/$1.tar.gz" -C "$folder" .
 }
-variant "$B" "" && variant "$SILENT" silent && variant "$CRASH" crash &&
-  variant "$MIGRATION" migration && variant "$PROXY" proxy || fail "The packages were not built."
+builds=""
+while read -r one how; do
+  variant "$one" "$how" &
+  builds="$builds $!"
+done <<END
+$A
+$B
+$C
+$OLDER
+$SILENT silent
+$SILENT_B silent
+$SILENT_C silent
+$CRASH crash
+$MIGRATION migration
+$MIGRATION_C migration
+$WRONG wrong-version
+$STAFF staff-only
+$PROXY proxy
+END
+for build in $builds; do wait "$build" || fail "The packages were not built."; done
 # The name of one version, with another one inside.
 cp "$work/aws/releases/$A.tar.gz" "$work/aws/releases/$OTHER.tar.gz"
 
-app_password=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)
-migration_password=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)
-printf '%s\n' "$app_password" >"$work/aws/parameters/db-password"
-printf '%s\n' "$migration_password" >"$work/aws/parameters/migration-db-password"
+SUM=$(sum_of "$A")
+
+random() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40; }
+app_password=$(random) migration_password=$(random)
+new_app_password=$(random) new_migration_password=$(random)
 # QUARKUS_PROFILE is a mistake that must have no effect.
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
-  RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 DATA_VOLUME_ID=vol-0 HEALTH_SECONDS=20 \
+  RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   QUARKUS_PROFILE=dev >"$work/settings"
+# Certificates that only the throwaway server trusts.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
+  -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
+  -keyout "$work/aws/site.key" -out "$work/aws/site.crt" 2>/dev/null || fail "No certificate was made."
 chmod -R go+rX "$work"
 
 docker build --quiet --tag "$IMAGE" --file infra/tests/server/Dockerfile infra >/dev/null ||
   fail "The throwaway server was not built."
-# Systemd needs these rights. Its own network has no way out, so no certificate is asked for.
-docker run --detach --name "$BOX" --privileged --cgroupns private --network none \
-  --tmpfs /run --tmpfs /tmp --volume /data --volume "$work/aws:/aws:ro" "$IMAGE" >/dev/null ||
-  fail "The throwaway server did not start."
-wait_for_systemd() {
-  local limit=$((SECONDS + 60))
-  until box systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded'; do
-    [ "$SECONDS" -lt "$limit" ] || fail "systemd did not start."
-    sleep 0.5
-  done
+systemd_runs() { box systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded'; }
+# $1: number. Each server has its own stored passwords.
+start_server() {
+  BOX="$NAME-$1"
+  mkdir "$work/$1" && parameters="$work/$1/parameters" && mkdir "$parameters" || exit 1
+  answer="$work/$1/answer" first_answer="$work/$1/first"
+  printf '%s\n' "$app_password" >"$parameters/db-password"
+  printf '%s\n' "$migration_password" >"$parameters/migration-db-password"
+  chmod -R go+rX "$work/$1"
+  # Systemd needs these rights. Its own network has no way out, so no certificate is asked for.
+  docker run --detach --name "$BOX" --privileged --cgroupns private --network none \
+    --tmpfs /run --tmpfs /tmp --volume /data --volume "$work/aws:/aws:ro" \
+    --volume "$parameters:/aws/parameters:ro" "$IMAGE" >/dev/null ||
+    fail "The throwaway server did not start."
+  wait_until systemd_runs || fail "systemd did not start."
+  box mkdir -p /etc/filesacross
+  docker cp --quiet "$work/settings" "$BOX:/etc/filesacross/settings"
+  check "setup.sh prepares the server" box /setup/setup.sh configure
 }
-wait_for_systemd
 
-box mkdir -p /etc/filesacross
-box sh -c 'cat >/etc/filesacross/settings' <"$work/settings" || true
-docker cp --quiet "$work/settings" "$BOX:/etc/filesacross/settings"
+# From then on, a release is also asked over HTTPS. curl on the server checks the certificate.
+add_certificates() {
+  box sh -c 'cp /aws/site.crt /etc/pki/ca-trust/source/anchors/ && update-ca-trust
+    for host in app.filesacross.com secure.filesacross.com; do
+      folder=/var/lib/caddy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$host
+      mkdir -p $folder && cp /aws/site.crt $folder/$host.crt && cp /aws/site.key $folder/$host.key &&
+        echo "{\"sans\":[\"$host\"],\"issuer_data\":null}" >$folder/$host.json
+    done
+    chown -R caddy: /var/lib/caddy/caddy && systemctl restart caddy'
+}
 
-say "" "Setting up"
-check "setup.sh prepares the server" box /setup/setup.sh configure
-check "setup.sh can run again" box /setup/setup.sh configure
-check "the units have no mistakes" box systemd-analyze verify /etc/systemd/system/filesacross.service \
-  /etc/systemd/system/filesacross-migrate@1.service /etc/systemd/system/caddy.service \
-  /etc/systemd/system/filesacross-updates.timer
-check "an empty disk is formatted" box sh -c 'truncate -s 400M /tmp/disk &&
-  /setup/setup.sh format-if-empty /tmp/disk && blkid /tmp/disk | tee /tmp/first | grep xfs'
-check "a disk with data is never formatted" box sh -c '/setup/setup.sh format-if-empty /tmp/disk &&
-  blkid /tmp/disk | cmp - /tmp/first'
-check_not "a disk that can't be read is not formatted" box /setup/setup.sh format-if-empty /tmp/none
+# The end of each part.
+show_logs() {
+  if [ "$result" -ne 0 ]; then
+    say "" "Logs of the server:"
+    box sh -c 'tail -n 40 /var/log/filesacross/release.log; tail -n 15 /var/log/filesacross/server.log \
+      /var/log/filesacross/web.log; journalctl --no-pager -n 40' 2>&1 | cut -c1-400
+  fi
+  exit "$result"
+}
 
-say "" "Refused input"
-before=$(box sh -c 'ls -A /opt/filesacross /opt/filesacross/releases')
-for bad in "" " " "1.0.0" "1.0.0 $A" "$A; touch /tmp/taken" "$A;reboot" "../$A" "$A/.." \
-  "\$(touch /tmp/taken)" "$A
+part_1() {
+  answer="$work/answer"
+  say "" "The package"
+  for app in staff-app secure-app; do
+    check "it holds exactly the finished pages of $app" diff -r "$app/dist" "$work/package/$app"
+  done
+  check "the same content gives the same package" \
+    cmp "$work/first-package/$A.tar.gz" "$work/second-package/$A.tar.gz"
+
+  say "" "Setting up"
+  start_server 1
+  box sed -i "/filesacross\/postgresql.conf/d" /data/postgresql/postgresql.conf
+  check "setup.sh can run again, after it was cut off" box /setup/setup.sh configure
+  check "the database reads our settings, once" box sh -c \
+    '[ "$(grep -c filesacross/postgresql.conf /data/postgresql/postgresql.conf)" = 1 ]'
+  check "the units have no mistakes" box systemd-analyze verify /etc/systemd/system/filesacross.service \
+    /etc/systemd/system/filesacross-migrate@1.service /etc/systemd/system/caddy.service \
+    /etc/systemd/system/filesacross-secret@server.service \
+    /etc/systemd/system/filesacross-return.service /etc/systemd/system/filesacross-updates.timer
+  check "the size of the logs is looked at every hour" box sh -c \
+    'systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* *:00:00" &&
+      ! systemctl show -p TimersCalendar logrotate.timer | grep -F "00:00:00"'
+  check "an empty disk is formatted" box sh -c 'truncate -s 400M /tmp/disk &&
+    /setup/setup.sh format-if-empty /tmp/disk && blkid /tmp/disk | tee /tmp/first | grep xfs'
+  check "a disk with data is never formatted" box sh -c '/setup/setup.sh format-if-empty /tmp/disk &&
+    blkid /tmp/disk | cmp - /tmp/first'
+  check_not "a disk that can't be read is not formatted" box /setup/setup.sh format-if-empty /tmp/none
+
+  say "" "Refused input"
+  before=$(box sh -c 'ls -A /opt/filesacross /opt/filesacross/releases')
+  for bad in "" " " "1.0.0" "1.0.0 $A" "$A; touch /tmp/taken" "$A;reboot" "../$A" "$A/.." \
+    "\$(touch /tmp/taken)" "$A
 $B" "--help" "1.0.1-$(printf '%040d' 1 | tr 0 A)"; do
-  refuses "not a version: $(printf '%q' "$bad")" "this is not a version" "$bad"
-done
-refuses "two versions" "this is not a version" "$A" "$B"
-refuses "no version" "this is not a version"
-refuses "an unknown version" "is unknown" "$(version 99)"
-refuses "a package of another version" "not the one of" "$OTHER"
-if [ "$before" = "$(box sh -c 'ls -A /opt/filesacross /opt/filesacross/releases')" ] &&
-  ! box test -e /tmp/taken; then
-  passed "nothing changed"
-else
-  problem "something changed"
-fi
+    refuses_input "not a version: $(printf '%q' "$bad")" "this is not a version" "$bad" "$SUM"
+  done
+  refuses_input "no version" "this is not a version"
+  refuses_input "too many values" "this is not a version" "$A" "$SUM" "$SUM"
+  refuses_input "two versions" "this is not a SHA-256" "$A" "$B"
+  refuses_input "a checksum with a command" "this is not a SHA-256" "$A" "$SUM;touch /tmp/taken"
+  refuses_input "a new version without its checksum" "SHA-256 of .* is needed" "$A"
+  refuses_input "an unknown version" "is unknown" "$(version 99)" "$SUM"
+  refuses_input "a package that isn't the approved one" "not the approved one" "$B" "$SUM"
+  refuses "a package of another version" "not the one of" "$OTHER"
+  if [ "$before" = "$(box sh -c 'ls -A /opt/filesacross /opt/filesacross/releases')" ] &&
+    ! box test -e /tmp/taken; then
+    passed "nothing changed"
+  else
+    problem "something changed"
+  fi
 
-say "" "First release"
-refuses "the first release crashes" "nothing to return to" "$CRASH"
-[ -z "$(current)" ] || problem "the crashed release is still installed"
-accepts "a good release" "$A"
-runs "it serves" "$A"
+  say "" "First release"
+  limits 6 60
+  refuses "the first release crashes" "nothing to return to" "$CRASH"
+  [ -z "$(current)" ] || problem "the crashed release is still installed"
+  limits 60 60
+  accepts "a good release, before there is a certificate" "$A"
+  runs "it serves" "$A"
+  check "no password is left in /run" box sh -c '[ -d /run/filesacross ] && [ -z "$(ls -A /run/filesacross)" ]'
 
-say "" "Next releases"
-box filesacross-release "$SILENT" >"$work/first" 2>&1 &
-first=$!
-limit=$((SECONDS + 30))
-until [ "$(current)" = "releases/$SILENT" ] || [ "$SECONDS" -ge "$limit" ]; do sleep 0.2; done
-refuses "a second release at the same time" "another release" "$B"
-if wait "$first"; then problem "a silent release was accepted"; else passed "a silent release fails"; fi
-cp "$work/first" "$work/answer"
-if grep -q "$SILENT.*$A is running again" "$work/first"; then
-  passed "the message names both versions"
-else
-  problem "the message doesn't name both versions"
-fi
-runs "the previous release serves again by itself" "$A"
-refuses "wrong settings for the web proxy" "refuses the settings" "$PROXY"
-refuses "a failed database update" "Nothing was switched" "$MIGRATION"
-runs "the running release was not touched" "$A"
-accepts "the next good release, so the lock is free" "$B"
-runs "it serves" "$B"
-accepts "the same release again" "$B"
+  add_certificates
+  check "the same release again, now over HTTPS" install_release "$A"
+  check "HTTPS really answers" box curl -sf --resolve app.filesacross.com:443:127.0.0.1 \
+    https://app.filesacross.com/
 
-box sh -c 'echo $$ >/tmp/release.pid; exec filesacross-release "$1"' - "$SILENT" >"$work/answer" 2>&1 &
-first=$!
-limit=$((SECONDS + 30))
-until [ "$(current)" = "releases/$SILENT" ] || [ "$SECONDS" -ge "$limit" ]; do sleep 0.2; done
-box sh -c 'kill -TERM "$(cat /tmp/release.pid)"'
-if wait "$first"; then problem "an interrupted release was accepted"
-elif ! grep -q "was interrupted. Returning" "$work/answer"; then problem "it was not interrupted"; fi
-runs "an interrupted release returns too" "$B"
+  say "" "Releases that must not stay"
+  limits 8 60
+  box mkdir /opt/filesacross/releases/.new.left
+  start_release "$SILENT"
+  check "Caddy's settings follow the switch" wait_until proxy_uses "$SILENT"
+  refuses "a second release at the same time" "another release" "$B"
+  if wait "$first"; then problem "a silent release was accepted"; else passed "a silent release fails"; fi
+  cp "$first_answer" "$answer"
+  says "the message names both versions" "$SILENT.*$A is running again"
+  runs "the previous release serves again by itself, also in Caddy" "$A"
+  check_not "what an earlier release left is removed" box test -e /opt/filesacross/releases/.new.left
+  refuses "one that answers with another version" "did not pass its health check" "$WRONG"
+  refuses "one that answers only on the staff site" "did not pass its health check" "$STAFF"
+  refuses "wrong settings for the web proxy" "refuses the settings" "$PROXY"
+  refuses "a failed database update" "Nothing was switched" "$MIGRATION"
+  runs "the previous release still serves" "$A"
+
+  show_logs
+}
+
+part_2() {
+  say "" "Interrupted and broken"
+  start_server 2
+  accepts "a good release" "$A"
+  add_certificates
+  limits 8 60
+  for signal in TERM HUP; do
+    start_release "$SILENT"
+    signal_group "$signal"
+    if wait "$first"; then problem "an interrupted release was accepted"; fi
+    box tail -n 4 /var/log/filesacross/release.log >"$answer"
+    says "$signal for everything at once is noticed" "was interrupted. Returning"
+    runs "$signal for everything at once returns too" "$A"
+  done
+
+  start_release "$SILENT"
+  signal_group KILL
+  wait "$first"
+  limits 60 60
+  accepts "the next release after one that was killed" "$B"
+  says "it returned first" "cut off before its health check"
+  runs "it serves" "$B"
+
+  limits 6 6
+  box sh -c 'mkdir -p /run/systemd/system/caddy.service.d &&
+    printf "[Service]\nExecStartPre=/bin/false\n" >/run/systemd/system/caddy.service.d/off.conf &&
+    systemctl daemon-reload && systemctl stop caddy'
+  refuses "any release while Caddy is down" "doesn't answer either. A person must look" "$C"
+  box sh -c 'rm -r /run/systemd/system/caddy.service.d && systemctl daemon-reload &&
+    systemctl start caddy && systemctl stop filesacross && mv /opt/filesacross/current/server /tmp/server'
+  refuses "a bad release when the previous one is broken too" "doesn't answer either. A person must look" \
+    "$SILENT_B"
+  box sh -c 'mv /tmp/server /opt/filesacross/current/server && systemctl restart filesacross'
+  limits 60 60
+  accepts "a repaired release" "$B"
+  runs "it serves" "$B"
+
+  show_logs
+}
+
+part_3() {
+  say "" "Older releases"
+  start_server 3
+  accepts "the first release" "$A"
+  add_certificates
+  accepts "the second" "$B"
+  accepts "a newer release" "$C"
+  accepts "back to the one before" "$B"
+  refuses "one from before that" "is too old" "$A"
+  refuses "an older one that was never here" "is too old" "$OLDER"
+  refuses_input "another package of a known version" "not the package of" "$C" "$SUM"
+  check "an older one on purpose, with the checksum that the server remembers" \
+    box filesacross-release --older "$A"
+  check "and to the newest again" box filesacross-release "$C"
+  runs "it serves" "$C"
+  folders=$(box ls -A /opt/filesacross/releases | sort | xargs)
+  if [ "$folders" = "$(printf '%s\n' "$A" "$C" | sort | xargs)" ]; then
+    passed "only the last two stay on the server"
+  else
+    problem "releases on the server: $folders"
+  fi
+
+  say "" "Replaced passwords"
+  signs_in() {
+    box env PGPASSWORD="$2" psql -h 127.0.0.1 -U "$1" -d filesacross -XAtc 'SELECT 1'
+}
+printf '%s\n' "$new_app_password" >"$parameters/db-password"
+box systemctl restart filesacross
+wait_until signs_in filesacross_app "$new_app_password" >/dev/null 2>&1
+check "a restart alone is enough" signs_in filesacross_app "$new_app_password"
+printf '%s\n' "$app_password" >"$parameters/db-password"
+refuses "a failed database update after a replacement" "Nothing was switched" "$MIGRATION_C"
+runs "the running release has the new password" "$C"
+refuses "the release before, now that later changes may have run" "is too old" "$B"
+printf '%s\n' "$new_app_password" >"$parameters/db-password"
+printf '%s\n' "$new_migration_password" >"$parameters/migration-db-password"
+accepts "the same release takes both" "$C"
+check "the new one works" signs_in filesacross_app "$new_app_password"
+check "also for database changes" signs_in filesacross_migrator "$new_migration_password"
+check_not "the old one doesn't" signs_in filesacross_app "$app_password"
+check_not "also for database changes" signs_in filesacross_migrator "$migration_password"
 
 say "" "The running server"
 main_pid=$(box systemctl show --property MainPID --value filesacross.service)
@@ -195,43 +385,84 @@ if grep -qx QUARKUS_PROFILE=prod <<<"$environment" && ! grep -q QUARKUS_PROFILE=
 else
   problem "it doesn't use the production profile"
 fi
-if grep -q "$app_password" <<<"$environment" && ! grep -q "$migration_password" <<<"$environment"; then
+if grep -q "$new_app_password" <<<"$environment" && ! grep -q "$new_migration_password" <<<"$environment"; then
   passed "it has its own password and not the one for database changes"
 else
   problem "it has the wrong passwords"
 fi
-check_not "its user can't read the passwords in Parameter Store's place" \
+passwords="$app_password|$migration_password|$new_app_password|$new_migration_password"
+check_not "its user can't read the folder of the passwords" \
   box runuser -u filesacross -- ls /run/filesacross
 check_not "the passwords are not in the settings of the services" sh -c \
-  "docker exec '$BOX' systemctl show filesacross.service caddy.service | grep -E '$app_password|$migration_password'"
+  "docker exec '$BOX' systemctl show filesacross.service caddy.service filesacross-secret@server.service | grep -E '$passwords'"
 check_not "the passwords are on no disk and in no log" sh -c \
-  "docker exec '$BOX' grep -rlE '$app_password|$migration_password' /etc /opt /var /data /root /home /usr/local /tmp"
+  "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$passwords' ||
+    grep -rlE '$passwords' /etc /opt /var /data /root /home /usr/local /tmp\""
+
+# From inside the group of a service, where its network rules hold for every program.
+asks_from() {
+  box sh -c 'echo $$ >"/sys/fs/cgroup/system.slice/$1/cgroup.procs" &&
+    exec curl -s --max-time 2 "$2"' - "$1" "$2"
+}
+AWS_ACCESS=http://169.254.169.254:8000/
+check "the server itself reaches the address of its AWS access" box curl -sf --max-time 2 "$AWS_ACCESS"
+for service in filesacross.service caddy.service postgresql.service; do
+  check "$service reaches the server's own programs" asks_from "$service" http://127.0.0.1:18080/
+  check_not "but not that address" asks_from "$service" "$AWS_ACCESS"
+done
 check "the limits are in force" box sh -c '
   [ "$(systemctl show -p MemoryMax --value filesacross.service)" = 805306368 ] &&
   [ "$(systemctl show -p MemoryMax --value postgresql.service)" = 469762048 ] &&
-  [ "$(systemctl show -p MemoryMax --value caddy.service)" = 201326592 ] &&
-  systemctl show -p IPAddressDeny --value filesacross.service | grep -q "0.0.0.0/0" &&
-  systemctl show -p IPAddressDeny --value caddy.service | grep -q "169.254.169.254"'
-# Every listening port that isn't only for the server itself.
-ports=$(box ss -Hltun | awk '{ print $5 }' | grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)' | sed 's/.*://' | sort -un | xargs)
+  [ "$(systemctl show -p MemoryMax --value caddy.service)" = 201326592 ]'
+box runuser -u postgres -- psql -d filesacross -c "SELECT 'invented-patient'::date" >/dev/null 2>&1
+check_not "the database's log doesn't repeat a failing statement" sh -c \
+  "docker exec '$BOX' journalctl --no-pager | grep invented-patient"
+# Every listening port that isn't only for the server itself, or the stand-in for AWS.
+ports=$(box ss -Hltun | awk '{ print $5 }' | grep -vE '^(127\.|\[::1\]|\[::ffff:127\.|169\.254\.)' | sed 's/.*://' | sort -un | xargs)
 if [ "$ports" = "80 443" ]; then passed "only 80 and 443 are open"; else problem "open ports: $ports"; fi
-folders=$(box ls -A /opt/filesacross/releases | xargs)
-# The last two good ones, and the one that failed after them until the next good one.
-if [ "$folders" = "$A $B $SILENT" ]; then
-  passed "old releases are removed"
-else
-  problem "releases on the server: $folders"
-fi
 
-docker restart "$BOX" >/dev/null && wait_for_systemd
-limit=$((SECONDS + 40))
-until [ -n "$(status app.filesacross.com staff)" ] || [ "$SECONDS" -ge "$limit" ]; do sleep 0.5; done
-box systemctl is-active postgresql.service caddy.service >/dev/null || problem "a service is off after a restart"
-runs "after a restart the same release serves" "$B"
+say "" "The weekly update"
+# $1: what dnf does. The other commands are stand-ins too, so nothing restarts.
+update() {
+  box sh -c 'mkdir -p /root/fake && cd /root/fake && rm -f restarted packages && echo old >packages
+    printf "#!/bin/sh\ncat /root/fake/packages\n" >rpm
+    printf "#!/bin/sh\n%s\n" "$1" >dnf
+    printf "#!/bin/sh\nflock --nonblock /run/filesacross-release.lock true || touch /root/fake/restarted\n" >systemctl
+    chmod +x rpm dnf systemctl
+    PATH=/root/fake:$PATH REBOOT_SECONDS=0 /usr/local/lib/filesacross/weekly-updates' - "$1"
+}
+check "without updates it works" update true
+check_not "and nothing restarts" box test -e /root/fake/restarted
+check "with updates it works" update 'echo new >/root/fake/packages'
+check "and the server restarts, while no release can start" box test -e /root/fake/restarted
+check_not "an error is reported" update 'echo half >/root/fake/packages; exit 1'
+check "but the server restarts for what was replaced" box test -e /root/fake/restarted
 
-if [ "$result" -ne 0 ]; then
-  say "" "Logs of the server:"
-  box sh -c 'tail -n 25 /var/log/filesacross/server.log /var/log/filesacross/web.log
-    journalctl --no-pager -n 40' 2>&1 | cut -c1-400
-fi
-exit $result
+say "" "Restarts"
+answers_with() { [ "$(version_of app.filesacross.com staff)" = "$1" ]; }
+docker restart "$BOX" >/dev/null && wait_until systemd_runs && wait_until answers_with "$C"
+wait_until proxy_uses "$C"
+runs "after a restart the same release serves" "$C"
+start_release "$SILENT_C"
+docker kill "$BOX" >/dev/null
+wait "$first"
+docker start "$BOX" >/dev/null && wait_until systemd_runs && wait_until answers_with "$C"
+wait_until proxy_uses "$C"
+runs "after a power failure during a release the previous one serves" "$C"
+
+show_logs
+}
+
+# Three servers at the same time, because each start of the real server takes some seconds.
+parts=""
+for part in 1 2 3; do
+  "part_$part" >"$work/part-$part" 2>&1 &
+  parts="$parts $!"
+done
+part=0
+for one in $parts; do
+  part=$((part + 1))
+  wait "$one" || result=1
+  cat "$work/part-$part"
+done
+exit "$result"

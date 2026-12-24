@@ -1,0 +1,13 @@
+[Unit]
+Description=Takes the place of the address that gives out the server's AWS access
+Before=filesacross.service
+
+[Service]
+Type=exec
+ExecStartPre=/usr/sbin/ip address replace 169.254.169.254/32 dev lo
+ExecStart=/usr/local/bin/caddy respond --listen 169.254.169.254:8000 invented
+Environment=HOME=/tmp
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

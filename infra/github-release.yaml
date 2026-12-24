@@ -40,13 +40,17 @@ Resources:
             type: String
             description: Such as 1.0.0-<the 40 characters of the commit>
             allowedPattern: '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}-[0-9a-f]{40}$'
+          sha256:
+            type: String
+            description: The SHA-256 of the approved package
+            allowedPattern: '^[0-9a-f]{64}$'
         mainSteps:
           - name: install
             action: aws:runShellScript
             inputs:
               timeoutSeconds: '1500'
               runCommand:
-                - /usr/local/sbin/filesacross-release '{{ version }}'
+                - /usr/local/sbin/filesacross-release '{{ version }}' '{{ sha256 }}'
 
   ReleaseRole:
     Type: AWS::IAM::Role
@@ -70,6 +74,14 @@ Resources:
               - Sid: AddAPackage
                 Effect: Allow
                 Action: s3:PutObject
+                Resource:
+                  Fn::Sub:
+                    - arn:${AWS::Partition}:s3:::${Bucket}/releases/*
+                    - Bucket: !ImportValue filesacross-releases-bucket
+              # Only to compare the checksum of a package that is stored already.
+              - Sid: ReadAPackage
+                Effect: Allow
+                Action: s3:GetObject
                 Resource:
                   Fn::Sub:
                     - arn:${AWS::Partition}:s3:::${Bucket}/releases/*

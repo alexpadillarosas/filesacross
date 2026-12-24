@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Puts the previous release back when a new one was cut off before it passed its health check, for
+# example by a power failure. Only changes the link. Runs before the services at each start of the
+# server, and as part of filesacross-release.
+set -euo pipefail
+cd /opt/filesacross
+
+[ -e unconfirmed ] || exit 0
+previous=$(<unconfirmed)
+if [ "$previous" = none ]; then
+  rm -f current
+elif [ -n "$previous" ] && [ -e "releases/$previous/VERSION" ]; then
+  ln -sfn "releases/$previous" current.new
+  mv -T current.new current
+else
+  echo "The previous release is not here any more" >&2
+  exit 1
+fi
+sync
+rm -f unconfirmed
+sync
+echo "Returned to: $previous"

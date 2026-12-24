@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Takes the place of the AWS command in the test: passwords and packages come from /aws.
+# Takes the place of the AWS command in the test: passwords and packages come from /aws. Like the
+# real one, it first needs the address that gives out the server's AWS access.
+curl --silent --fail --max-time 2 --output /dev/null http://169.254.169.254:8000/ || exit 1
 case "$1 $2" in
   "ssm get-parameter") cat "/aws/parameters/$(basename "$4")" ;;
-  "s3 cp") cat "/aws/releases/$(basename "$4")" ;;
+  "s3 cp") cp "/aws/releases/$(basename "$4")" "$5" ;;
   *) exit 1 ;;
 esac

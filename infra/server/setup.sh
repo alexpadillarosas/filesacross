@@ -37,10 +37,15 @@ disk() {
   format_if_empty "$device"
   mkdir -p "$DATA"
   # nofail: without the disk the server still starts, so that it can be repaired. PostgreSQL doesn't.
+  local uuid
+  uuid=$(blkid --probe -s UUID -o value "$device")
+  [ -n "$uuid" ] || { say "the database disk has no name" >&2; return 1; }
   grep -q " $DATA " /etc/fstab ||
-    echo "UUID=$(blkid -s UUID -o value "$device") $DATA xfs defaults,noatime,nofail 0 2" >>/etc/fstab
+    echo "UUID=$uuid $DATA xfs defaults,noatime,nofail 0 2" >>/etc/fstab
   systemctl daemon-reload
   mountpoint -q "$DATA" || mount "$DATA"
+  # Uses all of a disk that was made larger.
+  xfs_growfs "$DATA" >/dev/null
 }
 
 configure() {
@@ -56,10 +61,11 @@ configure() {
   install -d -m 0700 /var/log/filesacross
 
   say "programs and services"
-  install -m 0755 bin/run-java bin/secret bin/weekly-updates "$PROGRAMS/"
+  install -m 0755 bin/run-java bin/secret bin/return-unconfirmed bin/weekly-updates "$PROGRAMS/"
   install -m 0755 bin/filesacross-release /usr/local/sbin/filesacross-release
   install -m 0644 units/*.service units/*.timer /etc/systemd/system/
   install -D -m 0644 units/postgresql.conf /etc/systemd/system/postgresql.service.d/filesacross.conf
+  install -D -m 0644 units/logrotate-timer.conf /etc/systemd/system/logrotate.timer.d/filesacross.conf
   install -m 0644 etc/postgresql.conf etc/pg_hba.conf /etc/filesacross/
   install -m 0644 etc/zram-generator.conf /etc/systemd/zram-generator.conf
   install -D -m 0644 etc/journald.conf /etc/systemd/journald.conf.d/filesacross.conf
@@ -73,24 +79,29 @@ configure() {
     # The same sorting as in development and the tests.
     runuser -u postgres -- initdb --pgdata="$DATA/postgresql" --encoding=UTF8 \
       --locale=en_US.UTF-8 --auth=reject >/dev/null
-    echo "include '/etc/filesacross/postgresql.conf'" >>"$DATA/postgresql/postgresql.conf"
   fi
+  # Apart from the step above, which could have been cut off in between.
+  local include="include '/etc/filesacross/postgresql.conf'"
+  grep -qxF "$include" "$DATA/postgresql/postgresql.conf" ||
+    echo "$include" >>"$DATA/postgresql/postgresql.conf"
   systemctl enable --now postgresql.service
   local databases
   databases=$(runuser -u postgres -- psql -XAtc "SELECT datname FROM pg_database")
   grep -qx filesacross <<<"$databases" || runuser -u postgres -- createdb filesacross
 
   # These two wait for the first release.
-  systemctl enable filesacross.service caddy.service
+  systemctl enable filesacross.service caddy.service filesacross-return.service
   systemctl enable --now filesacross-updates.timer
   say "ready for the first release"
 }
 
 monitoring() {
   # Memory on demand, compressed and never written to a disk, so that no secret reaches one.
-  systemctl start systemd-zram-setup@zram0.service
+  systemctl start dev-zram0.swap
+  grep -q '^/dev/zram0 ' /proc/swaps || { say "the extra memory is not in use" >&2; return 1; }
   systemctl restart systemd-journald
-  systemctl enable --now logrotate.timer
+  systemctl enable logrotate.timer
+  systemctl restart logrotate.timer
   /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
     -c file:/etc/filesacross/cloudwatch-agent.json
 }

@@ -23,14 +23,11 @@
         "enum" : [ "running" ]
       },
       "SystemStatus" : {
-        "required" : [ "status", "version" ],
+        "required" : [ "status" ],
         "type" : "object",
         "properties" : {
           "status" : {
             "$ref" : "#/components/schemas/State"
-          },
-          "version" : {
-            "type" : "string"
           }
         }
       }

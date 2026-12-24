@@ -87,7 +87,8 @@ class RequestGuardTest {
           .header("Referrer-Policy", "no-referrer")
           .header("Strict-Transport-Security", "max-age=31536000")
           .header("X-Content-Type-Options", "nosniff")
-          .header("X-Frame-Options", "DENY");
+          .header("X-Frame-Options", "DENY")
+          .header("FilesAcross-Version", "development");
       assertThat(answer.getHeader("Server")).isNull();
     }
   }

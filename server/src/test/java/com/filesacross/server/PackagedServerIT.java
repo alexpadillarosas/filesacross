@@ -79,8 +79,8 @@ class PackagedServerIT {
   void answersOnlyOnTheRightAddress() {
     var running = get(STAFF_HOST, "/api/staff/status");
     assertThat(running.statusCode()).isEqualTo(200);
-    assertThat(running.asString())
-        .isEqualTo("{\"status\":\"running\",\"version\":\"" + VERSION + "\"}");
+    assertThat(running.asString()).isEqualTo("{\"status\":\"running\"}");
+    assertThat(running.header("FilesAcross-Version")).isEqualTo(VERSION);
     assertThat(get(VISITOR_HOST, "/api/visitor/status").statusCode()).isEqualTo(200);
     assertThat(get(VISITOR_HOST, "/api/staff/status").statusCode()).isEqualTo(404);
     assertThat(get("127.0.0.1:" + port, "/api/staff/status").statusCode()).isEqualTo(404);

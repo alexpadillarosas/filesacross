@@ -40,16 +40,25 @@ class RequestGuard {
     }
   }
 
+  /**
+   * The running version, for infra/server/bin/filesacross-release, which asks on the server itself
+   * (Q-38). The web proxy removes it, so visitors don't see it.
+   */
+  private static final String VERSION_HEADER = "FilesAcross-Version";
+
   private final Site staff;
   private final Site visitor;
+  private final String version;
   private final UnexpectedErrors unexpectedErrors;
 
   RequestGuard(
       @ConfigProperty(name = "filesacross.staff-origin") String staffOrigin,
       @ConfigProperty(name = "filesacross.visitor-origin") String visitorOrigin,
+      @ConfigProperty(name = "filesacross.version") String version,
       UnexpectedErrors unexpectedErrors) {
     this.staff = Site.of(staffOrigin, "/api/staff/");
     this.visitor = Site.of(visitorOrigin, "/api/visitor/");
+    this.version = version;
     this.unexpectedErrors = unexpectedErrors;
   }
 
@@ -65,6 +74,7 @@ class RequestGuard {
   private void guard(RoutingContext context) {
     var request = context.request();
     SECURITY_HEADERS.forEach(context.response()::putHeader);
+    context.response().putHeader(VERSION_HEADER, version);
 
     var site = siteOf(request.getHeader("Host"));
     if (site == null || !context.normalizedPath().startsWith(site.apiPath())) {

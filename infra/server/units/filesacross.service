@@ -10,8 +10,8 @@ StartLimitIntervalSec=0
 Type=exec
 User=filesacross
 EnvironmentFile=/etc/filesacross/settings
-# Root fetches the password into memory. It is removed as soon as the server has it.
-ExecStartPre=+/usr/local/lib/filesacross/secret for server db-password FILESACROSS_DB_PASSWORD
+# Another service puts the password in memory. It is removed as soon as the server has it.
+ExecStartPre=+/usr/bin/systemctl start filesacross-secret@server.service
 EnvironmentFile=-/run/filesacross/server
 ExecStart=/usr/local/lib/filesacross/run-java server
 ExecStartPost=+/bin/rm -f /run/filesacross/server

@@ -82,12 +82,29 @@ export function looseActions(file, text) {
 }
 
 /**
- * The first line of a Dockerfile names its image.
+ * The images that a Dockerfile starts from, without "scratch" (nothing) and its own earlier stages.
  *
  * @param {string} text the content of a Dockerfile
  */
-const imagesOfDockerfile = (text) =>
-  [...text.matchAll(/^\s*FROM\s+(?:--\S+\s+)*(\S+)/gim)].map(([, image = '']) => image);
+function imagesOfDockerfile(text) {
+  const stages = new Set(['scratch']);
+  const images = [];
+  for (const [, image = '', stage] of text.matchAll(
+    /^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?/gim,
+  )) {
+    if (!stages.has(image.toLowerCase())) {
+      images.push(image);
+    }
+    if (stage) {
+      stages.add(stage.toLowerCase());
+    }
+  }
+  return images;
+}
+
+/** Without a checksum, only three numbers are exact, or two for PostgreSQL, which has no third. */
+const EXACT_IMAGE =
+  /^([\w./-]+:v?\d+\.\d+[\w.-]*@sha256:[\da-f]{64}|[\w./-]+:v?\d+\.\d+\.\d+|([\w./-]+\/)?postgres:\d+\.\d+)$/;
 
 /**
  * Container images need an exact version, and PostgreSQL the same one everywhere.
@@ -106,7 +123,7 @@ export function looseImages(files) {
         ? imagesOfDockerfile(text)
         : valuesOf(text, ['image', 'container']).map(({ value }) => value);
     for (const image of images) {
-      if (!/^[\w./-]+:v?\d+\.\d+(\.\d+)*(-[\w.-]+)?(@sha256:[\da-f]{64})?$/.test(image)) {
+      if (!EXACT_IMAGE.test(image)) {
         problems.push(`${file}: ${image} is not one exact version`);
       }
       if (/(^|\/)postgres(:|@|$)/.test(image)) {

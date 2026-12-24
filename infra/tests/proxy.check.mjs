@@ -5,8 +5,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -24,12 +26,24 @@ const SERVER = `${PROXY}-server`;
 /** @type {{ services: { caddy: { image: string } } }} */
 const compose = parse(readFileSync('infra/tests/compose.yaml', 'utf8'));
 const IMAGE = compose.services.caddy.image;
-const FORWARDED = ['X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'X-Client-IP', 'True-Client-IP'];
+const FORWARDED = [
+  'X-Forwarded-For',
+  'Forwarded',
+  'X-Real-IP',
+  'X-Client-IP',
+  'True-Client-IP',
+  'CF-Connecting-IP',
+];
+
+/** Long enough to be worth compressing. @param {string} app */
+const page = (app) => `page of ${app} `.repeat(100);
 
 /** @type {string} */
 let folder;
 /** @type {Record<'http' | 'https', number>} */
 let ports;
+/** The test Caddy's own root certificate, so that certificates are really checked. @type {string} */
+let ca;
 
 /** @param {string[]} command */
 const docker = (...command) => execFileSync('docker', command, { encoding: 'utf8' });
@@ -37,14 +51,15 @@ const docker = (...command) => execFileSync('docker', command, { encoding: 'utf8
 /**
  * @param {string} host
  * @param {string} path
- * @param {{ headers?: Record<string, string>, plain?: boolean, name?: string }} [options]
+ * @param {{ headers?: Record<string, string>, plain?: boolean, name?: string, send?: string }} [options]
  * @returns {Promise<{ status: number, headers: import('node:http').IncomingHttpHeaders, body: string }>}
  */
-function get(host, path, { headers = {}, plain = false, name = host } = {}) {
+function get(host, path, { headers = {}, plain = false, name = host, send } = {}) {
   const options = {
     host: '127.0.0.1',
     port: plain ? ports.http : ports.https,
     path,
+    method: send === undefined ? 'GET' : 'POST',
     headers: { host, ...headers },
     agent: false,
     timeout: 5000,
@@ -52,7 +67,7 @@ function get(host, path, { headers = {}, plain = false, name = host } = {}) {
   return new Promise((done, failed) => {
     const question = plain
       ? httpRequest(options)
-      : httpsRequest({ ...options, servername: name, rejectUnauthorized: false });
+      : httpsRequest({ ...options, servername: name, ca });
     question.on('error', failed);
     question.on('timeout', () => question.destroy(new Error('no answer')));
     question.on('response', (answer) => {
@@ -63,7 +78,7 @@ function get(host, path, { headers = {}, plain = false, name = host } = {}) {
         done({ status: answer.statusCode ?? 0, headers: answer.headers, body });
       });
     });
-    question.end();
+    question.end(send);
   });
 }
 
@@ -79,13 +94,14 @@ before(async () => {
   chmodSync(folder, 0o755);
   for (const app of ['staff-app', 'secure-app']) {
     mkdirSync(join(folder, app, 'assets'), { recursive: true });
-    writeFileSync(join(folder, app, 'index.html'), `page of ${app}`);
+    writeFileSync(join(folder, app, 'index.html'), page(app));
     writeFileSync(join(folder, app, 'assets', 'a.js'), 'script');
   }
   const heard = FORWARDED.map((name) => `${name}={header.${name}}`).join('|');
+  // "read" reads what was sent before it answers, as the real server does.
   writeFileSync(
     join(folder, 'Server'),
-    `{\n\tadmin off\n}\nhttp://:18080 {\n\trespond "host={host}|${heard}"\n}\n`,
+    `{\n\tadmin off\n}\nhttp://:18080 {\n\trespond /api/staff/long "${'long '.repeat(400)}"\n\trespond /api/staff/read "{http.request.body}"\n\theader FilesAcross-Version 1.0.0-invented\n\trespond "host={host}|${heard}"\n}\n`,
   );
   docker(
     ...['run', '--detach', '--name', PROXY, '--tmpfs', '/run/caddy'],
@@ -103,6 +119,8 @@ before(async () => {
   ports = { http: published('80'), https: published('443') };
 
   for (let tries = 0; ; tries++) {
+    const root = '/data/caddy/pki/authorities/local/root.crt';
+    ca = spawnSync('docker', ['exec', PROXY, 'cat', root], { encoding: 'utf8' }).stdout;
     const answers = await Promise.all([get(STAFF, '/api/staff/x'), get(VISITOR, '/')]).catch(
       () => [],
     );
@@ -128,7 +146,7 @@ describe('pages', () => {
       for (const path of ['/', '/some/page?x=1']) {
         const { status, headers, body } = await get(host ?? '', path);
         assert.equal(status, 200);
-        assert.equal(body, `page of ${app}`);
+        assert.equal(body, page(app ?? ''));
         assert.equal(headers['cache-control'], 'no-store');
         assertPageHeaders(headers);
       }
@@ -168,12 +186,48 @@ describe('the server behind the proxy', () => {
         'X-Real-IP': lie,
         'X-Client-IP': lie,
         'True-Client-IP': lie,
+        'CF-Connecting-IP': lie,
       },
     });
     assert.equal(
       body,
-      `host=${STAFF}|X-Forwarded-For=${address ?? ''}|Forwarded=|X-Real-IP=|X-Client-IP=|True-Client-IP=`,
+      `host=${STAFF}|X-Forwarded-For=${address ?? ''}|Forwarded=|X-Real-IP=|X-Client-IP=|True-Client-IP=|CF-Connecting-IP=`,
     );
+  });
+});
+
+describe('limits', () => {
+  it('a page is compressed, and an answer of the server never', async () => {
+    const headers = { 'Accept-Encoding': 'gzip' };
+    assert.equal((await get(STAFF, '/', { headers })).headers['content-encoding'], 'gzip');
+    const answer = await get(STAFF, '/api/staff/long', { headers });
+    assert.ok(answer.body.length > 1000);
+    assert.equal(answer.headers['content-encoding'], undefined);
+  });
+
+  it('the running version is not shown', async () => {
+    const { status, headers } = await get(STAFF, '/api/staff/x');
+    assert.equal(status, 200);
+    assert.equal(headers['filesacross-version'], undefined);
+  });
+
+  it('a request that is too large is refused', async () => {
+    const send = async (/** @type {number} */ size) =>
+      (await get(STAFF, '/api/staff/read', { send: 'x'.repeat(size) })).status;
+    // One byte over the limit: with more, the proxy would close while the rest is still being sent.
+    assert.equal(await send(2_000_000), 200);
+    assert.equal(await send(2_000_001), 413);
+  });
+
+  it('a visitor who never finishes asking is cut off', async () => {
+    const started = Date.now();
+    const socket = connect(ports.http, '127.0.0.1');
+    socket.on('error', () => undefined);
+    socket.write(`GET / HTTP/1.1\r\nHost: ${STAFF}\r\n`);
+    socket.resume();
+    await once(socket, 'close');
+    const seconds = (Date.now() - started) / 1000;
+    assert.ok(seconds > 8 && seconds < 15, `cut off after ${seconds} seconds`);
   });
 });
 
@@ -203,6 +257,14 @@ describe('the logs', () => {
     const { stdout, stderr } = spawnSync('docker', ['logs', PROXY], { encoding: 'utf8' });
     const log = stdout + stderr;
     assert.doesNotMatch(log, new RegExp(TOKEN));
+    // Only the network of a visitor is kept, and never its port.
+    const requests = [...log.matchAll(/"request":\{[^}]*\}/g)].map(([request]) => request);
+    assert.ok(requests.length > 5);
+    for (const request of requests) {
+      assert.match(request, /"remote_ip":"(\d+\.\d+\.\d+\.0|[\da-f:]+::)"/);
+      assert.match(request, /"client_ip":"(\d+\.\d+\.\d+\.0|[\da-f:]+::)"/);
+      assert.doesNotMatch(request, /remote_port/);
+    }
     // They do say what happened.
     assert.match(log, /"uri":"\/api\/visitor\/-"/);
     assert.match(log, /"status":502/);

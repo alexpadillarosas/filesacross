@@ -37,6 +37,17 @@ Parameters:
     MaxValue: 500
     Default: 20
     Description: The database disk in GB. It can grow later, but never shrink.
+  ExistingDataDisk:
+    Type: String
+    AllowedPattern: '(vol-[0-9a-f]+)?'
+    ConstraintDescription: must be empty, or the ID of a disk
+    Default: ''
+    Description: Empty for a new database disk. After this stack was deleted, the ID of the disk that stayed.
+  CreateLogs:
+    Type: String
+    AllowedValues: ['yes', 'no']
+    Default: 'yes'
+    Description: Choose "no" when the four logs of an earlier stack still exist.
 
 Rules:
   OnlySydney:
@@ -46,6 +57,8 @@ Rules:
 
 Conditions:
   HasServer: !Equals [!Ref CreateServer, 'yes']
+  NewDataDisk: !Equals [!Ref ExistingDataDisk, '']
+  NewLogs: !Equals [!Ref CreateLogs, 'yes']
 
 Resources:
   # Network: one public subnet. Only the web proxy can be reached.
@@ -117,7 +130,7 @@ Resources:
   # The packages that GitHub puts here, and the server installs.
   Releases:
     Type: AWS::S3::Bucket
-    DeletionPolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
       BucketEncryption:
@@ -148,22 +161,30 @@ Resources:
 
   ServerLog:
     Type: AWS::Logs::LogGroup
-    DeletionPolicy: Retain
+    Condition: NewLogs
+    # Kept, except when the creation of this stack fails.
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties: { LogGroupName: /filesacross/server, RetentionInDays: 90 }
   WebLog:
     Type: AWS::Logs::LogGroup
-    DeletionPolicy: Retain
+    Condition: NewLogs
+    # Kept, except when the creation of this stack fails.
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties: { LogGroupName: /filesacross/web, RetentionInDays: 90 }
   ReleaseLog:
     Type: AWS::Logs::LogGroup
-    DeletionPolicy: Retain
+    Condition: NewLogs
+    # Kept, except when the creation of this stack fails.
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties: { LogGroupName: /filesacross/release, RetentionInDays: 90 }
   AdministrationLog:
     Type: AWS::Logs::LogGroup
-    DeletionPolicy: Retain
+    Condition: NewLogs
+    # Kept, except when the creation of this stack fails.
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties: { LogGroupName: /filesacross/administration, RetentionInDays: 90 }
 
@@ -180,7 +201,7 @@ Resources:
         description: A session on the FilesAcross server, with a log of everything typed
         sessionType: Standard_Stream
         inputs:
-          cloudWatchLogGroupName: !Ref AdministrationLog
+          cloudWatchLogGroupName: /filesacross/administration
           cloudWatchEncryptionEnabled: false
           cloudWatchStreamingEnabled: true
           idleSessionTimeout: '20'
@@ -231,11 +252,7 @@ Resources:
               - Sid: WriteLogs
                 Effect: Allow
                 Action: [logs:CreateLogStream, logs:DescribeLogStreams, logs:PutLogEvents]
-                Resource:
-                  - !GetAtt ServerLog.Arn
-                  - !GetAtt WebLog.Arn
-                  - !GetAtt ReleaseLog.Arn
-                  - !GetAtt AdministrationLog.Arn
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/filesacross/*
               - Sid: FindLogs
                 Effect: Allow
                 Action: logs:DescribeLogGroups
@@ -248,6 +265,7 @@ Resources:
   # The database. It stays when the server, or this whole stack, is deleted.
   DataDisk:
     Type: AWS::EC2::Volume
+    Condition: NewDataDisk
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -302,30 +320,54 @@ Resources:
         # GitHub may send its one command only to a server with this mark.
         - { Key: filesacross-release-target, Value: production }
       UserData:
-        Fn::Base64: !Sub |
-          #!/bin/bash
-          set -euo pipefail
-          mkdir -p /etc/filesacross /root/filesacross
-          cat >/etc/filesacross/settings <<'END'
-          STAFF_HOST=${StaffHost}
-          VISITOR_HOST=${VisitorHost}
-          RELEASES_BUCKET=${Releases}
-          AWS_REGION=${AWS::Region}
-          DATA_VOLUME_ID=${DataDisk}
-          END
-          # AWS connects the fixed address a little later, so this waits up to 20 minutes for it.
-          curl --fail --silent --show-error --location --output /root/filesacross.tar.gz \
-            --connect-timeout 5 --retry 120 --retry-delay 5 --retry-all-errors \
-            https://codeload.github.com/${GitHubRepository}/tar.gz/${SetupCommit}
-          tar -xzf /root/filesacross.tar.gz --strip-components=1 -C /root/filesacross
-          /root/filesacross/infra/server/setup.sh all
+        Fn::Base64:
+          Fn::Sub:
+            - |
+              #!/bin/bash
+              set -euo pipefail
+              # Tells CloudFormation how it ended.
+              finish() {
+                result=$?
+                status=SUCCESS
+                [ "$result" -eq 0 ] || status=FAILURE
+                curl --silent --show-error --retry 10 --retry-all-errors --request PUT --header 'Content-Type:' \
+                  --data-binary "{\"Status\":\"$status\",\"UniqueId\":\"setup\",\"Data\":\"$result\",\"Reason\":\"See cloud-init-output.log\"}" \
+                  '${SetupResult}'
+              }
+              trap finish EXIT
+              mkdir -p /etc/filesacross /root/filesacross
+              cat >/etc/filesacross/settings <<'END'
+              STAFF_HOST=${StaffHost}
+              VISITOR_HOST=${VisitorHost}
+              RELEASES_BUCKET=${Releases}
+              AWS_REGION=${AWS::Region}
+              DATA_VOLUME_ID=${DataDiskId}
+              END
+              # AWS connects the fixed address a little later, so this waits up to 20 minutes for it.
+              curl --fail --silent --show-error --location --output /root/filesacross.tar.gz \
+                --connect-timeout 5 --retry 120 --retry-delay 5 --retry-all-errors \
+                https://codeload.github.com/${GitHubRepository}/tar.gz/${SetupCommit}
+              tar -xzf /root/filesacross.tar.gz --strip-components=1 -C /root/filesacross
+              /root/filesacross/infra/server/setup.sh all
+            - DataDiskId: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
   DataDiskConnection:
     Type: AWS::EC2::VolumeAttachment
     Condition: HasServer
     Properties:
       Device: /dev/sdf
       InstanceId: !Ref Server
-      VolumeId: !Ref DataDisk
+      VolumeId: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
+  # The stack waits here until the server says that its set-up worked.
+  SetupResult:
+    Type: AWS::CloudFormation::WaitConditionHandle
+    Condition: HasServer
+  Setup:
+    Type: AWS::CloudFormation::WaitCondition
+    Condition: HasServer
+    DependsOn: [Server, DataDiskConnection, AddressConnection]
+    Properties:
+      Handle: !Ref SetupResult
+      Timeout: '2700'
   AddressConnection:
     Type: AWS::EC2::EIPAssociation
     Condition: HasServer
@@ -341,6 +383,9 @@ Outputs:
     Description: Goes into the GitHub environment as RELEASES_BUCKET.
     Value: !Ref Releases
     Export: { Name: filesacross-releases-bucket }
+  DataDiskId:
+    Description: The database disk. Write it down before you delete this stack.
+    Value: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
   ServerId:
     Condition: HasServer
     Description: For Session Manager.

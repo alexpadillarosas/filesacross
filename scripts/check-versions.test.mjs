@@ -63,7 +63,11 @@ describe('versions', () => {
     expect(problems(`# note\nFROM python:3.13.18-slim-trixie${digest}\nRUN x\n`)).toEqual([]);
     expect(problems(`FROM amazonlinux:2023.12.20261217.0${digest}\n`)).toEqual([]);
     expect(problems('FROM python:3-slim\n')).toHaveLength(1);
+    expect(problems('FROM python:3.13-slim\n')).toHaveLength(1);
+    expect(problems('FROM python:3.13\n')).toHaveLength(1);
     expect(problems('FROM --platform=linux/arm64 python AS x\n')).toHaveLength(1);
+    expect(problems(`FROM a:1.2${digest} AS Build\nFROM scratch\nFROM build\n`)).toEqual([]);
+    expect(problems('FROM build\nFROM a:1.2.3 AS build\n')).toHaveLength(1);
   });
 
   it('of images are exact, with one PostgreSQL', () => {

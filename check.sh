@@ -6,7 +6,8 @@ set -u
 cd "$(dirname "$0")" || exit 1
 . scripts/lib.sh
 
-ALL="format lint types css modules versions app-tests size java-format java api browsers start secrets libraries infra migrations proxy release"
+# The slow ones first, so that they don't wait for a free place.
+ALL="release java browsers start app-tests proxy format lint types css modules versions size java-format api secrets libraries infra migrations"
 CHECKS=${*:-$ALL}
 
 for check in $CHECKS; do
@@ -137,7 +138,20 @@ for need in java node docker packages pages server; do
 done
 
 say "Running: $CHECKS"
+# How many run at the same time. All at once would overload the computer.
+CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+PLACES=${FILESACROSS_CHECKS_AT_ONCE:-$((CORES > 8 ? CORES / 2 : 4))}
+wait_for_a_place() {
+  while :; do
+    unfinished=0
+    for name in $STARTED; do [ -e "$LOGS/$name.result" ] || unfinished=$((unfinished + 1)); done
+    [ "$unfinished" -lt "$PLACES" ] && return
+    sleep 0.2
+  done
+}
+
 RUNNING=""
+STARTED=""
 for check in $CHECKS; do
   for need in $(needs "$check"); do
     if [ "$(result_of "ready-$need")" != 0 ]; then
@@ -145,7 +159,9 @@ for check in $CHECKS; do
       continue 2
     fi
   done
+  wait_for_a_place
   start_group keep_result "$LOGS/$check" run_check "$check"
+  STARTED="$STARTED $check"
 done
 wait
 RUNNING=""
