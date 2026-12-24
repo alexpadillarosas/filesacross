@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 interface ProblemProps {
   text: string | undefined;
@@ -9,7 +9,7 @@ interface ProblemProps {
 /** Why something wasn't accepted. Read aloud when it appears. */
 export function Problem({ text, takesFocus = false }: ProblemProps) {
   const place = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (takesFocus && text) {
       place.current?.focus();
     }

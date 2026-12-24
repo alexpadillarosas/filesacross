@@ -1,6 +1,12 @@
 import { Button } from 'primereact/button';
 import { InputText } from 'primereact/inputtext';
-import { useEffect, useId, useRef, useState, type HTMLInputAutoCompleteAttribute } from 'react';
+import {
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+  type HTMLInputAutoCompleteAttribute,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface FieldProps {
@@ -64,12 +70,12 @@ export function Field(props: FieldProps) {
   const [visible, setVisible] = useState(false);
   const isPassword = kind === 'password';
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (problem && problemTakesFocus) {
       input.current?.focus();
     }
   }, [problem, problemTakesFocus]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (startsWithFocus) {
       input.current?.focus();
     }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface PageProps {
@@ -17,7 +17,9 @@ export function Page({ title, step, status = '', statusKind = 'neutral', childre
   const heading = useRef<HTMLHeadingElement>(null);
 
   // A new screen: the keyboard and a screen reader continue at its beginning.
-  useEffect(() => {
+  // In the same moment as it appears (here and in the shared parts), because a late change would take
+  // the focus away from somebody who has already pressed Tab.
+  useLayoutEffect(() => {
     document.title = t('pageTitle', { page: title });
     heading.current?.focus();
   }, [t, title, step]);

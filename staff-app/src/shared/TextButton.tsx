@@ -1,5 +1,5 @@
 import { Button } from 'primereact/button';
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 interface TextButtonProps {
   label: string;
@@ -13,7 +13,7 @@ interface TextButtonProps {
 export function TextButton(props: TextButtonProps) {
   const { label, onClick, busy = false, startsWithFocus = false } = props;
   const button = useRef<Button>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (startsWithFocus) {
       // Its types name the component, but it hands out the element.
       (button.current as unknown as HTMLButtonElement | null)?.focus();

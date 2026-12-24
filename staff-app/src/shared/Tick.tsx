@@ -1,5 +1,5 @@
 import { Checkbox } from 'primereact/checkbox';
-import { useEffect, useId, useRef } from 'react';
+import { useLayoutEffect, useId, useRef } from 'react';
 
 interface TickProps {
   label: string;
@@ -26,7 +26,7 @@ export function Tick(props: TickProps) {
   } = props;
   const id = useId();
   const place = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (problem && problemTakesFocus) {
       place.current?.querySelector('input')?.focus();
     }

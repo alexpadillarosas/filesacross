@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 interface NewsProps {
   text: string | undefined;
@@ -9,7 +9,7 @@ interface NewsProps {
 /** What went well. Read aloud when it appears. */
 export function News({ text, takesFocus = false }: NewsProps) {
   const place = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (takesFocus && text) {
       place.current?.focus();
     }

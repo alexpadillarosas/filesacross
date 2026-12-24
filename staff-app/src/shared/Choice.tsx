@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useLayoutEffect, useId, useRef } from 'react';
 import { TextButton } from './TextButton';
 
 interface ChoiceProps<T extends string> {
@@ -24,7 +24,7 @@ export function Choice<T extends string>(props: ChoiceProps<T>) {
   const { problemTakesFocus = true } = props;
   const id = useId();
   const list = useRef<HTMLSelectElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (problem && problemTakesFocus) {
       list.current?.focus();
     }
