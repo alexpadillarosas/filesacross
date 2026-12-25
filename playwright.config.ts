@@ -45,5 +45,12 @@ export default defineConfig({
       },
     ]),
     { name: 'outage', testMatch: 'outage.spec.ts', outputDir: 'test-results/outage', workers: 1 },
+    // scripts/website.sh. It needs no server.
+    ...(['chromium', 'firefox', 'webkit'] as const).map((name) => ({
+      name: `website ${name}`,
+      testMatch: 'website.spec.ts',
+      outputDir: `test-results/website-${name}`,
+      use: name === 'chromium' ? {} : OTHERS[name],
+    })),
   ],
 });

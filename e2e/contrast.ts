@@ -15,7 +15,8 @@ interface Text {
 /**
  * Every text that is on the screen now has a contrast of at least 4.5:1, also large ones, and is a
  * pair that ui-tokens names. axe leaves out some texts, such as those of disabled buttons.
- * Placeholders and the content of ::before and ::after aren't measured. The screens have none.
+ * Placeholders aren't measured. The screens have none. What CSS writes with ::before and ::after,
+ * such as the numbers of steps, is measured on the background of its element.
  */
 export async function expectReadable(page: Page) {
   const { isDark, texts, wordless } = await page.evaluate(readScreen);
@@ -80,6 +81,14 @@ function readScreen() {
     const { textContent, parentElement } = walker.currentNode;
     if (textContent?.trim() && parentElement && isShown(parentElement)) {
       add(parentElement, textContent, getComputedStyle(parentElement).color);
+    }
+  }
+  for (const element of document.body.querySelectorAll('*')) {
+    for (const place of ['::before', '::after']) {
+      const { content, color } = getComputedStyle(element, place);
+      if (!/^(none|normal|"\s*")$/.test(content) && isShown(element)) {
+        add(element, `${place} ${content}`, color);
+      }
     }
   }
   for (const field of document.querySelectorAll('input, select, textarea')) {

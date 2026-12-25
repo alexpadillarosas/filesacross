@@ -71,13 +71,21 @@ GitHub runs the same checks on every pull request, and also CodeQL, a security s
 | `staff-app/`  | React app for staff, `app.filesacross.com`                                        |
 | `secure-app/` | Light React app for visitors, `secure.filesacross.com`                            |
 | `ui-tokens/`  | Every colour, by role                                                             |
-| `website/`    | Static public site                                                                |
+| `website/`    | Public website, `filesacross.com`: see below                                      |
 | `config/`     | Build settings shared by both apps                                                |
 | `infra/`      | Servers and releases: see [infra/README.md](infra/README.md)                      |
 | `dev/`        | Settings for a developer's computer                                               |
 | `e2e/`        | Browser tests                                                                     |
 | `scripts/`    | The checks                                                                        |
 | `docs/`       | Project knowledge                                                                 |
+
+## The public website
+
+`website/` holds plain HTML pages. `npx vite website` shows them while you work. Anything that is missing, such as the legal business name, is shown in square brackets.
+
+- **Every text is in `website/claims.json`,** with the stories that make it true. An empty list means that it claims nothing about the product, and `founder` is a promise that only the founder can keep. A test fails when a page and the list differ, so whoever changes a text also looks at its stories.
+- **`website/first/` is the simple first page.** It is a website of its own, for the time before the product is open.
+- `./check.sh website` opens every page in three browsers. How to publish is in [infra/README.md](infra/README.md#10-the-public-website).
 
 ## BMAD
 

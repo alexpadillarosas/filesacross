@@ -1,0 +1,26 @@
+{
+  "zone": "docsharevault.com",
+  "records": [
+    { "type": "AAAA", "name": "@", "content": "100::", "proxied": true },
+    { "type": "AAAA", "name": "www", "content": "100::", "proxied": true },
+    { "type": "MX", "name": "@", "content": ".", "priority": 0 },
+    { "type": "TXT", "name": "@", "content": "v=spf1 -all" },
+    {
+      "type": "TXT",
+      "name": "_dmarc",
+      "content": "v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s"
+    },
+    { "type": "TXT", "name": "*._domainkey", "content": "v=DKIM1; p=" }
+  ],
+  "rule": {
+    "expression": "true",
+    "action": "redirect",
+    "action_parameters": {
+      "from_value": {
+        "target_url": { "value": "https://filesacross.com" },
+        "status_code": 301,
+        "preserve_query_string": false
+      }
+    }
+  }
+}

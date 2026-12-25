@@ -24,7 +24,9 @@
     "size": "size-limit",
     "test": "vitest run",
     "types": "tsc --noEmit && tsc --noEmit --project secure-app",
-    "versions": "node scripts/check-versions.mjs"
+    "versions": "node scripts/check-versions.mjs",
+    "website": "vite build website --mode publish",
+    "website:first": "vite build website/first --config website/vite.config.ts --mode publish-first"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
