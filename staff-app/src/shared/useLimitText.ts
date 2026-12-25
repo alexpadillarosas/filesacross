@@ -10,7 +10,8 @@ export function useLimitText(
     | 'newPassword.limit'
     | 'directory.limit'
     | 'request.limit'
-    | 'requests.limit',
+    | 'requests.limit'
+    | 'tablet.limit',
 ) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);

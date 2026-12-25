@@ -1,6 +1,6 @@
 /**
  * Every screen was opened by a check with axe, in each browser, light and dark: the title of each one
- * in the language file must be among the headings that e2e/apps.ts noted in this folder.
+ * in the language files of both apps must be among the headings that e2e/apps.ts noted in this folder.
  *   node scripts/check-screens.mjs <folder>
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -51,7 +51,9 @@ export const missingScreens = (folder, titles) =>
   );
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const titles = titlesIn(JSON.parse(readFileSync('staff-app/src/i18n/en-AU.json', 'utf8')));
+  const titles = ['staff-app', 'secure-app'].flatMap((app) =>
+    titlesIn(JSON.parse(readFileSync(`${app}/src/i18n/en-AU.json`, 'utf8'))),
+  );
   const missing = missingScreens(process.argv[2] ?? '', titles);
   if (missing.length > 0) {
     console.error(missing.join('\n'));

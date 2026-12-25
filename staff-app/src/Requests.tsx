@@ -5,6 +5,7 @@ import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from 
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
 import { RequestList } from './features/requests/RequestList';
+import { TabletForm } from './features/requests/TabletForm';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { Page } from './layout/Page';
 import { LINK } from './shared/link';
@@ -123,6 +124,14 @@ function Opened(props: OneRequestProps & { request: string }) {
           <Link to={`/prepare/${found.shown.pack}`} className={LINK}>
             {t('requests.toForm')}
           </Link>
+          {found.shown.status === 'WAITING_FOR_SIGNATURE' && (
+            <TabletForm
+              practice={practice}
+              pack={found.shown.pack}
+              email={email}
+              onSessionChanged={onSessionChanged}
+            />
+          )}
           <RequestHistory
             practice={practice}
             page={page}

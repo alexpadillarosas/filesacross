@@ -155,6 +155,50 @@ class CleanUpTest {
     assertThat(rowsOf("set_up_link")).containsExactly("2", "2");
   }
 
+  /** A tablet that nobody used any more, and codes that nobody scanned (Story 2.4). */
+  @Test
+  void grantsOfVisitorsEndInTimeAndGoADayLater() throws SQLException {
+    var own =
+        "SELECT concat(end_reason, ' ', ended_at) FROM core.access_grant WHERE practice_id = ";
+    var one = own + "'%s'".formatted(both.one().id());
+    var other = own + "'%s'".formatted(both.other().id());
+    helper.asAdministrator(
+        """
+        UPDATE core.access_grant SET opened_at = NULL, confirmed_at = NULL WHERE practice_id = '%s'\
+        """
+            .formatted(both.other().id()));
+    helper.asAdministrator(
+        "DELETE FROM core.visitor_session WHERE practice_id = '%s'".formatted(both.other().id()));
+    helper.asAdministrator(
+        "UPDATE core.visitor_session SET ends_at = started_at + interval '5 minutes'");
+    helper.asAdministrator("TRUNCATE core.history");
+    clock.forward(Duration.ofMinutes(5).minusSeconds(1));
+    cleanUp.runDue();
+    assertThat(helper.asAdministrator(one)).containsExactly(" ");
+    assertThat(rowsOf("visitor_session")).containsExactly("1", "0");
+
+    clock.forward(Duration.ofHours(1));
+    helper.whileHeld(
+        "SELECT 1 FROM core.access_grant WHERE practice_id = '%s' FOR UPDATE"
+            .formatted(both.one().id()),
+        cleanUp::runDue);
+    assertThat(helper.asAdministrator(one)).containsExactly(" ");
+    assertThat(helper.asAdministrator(other)).containsExactly("UNUSED 2026-12-24 01:10:00+00");
+
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    assertThat(helper.asAdministrator(one)).containsExactly("TIMED_OUT 2026-12-24 01:05:00+00");
+    assertThat(rowsOf("visitor_session")).containsExactly("0", "0");
+    assertThat(helper.history()).containsExactly("SIGNING_ENDED VISITOR TIMED_OUT");
+
+    clock.forward(Duration.ofHours(21));
+    cleanUp.runDue();
+    assertThat(rowsOf("access_grant")).containsExactly("1", "1");
+    clock.forward(Duration.ofHours(2));
+    cleanUp.runDue();
+    assertThat(rowsOf("access_grant")).containsExactly("0", "0");
+  }
+
   /** One that fails is due again when its claim runs out, and the others don't wait for it. */
   @Test
   void aFailureInOnePracticeStopsNoOther() {

@@ -14,6 +14,12 @@ public enum TokenCookie {
   SESSION("__Host-session"),
   /** Makes the authenticator code needless on this computer, but never the password. */
   COMPUTER("__Host-computer"),
+  /**
+   * What a visitor opened with a code, only at the address of the visitors. As for a session, the
+   * browser forgets it when it closes. No answer removes it, because a late one could remove a
+   * newer one. Its token is worth nothing once the server has ended it.
+   */
+  VISITOR("__Host-visitor"),
   /** For one sign-in with a passkey: only this browser can answer its question. */
   PASSKEY("__Host-passkey"),
   /** After opening a link that sets up passkeys: only this browser can go on. */

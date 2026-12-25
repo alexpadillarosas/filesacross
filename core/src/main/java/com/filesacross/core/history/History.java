@@ -34,7 +34,18 @@ public class History {
   public void record(
       Connection connection, HistoryEvent event, Actor actor, UUID subjectId, Detail... details)
       throws SQLException {
-    var now = clock.instant();
+    recordAt(connection, clock.instant(), event, actor, subjectId, details);
+  }
+
+  /** For something that ended by itself, and is noticed only later. */
+  public void recordAt(
+      Connection connection,
+      Instant now,
+      HistoryEvent event,
+      Actor actor,
+      UUID subjectId,
+      Detail... details)
+      throws SQLException {
     try (var statement =
         connection.prepareStatement(
             """
@@ -129,7 +140,9 @@ public class History {
             SELECT h.id, h.type, h.happened_at, h.actor_kind, p.id IS NOT NULL, p.name,
               h.details #>> '{STATUS,OLD}', h.details #>> '{STATUS,NEW}', h.details ->> 'REASON',
               CASE jsonb_typeof(h.details -> 'CHANGED') WHEN 'array'
-                THEN ARRAY(SELECT jsonb_array_elements_text(h.details -> 'CHANGED')) END
+                THEN ARRAY(SELECT jsonb_array_elements_text(h.details -> 'CHANGED')) END,
+              CASE jsonb_typeof(h.details -> 'WRONG_TRIES') WHEN 'number'
+                THEN (h.details ->> 'WRONG_TRIES')::integer END
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -158,6 +171,7 @@ public class History {
                   answer.getString(7),
                   answer.getString(8),
                   answer.getString(9),
+                  answer.getObject(11, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }
         return entries;

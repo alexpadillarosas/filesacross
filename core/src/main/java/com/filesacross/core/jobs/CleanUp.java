@@ -1,6 +1,7 @@
 package com.filesacross.core.jobs;
 
 import com.filesacross.core.access.AccessCodes;
+import com.filesacross.core.access.Grants;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
@@ -34,12 +35,15 @@ public class CleanUp {
 
   private final Transactions transactions;
   private final ExpiredSignIns expired;
+  private final Grants grants;
   private final Gate gate;
   private final Clock clock;
 
-  public CleanUp(Transactions transactions, ExpiredSignIns expired, Gate gate, Clock clock) {
+  public CleanUp(
+      Transactions transactions, ExpiredSignIns expired, Grants grants, Gate gate, Clock clock) {
     this.transactions = transactions;
     this.expired = expired;
+    this.grants = grants;
     this.gate = gate;
     this.clock = clock;
   }
@@ -84,6 +88,7 @@ public class CleanUp {
     var now = clock.instant();
     expired.remove(connection, now);
     AccessCodes.deleteOld(connection, now);
+    grants.removeOld(connection, now);
     InboxRows.deleteEnded(connection);
     try (var change =
         connection.prepareStatement(

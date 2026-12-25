@@ -1,0 +1,473 @@
+/** Staff show a code, and the practice's tablet opens the form with it (Story 2.4). */
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { expectAccessible, PROBLEM, setting } from './apps';
+import { newPerson, newPractice, signInAs } from './people';
+import { button, expectScreen, link, MODES, open, type Mode } from './screens';
+import { expectHeading, inDatabase, secret, STAFF } from './steps';
+
+const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
+const NEUTRAL = 'FilesAcross';
+const BIRTH = 'First, the date of birth';
+const FORM = 'Please read this form';
+const RIGHT = '23/4/1961';
+const PRACTICE_PHONE = '0255509876';
+
+/** As when all three checks were recorded (Story 1.7). */
+function check(practice: { id: string; name: string }) {
+  const identity = randomUUID();
+  const one = (kind: string, columns: string, values: string) =>
+    ` INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at, practice_id, ${columns})` +
+    ` VALUES ('${identity}', '${kind}', gen_random_uuid(), now(), '${practice.id}', ${values});`;
+  inDatabase(
+    'INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)' +
+      ` VALUES ('${identity}', 1, '${practice.name}', '92999999908', '${secret(PRACTICE_PHONE)}',` +
+      ` 'inbox@clinic.example', '${practice.id}');` +
+      one('ABN', 'register_name', "'Invented Register Name'") +
+      one('LISTING', 'listing', "'https://listing.example/invented'") +
+      one(
+        'CALL',
+        'practice_admin_id, admin_name, admin_email',
+        `(SELECT id FROM core.person WHERE practice_id = '${practice.id}' LIMIT 1),` +
+          " 'Invented Person', 'checked@clinic.example'",
+      ),
+  );
+}
+
+interface Pack {
+  id: string;
+  /** The first of its Requests. */
+  request: string;
+  oldPractices: string[];
+}
+
+function newPack(practice: string, email: string, patient: string, label: string): Pack {
+  const [id, request] = [randomUUID(), randomUUID()];
+  // Unlike the names in directory.spec.ts, whose search also finds what is only similar.
+  const oldPractices = [`Platypus ${label}`, `Lorikeet ${label}`];
+  inDatabase(
+    'INSERT INTO transfers.signing_pack (id, practice_id, patient_name, previous_name,' +
+      ' date_of_birth, patient_email, patient_phone, someone_else_signs, form_id, prepared_by,' +
+      ` prepared_at, appointment_date) SELECT '${id}', '${practice}', '${secret(patient)}',` +
+      ` '${secret(`Before ${patient}`)}', '1961-04-23', '${secret(`p.${id}@patient.example`)}',` +
+      ` '0491570006', false, gen_random_uuid(), id, now(), '2027-02-03'` +
+      ` FROM core.person WHERE email = '${email}';` +
+      oldPractices
+        .map((name, place) => {
+          const entry = randomUUID();
+          return (
+            ' INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing,' +
+            ` needs_approval) VALUES ('${entry}', '${name}', 'Dubbo', 'NSW',` +
+            ` '02555${String(Math.random()).slice(2, 7)}', 'https://listing.example/f', false);` +
+            ' INSERT INTO transfers.request (id, practice_id, pack_id, entry_id, reference, status,' +
+            ` status_since, created_at) VALUES ('${place ? randomUUID() : request}', '${practice}',` +
+            ` '${id}', '${entry}', '${newReference()}', 'WAITING_FOR_SIGNATURE', now(), now());`
+          );
+        })
+        .join(''),
+  );
+  return { id, request, oldPractices };
+}
+
+const LETTERS = '29CDFGHJKMNPQRTVWXY';
+const newReference = () => {
+  const letters = Array.from(
+    { length: 6 },
+    () => LETTERS[Math.floor(Math.random() * LETTERS.length)] ?? '9',
+  ).join('');
+  return `${letters.slice(0, 3)}-${letters.slice(3)}`;
+};
+
+/** Staff press the button, and the test reads the answer that becomes the QR code. */
+async function showCode(staff: Page, name: string): Promise<string> {
+  const answered = staff.waitForResponse((answer) => answer.url().endsWith('/form/code'));
+  await button(staff, name).press('Enter');
+  const { address } = (await (await answered).json()) as { address: string };
+  expect(address).toMatch(new RegExp(`^${TABLET}/#form=[\\w-]{43}$`));
+  secret(address.split('=')[1] ?? '');
+  await expect(staff.getByRole('img', { name: /^QR code/ })).toBeVisible();
+  return address;
+}
+
+const birth = (page: Page) => page.getByRole('textbox', { name: 'Date of birth' });
+
+async function give(page: Page, date: string) {
+  await birth(page).fill(secret(date));
+  await birth(page).press('Enter');
+}
+
+/** The server changes the end of the time, because nobody waits for five minutes here. */
+const endIn = (pack: Pack, seconds: number) => {
+  inDatabase(
+    `UPDATE core.visitor_session SET ends_at = now() + interval '${String(seconds)} seconds'` +
+      ` WHERE grant_id IN (SELECT id FROM core.access_grant WHERE subject_id = '${pack.id}')`,
+  );
+};
+
+/** What the page asks about its form, whose name only the page has. */
+const LOOK = /\/forms\/[\da-f-]{36}$/;
+
+/** NEXT_PERSON: whatever the next person tries in this browser, there is no form. */
+async function expectNothingLeft(context: BrowserContext, page: Page, about: string[]) {
+  const looks = [
+    () => page.reload(),
+    () => page.goBack(),
+    () => page.goForward(),
+    () => page.goto(`${TABLET}/`),
+  ];
+  for (const look of looks) {
+    await look();
+    if (page.url().startsWith(TABLET)) {
+      await expectHeading(page, NEUTRAL);
+    }
+    for (const fact of about) {
+      await expect(page.locator('body')).not.toContainText(fact);
+    }
+  }
+  const second = await context.newPage();
+  await second.goto(TABLET);
+  await expectHeading(second, NEUTRAL);
+  await second.close();
+}
+
+/** At 200% zoom and on a phone, nothing is wider than the page. */
+async function expectReadableWhenNarrow(page: Page) {
+  const size = page.viewportSize();
+  for (const width of [640, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    const [inner, whole] = await page.evaluate(() => [
+      window.innerWidth,
+      document.documentElement.scrollWidth,
+    ]);
+    expect(whole).toBeLessThanOrEqual(inner);
+    await expectAccessible(page);
+  }
+  if (size) {
+    await page.setViewportSize(size);
+  }
+}
+
+/** On the smallest phone, all of it can be seen, with some room around it. */
+async function expectInside(page: Page, dialog: Locator) {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const box = await dialog.boundingBox();
+  expect(box?.x).toBeGreaterThanOrEqual(8);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(312);
+  expect(box?.y).toBeGreaterThanOrEqual(0);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(568);
+  if (size) {
+    await page.setViewportSize(size);
+  }
+}
+
+/** With the Tab key only, as somebody without a mouse. */
+async function tabTo(page: Page, target: Locator) {
+  // On a Mac, Safari leaves out buttons with Tab alone, as its users know it.
+  const isSafari =
+    page.context().browser()?.browserType().name() === 'webkit' && process.platform === 'darwin';
+  await expect(async () => {
+    await page.keyboard.press(isSafari ? 'Alt+Tab' : 'Tab');
+    await expect(target).toBeFocused({ timeout: 200 });
+  }).toPass({ intervals: [50], timeout: 15_000 });
+}
+
+/** A practice with one form to sign, its Request in front of Staff, and a tablet. */
+async function begin(browser: Browser, project: string, mode: Mode, part: string) {
+  const label = `${project} ${mode} ${part}`;
+  const patient = `Zoë Reader ${label}`;
+  const { context, page: staff, mistakes } = await open(browser, mode);
+  const tablet = await open(browser, mode);
+  const practice = newPractice(`Tablet ${label} Clinic`);
+  const person = newPerson(practice, `Una Tablet ${label}`, 'STAFF');
+  const pack = newPack(practice.id, person.email, patient, label);
+  const [platypus = '', lorikeet = ''] = pack.oldPractices;
+  await signInAs(context, person);
+  await staff.goto(`${STAFF}/requests/${pack.request}`);
+  await expect(staff.getByRole('heading', { name: 'Signature' })).toBeVisible();
+  return {
+    ...{ staff, tablet, page: tablet.page, practice, pack, patient, platypus, lorikeet },
+    about: [patient, platypus, lorikeet, practice.name],
+    end: async () => {
+      expect(mistakes).toEqual([]);
+      expect(tablet.mistakes).toEqual([]);
+      await context.close();
+      await tablet.context.close();
+    },
+  };
+}
+
+for (const mode of MODES) {
+  test(`the form on the tablet in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const { staff, page, practice, pack, patient, platypus, lorikeet, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Read',
+    );
+
+    await test.step('a practice that nobody checked has no code', async () => {
+      await button(staff, 'Practice tablet').press('Enter');
+      await expect(staff.getByText(/nobody has checked your practice/)).toBeVisible();
+      await expectAccessible(staff);
+      check(practice);
+    });
+
+    await test.step('a code that was replaced opens nothing', async () => {
+      const first = await showCode(staff, 'Practice tablet');
+      await expect(staff.getByText('It works for 10 more minutes at most.')).toBeVisible();
+      await expectScreen(staff, 'Request', mode);
+      await showCode(staff, 'Show a new code');
+      await page.goto(first);
+      await expectScreen(page, "This code doesn't work", mode);
+      expect(page.url()).toBe(`${TABLET}/`);
+    });
+
+    await test.step('the form is asked for once more when the server is away', async () => {
+      const address = await showCode(staff, 'Show a new code');
+      await page.route('**/forms/open', (route) => route.abort());
+      // Another address, because only a new part after "#" loads nothing again.
+      await page.goto('about:blank');
+      await page.goto(address);
+      await expect(page.getByRole('status')).toHaveText(PROBLEM);
+      await expectScreen(page, 'Opening the form', mode);
+      await page.unroute('**/forms/open');
+      await button(page, 'Try again').press('Enter');
+      await expectScreen(page, BIRTH, mode);
+    });
+
+    await test.step('only the right date of birth shows anything', async () => {
+      expect(page.url()).toBe(`${TABLET}/`);
+      await expect(staff.getByText(/It waits for the date of birth/)).toBeVisible();
+      await expect(staff.getByRole('img', { name: /^QR code/ })).toHaveCount(0);
+      for (const fact of about) {
+        await expect(page.locator('body')).not.toContainText(fact);
+      }
+      await give(page, '24/4/1961');
+      await expect(page.getByText(/ask the staff to check what they typed/)).toBeVisible();
+      await expect(birth(page)).toBeFocused();
+      await expectAccessible(page);
+      await expectReadableWhenNarrow(page);
+      await give(page, RIGHT);
+      await expectScreen(page, FORM, mode);
+    });
+
+    await test.step('the form can be read by everybody', async () => {
+      const body = page.getByRole('main');
+      for (const fact of [
+        ...[patient, `Before ${patient}`, '23 April 1961', '0491 570 006'],
+        ...[`will ask ${platypus} in Dubbo, NSW`, `will ask ${lorikeet} in Dubbo, NSW`],
+        ...['separate company', 'may charge a fee', 'never asks you for money'],
+        `Please phone ${practice.name} on (02) 5550 9876`,
+      ]) {
+        await expect(body).toContainText(fact);
+      }
+      await expect(body).not.toContainText(/February|2027/);
+      expect(await page.title()).toBe(NEUTRAL);
+      await expectReadableWhenNarrow(page);
+      await expect(staff.getByText(/the patient is reading it/)).toBeVisible();
+      const stored = await page.evaluate(() => localStorage.length + sessionStorage.length);
+      expect(stored).toBe(0);
+      expect(await page.evaluate(() => document.cookie)).toBe('');
+      expect(await page.evaluate(() => JSON.stringify(history.state))).toBe('null');
+    });
+
+    await test.step('a change by Staff is said and shown', async () => {
+      inDatabase(
+        'UPDATE transfers.signing_pack SET version = version + 1, patient_phone = ' +
+          `'0491570157' WHERE id = '${pack.id}'`,
+      );
+      await expect(page.getByText(/changed something on this form/)).toBeFocused();
+      await expect(page.getByText('0491 570 157')).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    await end();
+  });
+
+  test(`the time of the form on the tablet in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, pack, patient, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Time',
+    );
+
+    check(practice);
+    await page.goto(await showCode(staff, 'Practice tablet'));
+    await give(page, RIGHT);
+    await expectHeading(page, FORM);
+
+    await test.step('"I need more time" keeps it open, and without it the form closes', async () => {
+      endIn(pack, 50);
+      const warning = page.getByRole('dialog', { name: 'Do you need more time?' });
+      await expect(warning).toBeVisible();
+      await expect(button(page, 'I need more time')).toBeFocused();
+      await expect(warning).toHaveAccessibleDescription(/close in less than 1 minute/);
+      await expectReadableWhenNarrow(page);
+      await expectInside(page, warning);
+      await page.keyboard.press('Enter');
+      await expect(warning).toHaveCount(0);
+      await expectHeading(page, FORM);
+
+      // So that the page has no news any more, which would give it new time.
+      await page.waitForResponse((answer) => LOOK.test(answer.url()));
+      endIn(pack, 12);
+      await expect(warning).toBeVisible();
+      await expectHeading(page, 'The form has closed');
+      await expect(staff.getByText(/because its time was over/)).toBeVisible();
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await test.step('nothing puts the end off after the longest time', async () => {
+      await page.goto('about:blank');
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      inDatabase(
+        "UPDATE core.visitor_session SET started_at = now() - interval '59 minutes 10 seconds'," +
+          " ends_at = now() + interval '50 seconds' WHERE grant_id IN" +
+          ` (SELECT id FROM core.access_grant WHERE subject_id = '${pack.id}')`,
+      );
+      const last = page.getByRole('dialog', { name: 'This form will close soon' });
+      await expect(last).toBeVisible();
+      await expect(button(page, 'I need more time')).toHaveCount(0);
+      await expectReadableWhenNarrow(page);
+      await expectInside(page, last);
+      await button(page, 'Go on reading').press('Enter');
+      await expect(last).toHaveCount(0);
+      await expect(page.getByText(patient).first()).toBeVisible();
+    });
+
+    await test.step('nothing stays when a form that is open is loaded again', async () => {
+      await page.reload();
+      await expectHeading(page, NEUTRAL);
+      await expect(staff.getByText(/closed on the tablet without a signature/)).toBeVisible();
+      await expectNothingLeft(tablet.context, page, about);
+      await page.goto('about:blank');
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      await expect(staff.getByText(/the patient is reading it/)).toBeVisible();
+      await page.goto('about:blank');
+      await page.goBack();
+      await expectHeading(page, NEUTRAL);
+      await expect(staff.getByText(/closed on the tablet without a signature/)).toBeVisible();
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await test.step('the page closes the form at its end also without the server', async () => {
+      await page.goto('about:blank');
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      endIn(pack, 12);
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.route(LOOK, (route) => route.abort());
+      await expectHeading(page, 'One moment');
+      await expect(page.locator('body')).not.toContainText(patient);
+      await expect(page.getByRole('status')).toHaveText(PROBLEM);
+      await expectScreen(page, 'One moment', mode);
+      await page.unroute(LOOK);
+      await expectScreen(page, 'The form has closed', mode);
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await end();
+  });
+
+  test(`the ends of the form on the tablet in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, pack, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Ends',
+    );
+
+    check(practice);
+
+    await test.step('something that is not right, with the keyboard only', async () => {
+      await page.goto('about:blank');
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await expectHeading(page, BIRTH);
+      await tabTo(page, birth(page));
+      await page.keyboard.type(RIGHT);
+      await page.keyboard.press('Enter');
+      await expectHeading(page, FORM);
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+      await tabTo(page, button(page, "Something isn't right"));
+      await page.keyboard.press('Enter');
+      await expectScreen(page, "What isn't right?", mode);
+      await expectReadableWhenNarrow(page);
+      await tabTo(page, page.getByRole('radio', { name: 'A name' }));
+      await page.keyboard.press('ArrowDown');
+      await expect(page.getByRole('radio', { name: 'The date of birth' })).toBeChecked();
+      await tabTo(page, button(page, 'Close the form and tell the staff'));
+      await page.keyboard.press('Enter');
+      await expectScreen(page, 'Thank you', mode);
+      await expect(staff.getByText('Needs correcting')).toBeVisible();
+      await expect(
+        staff.getByText("The patient says that the date of birth isn't right."),
+      ).toBeVisible();
+      await expectScreen(staff, 'Request', mode);
+      await expectNothingLeft(tablet.context, page, about);
+      await expect(link(staff, 'Correct the details')).toHaveAttribute(
+        'href',
+        `/prepare/${pack.id}`,
+      );
+    });
+
+    await test.step('five wrong dates lock it', async () => {
+      await page.goto('about:blank');
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await expect(staff.getByText('Needs correcting')).toHaveCount(0);
+      for (let count = 0; count < 5; count++) {
+        await expect(button(page, 'Show the form')).toBeVisible();
+        await give(page, `${String(count + 1)}/5/1962`);
+        await expect(
+          page.getByText(/ask the staff to check what they typed|Too many tries/),
+        ).toBeVisible();
+        await expect(button(page, 'Checking')).toHaveCount(0);
+      }
+      await expectScreen(page, 'Too many tries', mode);
+      await expect(staff.getByText(/too many wrong dates of birth/).first()).toBeVisible();
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await test.step('a new code replaces the form that is open, in the same page too', async () => {
+      await page.goto('about:blank');
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      await expect(staff.getByText(/the patient is reading it/)).toBeVisible();
+      const next = await showCode(staff, 'Show a new code');
+      await expectScreen(page, 'This form is closed', mode);
+      await expectNothingLeft(tablet.context, page, about);
+      // Only the part after "#" is another one, so the page isn't loaded again.
+      await page.goto(next);
+      await expectHeading(page, BIRTH);
+      expect(page.url()).toBe(`${TABLET}/`);
+    });
+
+    await test.step('a suspended practice shows no form', async () => {
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      inDatabase(`UPDATE core.practice SET status = 'SUSPENDED' WHERE id = '${practice.id}'`);
+      await expectScreen(page, "This form can't be used now", mode);
+      await expectNothingLeft(tablet.context, page, about);
+      await expectScreen(page, NEUTRAL, mode);
+    });
+
+    await end();
+  });
+}

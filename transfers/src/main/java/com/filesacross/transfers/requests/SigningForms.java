@@ -1,0 +1,361 @@
+package com.filesacross.transfers.requests;
+
+import com.filesacross.core.access.Grants;
+import com.filesacross.core.access.Grants.EndReason;
+import com.filesacross.core.access.Grants.Held;
+import com.filesacross.core.access.Grants.TimeLeft;
+import com.filesacross.core.access.Grants.Visit;
+import com.filesacross.core.database.LimitedTime;
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Decision;
+import com.filesacross.core.gate.Gate;
+import com.filesacross.core.gate.GrantPurpose;
+import com.filesacross.core.gate.RefusedException;
+import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.Detail;
+import com.filesacross.core.history.History;
+import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.identity.Identities;
+import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.practices.PracticeStates;
+import com.filesacross.core.signin.SignedIn;
+import com.filesacross.transfers.requests.SigningPack.State;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The form of a SigningPack on the practice's tablet: Staff show a code, the tablet opens the form
+ * with it once, and the Patient reads it after giving the date of birth. Whoever holds more than
+ * one thing takes the practice first, then the pack, then the grant.
+ */
+@ApplicationScoped
+public class SigningForms {
+
+  private final Transactions transactions;
+  private final Grants grants;
+  private final Gate gate;
+  private final History history;
+  private final Clock clock;
+
+  public SigningForms(
+      Transactions transactions, Grants grants, Gate gate, History history, Clock clock) {
+    this.transactions = transactions;
+    this.grants = grants;
+    this.gate = gate;
+    this.history = history;
+    this.clock = clock;
+  }
+
+  /** A new code for the tablet. The last one, and the form that it opened, stop at once. */
+  public CodeResult showCode(PracticeScope scope, SignedIn who, UUID pack) {
+    return run(
+        scope,
+        connection -> {
+          if (PackRows.read(connection, pack).isEmpty()) {
+            return new CodeResult.NotFound();
+          }
+          PracticeLock.hold(connection, clock, who, Action.SHOW_SIGNING_CODE);
+          switch (held(connection, pack).state()) {
+            case SIGNED -> {
+              return new CodeResult.Signed();
+            }
+            case ENDED -> {
+              return new CodeResult.Ended();
+            }
+            case WAITING_FOR_SIGNATURE -> {
+              // Below.
+            }
+          }
+          var wait = grants.waitUntil(connection, GrantPurpose.SIGN_ON_TABLET, pack);
+          if (wait.isPresent()) {
+            return new CodeResult.Limit(wait.get());
+          }
+          PackRows.saveCorrection(connection, pack, null);
+          return new CodeResult.Shown(
+              grants.make(connection, GrantPurpose.SIGN_ON_TABLET, pack, who.person()));
+        });
+  }
+
+  /** How far the form got. It says nothing about the Patient, so nobody is recorded for it. */
+  public Optional<FormProgress> progress(PracticeScope scope, SignedIn who, UUID pack) {
+    return run(
+        scope,
+        connection -> {
+          var current = PackRows.read(connection, pack);
+          if (current.isEmpty()) {
+            return Optional.empty();
+          }
+          var hasEnded = current.get().state() == State.ENDED;
+          var newest = grants.newest(connection, pack);
+          var correction = PackRows.correction(connection, pack);
+          PracticeLock.check(connection, clock, who, Action.SEE_REQUEST);
+          return Optional.of(
+              newest
+                  .map(one -> FormProgress.of(one, correction, hasEnded))
+                  .orElseGet(
+                      () -> new FormProgress(null, FormProgress.Stage.NOT_OPEN, null, correction)));
+        });
+  }
+
+  /**
+   * @param session the token that the browser gets, and that nobody sees again
+   * @param form the grant, which names this opening of the form from now on. When the same form is
+   *     opened again, it is another one
+   */
+  public record Opened(String session, UUID form, TimeLeft time) {}
+
+  /**
+   * Opens the form with its code, which is used up then. Nothing for every code that doesn't work,
+   * whatever the reason, also when the practice or the Request can't go on. Then it isn't used up.
+   *
+   * @param earlier the token of the session that the browser has, or null. Whoever scans another
+   *     code wants to be rid of the form before, so it ends in any case. With the same code it
+   *     stays, but the date of birth is asked for again
+   */
+  public Optional<Opened> open(String code, String earlier) {
+    var again = openAgain(code, earlier);
+    if (again.isPresent()) {
+      return again;
+    }
+    grants.leave(earlier, null, EndReason.OTHER_CODE);
+    return grants
+        .scopeOfCode(code)
+        .flatMap(scope ->
+            run(
+                scope,
+                connection -> {
+                  var found = grants.unopened(connection, code);
+                  if (found.isEmpty()) {
+                    return Optional.empty();
+                  }
+                  PracticeLock.hold(connection);
+                  var grant = found.get();
+                  var visitor =
+                      new Caller.GrantHolder(
+                          grant.grant(),
+                          grant.purpose(),
+                          PracticeStates.current(connection),
+                          false);
+                  if (gate.decide(visitor, Action.GO_ON_SIGNING) != Decision.ALLOWED
+                      || held(connection, grant.subject()).state() != State.WAITING_FOR_SIGNATURE) {
+                    return Optional.empty();
+                  }
+                  var session = grants.open(connection, grant);
+                  if (session.isEmpty()) {
+                    return Optional.empty();
+                  }
+                  var held = grants.held(connection, session.get()).orElseThrow();
+                  return Optional.of(
+                      new Opened(session.get(), grant.grant(), grants.timeLeft(connection, held)));
+                }));
+  }
+
+  /** Nothing unless this browser has the form open that it opened with this code. */
+  private Optional<Opened> openAgain(String code, String session) {
+    return grants
+        .find(session)
+        .flatMap(visit ->
+            run(
+                visit.scope(),
+                connection -> {
+                  PracticeLock.hold(connection);
+                  var pack = held(connection, visit.subject());
+                  var held = grants.held(connection, session);
+                  if (held.isEmpty()
+                      || pack.state() != State.WAITING_FOR_SIGNATURE
+                      || gate.decide(held.get().caller(), Action.GO_ON_SIGNING) != Decision.ALLOWED
+                      || !grants.askAgain(connection, held.get(), code)) {
+                    return Optional.empty();
+                  }
+                  var now = grants.stay(connection, held.get(), session);
+                  return now.isEmpty()
+                      ? Optional.empty()
+                      : Optional.of(
+                          new Opened(
+                              session, now.get().grant(), grants.timeLeft(connection, now.get())));
+                }));
+  }
+
+  /**
+   * For a browser that shows no form any more. Nothing happens when it has none open.
+   *
+   * @param form that is meant, so that an old page never closes a newer one. Null for whatever is
+   *     open
+   */
+  public void leave(String session, UUID form) {
+    grants.leave(session, form, EndReason.LEFT);
+  }
+
+  /**
+   * What the form says now, and how much time is left.
+   *
+   * @param isActivity whether the visitor did something. The page also asks by itself
+   */
+  public FormAnswer look(Visit visit, String session, boolean isActivity) {
+    return answer(
+        visit,
+        session,
+        Action.GO_ON_SIGNING,
+        false,
+        (connection, held, current) -> {
+          var now = isActivity ? grants.stay(connection, held, session) : Optional.of(held);
+          return now.isEmpty() ? new FormAnswer.Closed() : shown(connection, now.get(), current);
+        });
+  }
+
+  /**
+   * The Patient's date of birth, in every way that Staff can type it too. A try is counted before
+   * it is compared, and stays so, also when comparing it takes too long (see {@link
+   * Grants#countTry}).
+   */
+  public FormAnswer giveDateOfBirth(Visit visit, String session, String typed) {
+    var date = TypedDate.of(typed);
+    var isLast = new boolean[1];
+    var counted =
+        answer(
+            visit,
+            session,
+            Action.GO_ON_SIGNING,
+            false,
+            (connection, held, current) -> {
+              // Asked twice, because the answer to the right one was lost.
+              if (held.isConfirmed()) {
+                return shown(connection, held, current);
+              }
+              if (date.isEmpty()) {
+                return new FormAnswer.NotADate();
+              }
+              var tried = grants.countTry(connection, held);
+              if (tried.isEmpty()) {
+                grants.end(connection, held, EndReason.WRONG_ANSWERS);
+                return new FormAnswer.Locked();
+              }
+              isLast[0] = tried.get().isLast();
+              return null;
+            });
+    if (counted != null) {
+      return counted;
+    }
+    return answer(
+        visit,
+        session,
+        Action.GO_ON_SIGNING,
+        true,
+        (connection, held, current) -> {
+          var isRight = current.patient().dateOfBirth().equals(date.get());
+          if (!isRight && !held.isConfirmed()) {
+            if (isLast[0]) {
+              grants.end(connection, held, EndReason.WRONG_ANSWERS);
+              return new FormAnswer.Locked();
+            }
+            return grants.stay(connection, held, session).isPresent()
+                ? new FormAnswer.WrongDate()
+                : new FormAnswer.Closed();
+          }
+          var now = grants.stay(connection, held, session);
+          if (now.isEmpty()) {
+            return new FormAnswer.Closed();
+          }
+          var known = isRight ? grants.confirm(connection, now.get()) : now.get();
+          return shown(connection, known, current);
+        });
+  }
+
+  /**
+   * Closes the form unsigned, because something in it is wrong.
+   *
+   * @param version that the visitor saw
+   */
+  public FormAnswer giveBack(Visit visit, String session, int version, FormProblem problem) {
+    return answer(
+        visit,
+        session,
+        Action.RETURN_UNSIGNED,
+        true,
+        (connection, held, current) -> {
+          // What was wrong can be right by now.
+          if (current.version() != version) {
+            return new FormAnswer.ChangedMeanwhile();
+          }
+          if (!grants.end(connection, held, EndReason.RETURNED)) {
+            return new FormAnswer.Closed();
+          }
+          PackRows.saveCorrection(connection, visit.subject(), problem);
+          history.record(
+              connection,
+              HistoryEvent.SIGNING_RETURNED,
+              Actor.VISITOR,
+              visit.subject(),
+              Detail.of(Detail.Name.REASON, problem));
+          return new FormAnswer.Returned();
+        });
+  }
+
+  /** Something for a visitor whose session is still there, and who may do it. */
+  @FunctionalInterface
+  private interface Work {
+    FormAnswer with(Connection connection, Held held, SigningPack current) throws SQLException;
+  }
+
+  /**
+   * @param isChange whether nobody else may change the practice or the pack meanwhile
+   */
+  private FormAnswer answer(
+      Visit visit, String session, Action action, boolean isChange, Work work) {
+    var pack = visit.subject();
+    return run(
+        visit.scope(),
+        connection -> {
+          if (isChange) {
+            PracticeLock.hold(connection);
+            PackRows.hold(connection, pack);
+          }
+          // Before the session. When Staff correct the date of birth between the two, whoever gave
+          // the old date would otherwise be shown the new details.
+          var current = PackRows.read(connection, pack);
+          var held = grants.held(connection, session);
+          if (held.isEmpty() || current.isEmpty()) {
+            return new FormAnswer.Closed();
+          }
+          var decision = gate.decide(held.get().caller(), action);
+          if (decision != Decision.ALLOWED) {
+            throw new RefusedException(decision);
+          }
+          if (current.get().state() != State.WAITING_FOR_SIGNATURE) {
+            grants.end(connection, held.get(), EndReason.NOT_POSSIBLE);
+            return new FormAnswer.Closed();
+          }
+          return work.with(connection, held.get(), current.get());
+        });
+  }
+
+  private static SigningPack held(Connection connection, UUID pack) throws SQLException {
+    PackRows.hold(connection, pack);
+    return PackRows.read(connection, pack).orElseThrow();
+  }
+
+  /** Nothing about the Patient or the practice until the date of birth was right. */
+  private FormAnswer shown(Connection connection, Held held, SigningPack pack) throws SQLException {
+    var time = grants.timeLeft(connection, held);
+    if (gate.decide(held.caller(), Action.SEE_WHAT_IS_SIGNED) != Decision.ALLOWED) {
+      return new FormAnswer.Open(time, null);
+    }
+    // The gate lets nobody in here before a practice was checked.
+    var practice = Identities.standing(connection).lastChecked().identity();
+    return new FormAnswer.Open(
+        time,
+        new SignerForm(
+            pack.version(), pack.patient(), practice.name(), practice.phone(), pack.stillAsked()));
+  }
+
+  private <T> T run(PracticeScope scope, Transactions.Work<T> work) {
+    return LimitedTime.run(transactions, scope, "A form to sign", work);
+  }
+}

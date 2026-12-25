@@ -19,5 +19,14 @@ public enum SignIn {
   /** The complete session of a Practice Admin. */
   PRACTICE_ADMIN,
   /** The complete session of the Super Admin. */
-  SUPER_ADMIN
+  SUPER_ADMIN,
+  /** Nobody signs in: a visitor's session in the cookie {@link TokenCookie#VISITOR}, for a form. */
+  SIGNER,
+  /** That one, after the right date of birth. */
+  CONFIRMED_SIGNER;
+
+  /** Whether {@link TokenCookie#VISITOR} counts, and not the session of a person. */
+  boolean isOfVisitors() {
+    return this == SIGNER || this == CONFIRMED_SIGNER;
+  }
 }

@@ -1,8 +1,8 @@
 package com.filesacross.core.settings;
 
 /**
- * Every setting of the platform, declared once (AD-11). Each one is a number with a range, so none
- * can switch a protection off (Q-18).
+ * Every setting, declared once (AD-11). Each one is a number with a range, so none can switch a
+ * protection off (Q-18).
  */
 public enum Setting {
   WRONG_SIGN_IN_TRIES(
@@ -116,6 +116,44 @@ public enum Setting {
   /** Afterwards the code is dead, and only another one helps. */
   WRONG_EMAILED_CODE_TRIES(
       "emailed-code.wrong-tries", Type.COUNT, 5, 3, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For the code on the screen with which another device opens a form. */
+  SIGNING_CODE(
+      "signing-code.length",
+      Type.MINUTES,
+      10,
+      2,
+      30,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
+   * For one form. Each cancels the last and is kept in the History. Far more than anybody needs, so
+   * it stops only mistakes and programs.
+   */
+  SIGNING_CODES_PER_DAY(
+      "signing-code.per-day", Type.COUNT, 50, 20, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** To the question that comes before the form. Afterwards only another code helps. */
+  WRONG_SIGNING_ANSWERS(
+      "signing.wrong-answers", Type.COUNT, 5, 3, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** Without activity on the device of the practice. The clock starts again with each one. */
+  TABLET_IDLE(
+      "signing.tablet-idle",
+      Type.MINUTES,
+      5,
+      2,
+      15,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
+   * From the moment when the code was used, whatever happens on the device. So nobody can keep a
+   * form open that others have forgotten.
+   */
+  SIGNING_LONGEST(
+      "signing.longest", Type.MINUTES, 60, 15, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long before the end the form warns. Never more than half of the time, or it would warn all
+   * the time.
+   */
+  SIGNING_WARNING("signing.warning", Type.MINUTES, 1, 1, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** How long before its end a session warns. */
   SESSION_WARNING(
       "session.warning", Type.MINUTES, 10, 2, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
@@ -164,7 +202,9 @@ public enum Setting {
   }
 
   public enum ChangedBy {
-    SUPER_ADMIN
+    SUPER_ADMIN,
+    /** For the own practice. The Super Admin sets what counts for a practice that chose nothing. */
+    PRACTICE_ADMIN
   }
 
   public enum Behaviour {

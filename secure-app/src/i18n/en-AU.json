@@ -3,6 +3,102 @@
   "status": {
     "checking": "Checking the system",
     "running": "The system is running",
-    "problem": "There is a problem. Please try again soon."
+    "problem": "There is a problem. Please try again soon.",
+    "help": "To open a form, scan the code on the practice's screen. If you were reading a form here, ask the staff for a new code."
+  },
+  "open": {
+    "title": "Opening the form",
+    "waiting": "Please wait a moment.",
+    "again": "Try again"
+  },
+  "check": {
+    "title": "One moment",
+    "text": "We're checking whether the form is still open."
+  },
+  "birth": {
+    "title": "First, the date of birth",
+    "help": "Please type the date of birth of the person whose medical records this form is about: day, month and year, such as 23/4/1961.",
+    "label": "Date of birth",
+    "next": "Show the form",
+    "busy": "Checking",
+    "changed": "The staff changed something on the form, or the code was scanned again. Please type the date of birth again.",
+    "wrong": "This isn't the date of birth on the form. Please check what you typed. If it's right, ask the staff to check what they typed.",
+    "not-a-date": "Please type the day, month and year, such as 23/4/1961.",
+    "not-sent": "We couldn't check it. Please try again."
+  },
+  "read": {
+    "title": "Please read this form",
+    "changed": "The staff changed something on this form. Please read it again.",
+    "wrong": "Something isn't right",
+    "finished": "When you've finished reading, please give the tablet back to the staff. You haven't signed anything."
+  },
+  "wording": {
+    "intro": "{{practice}} would like to have a copy of the medical records of {{name}}. This form says who will be asked, and what happens then.",
+    "detailsHeading": "The details",
+    "name": "Name",
+    "previousName": "Previous name",
+    "dateOfBirth": "Date of birth",
+    "phone": "Phone",
+    "email": "Email",
+    "someoneElse": "Someone else signs this form for {{name}}.",
+    "agreeHeading": "Who will be asked",
+    "oldPractice": "{{practice}} will ask {{oldPractice}} in {{suburb}}, {{state}}, for a copy of the medical records of {{name}}, born {{born}}. {{oldPractice}} will learn that {{name}} now goes to {{practice}}, and will see the details on this form, also the phone number and email address. {{oldPractice}} may charge a fee for the copy. If so, they will contact you about it, and you pay them directly.",
+    "knowHeading": "What you should know",
+    "filesAcross": "The records are sent through FilesAcross. FilesAcross is a separate company. It receives the records, checks the files for viruses, and checks that the name and date of birth are right. It keeps the records only for a short time, until {{practice}} has them, and then deletes them.",
+    "money": "FilesAcross never asks you for money.",
+    "child": "If this form is about a child, whoever is asked for the records may learn from it where the child lives now.",
+    "withdraw": "You can change your mind until the records have been sent. Please phone {{practice}} on {{phone}}."
+  },
+  "wrong": {
+    "title": "What isn't right?",
+    "help": "We'll close the form and tell the staff what to correct. You won't have signed anything.",
+    "label": "Choose one",
+    "NAME": "A name",
+    "DATE_OF_BIRTH": "The date of birth",
+    "OLD_PRACTICE": "A practice that will be asked",
+    "SOMETHING_ELSE": "Something else",
+    "send": "Close the form and tell the staff",
+    "busy": "Telling the staff",
+    "back": "Go back to the form",
+    "missing": "Please choose what isn't right.",
+    "changed": "The staff changed something on this form. Please go back and read it again.",
+    "notSent": "We couldn't tell the staff. Please try again."
+  },
+  "warning": {
+    "title": "Do you need more time?",
+    "text_one": "Nobody has used this form for a while. It will close in less than {{count}} minute.",
+    "text_other": "Nobody has used this form for a while. It will close in less than {{count}} minutes.",
+    "stay": "I need more time",
+    "notSent": "The system doesn't answer, so the form can still close. Please try again.",
+    "lastTitle": "This form will close soon",
+    "last_one": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minute, and nothing will be signed. If you'd like to go on then, please ask the staff for a new code.",
+    "last_other": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minutes, and nothing will be signed. If you'd like to go on then, please ask the staff for a new code.",
+    "goOn": "Go on reading"
+  },
+  "end": {
+    "bad-code": {
+      "title": "This code doesn't work",
+      "text": "Please ask the staff to show a new code, and scan that one."
+    },
+    "returned": {
+      "title": "Thank you",
+      "text": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please give the tablet back to the staff."
+    },
+    "locked": {
+      "title": "Too many tries",
+      "text": "The form is closed, because the date of birth didn't match. Please ask the staff to check the date that they typed, and to show a new code."
+    },
+    "timed-out": {
+      "title": "The form has closed",
+      "text": "Its time was over, so we closed it to keep the details private. Nothing was signed. If you'd like to go on, please ask the staff for a new code."
+    },
+    "ended": {
+      "title": "This form is closed",
+      "text": "Nothing was signed. Please speak to the staff."
+    },
+    "stopped": {
+      "title": "This form can't be used now",
+      "text": "Nothing was signed. Please speak to the staff."
+    }
   }
 }

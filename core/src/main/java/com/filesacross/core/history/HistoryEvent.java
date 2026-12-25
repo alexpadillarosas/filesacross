@@ -96,6 +96,19 @@ public enum HistoryEvent {
   SIGNING_PACK_CHANGED,
   /** With the old status, unless it is new, and the new one. Its subject is the Request. */
   REQUEST_STATUS_CHANGED,
+  /**
+   * With which another device can open what is to be signed. Its subject is the pack, as in those
+   * below. The one before stopped working.
+   */
+  SIGNING_CODE_SHOWN,
+  /** By somebody who had the code and gave the right answer. They saw it from then on. */
+  SIGNING_OPENED,
+  /** Unsigned, because something in it is wrong. What it is about is the reason. */
+  SIGNING_RETURNED,
+  /**
+   * Unsigned, after somebody opened it. The reason is a detail, and how many answers were wrong.
+   */
+  SIGNING_ENDED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

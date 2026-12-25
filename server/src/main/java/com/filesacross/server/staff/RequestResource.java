@@ -1,5 +1,6 @@
 package com.filesacross.server.staff;
 
+import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.gate.Action;
 import com.filesacross.server.access.Access;
@@ -11,6 +12,7 @@ import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.HistoryActor;
 import com.filesacross.transfers.requests.HistoryPart;
 import com.filesacross.transfers.requests.ListedRequest;
@@ -198,6 +200,9 @@ public class RequestResource {
    * @param actor as above
    * @param name of a person of the practice, also of one who left. Left out without one
    * @param from the status before. Left out for a new Request
+   * @param problem what the Patient said is wrong with the form. Left out without one
+   * @param formEnded why the form was closed unsigned. Left out for everything else
+   * @param wrongDates how many wrong dates of birth were given before that, never which. As above
    * @param changed only which parts, never what they say
    */
   @Schema(
@@ -212,6 +217,9 @@ public class RequestResource {
       Status from,
       Status to,
       ClosedReason closedReason,
+      FormProblem problem,
+      EndReason formEnded,
+      Integer wrongDates,
       List<PackPart> changed) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
@@ -224,6 +232,9 @@ public class RequestResource {
           entry.from(),
           entry.to(),
           entry.reason(),
+          entry.problem(),
+          entry.ended(),
+          entry.wrongDates(),
           entry.changed());
     }
   }

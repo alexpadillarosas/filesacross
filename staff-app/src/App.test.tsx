@@ -8,7 +8,7 @@ import { BrowserRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nameOfPalette } from './api/palette';
 import { App } from './App';
-import { QrCode } from './features/set-up/QrCode';
+import { QrCode } from './shared/QrCode';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { forgetOpenedPage, startOpenedPage } from './shared/openedPage';
@@ -6003,6 +6003,15 @@ describe('the Requests', () => {
       entry('8d', { ...change, to: 'LATER', actor: 'LATER', name: null }),
       entry('8e', { event: 'SIGNING_PACK_CHANGED', changed: ['LATER'] }),
       entry('9', { event: 'SIGNING_PACK_PREPARED' }),
+      entry('10', { event: 'SIGNING_CODE_SHOWN' }),
+      entry('11', { event: 'SIGNING_OPENED', actor: 'VISITOR', name: null }),
+      entry('12', { event: 'SIGNING_RETURNED', problem: 'NAME' }),
+      entry('13', { event: 'SIGNING_RETURNED', problem: 'LATER' }),
+      entry('14', { event: 'SIGNING_ENDED', formEnded: 'TIMED_OUT' }),
+      entry('15', { event: 'SIGNING_ENDED', formEnded: 'LATER' }),
+      entry('16', { event: 'SIGNING_ENDED', formEnded: 'REPLACED', wrongDates: 1 }),
+      entry('17', { event: 'SIGNING_ENDED', formEnded: 'WRONG_ANSWERS', wrongDates: 5 }),
+      entry('18', { event: 'SIGNING_ENDED', formEnded: 'LEFT', wrongDates: 0 }),
     ];
     answers[OPEN] = one({ history });
     await open('/requests/one');
@@ -6022,6 +6031,15 @@ describe('the Requests', () => {
       `The status was changed.${when}somebody`,
       `The details of the Request were changed.${when}Kim Invented`,
       `The Request was prepared.${when}Kim Invented`,
+      `A code for the practice's tablet was shown.${when}Kim Invented`,
+      `The form was opened on the tablet, with the right date of birth.${when}somebody who wasn't signed in`,
+      `The patient sent the form back. The patient says that a name isn't right.${when}Kim Invented`,
+      `The patient sent the form back, because something isn't right.${when}Kim Invented`,
+      `The form was closed on the tablet, because its time was over.${when}Kim Invented`,
+      `The form was closed on the tablet without a signature.${when}Kim Invented`,
+      `The form was closed on the tablet, because a new code was shown. 1 wrong date of birth was typed.${when}Kim Invented`,
+      `The form was locked on the tablet, after too many wrong dates of birth. 5 wrong dates of birth were typed.${when}Kim Invented`,
+      `The form was closed on the tablet, because somebody left the page.${when}Kim Invented`,
     ]);
   });
 
@@ -6033,6 +6051,15 @@ describe('the Requests', () => {
     expect(Object.keys(words.history.event).toSorted()).toEqual(known('RequestEvent'));
     expect(Object.keys(words.history.part).toSorted()).toEqual(known('PackPart'));
     expect(Object.keys(words.history.actor).toSorted()).toEqual(known('HistoryActor'));
+    // The page that gives a form back records why with it.
+    expect(Object.keys(words.history.formEnded).toSorted()).toEqual(
+      known('EndReason')?.filter((one) => one !== 'RETURNED' && one !== 'UNUSED'),
+    );
+    expect(Object.keys(words.tablet.correction).toSorted()).toEqual(known('FormProblem'));
+    // Nothing to say when none was shown, or somebody sent it back.
+    expect(Object.keys(words.tablet.stage).toSorted()).toEqual(
+      known('Stage')?.filter((one) => one !== 'NOT_OPEN'),
+    );
     expect(Object.keys(words.request.status).toSorted()).toEqual(known('Status'));
     expect(Object.keys(words.request.closed).toSorted()).toEqual(known('ClosedReason'));
   });
@@ -6140,6 +6167,222 @@ describe('the Requests', () => {
     await pass(3000);
     expect(heading()).toBe('Request');
     expect(text()).not.toMatch(/viewed by|Lee Invented/i);
+  });
+
+  describe('and the form on the tablet', () => {
+    const FORM = `GET practices/${PRACTICE}/signing-packs/pack-of-one/form`;
+    const CODE = `POST practices/${PRACTICE}/signing-packs/pack-of-one/form/code`;
+    const ADDRESS = 'https://secure.example/#form=invented';
+    const stage =
+      (name: string, more: object = {}) =>
+      () =>
+        Response.json({ form: 'own', stage: name, secondsLeft: null, correction: null, ...more });
+    const code =
+      (address = ADDRESS, secondsLeft = 600) =>
+      () =>
+        Response.json({ form: 'own', address, secondsLeft });
+    const picture = () => screen.queryByRole('img')?.innerHTML;
+
+    beforeEach(() => {
+      answers[OPEN] = one({ status: 'WAITING_FOR_SIGNATURE' });
+      answers[FORM] = stage('NOT_OPEN');
+      answers[CODE] = code();
+    });
+
+    async function show() {
+      await open('/requests/one');
+      const endsAt = Date.now() + 600_000;
+      answers[FORM] = () =>
+        stage('CODE_SHOWN', { secondsLeft: Math.floor((endsAt - Date.now()) / 1000) })();
+      await press('Practice tablet');
+    }
+
+    it('begins with a code that only this page has', async () => {
+      await show();
+      const shown = picture();
+      expect(shown).toContain('<path');
+      const same = render(<QrCode text={ADDRESS} label={words.tablet.code} />);
+      expect(same.container.querySelector('svg')?.innerHTML).toBe(shown);
+      same.unmount();
+      expect(asked.find(({ what }) => what === CODE)?.body).toEqual({ typedBy: EMAIL });
+      expect(text()).toContain('It works for 10 more minutes at most.');
+      expect(
+        document.body.innerHTML +
+          window.location.href +
+          JSON.stringify(sessionStorage) +
+          JSON.stringify(localStorage),
+      ).not.toContain('#form=');
+      await pass(9 * 60_000);
+      expect(text()).toContain('It works for 1 more minute at most.');
+
+      // Its end also comes without the server.
+      answers[FORM] = unreachable;
+      await pass(60_000);
+      expect(picture()).toBeUndefined();
+      expect(text()).toContain('Nobody scanned the code in time.');
+    });
+
+    it('says how far it got', async () => {
+      await show();
+      for (const [name, words] of [
+        ['OPENED', 'It waits for the date of birth.'],
+        ['READING', 'the patient is reading it'],
+        ['LOCKED', 'too many wrong dates of birth'],
+      ] as const) {
+        answers[FORM] = stage(name);
+        await pass(5000);
+        expect(picture()).toBeUndefined();
+        expect(text()).toContain(words);
+      }
+      // Nobody waits now, so it asks less often.
+      const before = times(FORM);
+      await pass(25_000);
+      expect(times(FORM)).toBe(before);
+      await pass(5000);
+      expect(times(FORM)).toBe(before + 1);
+      answers[FORM] = stage('LATER');
+      await pass(30_000);
+      expect(text()).not.toContain('LATER');
+    });
+
+    it('takes the code away that another page has replaced', async () => {
+      await show();
+      await pass(20_000);
+      answers[FORM] = stage('CODE_SHOWN', { form: 'other', secondsLeft: 580 });
+      await pass(5000);
+      expect(picture()).toBeUndefined();
+      expect(text()).toContain('A code was shown already');
+    });
+
+    it('keeps its own code when the answer took long or the clock was set', async () => {
+      await open('/requests/one');
+      answers[FORM] = stage('CODE_SHOWN', { secondsLeft: 600 });
+      answers[CODE] = () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve(code()());
+          }, 12_000);
+        });
+      await press('Practice tablet');
+      await pass(12_000);
+      expect(picture()).toBeDefined();
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await pass(1000);
+      expect(picture()).toBeDefined();
+      await pass(4000);
+      expect(picture()).toBeDefined();
+      expect(text()).toContain('It works for 10 more minutes at most.');
+    });
+
+    it.each<[string, Answer, RegExp]>([
+      ['is suspended', problem(403, 'practice-suspended'), /because your practice is susp/],
+      ['has no such Request', problem(404, 'not-found'), /wasn't found in your practice/],
+    ])('takes the code away and says why when the practice %s', async (_, answer, words) => {
+      await show();
+      expect(picture()).toBeDefined();
+      answers[FORM] = answer;
+      await pass(5000);
+      expect(picture()).toBeUndefined();
+      expect(reason()).toMatch(words);
+      answers[FORM] = stage('OPENED');
+      await pass(30_000);
+      expect(reason()).toBe('');
+      expect(text()).toContain('It waits for the date of birth.');
+    });
+
+    it('goes on asking soon after a failure, and says when that may be old', async () => {
+      await show();
+      const working = answers[FORM];
+      const before = times(FORM);
+      answers[FORM] = unreachable;
+      await pass(10_000);
+      expect(times(FORM)).toBe(before + 2);
+      expect(text()).not.toContain("The server doesn't answer");
+      await pass(5000);
+      expect(text()).toContain("The server doesn't answer");
+      expect(picture()).toBeDefined();
+      answers[FORM] = working ?? unreachable;
+      await pass(5000);
+      expect(text()).not.toContain("The server doesn't answer");
+    });
+
+    it('leaves the rest of the page as it was', async () => {
+      answers['GET session'] = as('PRACTICE_ADMIN');
+      await show();
+      expect(picture()).toBeDefined();
+      expect(document.querySelector('dialog, [inert], [aria-modal]')).toBeNull();
+      expect(text()).toContain('Zoë Invented');
+      await press('Show who opened this Request');
+      expect(document.activeElement?.textContent).toBe('Viewed by');
+      expect(picture()).toBeDefined();
+    });
+
+    it('never puts an older answer over a new code', async () => {
+      await open('/requests/one');
+      let late: (answer: Response) => void = () => undefined;
+      answers[FORM] = () =>
+        new Promise((resolve) => {
+          late = resolve;
+        });
+      await pass(30_000);
+      answers[FORM] = stage('CODE_SHOWN', { secondsLeft: 600 });
+      await press('Practice tablet');
+      late(stage('TIMED_OUT')());
+      await pass(0);
+      expect(picture()).toBeDefined();
+      expect(text()).not.toContain('nobody used it');
+    });
+
+    it('says what the patient wants corrected', async () => {
+      answers[FORM] = stage('NOT_OPEN', { correction: 'DATE_OF_BIRTH' });
+      await open('/requests/one');
+      expect(text()).toContain("The patient says that the date of birth isn't right.");
+      expect(screen.getByRole('link', { name: 'Correct the details' }).getAttribute('href')).toBe(
+        '/prepare/pack-of-one',
+      );
+      answers[FORM] = stage('NOT_OPEN', { correction: 'LATER' });
+      await pass(30_000);
+      expect(text()).toContain("The patient says that something isn't right.");
+    });
+
+    it.each<[string, Answer, RegExp]>([
+      ['nobody checked it', problem(403, 'practice-not-checked'), /nobody has checked your prac/],
+      ['it is suspended', problem(403, 'practice-suspended'), /because your practice is susp/],
+      ['it is signed', problem(409, 'pack-signed'), /is signed already/],
+      ['it has ended', problem(409, 'pack-ended'), /has ended/],
+      ['the server is unreachable', unreachable, /didn't answer/],
+      [
+        'there were too many',
+        () =>
+          Response.json(
+            { status: 429, code: 'code-limit', nextAt: '2026-12-24T01:00:00Z' },
+            { status: 429 },
+          ),
+        /at 12:00\s?pm on 24 December/,
+      ],
+    ])('says why there is no code when %s', async (_, answer, words) => {
+      answers[CODE] = answer;
+      await open('/requests/one');
+      await press('Practice tablet');
+      expect(reason()).toMatch(words);
+      expect(picture()).toBeUndefined();
+    });
+
+    it('leads to the sign-in when the session has ended', async () => {
+      await open('/requests/one');
+      answers['GET session'] = signedOut;
+      answers[CODE] = signedOut;
+      await press('Practice tablet');
+      await pass(0);
+      expect(heading()).toBe('Sign in');
+    });
+
+    it('is only there while the Request waits for a signature', async () => {
+      answers[OPEN] = one({ status: 'READY_TO_SEND' });
+      await open('/requests/one');
+      expect(screen.queryByRole('button', { name: 'Practice tablet' })).toBeNull();
+      expect(times(FORM)).toBe(0);
+    });
   });
 
   it('never stay for whoever signs in next', async () => {

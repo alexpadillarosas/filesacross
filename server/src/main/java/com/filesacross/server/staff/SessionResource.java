@@ -176,7 +176,7 @@ public class SessionResource {
               palette.version(),
               ends,
               warns);
-      case Caller.Visitor _, Caller.ServerCommand _, Caller.Worker _ ->
+      case Caller.Visitor _, Caller.GrantHolder _, Caller.ServerCommand _, Caller.Worker _ ->
           throw new IllegalStateException("This caller has no session");
     };
   }

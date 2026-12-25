@@ -31,7 +31,8 @@ class GateTest {
 
   /**
    * In this order: a visitor, two unfinished sign-ins, the Super Admin, the private command, a
-   * Practice Admin, Staff and the worker. The practice is checked.
+   * Practice Admin, Staff, the worker, and a visitor with a form before and after the right answer.
+   * The practice is checked.
    */
   private static final List<Caller> CALLERS =
       List.of(
@@ -42,18 +43,42 @@ class GateTest {
           new Caller.ServerCommand(),
           new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(false, TRANSFERS)),
           new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(false, TRANSFERS)),
-          new Caller.Worker(practice(false, TRANSFERS)));
+          new Caller.Worker(practice(false, TRANSFERS)),
+          signer(practice(false, TRANSFERS), false),
+          signer(practice(false, TRANSFERS), true));
 
   private static final List<Decision> ANYONE =
-      List.of(ALLOWED, ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED);
+      List.of(
+          ALLOWED,
+          ALLOWED,
+          ALLOWED,
+          ALLOWED,
+          NOT_ALLOWED,
+          ALLOWED,
+          ALLOWED,
+          NOT_ALLOWED,
+          ALLOWED,
+          ALLOWED);
   private static final List<Decision> ANY_SESSION =
-      List.of(NOT_SIGNED_IN, ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED, ALLOWED, ALLOWED, NOT_ALLOWED);
+      List.of(
+          NOT_SIGNED_IN,
+          ALLOWED,
+          ALLOWED,
+          ALLOWED,
+          NOT_ALLOWED,
+          ALLOWED,
+          ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED);
   private static final List<Decision> SUPER_ADMIN =
       List.of(
           NOT_SIGNED_IN,
           NOT_ALLOWED,
           NOT_ALLOWED,
           ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
@@ -67,6 +92,8 @@ class GateTest {
           ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
           NOT_ALLOWED);
   private static final List<Decision> SIGNED_IN =
       List.of(
@@ -77,6 +104,8 @@ class GateTest {
           NOT_ALLOWED,
           ALLOWED,
           ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
           NOT_ALLOWED);
   private static final List<Decision> PERSON_OF_PRACTICE =
       List.of(
@@ -87,6 +116,8 @@ class GateTest {
           NOT_ALLOWED,
           ALLOWED,
           ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
           NOT_ALLOWED);
   private static final List<Decision> PRACTICE_ADMIN =
       List.of(
@@ -97,9 +128,38 @@ class GateTest {
           NOT_ALLOWED,
           ALLOWED,
           NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
           NOT_ALLOWED);
   private static final List<Decision> WORKER =
       List.of(
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED);
+
+  private static final List<Decision> SIGNER =
+      List.of(
+          NOT_SIGNED_IN,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          ALLOWED,
+          ALLOWED);
+  private static final List<Decision> CONFIRMED_SIGNER =
+      List.of(
+          NOT_SIGNED_IN,
+          NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
@@ -127,6 +187,8 @@ class GateTest {
                   NOT_ALLOWED,
                   NOT_ALLOWED,
                   NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
                   NOT_ALLOWED)),
           entry(
               Action.MAKE_FIRST_RECOVERY_CODES,
@@ -134,6 +196,8 @@ class GateTest {
                   NOT_SIGNED_IN,
                   NOT_ALLOWED,
                   ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
                   NOT_ALLOWED,
                   NOT_ALLOWED,
                   NOT_ALLOWED,
@@ -149,6 +213,8 @@ class GateTest {
                   NOT_ALLOWED,
                   ALLOWED,
                   ALLOWED,
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
                   NOT_ALLOWED)),
           entry(Action.MAKE_NEW_RECOVERY_CODES, SIGNED_IN),
           entry(Action.FORGET_COMPUTERS, SIGNED_IN),
@@ -187,6 +253,12 @@ class GateTest {
           entry(Action.SEE_WHO_OPENED_REQUEST, PRACTICE_ADMIN),
           entry(Action.CHANGE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.SHOW_SIGNING_CODE, PERSON_OF_PRACTICE),
+          entry(Action.USE_SIGNING_CODE, ANYONE),
+          entry(Action.LEAVE_SIGNING, ANYONE),
+          entry(Action.GO_ON_SIGNING, SIGNER),
+          entry(Action.SEE_WHAT_IS_SIGNED, CONFIRMED_SIGNER),
+          entry(Action.RETURN_UNSIGNED, CONFIRMED_SIGNER),
           entry(Action.EMAIL_INVITATION, WORKER),
           entry(Action.EMAIL_ABOUT_SIGN_IN, WORKER),
           entry(Action.REMOVE_EXPIRED_SIGN_INS, WORKER),
@@ -196,11 +268,17 @@ class GateTest {
           entry(Action.CHANGE_OWN_PASSKEYS, SUPER_ADMIN));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {
-    return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, Set.of(switchedOn));
+    return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, true, Set.of(switchedOn));
+  }
+
+  private static Caller signer(PracticeState practice, boolean isConfirmed) {
+    return new Caller.GrantHolder(
+        UUID.randomUUID(), GrantPurpose.SIGN_ON_TABLET, practice, isConfirmed);
   }
 
   private static PracticeState checkedWith(Set<PracticeCheck> checks) {
-    return new PracticeState(UUID.randomUUID(), false, checks, Set.of(TRANSFERS));
+    return new PracticeState(
+        UUID.randomUUID(), false, checks, checks.equals(ALL_CHECKS), Set.of(TRANSFERS));
   }
 
   private final Gate gate = new Gate();
@@ -278,14 +356,17 @@ class GateTest {
             Who.SERVER_COMMAND,
             Who.SUPER_ADMIN,
             Who.PRACTICE_ADMIN,
+            Who.SIGNER,
+            Who.CONFIRMED_SIGNER,
             Who.WORKER);
     var ofAPractice =
         CALLERS.stream()
             .filter(caller ->
                 caller instanceof Caller.Worker
+                    || caller instanceof Caller.GrantHolder
                     || caller instanceof Caller.Person person && person.practice() != null)
             .toList();
-    assertThat(ofAPractice).hasSize(3);
+    assertThat(ofAPractice).hasSize(5);
     for (var caller : CALLERS) {
       for (var one : who) {
         var withoutPractice = gate.decide(caller, rule(one, Work.NOT_OF_A_PRACTICE));
@@ -336,7 +417,8 @@ class GateTest {
           case NOT_OF_A_PRACTICE, CLEAN_UP -> List.of(ALLOWED, ALLOWED, ALLOWED, ALLOWED);
           case NEW, SENDING ->
               List.of(ALLOWED, PRODUCT_OFF, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
-          case OPEN -> List.of(ALLOWED, ALLOWED, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
+          case OPEN, SHOWN_TO_VISITORS ->
+              List.of(ALLOWED, ALLOWED, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
         };
     assertThat(
             Stream.of(
@@ -348,7 +430,10 @@ class GateTest {
         .containsExactlyElementsOf(expected);
     var unchecked = checkedWith(Set.of());
     assertThat(work.decide(unchecked))
-        .isEqualTo(work == Work.SENDING ? PRACTICE_NOT_CHECKED : ALLOWED);
+        .isEqualTo(
+            work == Work.SENDING || work == Work.SHOWN_TO_VISITORS
+                ? PRACTICE_NOT_CHECKED
+                : ALLOWED);
     assertThat(work.decide(null)).isEqualTo(work == Work.NOT_OF_A_PRACTICE ? ALLOWED : NOT_ALLOWED);
   }
 
@@ -367,6 +452,43 @@ class GateTest {
     var admin =
         new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(true, TRANSFERS));
     assertThat(gate.decide(admin, Action.SEE_WHO_OPENED_REQUEST)).isEqualTo(PRACTICE_SUSPENDED);
+  }
+
+  /**
+   * D-7: the form shows the name and phone number that were checked last, so one check of all three
+   * is enough, also when it doesn't count any more. With transfers off, it can still be signed.
+   */
+  @Test
+  void aFormIsShownOnlyForAPracticeThatWasCheckedOnce() {
+    var changedSince = new PracticeState(UUID.randomUUID(), false, Set.of(), true, Set.of());
+    var partly = new PracticeState(UUID.randomUUID(), false, Set.of(ABN, CALL), false, Set.of());
+    for (var action :
+        List.of(
+            Action.GO_ON_SIGNING,
+            Action.SEE_WHAT_IS_SIGNED,
+            Action.RETURN_UNSIGNED,
+            Action.SHOW_SIGNING_CODE)) {
+      assertThat(gate.decide(whoDoes(action, changedSince), action)).isEqualTo(ALLOWED);
+      assertThat(gate.decide(whoDoes(action, partly), action)).isEqualTo(PRACTICE_NOT_CHECKED);
+      assertThat(gate.decide(whoDoes(action, practice(true, TRANSFERS)), action))
+          .isEqualTo(PRACTICE_SUSPENDED);
+    }
+  }
+
+  /** Before the right answer, a visitor could be anybody. So the reason isn't said. */
+  @Test
+  void whoeverHasNotAnsweredYetDoesNotLearnWhatIsTheMatter() {
+    var unchecked = new PracticeState(UUID.randomUUID(), false, Set.of(), false, Set.of());
+    for (var practice : List.of(unchecked, practice(true, TRANSFERS))) {
+      assertThat(gate.decide(signer(practice, false), Action.GO_ON_SIGNING))
+          .isEqualTo(Decision.NOT_POSSIBLE_NOW);
+    }
+  }
+
+  private static Caller whoDoes(Action action, PracticeState practice) {
+    return action == Action.SHOW_SIGNING_CODE
+        ? new Caller.Person(UUID.randomUUID(), Role.STAFF, practice)
+        : signer(practice, true);
   }
 
   /** An invitation comes from the platform, but a code is for the practice itself. */

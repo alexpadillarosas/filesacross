@@ -65,6 +65,14 @@ public record SigningPack(
     return entries(request -> !request.isFinished());
   }
 
+  /** The same in the order of the pages. */
+  List<DirectoryEntry> stillAsked() {
+    return requests.stream()
+        .filter(request -> !request.isFinished())
+        .map(Request::oldPractice)
+        .toList();
+  }
+
   /** Of these, those that can be chosen: not where the Record has arrived already. */
   Set<UUID> withoutComplete(Collection<UUID> entries) {
     var rest = new HashSet<>(entries);

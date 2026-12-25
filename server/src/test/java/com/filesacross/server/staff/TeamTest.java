@@ -73,6 +73,7 @@ class TeamTest {
     admin = practices.person(both.one(), ADMIN);
     staff = practices.person(both.one(), STAFF);
     session = practices.sessionOf(admin);
+    practices.check(both.one(), "0255501199");
     helper.asAdministrator("TRUNCATE core.history");
   }
 
@@ -789,7 +790,8 @@ class TeamTest {
     ADD_OLD_PRACTICE,
     PREPARE_REQUEST,
     CHANGE_REQUEST,
-    CHANGE_APPOINTMENT
+    CHANGE_APPOINTMENT,
+    SHOW_FORM_CODE
   }
 
   /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
@@ -798,7 +800,8 @@ class TeamTest {
     OPEN,
     HISTORY,
     FORM,
-    VIEWED_BY
+    VIEWED_BY,
+    FORM_PROGRESS
   }
 
   private Callable<Response> shows(Showing what) {
@@ -821,6 +824,8 @@ class TeamTest {
                   own + "/signing-packs/%s/open".formatted(both.one().signingPack()),
                   page);
           case VIEWED_BY -> getIn(session, request + "/viewed-by");
+          case FORM_PROGRESS ->
+              getIn(session, own + "/signing-packs/%s/form".formatted(both.one().signingPack()));
         };
   }
 
@@ -835,7 +840,7 @@ class TeamTest {
             () -> helper.asAdministrator(change));
     assertRefused(answer, status, code);
     assertThat(answer.jsonPath().getMap("").keySet())
-        .doesNotContain("requests", "patient", "name", "history", "openings");
+        .doesNotContain("requests", "patient", "name", "history", "openings", "stage");
     assertThat(helper.asAdministrator(openings)).isEqualTo(before);
   }
 
@@ -939,6 +944,11 @@ class TeamTest {
                   session,
                   own + "/signing-packs/%s/appointment".formatted(both.one().signingPack()),
                   Map.of("version", 1, "typedBy", admin.email(), "appointment", "4/1/2027"));
+          case SHOW_FORM_CODE ->
+              postIn(
+                  session,
+                  own + "/signing-packs/%s/form/code".formatted(both.one().signingPack()),
+                  Map.of("typedBy", admin.email()));
         };
   }
 
@@ -987,7 +997,13 @@ class TeamTest {
   @EnumSource(
       value = Waiting.class,
       mode = EnumSource.Mode.EXCLUDE,
-      names = {"ADD_OLD_PRACTICE", "PREPARE_REQUEST", "CHANGE_REQUEST", "CHANGE_APPOINTMENT"})
+      names = {
+        "ADD_OLD_PRACTICE",
+        "PREPARE_REQUEST",
+        "CHANGE_REQUEST",
+        "CHANGE_APPOINTMENT",
+        "SHOW_FORM_CODE"
+      })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");
   }
@@ -1041,7 +1057,9 @@ class TeamTest {
                 FROM transfers.directory_addition t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.signing_pack t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)
-              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_opening t)\
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_opening t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_grant t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)\
             """)
         .getFirst();
   }

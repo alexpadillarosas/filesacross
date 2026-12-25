@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.TimeZones;
@@ -8,7 +9,6 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.people.Names;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.SignedIn;
-import com.filesacross.transfers.LimitedTime;
 import com.filesacross.transfers.requests.Openings.Opening;
 import com.filesacross.transfers.requests.RequestPage.OpenOrFinished;
 import com.filesacross.transfers.requests.RequestPage.Place;

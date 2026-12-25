@@ -15,7 +15,11 @@ import { requestLog } from './request-log.ts';
 export function appConfig(originSetting: string, ...plugins: Plugin[]) {
   return defineConfig(({ command, mode, isPreview }): UserConfig => {
     const production = command === 'build' && mode === 'production';
-    const headers = originSetting === 'FILESACROSS_STAFF_ORIGIN' ? STAFF_HEADERS : VISITOR_HEADERS;
+    // As the production web proxy sends them with a page, which no browser may keep (Q-51).
+    const headers = {
+      ...(originSetting === 'FILESACROSS_STAFF_ORIGIN' ? STAFF_HEADERS : VISITOR_HEADERS),
+      'Cache-Control': 'no-store',
+    };
     const origin = readOrigin(originSetting, process.env, production);
     // Only this computer can connect. The proxy keeps the browser's Host, which the server checks.
     const local = {

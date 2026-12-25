@@ -33,6 +33,16 @@ class SettingTest {
     assertRange(Setting.NEW_REQUESTS_PER_DAY, 500, 100, 5000);
     assertRange(Setting.PASSKEY_CHALLENGE, 5, 2, 10);
     assertRange(Setting.REQUEST_OPENINGS_PER_DAY, 1000, 200, 10_000);
+    assertRange(Setting.SIGNING_CODE, 10, 2, 30);
+    assertRange(Setting.SIGNING_CODES_PER_DAY, 50, 20, 200);
+    assertRange(Setting.WRONG_SIGNING_ANSWERS, 5, 3, 5);
+    assertRange(Setting.TABLET_IDLE, 5, 2, 15);
+    assertRange(Setting.SIGNING_LONGEST, 60, 15, 240);
+    assertRange(Setting.SIGNING_WARNING, 1, 1, 5);
+    assertThat(Setting.SIGNING_LONGEST.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.SIGNING_CODE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.TABLET_IDLE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.SIGNING_WARNING.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.EMAILED_CODE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.PASSKEY_CHALLENGE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.INVITATION.type()).isEqualTo(Setting.Type.DAYS);
@@ -83,6 +93,14 @@ class SettingTest {
     assertThat(setting.key()).matches("[a-z][a-z.-]{2,59}");
     assertThat(setting.changedBy()).isNotNull();
     assertThat(setting.behaviour()).isNotNull();
+  }
+
+  /** The table of the product requirements says which ones. A practice never owns another one. */
+  @Test
+  void aPracticeOwnsExactlyThese() {
+    assertThat(Setting.values())
+        .filteredOn(setting -> setting.changedBy() == Setting.ChangedBy.PRACTICE_ADMIN)
+        .containsExactly(Setting.SIGNING_CODE);
   }
 
   @Test

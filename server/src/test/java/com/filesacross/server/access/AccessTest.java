@@ -68,6 +68,8 @@ class AccessTest {
               case PERSON_OF_PRACTICE -> Action.Who.PERSON_OF_PRACTICE;
               case PRACTICE_ADMIN -> Action.Who.PRACTICE_ADMIN;
               case SUPER_ADMIN -> Action.Who.SUPER_ADMIN;
+              case SIGNER -> Action.Who.SIGNER;
+              case CONFIRMED_SIGNER -> Action.Who.CONFIRMED_SIGNER;
             });
   }
 
@@ -147,6 +149,13 @@ class AccessTest {
       }
       helper.startEmpty();
       var practice = practices.add().one();
+      if (entry.work() == Work.SHOWN_TO_VISITORS && reachable.contains(entry.signIn())) {
+        call(endpoint, practices.sessionOf(practice, role, null))
+            .then()
+            .statusCode(403)
+            .body("code", equalTo("practice-not-checked"));
+      }
+      practices.check(practice, "0255501199");
       assertReaches(endpoint, practices.sessionOf(practice, role, null), reachable);
 
       practices.switchOff(practice);
@@ -160,7 +169,7 @@ class AccessTest {
       practices.suspend(practice);
       token = practices.sessionOf(practice, role, null);
       if (reachable.contains(entry.signIn())
-          && Set.of(Work.NEW, Work.OPEN).contains(entry.work())) {
+          && Set.of(Work.NEW, Work.OPEN, Work.SHOWN_TO_VISITORS).contains(entry.work())) {
         call(endpoint, token).then().statusCode(403).body("code", equalTo("practice-suspended"));
       } else {
         assertReaches(endpoint, token, reachable);
@@ -179,13 +188,76 @@ class AccessTest {
             "not-allowed",
             "practice-suspended",
             "product-off",
-            "practice-not-checked");
+            "practice-not-checked",
+            "not-possible-now");
     assertThatIllegalArgumentException().isThrownBy(() -> AccessFilter.problemOf(Decision.ALLOWED));
+  }
+
+  /** A visitor has something open in a session of its own, which is no session of Staff. */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void aVisitorReachesOnlyTheOpenFormInEachCondition(Endpoints.Endpoint endpoint) {
+    var signIn = endpoint.access().orElseThrow().signIn();
+    if (signIn == SignIn.NONE) {
+      return;
+    }
+    var practice = practices.add().one();
+    var cookie = SignInHelper.VISITOR + "=";
+    if (!signIn.isOfVisitors()) {
+      practices.check(practice, "0255501199");
+      assertNotSignedIn(callWith(endpoint, cookie + practices.openForm(practice)));
+      // Nor does it help to call it by the name of the other one.
+      assertNotSignedIn(call(endpoint, practices.openForm(practice)));
+      return;
+    }
+    callWith(endpoint, cookie + practices.openForm(practice))
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("practice-not-checked"));
+    practices.check(practice, "0255501199");
+    assertThat(callWith(endpoint, cookie + practices.openForm(practice)).statusCode())
+        .isEqualTo(404); // an ID that nothing has
+    practices.switchOff(practice);
+    assertThat(callWith(endpoint, cookie + practices.openForm(practice)).statusCode())
+        .isEqualTo(404);
+    var token = practices.openForm(practice);
+    helper.asAdministrator("UPDATE core.access_grant SET confirmed_at = NULL");
+    if (signIn == SignIn.CONFIRMED_SIGNER) {
+      callWith(endpoint, cookie + token)
+          .then()
+          .statusCode(403)
+          .body("code", equalTo("not-allowed"));
+    } else {
+      assertThat(callWith(endpoint, cookie + token).statusCode()).isEqualTo(404);
+    }
+    practices.suspend(practice);
+    callWith(endpoint, cookie + practices.openForm(practice))
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("practice-suspended"));
+    // Whoever hasn't given the right date of birth isn't told what is the matter.
+    token = practices.openForm(practice);
+    helper.asAdministrator("UPDATE core.access_grant SET confirmed_at = NULL");
+    callWith(endpoint, cookie + token)
+        .then()
+        .statusCode(403)
+        .body(
+            "code",
+            equalTo(signIn == SignIn.CONFIRMED_SIGNER ? "not-allowed" : "not-possible-now"));
+  }
+
+  private static void assertNotSignedIn(Response answer) {
+    answer.then().statusCode(401).body("code", equalTo("not-signed-in"));
   }
 
   private static void assertReaches(
       Endpoints.Endpoint endpoint, String token, Set<SignIn> reachable) {
     var answer = call(endpoint, token);
+    if (endpoint.access().orElseThrow().signIn().isOfVisitors()) {
+      // Whoever is signed in to the staff app is nobody there.
+      assertNotSignedIn(answer);
+      return;
+    }
     if (reachable.contains(endpoint.access().orElseThrow().signIn())) {
       // An empty body reaches the endpoint too, which then says that it is a bad request.
       if (endpoint.path().contains("{")) {
@@ -205,10 +277,14 @@ class AccessTest {
   }
 
   private static Response call(Endpoints.Endpoint endpoint, String token) {
+    return callWith(endpoint, SignInHelper.COOKIE + "=" + token);
+  }
+
+  private static Response callWith(Endpoints.Endpoint endpoint, String cookie) {
     var host = hostOf(endpoint.path());
     return on(host)
         .header("Origin", "http://" + host)
-        .header("Cookie", SignInHelper.COOKIE + "=" + token)
+        .header("Cookie", cookie)
         .contentType("application/json")
         .request(endpoint.method(), endpoint.anyPath());
   }

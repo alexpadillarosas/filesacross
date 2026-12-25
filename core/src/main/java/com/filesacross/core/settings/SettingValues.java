@@ -1,11 +1,16 @@
 package com.filesacross.core.settings;
 
+import com.filesacross.core.settings.Setting.ChangedBy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.OptionalInt;
 import org.jboss.logging.Logger;
 
-/** Reads the value of a setting: the stored one, or the starting value when nothing is stored. */
+/**
+ * Reads the value of a setting: the one of the practice of the transaction, then the one of the
+ * platform, or the starting value when nothing is stored.
+ */
 public final class SettingValues {
 
   private static final Logger LOG = Logger.getLogger(SettingValues.class);
@@ -31,20 +36,34 @@ public final class SettingValues {
     };
   }
 
+  /** The practice's own value comes first, when the setting is one of those it may choose. */
   private static int read(Connection connection, Setting setting) throws SQLException {
-    try (var question =
-        connection.prepareStatement("SELECT value FROM core.setting WHERE key = ?")) {
+    if (setting.changedBy() == ChangedBy.PRACTICE_ADMIN) {
+      var own =
+          stored(connection, setting, "SELECT value FROM core.practice_setting WHERE key = ?");
+      if (own.isPresent()) {
+        return own.getAsInt();
+      }
+    }
+    return stored(connection, setting, "SELECT value FROM core.setting WHERE key = ?")
+        .orElse(setting.startingValue());
+  }
+
+  /** Nothing when there is none, or one that isn't allowed. */
+  private static OptionalInt stored(Connection connection, Setting setting, String sql)
+      throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
       question.setString(1, setting.key());
       try (var answer = question.executeQuery()) {
         if (!answer.next()) {
-          return setting.startingValue();
+          return OptionalInt.empty();
         }
         var value = answer.getInt(1);
         if (!setting.allows(value)) {
-          LOG.errorf("The stored value of %s is out of its range and not used", setting.key());
-          return setting.startingValue();
+          LOG.errorf("A stored value of %s is out of its range and not used", setting.key());
+          return OptionalInt.empty();
         }
-        return value;
+        return OptionalInt.of(value);
       }
     }
   }
