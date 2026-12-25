@@ -11,6 +11,8 @@ interface TickProps {
   problem?: string | undefined;
   /** Not for the later ones when several fields have a problem. */
   problemTakesFocus?: boolean;
+  /** While it is being sent. It keeps the focus. */
+  readOnly?: boolean;
 }
 
 /** One box to tick, with its label. */
@@ -23,6 +25,7 @@ export function Tick(props: TickProps) {
     wrong = false,
     problem,
     problemTakesFocus = true,
+    readOnly = false,
   } = props;
   const id = useId();
   const place = useRef<HTMLDivElement>(null);
@@ -36,12 +39,15 @@ export function Tick(props: TickProps) {
       <Checkbox
         inputId={id}
         checked={checked}
+        aria-disabled={readOnly}
         invalid={wrong || problem !== undefined}
         aria-describedby={
           [help && `${id}-help`, problem && `${id}-problem`].filter(Boolean).join(' ') || undefined
         }
         onChange={(event) => {
-          onChange(event.checked ?? false);
+          if (!readOnly) {
+            onChange(event.checked ?? false);
+          }
         }}
         // The browser's own box, without the second one that PrimeReact draws over it.
         pt={{ input: { className: 'mt-0.5 size-6 accent-act' }, box: { className: 'hidden' } }}

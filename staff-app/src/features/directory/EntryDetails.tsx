@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OldPractice } from '../../api/directory';
+import { Detail } from '../../shared/Detail';
 import { groupPhone } from '../../shared/phone';
 
 const FIELDS = ['name', 'suburb', 'state', 'phone', 'listing'] as const;
@@ -35,14 +36,5 @@ export function EntryDetails({ of, children }: { of: Details; children?: ReactNo
       ))}
       {children}
     </dl>
-  );
-}
-
-export function Detail({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-sm text-soft">{label}</dt>
-      <dd className="font-semibold wrap-anywhere">{children}</dd>
-    </div>
   );
 }

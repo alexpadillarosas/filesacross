@@ -181,6 +181,9 @@ class GateTest {
           entry(Action.EMAIL_PRACTICE_CHANGED, WORKER),
           entry(Action.FIND_SHARED_ENTRY, PERSON_OF_PRACTICE),
           entry(Action.ADD_SHARED_ENTRY, PERSON_OF_PRACTICE),
+          entry(Action.PREPARE_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.SEE_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.CHANGE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_INVITATION, WORKER),
           entry(Action.EMAIL_ABOUT_SIGN_IN, WORKER),
@@ -343,6 +346,20 @@ class GateTest {
     assertThat(work.decide(unchecked))
         .isEqualTo(work == Work.SENDING ? PRACTICE_NOT_CHECKED : ALLOWED);
     assertThat(work.decide(null)).isEqualTo(work == Work.NOT_OF_A_PRACTICE ? ALLOWED : NOT_ALLOWED);
+  }
+
+  /** Anybody can prepare before the check. With transfers off, only what is there can go on. */
+  @Test
+  void whatThePracticeCanDoWithRequests() {
+    var unchecked = new Caller.Person(UUID.randomUUID(), Role.STAFF, checkedWith(Set.of()));
+    var switchedOff = new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(false));
+    var suspended = new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(true, TRANSFERS));
+    for (var action : List.of(Action.PREPARE_REQUEST, Action.SEE_REQUEST, Action.CHANGE_REQUEST)) {
+      assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
+      assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);
+      assertThat(gate.decide(switchedOff, action))
+          .isEqualTo(action == Action.PREPARE_REQUEST ? PRODUCT_OFF : ALLOWED);
+    }
   }
 
   /** An invitation comes from the platform, but a code is for the practice itself. */

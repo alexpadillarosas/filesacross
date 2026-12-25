@@ -1,0 +1,148 @@
+import type { OldPractice } from '../../api/directory';
+import type { ExistingRequest, SigningPack, WrongRequest } from '../../api/requests';
+import { dayOf, writtenDate } from '../../shared/dates';
+import { groupPhone, phoneDigits } from '../../shared/phone';
+
+/** The fields as they are on the screen. Empty when nothing is filled in. */
+export interface RequestForm {
+  name: string;
+  dateOfBirth: string;
+  previousName: string;
+  email: string;
+  phone: string;
+  someoneElseSigns: boolean;
+  appointment: string;
+  oldPractices: OldPractice[];
+}
+
+/** Without the Old Practices, of which two people can add different ones. */
+export const FIELDS = [
+  'name',
+  'dateOfBirth',
+  'previousName',
+  'email',
+  'phone',
+  'someoneElseSigns',
+  'appointment',
+] as const;
+export type RequestField = (typeof FIELDS)[number];
+
+/** Everything that must still be there after a look for another Old Practice. */
+export interface Draft {
+  /** Made once, so that what is sent again after a lost answer prepares nothing twice. */
+  form: string;
+  typed: RequestForm;
+  wrong: WrongRequest[];
+  /** How many Old Practices one form may name, once the server has said it. */
+  most: number;
+  /** Requests that kept this one from being saved, which the person has seen. */
+  exists: Existing | undefined;
+}
+
+export interface Existing {
+  /** They are for the same Patient, or this form prepared them before. */
+  why: 'request-exists' | 'form-used';
+  requests: ExistingRequest[];
+}
+
+export const draftOf = (typed: RequestForm): Draft => ({
+  form: crypto.randomUUID(),
+  typed,
+  wrong: [],
+  most: 0,
+  exists: undefined,
+});
+
+export const emptyForm = (oldPractices: OldPractice[]): RequestForm => ({
+  name: '',
+  dateOfBirth: '',
+  previousName: '',
+  email: '',
+  phone: '',
+  someoneElseSigns: false,
+  appointment: '',
+  oldPractices,
+});
+
+export const formOf = (pack: SigningPack): RequestForm => ({
+  name: pack.name,
+  dateOfBirth: writtenDate(pack.dateOfBirth),
+  previousName: pack.previousName ?? '',
+  email: pack.email ?? '',
+  phone: groupPhone(pack.phone ?? ''),
+  someoneElseSigns: pack.someoneElseSigns,
+  appointment: writtenDate(pack.appointment ?? ''),
+  oldPractices: pack.requests
+    .filter(({ status }) => status !== 'CLOSED' && status !== 'COMPLETE')
+    .map(({ oldPractice }) => oldPractice),
+});
+
+/**
+ * For another one instead of what was signed or has ended. When everything has ended, also with the
+ * Old Practices whose Requests were closed.
+ */
+export const formAgain = (pack: SigningPack): RequestForm => ({
+  ...formOf(pack),
+  oldPractices: pack.requests
+    .filter(({ status }) => pack.state === 'ENDED' || status !== 'CLOSED')
+    .map(({ oldPractice }) => oldPractice)
+    // One can have been closed, and then chosen again.
+    .filter(({ id }, place, all) => all.findIndex((one) => one.id === id) === place),
+});
+
+/** What the server would make of it: a number, date or name can be written in several ways. */
+function meaning(form: RequestForm, field: RequestField): string {
+  const text = String(form[field]);
+  switch (field) {
+    case 'phone':
+      return phoneDigits(text);
+    case 'dateOfBirth':
+    case 'appointment':
+      return dayOf(text);
+    case 'email':
+      return text.trim().toLowerCase();
+    default:
+      return text
+        .normalize('NFC')
+        .replace(/[\s\p{Z}]+/gu, ' ')
+        .replace(/\p{C}/gu, '')
+        .trim();
+  }
+}
+
+const differ = (one: RequestForm, other: RequestForm, field: RequestField) =>
+  meaning(one, field) !== meaning(other, field);
+
+const without = (some: OldPractice[], others: OldPractice[]) =>
+  some.filter(({ id }) => !others.some((other) => other.id === id));
+
+/**
+ * What to show after the server has other details than the form began with. What this person changed
+ * stays, and everything else is as on the server. Old Practices that either of them added are there,
+ * and those that either of them removed are not.
+ */
+export function merge(typed: RequestForm, before: RequestForm, now: RequestForm): RequestForm {
+  const changed = FIELDS.filter((field) => differ(typed, before, field));
+  const added = without(typed.oldPractices, before.oldPractices);
+  const removed = without(before.oldPractices, typed.oldPractices);
+  return {
+    ...now,
+    ...Object.fromEntries(changed.map((field) => [field, typed[field]])),
+    oldPractices: [...without(now.oldPractices, removed), ...without(added, now.oldPractices)],
+  };
+}
+
+/** Where this person and somebody else changed the same field to something else. */
+export const conflicts = (typed: RequestForm, before: RequestForm, now: RequestForm) =>
+  FIELDS.filter(
+    (field) =>
+      differ(typed, before, field) && differ(now, before, field) && differ(typed, now, field),
+  );
+
+/** Whether a warning about the same Patient can be another one now. */
+export const isAboutOthers = (one: RequestForm, other: RequestForm): boolean =>
+  differ(one, other, 'name') ||
+  differ(one, other, 'dateOfBirth') ||
+  differ(one, other, 'previousName') ||
+  without(one.oldPractices, other.oldPractices).length > 0 ||
+  without(other.oldPractices, one.oldPractices).length > 0;

@@ -56,10 +56,12 @@ final class EndpointRegistry {
       Set.of(
           "abn",
           "address",
+          "appointment",
           "code",
           "codesSent",
           "colour",
           "confirmed",
+          "dateOfBirth",
           "email",
           "listing",
           "mode",
@@ -70,12 +72,14 @@ final class EndpointRegistry {
           "password",
           "phone",
           "practiceAdminConfirmed",
+          "previousName",
           "recoveryCode",
           "registerName",
           "remember",
           "replyInboxConfirmed",
           "role",
           "software",
+          "someoneElseSigns",
           "state",
           "suburb",
           "text",
@@ -184,6 +188,21 @@ final class EndpointRegistry {
               "DELETE", "team/people/{person}", new Id("person", Practice::practiceAdmin)),
           changeOfPractice("team/people/{person}/reset", new Id("person", Practice::practiceAdmin)),
           changeOfPractice("team/people/{person}/role", new Id("person", Practice::practiceAdmin)),
+          // In the own practice, a SigningPack of the other one is tried in RequestsTest.
+          newWorkOfPractice(
+              "signing-packs",
+              new Id("form", Practice::packForm),
+              new Id("oldPractices", practice -> List.of(practice.directoryEntry())),
+              new Id("shown", practice -> List.of(practice.request()))),
+          openWorkOfPractice("GET", "signing-packs/{pack}", new Id("pack", Practice::signingPack)),
+          openWorkOfPractice(
+              "POST",
+              "signing-packs/{pack}",
+              new Id("pack", Practice::signingPack),
+              new Id("oldPractices", practice -> List.of(practice.directoryEntry())),
+              new Id("shown", practice -> List.of(practice.request()))),
+          openWorkOfPractice(
+              "POST", "signing-packs/{pack}/appointment", new Id("pack", Practice::signingPack)),
           entry("POST", "/api/staff/recovery-codes", SignIn.SIGNED_IN, NOTHING),
           entry("POST", "/api/staff/recovery-codes/first", SignIn.SAVING_CODES, NOTHING),
           // Codes that aren't there any more were replaced by newer ones, and the app says so.
@@ -247,14 +266,23 @@ final class EndpointRegistry {
 
   /** By everybody of the practice, while it is active and has record transfers. */
   private static Entry newWorkOfPractice(String path, Id... more) {
+    return workOfPractice("POST", path, Work.NEW, more);
+  }
+
+  /** By everybody of the practice, while it isn't suspended. */
+  private static Entry openWorkOfPractice(String method, String path, Id... more) {
+    return workOfPractice(method, path, Work.OPEN, more);
+  }
+
+  private static Entry workOfPractice(String method, String path, Work work, Id... more) {
     var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
     ids.addAll(List.of(more));
     return new Entry(
-        "POST",
+        method,
         "/api/staff/practices/{practice}/" + path,
         SignIn.PERSON_OF_PRACTICE,
         List.of(),
-        Work.NEW,
+        work,
         new Names(ids, 404));
   }
 

@@ -125,6 +125,15 @@ class RightsTest {
         "DELETE FROM transfers.directory_entry",
         "UPDATE transfers.directory_addition SET added_by = gen_random_uuid()",
         "DELETE FROM transfers.directory_addition",
+        "UPDATE transfers.signing_pack SET form_id = gen_random_uuid()",
+        "UPDATE transfers.signing_pack SET prepared_by = gen_random_uuid()",
+        "DELETE FROM transfers.signing_pack",
+        "UPDATE transfers.request SET reference = '222-222'",
+        "UPDATE transfers.request SET pack_id = gen_random_uuid()",
+        "UPDATE transfers.request SET entry_id = gen_random_uuid()",
+        "UPDATE transfers.request SET created_at = now()",
+        "DELETE FROM transfers.request",
+        "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
   void theApplicationCannotMakeASuperAdminOrTheirLinkOrChangeAPractice(String statement) {
@@ -254,7 +263,9 @@ class RightsTest {
             "core.setting SELECT",
             "core.sign_in_try DELETE INSERT SELECT UPDATE",
             "transfers.directory_addition INSERT SELECT",
-            "transfers.directory_entry INSERT SELECT");
+            "transfers.directory_entry INSERT SELECT",
+            "transfers.request INSERT SELECT",
+            "transfers.signing_pack INSERT SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
         .containsExactly(
@@ -277,7 +288,10 @@ class RightsTest {
             "core.reset_call called_at called_by expires_at phone used_at",
             "core.session new_authenticator_secret",
             "core.set_up_link authenticator_secret used_at",
-            "core.sign_in_try key_hash last_at locked_until scope started_at wrong");
+            "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
+            "transfers.request closed_reason status status_since",
+            "transfers.signing_pack appointment_date date_of_birth patient_email patient_name"
+                + " patient_phone previous_name signed_at someone_else_signs version");
   }
 
   @Test
@@ -490,6 +504,75 @@ class RightsTest {
         () ->
             helper.asAdministrator(
                 "UPDATE %s SET unconfirmed_email = '%s'".formatted(added, email)));
+  }
+
+  /** Each change is right except for one thing. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "signing_pack | patient_name = ' A' | signing_pack_patient_name_check",
+        "signing_pack | patient_name = '' | signing_pack_patient_name_check",
+        "signing_pack | patient_name = concat(rpad('a', 200), 'b') | signing_pack_patient_name_check",
+        "signing_pack | previous_name = '' | signing_pack_previous_name_check",
+        "signing_pack | date_of_birth = '1879-12-31' | signing_pack_date_of_birth_check",
+        "signing_pack | patient_email = 'Not one' | signing_pack_patient_email_check",
+        "signing_pack | patient_phone = '5550 1234' | signing_pack_patient_phone_check",
+        "signing_pack | patient_email = NULL | signing_pack_check",
+        "signing_pack | patient_name = repeat(U&'\\FDFA', 12) | signing_pack_name_words_check",
+        "signing_pack | version = 0 | signing_pack_version_check",
+        "request | reference = '7KQ4TX' | request_reference_check",
+        "request | reference = 'AEI-OU0' | request_reference_check",
+        "request | reference = '222-222' | request_reference_key",
+        "request | closed_reason = 'WITHDRAWN' | request_status_table",
+        "request | status = 'CLOSED' | request_status_table"
+      })
+  void theTablesOfRequestsRefuseWhatMakesNoSense(String table, String change, String rule) {
+    practices.add();
+    assertRefusedBy(
+        rule, () -> helper.asAdministrator("UPDATE transfers.%s SET %s".formatted(table, change)));
+  }
+
+  /** Whoever writes, what was signed stays. The appointment stands on no form. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "patient_name = 'Other'",
+        "date_of_birth = '1960-01-01'",
+        "previous_name = 'Other'",
+        "patient_email = 'other@patient.example'",
+        "patient_phone = '0491570006'",
+        "someone_else_signs = true",
+        "signed_at = now() + interval '1 day'",
+        "signed_at = NULL"
+      })
+  void whatWasSignedStays(String change) {
+    practices.add();
+    var update = "UPDATE transfers.signing_pack SET ";
+    helper.asAdministrator(update + "signed_at = now()");
+    assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
+    helper.asAdministrator(update + "appointment_date = '2027-01-04', version = version + 1");
+  }
+
+  /** One form names an Old Practice once. When its Request is closed, it can be chosen again. */
+  @Test
+  void anOldPracticeIsInAPackOnlyOnce() {
+    var one = practices.add().one();
+    var again =
+        """
+        INSERT INTO transfers.request (id, practice_id, pack_id, entry_id, reference, status,
+          status_since, created_at)
+        SELECT gen_random_uuid(), practice_id, pack_id, entry_id, '222-222', status, now(), now()
+        FROM transfers.request WHERE id = '%s'\
+        """
+            .formatted(one.request());
+    assertRefusedBy("request_once_in_pack", () -> helper.asAdministrator(again));
+    helper.asAdministrator(
+        "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF'");
+    helper.asAdministrator(
+        again.replace(
+            "entry_id, '222-222', status", "entry_id, '222-222', 'WAITING_FOR_SIGNATURE'"));
+    assertThat(helper.asAdministrator("SELECT id FROM transfers.request")).hasSize(3);
   }
 
   private static void assertRefusedBy(String rule, ThrowingCallable work) {

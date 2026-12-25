@@ -4,7 +4,7 @@ import { dateOf, roundedUp, timeOf, TimeZone } from './times';
 
 /** Says when something that was done too often is possible again. */
 export function useLimitText(
-  text: 'invite.limit' | 'reset.limit' | 'newPassword.limit' | 'directory.limit',
+  text: 'invite.limit' | 'reset.limit' | 'newPassword.limit' | 'directory.limit' | 'request.limit',
 ) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);

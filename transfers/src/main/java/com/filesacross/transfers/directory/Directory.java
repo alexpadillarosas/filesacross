@@ -1,7 +1,5 @@
 package com.filesacross.transfers.directory;
 
-import com.filesacross.core.TemporarilyUnavailableException;
-import com.filesacross.core.database.DatabaseException;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Action;
@@ -11,11 +9,14 @@ import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.names.TypedName;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.SignedIn;
+import com.filesacross.transfers.LimitedTime;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -152,21 +153,21 @@ public class Directory {
     }
   }
 
-  /** With a limit of time. When it ends, nothing was saved, and it can be tried again. */
+  /**
+   * Those with these IDs, in the transaction of whoever asks. An ID that nothing has is left out.
+   */
+  public static Map<UUID, DirectoryEntry> entries(Connection connection, Collection<UUID> ids)
+      throws SQLException {
+    return DirectoryRows.withIds(connection, ids);
+  }
+
+  /** As the search and the comparisons see a text: without capitals, accents and signs. */
+  public static String wordsOf(Connection connection, String typed) throws SQLException {
+    return DirectoryRows.wordsOf(connection, typed);
+  }
+
   private <T> T run(PracticeScope scope, Transactions.Work<T> work) {
-    try {
-      return transactions.run(
-          scope,
-          connection -> {
-            DirectoryRows.limitTime(connection);
-            return work.run(connection);
-          });
-    } catch (DatabaseException e) {
-      if (e.tookTooLong()) {
-        throw new TemporarilyUnavailableException("The Directory took too long", e);
-      }
-      throw e;
-    }
+    return LimitedTime.run(transactions, scope, "The Directory", work);
   }
 
   /**

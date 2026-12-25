@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import type { OldPractice } from '../../api/directory';
+import type { SigningPack } from '../../api/requests';
+import {
+  conflicts,
+  emptyForm,
+  formAgain,
+  formOf,
+  isAboutOthers,
+  merge,
+  type RequestForm,
+} from './form';
+
+const old = (id: string): OldPractice => ({
+  id,
+  name: `Invented ${id}`,
+  suburb: 'Nowra',
+  state: 'NSW',
+  phone: '0255501234',
+  listing: 'https://listing.example/a',
+  emailState: 'NOT_CONFIRMED',
+});
+const PACK: SigningPack = {
+  id: 'pack',
+  version: 1,
+  state: 'WAITING_FOR_SIGNATURE',
+  name: 'Zoë Invented',
+  dateOfBirth: '1961-04-03',
+  phone: '0491570006',
+  someoneElseSigns: false,
+  requests: [
+    { id: '1', reference: '222-222', status: 'WAITING_FOR_SIGNATURE', oldPractice: old('a') },
+    { id: '2', reference: '333-333', status: 'CLOSED', oldPractice: old('b') },
+  ],
+};
+const BEFORE = formOf(PACK);
+const ids = (form: RequestForm) => form.oldPractices.map(({ id }) => id);
+
+describe('the form of a Request', () => {
+  it('shows what is saved, without what was closed', () => {
+    expect(BEFORE).toEqual({
+      ...emptyForm([old('a')]),
+      name: 'Zoë Invented',
+      dateOfBirth: '3/4/1961',
+      phone: '0491 570 006',
+    });
+  });
+
+  it('begins again with everything that was open, or with all when nothing is', () => {
+    const [first, second] = PACK.requests;
+    if (!first || !second) {
+      throw new Error('Both are there');
+    }
+    const complete = { ...first, status: 'COMPLETE' as const };
+    expect(ids(formOf({ ...PACK, requests: [complete, second] }))).toEqual([]);
+    expect(ids(formAgain({ ...PACK, state: 'SIGNED' }))).toEqual(['a']);
+    const twice = { ...second, id: '3', oldPractice: old('a') };
+    expect(
+      ids(formAgain({ ...PACK, state: 'ENDED', requests: [complete, second, twice] })),
+    ).toEqual(['a', 'b']);
+  });
+
+  it('keeps what this person changed, and takes the rest from the server', () => {
+    const typed = {
+      ...BEFORE,
+      name: 'Zoë Typed',
+      dateOfBirth: '03.04.1961',
+      someoneElseSigns: true,
+    };
+    const now = { ...BEFORE, dateOfBirth: '4/4/1961', email: 'zoe@patient.example' };
+    expect(merge(typed, BEFORE, now)).toEqual({
+      ...now,
+      name: 'Zoë Typed',
+      someoneElseSigns: true,
+    });
+    expect(conflicts(typed, BEFORE, now)).toEqual([]);
+  });
+
+  it('says where both changed the same', () => {
+    const typed = { ...BEFORE, phone: '02 5550 1234', email: 'A@patient.example' };
+    const now = { ...BEFORE, phone: '02 5550 9999', email: 'a@patient.example' };
+    expect(conflicts(typed, BEFORE, now)).toEqual(['phone']);
+    expect(merge(typed, BEFORE, now).phone).toBe('02 5550 1234');
+  });
+
+  it('keeps the Old Practices that either of them added, and none that either removed', () => {
+    const before = { ...BEFORE, oldPractices: [old('a'), old('b'), old('c')] };
+    const typed = { ...before, oldPractices: [old('b'), old('c'), old('mine'), old('both')] };
+    const now = { ...before, oldPractices: [old('a'), old('b'), old('both'), old('theirs')] };
+    expect(ids(merge(typed, before, now))).toEqual(['b', 'both', 'theirs', 'mine']);
+  });
+
+  it('knows what a warning about the same Patient depends on', () => {
+    expect(isAboutOthers(BEFORE, { ...BEFORE, email: 'a@patient.example' })).toBe(false);
+    expect(isAboutOthers(BEFORE, { ...BEFORE, dateOfBirth: '03/04/1961' })).toBe(false);
+    expect(isAboutOthers(BEFORE, { ...BEFORE, name: 'Zara' })).toBe(true);
+    expect(isAboutOthers(BEFORE, { ...BEFORE, previousName: 'Zara' })).toBe(true);
+    expect(isAboutOthers(BEFORE, { ...BEFORE, oldPractices: [] })).toBe(true);
+    expect(isAboutOthers({ ...BEFORE, oldPractices: [] }, BEFORE)).toBe(true);
+  });
+});

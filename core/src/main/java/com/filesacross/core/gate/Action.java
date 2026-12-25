@@ -59,6 +59,12 @@ public enum Action implements Gate.Rule {
   FIND_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
   /** For everybody, although only the own practice and the Super Admin may know who did it. */
   ADD_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** Also for a practice that nobody has checked yet (FR-1). */
+  PREPARE_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** One that is there. While the practice is suspended, nobody sees whom it is about. */
+  SEE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** What it says. Adding another recipient is preparing one, too. */
+  CHANGE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** By the platform to somebody of a practice, whatever its condition. */

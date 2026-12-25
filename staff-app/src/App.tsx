@@ -1,21 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
-import type {
-  CheckedOldPractice,
-  OldPractice,
-  OldPracticeForm as Typed,
-  WrongEntry,
-} from './api/directory';
+import type { OldPractice } from './api/directory';
 import type { NewCodes } from './api/recoveryCodes';
 import { OwnPractice } from './features/home/OwnPractice';
 import { SignOut } from './features/home/SignOut';
 import { belongs, isReset, type Person, type Place } from './api/people';
 import { ModeChoice } from './features/appearance/ModeChoice';
 import { ChosenOldPractice } from './features/directory/ChosenOldPractice';
-import { FindOldPractice } from './features/directory/FindOldPractice';
-import { OldPracticeForm } from './features/directory/OldPracticeForm';
-import { SaveOldPractice } from './features/directory/SaveOldPractice';
 import { InvitationForm } from './features/people/InvitationForm';
 import { InviteForm } from './features/people/InviteForm';
 import { PeopleList } from './features/people/PeopleList';
@@ -35,12 +27,13 @@ import { NewApp } from './features/set-up/NewApp';
 import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
 import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
-import { phoneDigits } from './shared/phone';
+import { OldPracticeSteps } from './OldPracticeSteps';
+import { Prepare, type PrepareStart } from './Prepare';
+import { LINK } from './shared/link';
+import type { Status } from './shared/status';
 import { TextButton } from './shared/TextButton';
 import { timeOf, TimeZone } from './shared/times';
 import { useSession } from './shared/useSession';
-
-const LINK = 'justify-self-start rounded py-1 text-act underline';
 
 export function App() {
   return (
@@ -51,6 +44,8 @@ export function App() {
       <Route path="/practice" element={<Start screen="practice" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
       <Route path="/old-practices" element={<Start screen="directory" />} />
+      <Route path="/prepare" element={<Start screen="prepare" />} />
+      <Route path="/prepare/:pack" element={<Start screen="prepare" />} />
       <Route path="/people" element={<Start screen="team" />} />
       <Route path="/people/:practice" element={<Start screen="people" />} />
       <Route path="/checks/:practice" element={<Start screen="checks" />} />
@@ -62,11 +57,6 @@ export function App() {
   );
 }
 
-interface Status {
-  status?: string | undefined;
-  statusKind?: 'neutral' | 'problem';
-}
-
 type ScreenName =
   | 'home'
   | 'security'
@@ -76,7 +66,8 @@ type ScreenName =
   | 'people'
   | 'team'
   | 'checks'
-  | 'directory';
+  | 'directory'
+  | 'prepare';
 
 /** Every time on the screens is in the time zone of the practice. */
 function Start({ screen }: { screen: ScreenName }) {
@@ -193,6 +184,18 @@ function Screen({ screen, found }: ScreenProps) {
           />
         );
       }
+      if (screen === 'prepare' && practice && found.email) {
+        return (
+          <Prepare
+            // As above.
+            key={`${practice} ${found.email}`}
+            practice={practice}
+            email={found.email}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
       if (screen === 'practices' && isSuperAdmin) {
         return <Practices status={status} onSessionChanged={checkAgain} />;
       }
@@ -215,9 +218,14 @@ function Screen({ screen, found }: ScreenProps) {
             )
           )}
           {practice && (
-            <Link to="/old-practices" className={LINK}>
-              {t('directory.title')}
-            </Link>
+            <>
+              <Link to="/prepare" className={LINK}>
+                {t('request.title')}
+              </Link>
+              <Link to="/old-practices" className={LINK}>
+                {t('directory.title')}
+              </Link>
+            </>
           )}
           {isPracticeAdmin && practice && (
             <>
@@ -304,119 +312,51 @@ function Practices({ status, onSessionChanged }: SignedInProps) {
   );
 }
 
-interface Draft {
-  /** Made once, so that what is sent again after a lost answer adds nothing twice. */
-  form: string;
-  typed: Typed;
-}
-
-type OpenOldPractice =
-  | { what: 'add'; draft: Draft; wrong?: WrongEntry[] }
-  | { what: 'save'; draft: Draft; checked: CheckedOldPractice }
-  | { what: 'chosen'; entry: OldPractice; isNew: boolean };
-
-/** What was searched for is the beginning of a new entry, as its phone number or its name. */
-const draftFrom = (searched: string): Draft => {
-  const isPhone = /^\d{3,}$/.test(phoneDigits(searched));
-  return {
-    form: crypto.randomUUID(),
-    typed: {
-      name: isPhone ? '' : searched.trim(),
-      suburb: '',
-      state: '',
-      phone: isPhone ? searched.trim() : '',
-      listing: '',
-      email: '',
-    },
-  };
-};
-
 interface OldPracticesProps extends SignedInProps {
   practice: string;
   email: string;
 }
 
-/** The search in the Directory, the entry that was chosen, and a new one in two steps. */
+/** The search in the Directory, and the entry that was found or added. */
 function OldPractices({ practice, email, status, onSessionChanged }: OldPracticesProps) {
   const { t } = useTranslation();
   const [searched, setSearched] = useState('');
-  const [open, setOpen] = useState<OpenOldPractice>();
-  const toSearch = () => {
-    setOpen(undefined);
-  };
-  const about = { practice, onSessionChanged };
-  if (open?.what === 'add') {
-    const { draft, wrong } = open;
-    const { form, typed: start } = draft;
-    const news = wrong ? { status: t('directory.toCorrect'), statusKind: 'problem' as const } : {};
-    return (
-      <Page key="add" title={t('directory.addTitle')} {...(status.status ? status : news)}>
-        <OldPracticeForm
-          {...about}
-          start={start}
-          startsWrong={wrong}
-          onChecked={(typed, checked) => {
-            setOpen({ what: 'save', draft: { form, typed }, checked });
-          }}
-          onBack={toSearch}
-        />
-      </Page>
-    );
-  }
-  if (open?.what === 'save') {
-    const { draft, checked } = open;
-    return (
-      <Page key="save" title={t('directory.reviewTitle')} {...status}>
-        <SaveOldPractice
-          {...about}
-          form={draft.form}
-          typedBy={email}
-          checked={checked}
-          onAdded={(entry) => {
-            setOpen({ what: 'chosen', entry, isNew: true });
-          }}
-          onChoose={(entry) => {
-            setOpen({ what: 'chosen', entry, isNew: false });
-          }}
-          onCorrect={() => {
-            setOpen({ what: 'add', draft });
-          }}
-          onWrong={(wrong) => {
-            setOpen({ what: 'add', draft, wrong });
-          }}
-          onBack={toSearch}
-        />
-      </Page>
-    );
-  }
-  if (open) {
-    const { entry, isNew } = open;
+  const [chosen, setChosen] = useState<{ entry: OldPractice; isNew: boolean }>();
+  if (chosen) {
+    const { entry, isNew } = chosen;
     const news = isNew ? { status: t('directory.added', { name: entry.name }) } : {};
+    const start: PrepareStart = { oldPractice: { entry, practice, email } };
     return (
       <Page key="chosen" title={t('directory.entryTitle')} {...(status.status ? status : news)}>
         <ChosenOldPractice entry={entry} />
-        <TextButton label={t('directory.toSearch')} onClick={toSearch} />
+        <Link to="/prepare" state={start} className={LINK}>
+          {t('request.toThis')}
+        </Link>
+        <TextButton
+          label={t('directory.toSearch')}
+          onClick={() => {
+            setChosen(undefined);
+          }}
+        />
       </Page>
     );
   }
   return (
-    <Page key="search" title={t('directory.title')} {...status}>
-      <FindOldPractice
-        {...about}
-        start={searched}
-        onChoose={(entry, typed) => {
-          setSearched(typed);
-          setOpen({ what: 'chosen', entry, isNew: false });
-        }}
-        onAdd={(typed) => {
-          setSearched(typed);
-          setOpen({ what: 'add', draft: draftFrom(typed) });
-        }}
-      />
+    <OldPracticeSteps
+      practice={practice}
+      email={email}
+      status={status}
+      searched={searched}
+      onSearched={setSearched}
+      onChosen={(entry, isNew) => {
+        setChosen({ entry, isNew });
+      }}
+      onSessionChanged={onSessionChanged}
+    >
       <Link to="/" className={LINK}>
         {t('security.toHome')}
       </Link>
-    </Page>
+    </OldPracticeSteps>
   );
 }
 

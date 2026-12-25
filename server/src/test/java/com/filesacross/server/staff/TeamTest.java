@@ -785,8 +785,11 @@ class TeamTest {
     WITHDRAW_REPLY_INBOX,
     CONFIRM_REPLY_INBOX,
     SEND_ANOTHER_CODE,
-    /** Staff may do this too. */
-    ADD_OLD_PRACTICE
+    // Staff may do these too.
+    ADD_OLD_PRACTICE,
+    PREPARE_REQUEST,
+    CHANGE_REQUEST,
+    CHANGE_APPOINTMENT
   }
 
   private Callable<Response> does(Waiting what) {
@@ -841,7 +844,43 @@ class TeamTest {
                           "state", "QLD",
                           "phone", "0755501234",
                           "listing", "https://listing.example/bay")));
+          case PREPARE_REQUEST -> {
+            var form = request(both.one().directoryEntry());
+            form.put("form", UUID.randomUUID());
+            yield postIn(session, own + "/signing-packs", form);
+          }
+          case CHANGE_REQUEST -> {
+            var form = request(both.one().directoryEntry());
+            form.put("version", 1);
+            yield postIn(session, own + "/signing-packs/" + both.one().signingPack(), form);
+          }
+          case CHANGE_APPOINTMENT ->
+              postIn(
+                  session,
+                  own + "/signing-packs/%s/appointment".formatted(both.one().signingPack()),
+                  Map.of("version", 1, "typedBy", admin.email(), "appointment", "4/1/2027"));
         };
+  }
+
+  private Map<String, Object> request(UUID oldPractice) {
+    return new HashMap<>(
+        Map.of(
+            "typedBy",
+            admin.email(),
+            "oldPractices",
+            List.of(oldPractice),
+            "shown",
+            List.of(),
+            "details",
+            Map.of(
+                "name",
+                remember("Invented Patient of the Team"),
+                "dateOfBirth",
+                "23/04/1961",
+                "phone",
+                remember("0491570006"),
+                "someoneElseSigns",
+                false)));
   }
 
   /** The gate had let the request in, and then the person who sent it was removed. */
@@ -865,7 +904,10 @@ class TeamTest {
   }
 
   @ParameterizedTest
-  @EnumSource(value = Waiting.class, mode = EnumSource.Mode.EXCLUDE, names = "ADD_OLD_PRACTICE")
+  @EnumSource(
+      value = Waiting.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = {"ADD_OLD_PRACTICE", "PREPARE_REQUEST", "CHANGE_REQUEST", "CHANGE_APPOINTMENT"})
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");
   }
@@ -916,7 +958,9 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_code t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.directory_entry t)
               || (SELECT string_agg(t::text, ' ' ORDER BY entry_id)
-                FROM transfers.directory_addition t)\
+                FROM transfers.directory_addition t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.signing_pack t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)\
             """)
         .getFirst();
   }
