@@ -168,7 +168,10 @@ for (const mode of MODES) {
     await reader.close();
     await page.unroute('**/api/staff/session');
     await expectHeading(page, 'Colours');
+    // Signing out too early would leave the other one stored.
+    const savedAgain = page.waitForResponse('**/api/staff/mode');
     await page.getByRole('radio', { name: 'System' }).press('Space');
+    expect((await savedAgain).status()).toBe(200);
     await expect.poll(() => backgroundOf(page)).toBe(LAVENDER[mode]);
     // Another palette, and back to the one of the practice. palette.spec.ts tries them all in Chrome.
     await page.getByRole('radio', { name: 'Sea', exact: true }).press('Space');

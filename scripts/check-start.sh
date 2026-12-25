@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 . scripts/lib.sh
 
 export FILESACROSS_COMPOSE_PROJECT=filesacross-start-check
-export FILESACROSS_HTTP_PORT=18082 FILESACROSS_DB_PORT=54331
+export FILESACROSS_HTTP_PORT=18082 FILESACROSS_DB_PORT=24331
 export FILESACROSS_STAFF_ORIGIN=http://app.localhost:15193
 export FILESACROSS_VISITOR_ORIGIN=http://secure.localhost:15194
 . dev/settings.sh

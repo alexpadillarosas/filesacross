@@ -7,8 +7,11 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -35,16 +38,7 @@ final class DirectoryRows {
   /** Low enough for the mistakes that {@link Likeness} forgives, because that one decides. */
   private static final String PERHAPS_SAME_WORD = "0.2";
 
-  /** Nobody waits longer for one statement, or for one lock. In milliseconds. */
-  private static final String LONGEST = "5000";
-
   private DirectoryRows() {}
-
-  /** For this transaction, so that nobody holds up the others for long. */
-  static void limitTime(Connection connection) throws SQLException {
-    set(connection, "statement_timeout", LONGEST);
-    set(connection, "lock_timeout", LONGEST);
-  }
 
   /**
    * For this transaction. PostgreSQL thinks that comparing words costs almost nothing, and would
@@ -232,6 +226,23 @@ final class DirectoryRows {
       change.setString(6, entry.listing());
       change.setBoolean(7, needsApproval);
       change.executeUpdate();
+    }
+  }
+
+  static Map<UUID, DirectoryEntry> withIds(Connection connection, Collection<UUID> ids)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT " + COLUMNS + " FROM transfers.directory_entry WHERE id = ANY (?)")) {
+      question.setArray(1, connection.createArrayOf("uuid", ids.toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new HashMap<UUID, DirectoryEntry>();
+        while (answer.next()) {
+          var entry = entryIn(answer);
+          found.put(entry.id(), entry);
+        }
+        return found;
+      }
     }
   }
 

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.." || exit 1
 . scripts/lib.sh
 
 export FILESACROSS_COMPOSE_PROJECT=filesacross-e2e
-export FILESACROSS_HTTP_PORT=18081 FILESACROSS_DB_PORT=54330
+export FILESACROSS_HTTP_PORT=18081 FILESACROSS_DB_PORT=24330
 export FILESACROSS_STAFF_ORIGIN=https://app.localhost:15183
 export FILESACROSS_VISITOR_ORIGIN=https://secure.localhost:15184
 export FILESACROSS_EMAIL=$PWD/target/e2e/emails

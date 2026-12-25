@@ -34,6 +34,7 @@ export default defineConfig({
         'directory.spec.ts',
         'palette.spec.ts',
         'paletteCopy.spec.ts',
+        'requests.spec.ts',
       ],
       outputDir: 'test-results/running',
     },
@@ -41,7 +42,13 @@ export default defineConfig({
     ...(['firefox', 'webkit'] as const).flatMap((name) => [
       {
         name,
-        testMatch: ['screens.spec.ts', 'links.spec.ts', 'directory.spec.ts', 'paletteCopy.spec.ts'],
+        testMatch: [
+          'screens.spec.ts',
+          'links.spec.ts',
+          'directory.spec.ts',
+          'requests.spec.ts',
+          'paletteCopy.spec.ts',
+        ],
         outputDir: `test-results/${name}`,
         use: OTHERS[name],
       },

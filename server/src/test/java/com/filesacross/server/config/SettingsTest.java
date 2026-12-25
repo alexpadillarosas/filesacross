@@ -272,8 +272,8 @@ class SettingsTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "jdbc:postgresql://127.0.0.1:54329/filesacross",
-        "jdbc:postgresql://localhost:54330/filesacross?ssl=true",
+        "jdbc:postgresql://127.0.0.1:24329/filesacross",
+        "jdbc:postgresql://localhost:24330/filesacross?ssl=true",
         "postgres://somewhere/filesacross"
       })
   void refusesADevelopmentDatabase(String url) {

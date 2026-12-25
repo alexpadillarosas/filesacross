@@ -428,6 +428,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/signing-packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare Requests */
+        post: operations["prepareRequests"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/signing-packs/{pack}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Signing Pack */
+        get: operations["signingPack"];
+        put?: never;
+        /** Change Signing Pack */
+        post: operations["changeSigningPack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/signing-packs/{pack}/appointment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Appointment */
+        post: operations["changeAppointment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/team": {
         parameters: {
             query?: never;
@@ -703,6 +755,12 @@ export interface components {
             /** Format: int32 */
             codesSent: number;
         };
+        AppointmentRequest: {
+            /** Format: int32 */
+            version: number;
+            typedBy: string;
+            appointment?: string;
+        };
         /** @enum {string} */
         AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
         CallRequest: {
@@ -714,6 +772,14 @@ export interface components {
             practiceAdmin?: components["schemas"]["UUID"];
             practiceAdminConfirmed: boolean;
             replyInboxConfirmed: boolean;
+        };
+        ChangedSigningPackRequest: {
+            /** Format: int32 */
+            version: number;
+            typedBy: string;
+            details: components["schemas"]["RequestDetails"];
+            oldPractices: string[];
+            shown: string[];
         };
         CheckAnswer: {
             kind: components["schemas"]["PracticeCheck"];
@@ -737,6 +803,8 @@ export interface components {
             similar: components["schemas"]["OldPractice"][];
             more: boolean;
         };
+        /** @enum {string} */
+        ClosedReason: "WITHDRAWN" | "EXPIRED" | "NOT_OUR_PATIENT" | "NOT_SIGNED" | "NOT_SENT_IN_TIME" | "CLOSED_BY_STAFF";
         CodeLimitProblem: {
             type: string;
             /** Format: int32 */
@@ -775,6 +843,13 @@ export interface components {
             status: number;
             code: string;
             nextAt: components["schemas"]["Instant"];
+        };
+        ExistingRequest: {
+            id: components["schemas"]["UUID"];
+            pack: components["schemas"]["UUID"];
+            reference: string;
+            oldPractice: components["schemas"]["OldPractice"];
+            preparedAt: components["schemas"]["Instant"];
         };
         FinishNewAppRequest: {
             code: string;
@@ -828,6 +903,11 @@ export interface components {
             address: string;
             confirmed: boolean;
         };
+        /**
+         * Format: date
+         * @example 2022-03-10
+         */
+        LocalDate: string;
         MadeRecoveryCodes: {
             set: components["schemas"]["UUID"];
             codes: string[];
@@ -880,6 +960,13 @@ export interface components {
             codeState: components["schemas"]["CodeState"];
             codeWorksUntil?: components["schemas"]["Instant"];
             emailState?: components["schemas"]["EmailState"];
+        };
+        NewSigningPackRequest: {
+            form: components["schemas"]["UUID"];
+            typedBy: string;
+            details: components["schemas"]["RequestDetails"];
+            oldPractices: string[];
+            shown: string[];
         };
         /** @enum {string} */
         OfPractice: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE";
@@ -1015,6 +1102,13 @@ export interface components {
             code: string;
             practices: components["schemas"]["NamedPractice"][];
         };
+        PreparedRequest: {
+            id: components["schemas"]["UUID"];
+            reference: string;
+            status: components["schemas"]["Status"];
+            closedReason?: components["schemas"]["ClosedReason"];
+            oldPractice: components["schemas"]["OldPractice"];
+        };
         Problem: {
             type: string;
             /** Format: int32 */
@@ -1035,6 +1129,29 @@ export interface components {
         ReplyInboxRequest: {
             address: string;
             seen?: components["schemas"]["UUID"];
+        };
+        RequestConflictProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            requests: components["schemas"]["ExistingRequest"][];
+        };
+        RequestDetails: {
+            name: string;
+            dateOfBirth: string;
+            previousName?: string;
+            email?: string;
+            phone?: string;
+            someoneElseSigns: boolean;
+            appointment?: string;
+        };
+        RequestLimitProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            nextAt: components["schemas"]["Instant"];
         };
         ResetCallRequest: {
             numberCalled: string;
@@ -1093,6 +1210,20 @@ export interface components {
             recoveryCode?: string;
             remember?: boolean;
         };
+        SigningPack: {
+            id: components["schemas"]["UUID"];
+            /** Format: int32 */
+            version: number;
+            state: components["schemas"]["State"];
+            name: string;
+            dateOfBirth: components["schemas"]["LocalDate"];
+            previousName?: string;
+            email?: string;
+            phone?: string;
+            someoneElseSigns: boolean;
+            appointment?: components["schemas"]["LocalDate"];
+            requests: components["schemas"]["PreparedRequest"][];
+        };
         Standing: {
             /** Format: int32 */
             version: number;
@@ -1100,6 +1231,10 @@ export interface components {
             stopped: boolean;
             changed: components["schemas"]["Part"][];
         };
+        /** @enum {string} */
+        State: "WAITING_FOR_SIGNATURE" | "SIGNED" | "ENDED";
+        /** @enum {string} */
+        Status: "WAITING_FOR_SIGNATURE" | "NEW_FROM_WEBSITE" | "READY_TO_SEND" | "SENT" | "OPENED" | "CANNOT_UPLOAD" | "REFUSED" | "BEING_CHECKED" | "RECEIVED" | "NOT_COLLECTED" | "COMPLETE" | "CLOSED";
         StoredMode: {
             mode: components["schemas"]["Mode"];
             /** Format: int32 */
@@ -1181,6 +1316,17 @@ export interface components {
             status: number;
             code: string;
             wrong: components["schemas"]["WrongField"][];
+        };
+        /** @enum {string} */
+        WrongRequest: "NAME_MISSING" | "NAME_TOO_LONG" | "DATE_OF_BIRTH_MISSING" | "DATE_OF_BIRTH_WRONG" | "DATE_OF_BIRTH_IN_FUTURE" | "PREVIOUS_NAME_TOO_LONG" | "EMAIL_WRONG" | "PHONE_WRONG" | "CONTACT_MISSING" | "OLD_PRACTICE_MISSING" | "OLD_PRACTICE_TWICE" | "TOO_MANY_OLD_PRACTICES" | "APPOINTMENT_WRONG" | "APPOINTMENT_TOO_FAR";
+        WrongRequestProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongRequest"][];
+            /** Format: int32 */
+            most: number;
         };
     };
     responses: never;
@@ -3327,6 +3473,352 @@ export interface operations {
                 };
             };
             /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    prepareRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSigningPackRequest"];
+            };
+        };
+        responses: {
+            /** @description The Requests wait for the signature. Also when the same form was sent before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigningPack"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, product-off or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-exists, when an open Request for the same Patient and Old Practice isn't named as shown, or form-used, with what this form prepared before with other details. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestConflictProblem"];
+                };
+            };
+            /** @description request-wrong, with everything that must be corrected. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongRequestProblem"];
+                };
+            };
+            /** @description request-limit, and nothing was saved */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    signingPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What it says now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigningPack"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeSigningPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangedSigningPackRequest"];
+            };
+        };
+        responses: {
+            /** @description It is saved. Also when it said the same before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigningPack"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, product-off or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description pack-changed, when somebody saved something since the page was loaded, pack-signed, pack-ended, or request-exists as for a new one. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestConflictProblem"];
+                };
+            };
+            /** @description request-wrong, with everything that must be corrected. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongRequestProblem"];
+                };
+            };
+            /** @description request-limit, and nothing was saved */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeAppointment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppointmentRequest"];
+            };
+        };
+        responses: {
+            /** @description It is saved. Also when it was the same before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigningPack"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description pack-changed, when somebody saved something since the page was loaded, or pack-ended. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestConflictProblem"];
+                };
+            };
+            /** @description request-wrong, with everything that must be corrected. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongRequestProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
             503: {
                 headers: {
                     [name: string]: unknown;

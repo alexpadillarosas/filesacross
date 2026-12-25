@@ -7,11 +7,12 @@ import {
   type Refusal,
   type WrongEntry,
 } from '../../api/directory';
+import { Detail } from '../../shared/Detail';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
-import { Detail, EntryDetails } from './EntryDetails';
+import { EntryDetails } from './EntryDetails';
 import { EntryList } from './EntryList';
 
 interface SaveOldPracticeProps {
