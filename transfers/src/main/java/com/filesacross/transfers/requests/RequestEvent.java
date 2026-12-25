@@ -1,0 +1,12 @@
+package com.filesacross.transfers.requests;
+
+/**
+ * Those of {@link com.filesacross.core.history.HistoryEvent} that can be about a Request or its
+ * SigningPack, with the same names. The staff app has a sentence for each, and a test finds one
+ * that is missing here or there.
+ */
+public enum RequestEvent {
+  SIGNING_PACK_PREPARED,
+  SIGNING_PACK_CHANGED,
+  REQUEST_STATUS_CHANGED
+}

@@ -2,16 +2,18 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { OldPractice } from './api/directory';
-import { findRequests, type SigningPack } from './api/requests';
+import { findRequests, type OpenedBy, type OpenResult, type SigningPack } from './api/requests';
 import { draftOf, emptyForm, formAgain, formOf, type Draft } from './features/requests/form';
 import { RequestForm } from './features/requests/RequestForm';
 import { SignedRequests } from './features/requests/SignedRequests';
 import { Page } from './layout/Page';
 import { OldPracticeSteps } from './OldPracticeSteps';
 import { LINK } from './shared/link';
+import { openedPage } from './shared/openedPage';
 import { Problem } from './shared/Problem';
 import type { Status } from './shared/status';
 import { TextButton } from './shared/TextButton';
+import { useLimitText } from './shared/useLimitText';
 
 interface PrepareProps {
   practice: string;
@@ -57,11 +59,14 @@ function NewRequests({ chosen, ...props }: PrepareProps & { chosen: OldPractice[
   return <RequestSteps {...props} start={start} />;
 }
 
-type Found = SigningPack | 'not-found' | 'practice-suspended' | 'failed';
+type Found = Exclude<OpenResult<SigningPack>, { result: 'session-changed' }> | { result: 'failed' };
 
 function SavedRequests(props: PrepareProps & { pack: string; isPrepared: boolean }) {
-  const { practice, pack, status, onSessionChanged } = props;
+  const { practice, email, pack, status, onSessionChanged } = props;
   const { t } = useTranslation();
+  const limitText = useLimitText('requests.limit');
+  /** The form shows the Patient too, so it is an opening of each of its Requests. */
+  const [page] = useState<OpenedBy>(() => ({ page: openedPage(pack), openedBy: email }));
   const [isPrepared] = useState(props.isPrepared);
   const [found, setFound] = useState<Found>();
   const [tries, setTries] = useState(0);
@@ -69,11 +74,15 @@ function SavedRequests(props: PrepareProps & { pack: string; isPrepared: boolean
     const closed = new AbortController();
     async function load() {
       const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(20_000)]);
-      const answer = await findRequests(practice, pack, signal).catch(() => 'failed' as const);
+      const answer = await findRequests(practice, pack, page, signal).catch(
+        () => ({ result: 'failed' }) as const,
+      );
       if (closed.signal.aborted) {
         return;
       }
-      if (answer === 'session-changed') {
+      if (answer.result === 'session-changed') {
+        // When the same person is still there, they can try again.
+        setFound({ result: 'failed' });
         onSessionChanged();
       } else {
         setFound(answer);
@@ -83,15 +92,17 @@ function SavedRequests(props: PrepareProps & { pack: string; isPrepared: boolean
     return () => {
       closed.abort();
     };
-  }, [practice, pack, tries, onSessionChanged]);
-  if (typeof found === 'object') {
-    return <OneOfThem {...props} isPrepared={isPrepared} found={found} />;
+  }, [practice, pack, page, tries, onSessionChanged]);
+  if (found?.result === 'done') {
+    return <OneOfThem {...props} isPrepared={isPrepared} found={found.shown} />;
   }
+  const problem =
+    found && (found.result === 'limit' ? limitText(found) : t(`request.${found.result}`));
   return (
-    <Page key="loading" title={t('request.detailsTitle')} {...status}>
+    <Page key="loading" title={t('request.detailsTitle')} step={String(tries)} {...status}>
       <p aria-live="polite">{found ? undefined : t('request.loading')}</p>
-      <Problem text={found && t(`request.${found}`)} />
-      {found === 'failed' && (
+      <Problem text={problem} />
+      {found?.result === 'failed' && (
         <TextButton
           label={t('directory.again')}
           onClick={() => {
@@ -100,7 +111,7 @@ function SavedRequests(props: PrepareProps & { pack: string; isPrepared: boolean
           }}
         />
       )}
-      <ToHome />
+      <Ways />
     </Page>
   );
 }
@@ -202,7 +213,7 @@ function RequestSteps(props: RequestStepsProps) {
             setSaysLate(false);
           }}
         />
-        <ToHome />
+        <Ways />
       </Page>
     );
   }
@@ -237,16 +248,21 @@ function RequestSteps(props: RequestStepsProps) {
           setBase(now);
         }}
       />
-      <ToHome />
+      <Ways />
     </Page>
   );
 }
 
-function ToHome() {
+function Ways() {
   const { t } = useTranslation();
   return (
-    <Link to="/" className={LINK}>
-      {t('security.toHome')}
-    </Link>
+    <>
+      <Link to="/requests" className={LINK}>
+        {t('requests.title')}
+      </Link>
+      <Link to="/" className={LINK}>
+        {t('security.toHome')}
+      </Link>
+    </>
   );
 }

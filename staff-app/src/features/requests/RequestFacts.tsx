@@ -1,0 +1,45 @@
+import { useTranslation } from 'react-i18next';
+import type { OpenedRequest } from '../../api/requests';
+import { longDate } from '../../shared/dates';
+import { Detail } from '../../shared/Detail';
+import { groupPhone } from '../../shared/phone';
+import { useDateText } from '../../shared/useDateText';
+import { useStatusText } from './useStatusText';
+
+/** Everything about one Request except what happened to it. */
+export function RequestFacts({ request }: { request: OpenedRequest }) {
+  const { t, i18n } = useTranslation();
+  const dateText = useDateText();
+  const statusText = useStatusText();
+  const { oldPractice, previousName, email, phone, appointment, status } = request;
+  const { name, suburb, state } = oldPractice;
+  const isFinished = status === 'COMPLETE' || status === 'CLOSED';
+  return (
+    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <Detail label={t('request.patient')}>{request.patient}</Detail>
+      <Detail label={t('request.field.dateOfBirth')}>
+        {longDate(request.dateOfBirth, i18n.language)}
+      </Detail>
+      {previousName && <Detail label={t('request.previousName')}>{previousName}</Detail>}
+      {email && <Detail label={t('request.field.email')}>{email}</Detail>}
+      {phone && <Detail label={t('request.field.phone')}>{groupPhone(phone)}</Detail>}
+      <Detail label={t('request.field.someoneElseSigns')}>
+        {t(request.someoneElseSigns ? 'request.yes' : 'request.no')}
+      </Detail>
+      <Detail label={t('directory.entryTitle')}>
+        {t('directory.place', { name, suburb, state })}
+      </Detail>
+      <Detail label={t('requests.oldPracticePhone')}>{groupPhone(oldPractice.phone)}</Detail>
+      <Detail label={t('requests.reference')}>{request.reference}</Detail>
+      <Detail label={t('requests.status')}>{statusText(request)}</Detail>
+      {isFinished ? (
+        <Detail label={t('requests.ended')}>{dateText(request.since)}</Detail>
+      ) : (
+        <Detail label={t('requests.waiting')}>{t('requests.days', { count: request.days })}</Detail>
+      )}
+      {appointment && (
+        <Detail label={t('requests.appointment')}>{longDate(appointment, i18n.language)}</Detail>
+      )}
+    </dl>
+  );
+}

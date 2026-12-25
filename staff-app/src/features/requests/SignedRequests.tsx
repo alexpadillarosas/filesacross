@@ -7,6 +7,7 @@ import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { AppointmentForm } from './AppointmentForm';
+import { useStatusText } from './useStatusText';
 
 interface SignedRequestsProps {
   practice: string;
@@ -23,6 +24,7 @@ interface SignedRequestsProps {
 export function SignedRequests(props: SignedRequestsProps) {
   const { practice, email, pack, onChanged, onPrepare, onSessionChanged } = props;
   const { t, i18n } = useTranslation();
+  const statusText = useStatusText();
   const { previousName, phone, appointment } = pack;
   const isEnded = pack.state === 'ENDED';
   /** It ended while somebody changed the appointment, so the form for it is gone. */
@@ -62,9 +64,7 @@ export function SignedRequests(props: SignedRequestsProps) {
                 })}
               </p>
               <p className="text-sm">{t('request.reference', { reference })}</p>
-              <p className="text-sm">
-                {closedReason ? t(`request.closed.${closedReason}`) : t(`request.status.${status}`)}
-              </p>
+              <p className="text-sm">{statusText({ status, closedReason })}</p>
             </li>
           ))}
         </ul>

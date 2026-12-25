@@ -3,6 +3,7 @@ package com.filesacross.core.signin;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Caller.Step;
 import com.filesacross.core.gate.Role;
@@ -32,7 +33,7 @@ public class Sessions {
   /**
    * @param caller a person, or somebody whose sign-in still misses a step
    * @param scope the practice of that person, for everything the request does
-   * @param timeZone of that practice, or null when there is none
+   * @param timeZone in use in that practice, or null without a practice
    * @param email of that person
    * @param mode of that person
    */
@@ -77,7 +78,7 @@ public class Sessions {
               connection.prepareStatement(
                   """
                   SELECT p.id, p.role, s.step, s.expires_at, o.time_zone, p.email, p.mode,
-                    p.mode_version
+                    p.mode_version, o.id IS NOT NULL
                   FROM core.session s JOIN core.person p ON p.id = s.person_id
                     LEFT JOIN core.practice o ON o.id = p.practice_id
                   WHERE s.token_hash = ? AND p.removed_at IS NULL\
@@ -102,7 +103,7 @@ public class Sessions {
                           : new Caller.Unfinished(person, role, Step.valueOf(step)),
                       endsAt,
                       scope,
-                      answer.getString(5),
+                      answer.getBoolean(9) ? TimeZones.inUse(answer.getString(5)) : null,
                       answer.getString(6),
                       new Mode.Stored(Mode.valueOf(answer.getString(7)), answer.getInt(8))));
             }

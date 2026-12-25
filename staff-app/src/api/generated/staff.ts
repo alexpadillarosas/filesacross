@@ -411,6 +411,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List Requests */
+        post: operations["listRequests"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Earlier History */
+        post: operations["earlierHistory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Request */
+        post: operations["openRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/viewed-by": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Request Viewed By */
+        get: operations["requestViewedBy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/signing-packs": {
         parameters: {
             query?: never;
@@ -435,8 +503,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Signing Pack */
-        get: operations["signingPack"];
+        get?: never;
         put?: never;
         /** Change Signing Pack */
         post: operations["changeSigningPack"];
@@ -457,6 +524,23 @@ export interface paths {
         put?: never;
         /** Change Appointment */
         post: operations["changeAppointment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/signing-packs/{pack}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Signing Pack */
+        post: operations["openSigningPack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -742,6 +826,7 @@ export interface components {
             /** Format: int32 */
             version: number;
             typedBy: string;
+            page: string;
             appointment?: string;
         };
         /** @enum {string} */
@@ -760,6 +845,7 @@ export interface components {
             /** Format: int32 */
             version: number;
             typedBy: string;
+            page: string;
             details: components["schemas"]["RequestDetails"];
             oldPractices: string[];
             shown: string[];
@@ -808,6 +894,15 @@ export interface components {
             /** @enum {string} */
             timeZone?: "Australia/Sydney" | "Australia/Melbourne" | "Australia/Brisbane" | "Australia/Lindeman" | "Australia/Adelaide" | "Australia/Broken_Hill" | "Australia/Darwin" | "Australia/Perth" | "Australia/Eucla" | "Australia/Hobart" | "Australia/Lord_Howe" | "Pacific/Norfolk" | "Indian/Christmas" | "Indian/Cocos";
         };
+        EarlierHistory: {
+            history: components["schemas"]["RequestHistoryEntry"][];
+            moreHistory: boolean;
+        };
+        EarlierHistoryRequest: {
+            page: string;
+            openedBy: string;
+            before: components["schemas"]["UUID"];
+        };
         /** @enum {string} */
         EmailState: "NOT_SENT" | "TRYING_AGAIN" | "SENT" | "DELIVERED" | "DELAYED" | "RETURNED" | "NO_MAILBOX" | "COMPLAINT" | "FAILED";
         EntryExistsProblem: {
@@ -846,6 +941,8 @@ export interface components {
             tooShort: boolean;
             tooLong: boolean;
         };
+        /** @enum {string} */
+        HistoryActor: "PERSON" | "PERSON_OUTSIDE" | "VISITOR" | "SERVER_COMMAND";
         IdentityAnswer: {
             name: string;
             abn: string;
@@ -875,6 +972,23 @@ export interface components {
             checkedAt: components["schemas"]["Instant"];
             changed: components["schemas"]["Part"][];
             emailState?: components["schemas"]["EmailState"];
+        };
+        ListedOldPractice: {
+            name: string;
+            suburb: string;
+            state: components["schemas"]["AustralianState"];
+        };
+        ListedRequest: {
+            id: components["schemas"]["UUID"];
+            reference: string;
+            patient: string;
+            oldPractice: components["schemas"]["ListedOldPractice"];
+            status?: components["schemas"]["Status"];
+            closedReason?: components["schemas"]["ClosedReason"];
+            since: components["schemas"]["Instant"];
+            /** Format: int64 */
+            days: number;
+            appointment?: components["schemas"]["LocalDate"];
         };
         ListingRequest: {
             /** Format: int32 */
@@ -973,12 +1087,38 @@ export interface components {
         OldPracticeSearch: {
             text: string;
         };
+        /** @enum {string} */
+        OpenOrFinished: "OPEN" | "FINISHED";
+        OpenRequest: {
+            page: string;
+            openedBy: string;
+        };
         OpenSetUpRequest: {
             token: string;
         };
         OpenedNewApp: {
             email: string;
             key: string;
+        };
+        OpenedRequest: {
+            id: components["schemas"]["UUID"];
+            pack: components["schemas"]["UUID"];
+            reference: string;
+            status?: components["schemas"]["Status"];
+            closedReason?: components["schemas"]["ClosedReason"];
+            since: components["schemas"]["Instant"];
+            /** Format: int64 */
+            days: number;
+            oldPractice: components["schemas"]["OldPractice"];
+            patient: string;
+            dateOfBirth: components["schemas"]["LocalDate"];
+            previousName?: string;
+            email?: string;
+            phone?: string;
+            someoneElseSigns: boolean;
+            appointment?: components["schemas"]["LocalDate"];
+            history: components["schemas"]["RequestHistoryEntry"][];
+            moreHistory: boolean;
         };
         OpenedSetUp: {
             email: string;
@@ -988,6 +1128,8 @@ export interface components {
             name: string;
             check: components["schemas"]["Standing"];
         };
+        /** @enum {string} */
+        PackPart: "NAME" | "DATE_OF_BIRTH" | "PREVIOUS_NAME" | "EMAIL" | "PHONE" | "SOMEONE_ELSE_SIGNS" | "APPOINTMENT" | "OLD_PRACTICES";
         /** @enum {string} */
         Part: "NAME" | "ABN" | "PHONE" | "REPLY_INBOX";
         PasswordLimitProblem: {
@@ -1077,7 +1219,7 @@ export interface components {
         PreparedRequest: {
             id: components["schemas"]["UUID"];
             reference: string;
-            status: components["schemas"]["Status"];
+            status?: components["schemas"]["Status"];
             closedReason?: components["schemas"]["ClosedReason"];
             oldPractice: components["schemas"]["OldPractice"];
         };
@@ -1118,12 +1260,48 @@ export interface components {
             someoneElseSigns: boolean;
             appointment?: string;
         };
+        /** @enum {string} */
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED";
+        RequestHistoryEntry: {
+            id: components["schemas"]["UUID"];
+            event?: components["schemas"]["RequestEvent"];
+            at: components["schemas"]["Instant"];
+            actor?: components["schemas"]["HistoryActor"];
+            name?: string;
+            from?: components["schemas"]["Status"];
+            to?: components["schemas"]["Status"];
+            closedReason?: components["schemas"]["ClosedReason"];
+            changed: components["schemas"]["PackPart"][];
+        };
         RequestLimitProblem: {
             type: string;
             /** Format: int32 */
             status: number;
             code: string;
             nextAt: components["schemas"]["Instant"];
+        };
+        RequestList: {
+            requests: components["schemas"]["ListedRequest"][];
+            next?: components["schemas"]["RequestPlace"];
+        };
+        RequestListQuestion: {
+            list: components["schemas"]["OpenOrFinished"];
+            after?: components["schemas"]["RequestPlace"];
+        };
+        RequestOpening: {
+            id: components["schemas"]["UUID"];
+            name?: string;
+            at: components["schemas"]["Instant"];
+        };
+        RequestOpenings: {
+            openings: components["schemas"]["RequestOpening"][];
+            more: boolean;
+        };
+        RequestPlace: {
+            day: components["schemas"]["LocalDate"];
+            appointment?: components["schemas"]["LocalDate"];
+            since: components["schemas"]["Instant"];
+            id: components["schemas"]["UUID"];
         };
         ResetCallRequest: {
             numberCalled: string;
@@ -3374,6 +3552,309 @@ export interface operations {
             };
         };
     };
+    listRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestListQuestion"];
+            };
+        };
+        responses: {
+            /** @description Open ones with the nearest coming appointment first, then the oldest. Finished ones with the last one first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestList"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    earlierHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EarlierHistoryRequest"];
+            };
+        };
+        responses: {
+            /** @description The entries before one that the page has */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EarlierHistory"];
+                };
+            };
+            /** @description bad-request, also for an entry that isn't in this History */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description opening-limit, when the person opened too many. Nothing was recorded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenRequest"];
+            };
+        };
+        responses: {
+            /** @description Everything about it. The opening is recorded, once for each page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedRequest"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description opening-limit, when the person opened too many. Nothing was recorded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    requestViewedBy: {
+        parameters: {
+            query?: {
+                before?: components["schemas"]["UUID"];
+            };
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who opened it and when, the last one first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOpenings"];
+                };
+            };
+            /** @description bad-request, for an opening that isn't in this list */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     prepareRequests: {
         parameters: {
             query?: never;
@@ -3472,65 +3953,6 @@ export interface operations {
             };
         };
     };
-    signingPack: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: components["schemas"]["UUID"];
-                practice: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description What it says now */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SigningPack"];
-                };
-            };
-            /** @description not-signed-in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description not-allowed, or practice-suspended */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description not-found, also for something of another practice */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     changeSigningPack: {
         parameters: {
             query?: never;
@@ -3610,7 +4032,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["WrongRequestProblem"];
                 };
             };
-            /** @description request-limit, and nothing was saved */
+            /** @description request-limit, and nothing was saved. Or opening-limit as when it is opened */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3709,7 +4131,97 @@ export interface operations {
                     "application/problem+json": components["schemas"]["WrongRequestProblem"];
                 };
             };
+            /** @description opening-limit, as when it is opened */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openSigningPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenRequest"];
+            };
+        };
+        responses: {
+            /** @description What it says now. The opening is recorded, once for each page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigningPack"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description opening-limit, when the person opened too many Requests. Nothing was recorded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
             503: {
                 headers: {
                     [name: string]: unknown;

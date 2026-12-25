@@ -172,16 +172,15 @@ final class PackRows {
     var rows = new ArrayList<Row>();
     try (var answer = question.executeQuery()) {
       while (answer.next()) {
-        var reason = answer.getString(7);
         rows.add(
             new Row(
                 answer.getObject(1, UUID.class),
                 answer.getObject(2, UUID.class),
                 answer.getString(3),
-                Status.valueOf(answer.getString(4)),
+                Known.of(Status.class, answer.getString(4)),
                 answer.getObject(5, UUID.class),
                 answer.getObject(6, OffsetDateTime.class).toInstant(),
-                reason == null ? null : ClosedReason.valueOf(reason)));
+                Known.of(ClosedReason.class, answer.getString(7))));
       }
     }
     return rows;

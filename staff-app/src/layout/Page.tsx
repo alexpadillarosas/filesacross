@@ -8,11 +8,14 @@ interface PageProps {
   /** What everybody must know at once. Its place is always there, so screen readers notice it. */
   status?: string | undefined;
   statusKind?: 'neutral' | 'problem';
+  /** For lists with many facts. Everything else is easier to read in a narrow one. */
+  isWide?: boolean;
   children?: ReactNode;
 }
 
-/** One narrow card in the middle of the page, under the product name. */
-export function Page({ title, step, status = '', statusKind = 'neutral', children }: PageProps) {
+/** One card in the middle of the page, under the product name. */
+export function Page(props: PageProps) {
+  const { title, step, status = '', statusKind = 'neutral', isWide = false, children } = props;
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -28,7 +31,9 @@ export function Page({ title, step, status = '', statusKind = 'neutral', childre
   return (
     <main className="grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink">
       <p className="text-lg font-bold">{t('product')}</p>
-      <section className="grid w-full max-w-md gap-5 rounded-3xl border border-line bg-paper p-6 sm:p-8">
+      <section
+        className={`grid w-full ${isWide ? 'max-w-5xl' : 'max-w-md'} gap-5 rounded-3xl border border-line bg-paper p-6 sm:p-8`}
+      >
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
           {title}
         </h1>

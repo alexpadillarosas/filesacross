@@ -792,6 +792,86 @@ class TeamTest {
     CHANGE_APPOINTMENT
   }
 
+  /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
+  enum Showing {
+    LIST,
+    OPEN,
+    HISTORY,
+    FORM,
+    VIEWED_BY
+  }
+
+  private Callable<Response> shows(Showing what) {
+    var own = "/api/staff/practices/%s".formatted(both.one().id());
+    var request = own + "/requests/%s".formatted(both.one().request());
+    var page = new HashMap<String, Object>();
+    page.put("page", UUID.randomUUID());
+    page.put("openedBy", admin.email());
+    return () ->
+        switch (what) {
+          case LIST -> postIn(session, own + "/requests/list", Map.of("list", "OPEN"));
+          case OPEN -> postIn(session, request + "/open", page);
+          case HISTORY -> {
+            page.put("before", UUID.randomUUID());
+            yield postIn(session, request + "/history", page);
+          }
+          case FORM ->
+              postIn(
+                  session,
+                  own + "/signing-packs/%s/open".formatted(both.one().signingPack()),
+                  page);
+          case VIEWED_BY -> getIn(session, request + "/viewed-by");
+        };
+  }
+
+  private void assertShowsNothingAfter(Showing what, String change, int status, String code)
+      throws Exception {
+    var openings = "SELECT t::text FROM transfers.request_opening t ORDER BY id";
+    var before = helper.asAdministrator(openings);
+    var answer =
+        helper.whileOneWaits(
+            "LOCK TABLE transfers.request IN ACCESS EXCLUSIVE MODE",
+            shows(what),
+            () -> helper.asAdministrator(change));
+    assertRefused(answer, status, code);
+    assertThat(answer.jsonPath().getMap("").keySet())
+        .doesNotContain("requests", "patient", "name", "history", "openings");
+    assertThat(helper.asAdministrator(openings)).isEqualTo(before);
+  }
+
+  @ParameterizedTest
+  @EnumSource(Showing.class)
+  void whoIsRemovedWhileWaitingSeesNoRequest(Showing what) throws Exception {
+    assertShowsNothingAfter(
+        what,
+        """
+        WITH gone AS (UPDATE core.person SET removed_at = now() WHERE id = '%s')
+        DELETE FROM core.session\
+        """
+            .formatted(admin.id()),
+        401,
+        "not-signed-in");
+  }
+
+  @ParameterizedTest
+  @EnumSource(Showing.class)
+  void inAPracticeSuspendedWhileWaitingNobodySeesARequest(Showing what) throws Exception {
+    assertShowsNothingAfter(
+        what,
+        "UPDATE core.practice SET status = 'SUSPENDED' WHERE id = '%s'".formatted(both.one().id()),
+        403,
+        "practice-suspended");
+  }
+
+  @Test
+  void whoBecomesStaffWhileWaitingDoesNotSeeWhoOpenedARequest() throws Exception {
+    assertShowsNothingAfter(
+        Showing.VIEWED_BY,
+        "UPDATE core.person SET role = 'STAFF' WHERE id = '%s'".formatted(admin.id()),
+        403,
+        "not-allowed");
+  }
+
   private Callable<Response> does(Waiting what) {
     var own = "/api/staff/practices/%s".formatted(both.one().id());
     return () ->
@@ -960,7 +1040,8 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY entry_id)
                 FROM transfers.directory_addition t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.signing_pack t)
-              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)\
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_opening t)\
             """)
         .getFirst();
   }

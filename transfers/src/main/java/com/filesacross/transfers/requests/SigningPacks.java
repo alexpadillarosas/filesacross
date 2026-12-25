@@ -38,18 +38,6 @@ import java.util.UUID;
 @ApplicationScoped
 public class SigningPacks {
 
-  /** What can change, for the History, which never says to what. */
-  private enum Part {
-    NAME,
-    DATE_OF_BIRTH,
-    PREVIOUS_NAME,
-    EMAIL,
-    PHONE,
-    SOMEONE_ELSE_SIGNS,
-    APPOINTMENT,
-    OLD_PRACTICES
-  }
-
   private final Transactions transactions;
   private final RequestLifecycle lifecycle;
   private final History history;
@@ -61,11 +49,6 @@ public class SigningPacks {
     this.lifecycle = lifecycle;
     this.history = history;
     this.clock = clock;
-  }
-
-  /** One of another practice isn't there. */
-  public Optional<SigningPack> find(PracticeScope scope, UUID pack) {
-    return run(scope, connection -> PackRows.read(connection, pack));
   }
 
   /**
@@ -124,6 +107,7 @@ public class SigningPacks {
    *
    * @param version as the page showed it
    * @param named the Old Practices, by their entries in the Directory
+   * @param page the one that shows the form
    */
   public PackResult change(
       PracticeScope scope,
@@ -132,7 +116,8 @@ public class SigningPacks {
       int version,
       PatientDetails.Typed typed,
       List<UUID> named,
-      Set<UUID> shown) {
+      Set<UUID> shown,
+      UUID page) {
     return run(
         scope,
         connection -> {
@@ -155,7 +140,7 @@ public class SigningPacks {
           var patient = checked.patient();
           // Saved already, by a try whose answer was lost or by somebody with the same idea.
           if (checked.wrong().isEmpty() && before.says(patient, checked.appointment(), chosen)) {
-            return new PackResult.Done(before);
+            return shownAgain(connection, who, before, page);
           }
           if (before.state() == State.SIGNED) {
             return new PackResult.Signed();
@@ -210,9 +195,10 @@ public class SigningPacks {
    *
    * @param version as the page showed it
    * @param typed or null for none
+   * @param page the one that shows the form
    */
   public PackResult changeAppointment(
-      PracticeScope scope, SignedIn who, UUID id, int version, String typed) {
+      PracticeScope scope, SignedIn who, UUID id, int version, String typed, UUID page) {
     var appointment = TypedDate.of(typed).orElse(null);
     return run(
         scope,
@@ -225,7 +211,7 @@ public class SigningPacks {
               PatientDetails.appointmentProblem(
                   typed, appointment, today(connection), before.appointment());
           if (wrong.isEmpty() && Objects.equals(before.appointment(), appointment)) {
-            return new PackResult.Done(before);
+            return shownAgain(connection, who, before, page);
           }
           var refused = refusalOf(before, version);
           if (refused.isPresent()) {
@@ -235,9 +221,22 @@ public class SigningPacks {
             return new PackResult.Wrong(Set.of(wrong.get()), 0);
           }
           PackRows.save(connection, id, before.patient(), appointment);
-          recordChange(connection, Actor.person(who.person()), id, EnumSet.of(Part.APPOINTMENT));
+          recordChange(
+              connection, Actor.person(who.person()), id, EnumSet.of(PackPart.APPOINTMENT));
           return new PackResult.Done(PackRows.read(connection, id).orElseThrow());
         });
+  }
+
+  /**
+   * The answer shows everything about the Patient, and no change says in the History who saw it. So
+   * it counts as opening the form, unless the page did that before.
+   */
+  private PackResult shownAgain(Connection connection, SignedIn who, SigningPack pack, UUID page)
+      throws SQLException {
+    var requests = pack.requests().stream().map(SigningPack.Request::id).toList();
+    return OpeningRows.record(connection, clock, who, requests, page)
+        .<PackResult>map(PackResult.OpeningLimit::new)
+        .orElseGet(() -> new PackResult.Done(pack));
   }
 
   /** The practice, then the pack. Nobody ever removes a pack, so it is still there. */
@@ -294,7 +293,7 @@ public class SigningPacks {
     return Directory.entries(connection, chosen).size() < new HashSet<>(chosen).size();
   }
 
-  private void recordChange(Connection connection, Actor actor, UUID id, Set<Part> changed)
+  private void recordChange(Connection connection, Actor actor, UUID id, Set<PackPart> changed)
       throws SQLException {
     history.record(
         connection,
@@ -304,23 +303,24 @@ public class SigningPacks {
         Detail.of(Detail.Name.CHANGED, changed));
   }
 
-  private static Set<Part> changes(
+  private static Set<PackPart> changes(
       SigningPack before, PatientDetails after, LocalDate appointment, Set<UUID> chosen) {
-    var changed = EnumSet.noneOf(Part.class);
+    var changed = EnumSet.noneOf(PackPart.class);
     var patient = before.patient();
-    addWhenDifferent(changed, Part.NAME, patient.name(), after.name());
-    addWhenDifferent(changed, Part.DATE_OF_BIRTH, patient.dateOfBirth(), after.dateOfBirth());
-    addWhenDifferent(changed, Part.PREVIOUS_NAME, patient.previousName(), after.previousName());
-    addWhenDifferent(changed, Part.EMAIL, patient.email(), after.email());
-    addWhenDifferent(changed, Part.PHONE, patient.phone(), after.phone());
+    addWhenDifferent(changed, PackPart.NAME, patient.name(), after.name());
+    addWhenDifferent(changed, PackPart.DATE_OF_BIRTH, patient.dateOfBirth(), after.dateOfBirth());
+    addWhenDifferent(changed, PackPart.PREVIOUS_NAME, patient.previousName(), after.previousName());
+    addWhenDifferent(changed, PackPart.EMAIL, patient.email(), after.email());
+    addWhenDifferent(changed, PackPart.PHONE, patient.phone(), after.phone());
     addWhenDifferent(
-        changed, Part.SOMEONE_ELSE_SIGNS, patient.someoneElseSigns(), after.someoneElseSigns());
-    addWhenDifferent(changed, Part.APPOINTMENT, before.appointment(), appointment);
-    addWhenDifferent(changed, Part.OLD_PRACTICES, before.chosen(), chosen);
+        changed, PackPart.SOMEONE_ELSE_SIGNS, patient.someoneElseSigns(), after.someoneElseSigns());
+    addWhenDifferent(changed, PackPart.APPOINTMENT, before.appointment(), appointment);
+    addWhenDifferent(changed, PackPart.OLD_PRACTICES, before.chosen(), chosen);
     return changed;
   }
 
-  private static void addWhenDifferent(Set<Part> changed, Part part, Object before, Object after) {
+  private static void addWhenDifferent(
+      Set<PackPart> changed, PackPart part, Object before, Object after) {
     if (!Objects.equals(before, after)) {
       changed.add(part);
     }

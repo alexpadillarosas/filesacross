@@ -5,6 +5,7 @@ import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
+import com.filesacross.server.staff.RequestResource.OpenRequest;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
@@ -12,12 +13,12 @@ import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.ExistingRequest;
 import com.filesacross.transfers.requests.PackResult;
 import com.filesacross.transfers.requests.PatientDetails;
+import com.filesacross.transfers.requests.Requests;
 import com.filesacross.transfers.requests.SigningPack;
 import com.filesacross.transfers.requests.SigningPacks;
 import com.filesacross.transfers.requests.Status;
 import com.filesacross.transfers.requests.WrongRequest;
 import jakarta.ws.rs.Consumes;
-import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -51,11 +52,12 @@ public class SigningPackResource {
    * One for each Old Practice.
    *
    * @param reference for people, such as 7KQ-4TX
+   * @param status left out when this version doesn't know it
    * @param closedReason only of a closed one
    */
   @Schema(
       name = "PreparedRequest",
-      requiredProperties = {"id", "reference", "status", "oldPractice"})
+      requiredProperties = {"id", "reference", "oldPractice"})
   public record RequestAnswer(
       UUID id,
       String reference,
@@ -164,22 +166,26 @@ public class SigningPackResource {
 
   /**
    * @param version as the page showed it
+   * @param page as in {@link OpenRequest}, because the answer shows the Patient
    * @param oldPractices all that it is for now
    */
-  @Schema(requiredProperties = {"version", "typedBy", "details", "oldPractices", "shown"})
+  @Schema(requiredProperties = {"version", "typedBy", "page", "details", "oldPractices", "shown"})
   public record ChangedSigningPackRequest(
       Integer version,
       String typedBy,
+      String page,
       RequestDetails details,
       List<UUID> oldPractices,
       List<UUID> shown) {}
 
   /**
    * @param version as the page showed it
+   * @param page as in {@link OpenRequest}, because the answer shows the Patient
    * @param appointment left out for none
    */
-  @Schema(requiredProperties = {"version", "typedBy"})
-  public record AppointmentRequest(Integer version, String typedBy, String appointment) {}
+  @Schema(requiredProperties = {"version", "typedBy", "page"})
+  public record AppointmentRequest(
+      Integer version, String typedBy, String page, String appointment) {}
 
   /** One that was there before. It says nothing about the Patient. */
   @Schema(
@@ -221,10 +227,12 @@ public class SigningPackResource {
   public record RequestLimitProblem(String type, int status, String code, Instant nextAt) {}
 
   private final SigningPacks packs;
+  private final Requests requests;
   private final CurrentCaller caller;
 
-  SigningPackResource(SigningPacks packs, CurrentCaller caller) {
+  SigningPackResource(SigningPacks packs, Requests requests, CurrentCaller caller) {
     this.packs = packs;
+    this.requests = requests;
     this.caller = caller;
   }
 
@@ -309,14 +317,23 @@ public class SigningPackResource {
             Set.copyOf(ids(typed.shown()))));
   }
 
-  @GET
-  @Path("{pack}")
+  /** Records who opened it, for each of its Requests, so it is no GET. */
+  @POST
+  @Path("{pack}/open")
+  @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
   @Access(action = Action.SEE_REQUEST, signIn = SignIn.PERSON_OF_PRACTICE)
   @APIResponse(
       responseCode = "200",
-      description = "What it says now",
+      description = "What it says now. The opening is recorded, once for each page",
       content = @Content(schema = @Schema(implementation = SigningPackAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "401",
       description = "not-signed-in",
@@ -339,20 +356,27 @@ public class SigningPackResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
+      responseCode = "429",
+      description = "opening-limit, when the person opened too many Requests. Nothing was recorded",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = RequestLimitProblem.class)))
+  @APIResponse(
       responseCode = "503",
-      description =
-          "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
-  public SigningPackAnswer signingPack(
-      @PathParam("practice") UUID practice, @PathParam("pack") UUID pack) {
+  public Response openSigningPack(
+      @PathParam("practice") UUID practice, @PathParam("pack") UUID pack, OpenRequest question) {
     onlyOwn(practice);
-    return packs
-        .find(caller.scope(), pack)
-        .map(SigningPackAnswer::of)
-        .orElseThrow(() -> new ProblemException(ProblemCode.NOT_FOUND));
+    var asked = ProblemException.unlessPresent(question);
+    onlyBy(asked.openedBy());
+    return RequestResource.answer(
+        requests.openPack(caller.scope(), caller.signedIn(), pack, asked.pageId()),
+        SigningPackAnswer::of);
   }
 
   @POST
@@ -409,7 +433,7 @@ public class SigningPackResource {
               schema = @Schema(implementation = WrongRequestProblem.class)))
   @APIResponse(
       responseCode = "429",
-      description = "request-limit, and nothing was saved",
+      description = "request-limit, and nothing was saved. Or opening-limit as when it is opened",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -437,7 +461,8 @@ public class SigningPackResource {
             ProblemException.unlessPresent(typed.version()),
             ProblemException.unlessPresent(typed.details()).typed(),
             ids(typed.oldPractices()),
-            Set.copyOf(ids(typed.shown()))));
+            Set.copyOf(ids(typed.shown())),
+            OpenRequest.idOf(typed.page())));
   }
 
   /** Also after the signature, because no form says it. */
@@ -494,6 +519,13 @@ public class SigningPackResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = WrongRequestProblem.class)))
   @APIResponse(
+      responseCode = "429",
+      description = "opening-limit, as when it is opened",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = RequestLimitProblem.class)))
+  @APIResponse(
       responseCode = "503",
       description =
           "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
@@ -514,7 +546,8 @@ public class SigningPackResource {
             caller.signedIn(),
             pack,
             ProblemException.unlessPresent(typed.version()),
-            typed.appointment()));
+            typed.appointment(),
+            OpenRequest.idOf(typed.page())));
   }
 
   private static Response answer(PackResult result) {
@@ -537,10 +570,17 @@ public class SigningPackResource {
         yield problem(
             problem, new RequestLimitProblem(ABOUT, problem.status(), problem.code(), nextAt));
       }
+      case PackResult.OpeningLimit(var nextAt) -> openingLimit(nextAt);
       case PackResult.NotFound() -> throw new ProblemException(ProblemCode.NOT_FOUND);
       // Nobody can remove an entry, so no page ever sends this.
       case PackResult.NoSuchOldPractice() -> throw new ProblemException(ProblemCode.BAD_REQUEST);
     };
+  }
+
+  static Response openingLimit(Instant nextAt) {
+    var problem = ProblemCode.OPENING_LIMIT;
+    return problem(
+        problem, new RequestLimitProblem(ABOUT, problem.status(), problem.code(), nextAt));
   }
 
   private static Response conflict(ProblemCode problem, List<ExistingRequest> requests) {

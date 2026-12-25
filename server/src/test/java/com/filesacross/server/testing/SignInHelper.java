@@ -60,7 +60,7 @@ public class SignInHelper {
             + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
             + " core.practice_identity, core.practice_check, core.reset_call,"
             + " transfers.directory_entry, transfers.directory_addition,"
-            + " transfers.signing_pack, transfers.request");
+            + " transfers.signing_pack, transfers.request, transfers.request_opening");
     asAdministrator("TRUNCATE core.history");
     SentEmails.clear();
     clock.stopAt(START);
@@ -335,6 +335,17 @@ public class SignInHelper {
   /** Does something else while one work waits for what the statement locks. Gives its result. */
   public <T> T whileOneWaits(String sql, Callable<T> work, Runnable then) throws Exception {
     return whileLocked(sql, List.of(work), then, false).getFirst().get();
+  }
+
+  /** Does everything while another transaction holds what the statement locks. */
+  public void whileHeld(String sql, Runnable work) throws SQLException {
+    try (var connection = administratorDatabase().getConnection();
+        var statement = connection.createStatement()) {
+      connection.setAutoCommit(false);
+      statement.execute(sql);
+      work.run();
+      connection.rollback();
+    }
   }
 
   /** The statement changes something that one work waits for, and counts from then on. */

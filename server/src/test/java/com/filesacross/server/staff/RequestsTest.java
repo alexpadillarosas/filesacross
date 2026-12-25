@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
@@ -72,6 +73,10 @@ class RequestsTest {
   private Both both;
   private Person staff;
   private String session;
+
+  /** The ID of the page on which everything happens. */
+  private String page;
+
   private String harbour;
   private String hill;
   private String valley;
@@ -82,10 +87,13 @@ class RequestsTest {
     both = practices.add();
     staff = practices.person(both.one(), STAFF);
     session = practices.sessionOf(staff);
+    page = UUID.randomUUID().toString();
     harbour = entry("Harbour Medical", "0255501234");
     hill = entry("Invented Hill Clinic", "0370109876");
     valley = entry("Valley Rooms", "0755502222");
-    helper.asAdministrator("TRUNCATE core.history, transfers.request, transfers.signing_pack");
+    helper.asAdministrator(
+        "TRUNCATE core.history, transfers.request_opening, transfers.request,"
+            + " transfers.signing_pack");
   }
 
   @AfterEach
@@ -153,7 +161,18 @@ class RequestsTest {
   }
 
   private Response find(String pack) {
-    return getIn(session, path("/" + pack));
+    return find(pack, page);
+  }
+
+  private Response find(String pack, String page) {
+    return postIn(
+        session, path("/%s/open".formatted(pack)), Map.of("page", page, "openedBy", staff.email()));
+  }
+
+  /** The people who opened it, once for each Request of the pack. */
+  private int openings() {
+    return Integer.parseInt(
+        helper.asAdministrator("SELECT count(*) FROM transfers.request_opening").getFirst());
   }
 
   private Response change(
@@ -161,11 +180,14 @@ class RequestsTest {
     var form = form(details, oldPractices);
     form.remove("form");
     form.put("version", version);
+    form.put("page", page);
     return postIn(session, path("/" + pack), form);
   }
 
   private Response changeAppointment(String pack, int version, String date) {
-    var body = new HashMap<String, Object>(Map.of("version", version, "typedBy", staff.email()));
+    var body =
+        new HashMap<String, Object>(
+            Map.of("version", version, "typedBy", staff.email(), "page", page));
     if (date != null) {
       body.put("appointment", date);
     }
@@ -740,7 +762,13 @@ class RequestsTest {
         var form = form(patient(), harbour, hill);
         form.put("version", 1);
         form.put("typedBy", other.email());
-        assertRefused(getIn(theirs, there), 404, "not-found");
+        assertRefused(
+            postIn(
+                theirs,
+                there + "/open",
+                Map.of("page", UUID.randomUUID(), "openedBy", other.email())),
+            404,
+            "not-found");
         assertRefused(postIn(theirs, there, form), 404, "not-found");
         assertRefused(
             postIn(
@@ -764,6 +792,94 @@ class RequestsTest {
     assertRefused(change(id, 1, patient(), harbour, hill), 404, "not-found");
     assertRefused(changeAppointment(id, 1, APPOINTMENT), 404, "not-found");
     assertThat(everything()).isEqualTo(before);
+    session = practices.sessionOf(practices.person(both.one(), STAFF));
+    assertRefused(find(id), 404, "not-found");
+    assertThat(openings()).isZero();
+  }
+
+  /** FR-22: the form shows the same about the Patient as the page of a Request. */
+  @Test
+  void openingTheFormCountsForEachOfItsRequests() {
+    var pack = prepared(patient(), harbour, hill);
+    var id = idOf(pack);
+    assertThat(openings()).isZero();
+    find(id).then().statusCode(200);
+    // A reload, and what the form sends without changing anything.
+    find(id).then().statusCode(200);
+    change(id, 1, patient(), harbour, hill).then().statusCode(200).body("version", equalTo(1));
+    changeAppointment(id, 1, null).then().statusCode(200).body("version", equalTo(1));
+    var requests = pack.jsonPath().getList("requests.id", String.class);
+    var admin = practices.person(both.one(), "PRACTICE_ADMIN");
+    var ofAdmin = practices.sessionOf(admin);
+    for (var request : requests) {
+      getIn(ofAdmin, viewedBy(request))
+          .then()
+          .statusCode(200)
+          .body("openings", hasSize(1))
+          .body("openings[0].at", equalTo("2026-12-24T01:00:00Z"));
+    }
+
+    // Another opening, and a real change, which is in the History.
+    find(id, UUID.randomUUID().toString()).then().statusCode(200);
+    assertThat(openings()).isEqualTo(4);
+    page = UUID.randomUUID().toString();
+    change(id, 1, patientWith("phone", PHONE), harbour, hill).then().statusCode(200);
+    assertThat(openings()).isEqualTo(4);
+    // A page that never opened it sees everything in this answer.
+    change(id, 2, patientWith("phone", PHONE), harbour, hill).then().statusCode(200);
+    assertThat(openings()).isEqualTo(6);
+    page = "";
+    changeAppointment(id, 2, null).then().statusCode(200);
+    assertThat(openings()).isEqualTo(8);
+  }
+
+  private String viewedBy(String request) {
+    return "/api/staff/practices/%s/requests/%s/viewed-by".formatted(both.one().id(), request);
+  }
+
+  /** The page of a Request has an ID of its own, but the same one isn't recorded twice. */
+  @Test
+  void aPageThatWasRecordedForOneRequestIsRecordedForTheOthers() {
+    var pack = prepared(patient(), harbour, hill);
+    var first = pack.jsonPath().getString("requests[0].id");
+    postIn(
+            session,
+            "/api/staff/practices/%s/requests/%s/open".formatted(both.one().id(), first),
+            Map.of("page", page, "openedBy", staff.email()))
+        .then()
+        .statusCode(200);
+    find(idOf(pack)).then().statusCode(200);
+    assertThat(
+            helper.asAdministrator(
+                "SELECT count(*) FROM transfers.request_opening GROUP BY request_id"))
+        .containsExactly("1", "1");
+  }
+
+  /** All of its Requests, or none. */
+  @Test
+  void aFormWithMoreRequestsThanTheLimitAllowsIsNotShown() {
+    helper.asAdministrator("INSERT INTO core.setting VALUES ('request-opening.per-day', 200)");
+    var id = idOf(prepared(patient(), harbour, hill));
+    helper.asAdministrator(
+        """
+        INSERT INTO transfers.request_opening (id, request_id, opened_by, page_id, opened_at, practice_id)
+        SELECT gen_random_uuid(), (SELECT min(id::text)::uuid FROM transfers.request), '%s',
+          gen_random_uuid(), TIMESTAMPTZ '2026-12-23T02:00:00Z' + (n - 1) * interval '1 s', '%s'
+        FROM generate_series(1, 199) n\
+        """
+            .formatted(staff.id(), both.one().id()));
+    var refused = find(id);
+    assertRefused(refused, 429, "opening-limit");
+    refused.then().body("nextAt", equalTo("2026-12-24T02:00:00Z"));
+    assertThat(refused.asString()).doesNotContain(NAME, EMAIL);
+    assertRefused(change(id, 1, patient(), harbour, hill), 429, "opening-limit");
+    assertRefused(changeAppointment(id, 1, null), 429, "opening-limit");
+    assertThat(openings()).isEqualTo(199);
+    // What changes something is no opening.
+    changeAppointment(id, 1, APPOINTMENT).then().statusCode(200);
+    clock.forward(Duration.ofHours(1));
+    find(id).then().statusCode(200);
+    assertThat(openings()).isEqualTo(201);
   }
 
   /** A practice can start only so many in 24 hours. Changing the rest is no new one. */
@@ -982,28 +1098,18 @@ class RequestsTest {
     var form = form(patient(), hill);
     var before = everything();
     var code = "temporarily-unavailable";
-    whileHeld(
+    helper.whileHeld(
         "SELECT 1 FROM core.practice FOR UPDATE", () -> assertRefused(prepare(form), 503, code));
-    whileHeld(
+    helper.whileHeld(
         "SELECT 1 FROM transfers.signing_pack FOR UPDATE",
         () -> {
           assertRefused(change(id, 1, patient(), harbour, hill), 503, code);
           assertRefused(changeAppointment(id, 1, APPOINTMENT), 503, code);
         });
-    whileHeld("LOCK TABLE transfers.signing_pack", () -> assertRefused(find(id), 503, code));
+    helper.whileHeld("LOCK TABLE transfers.signing_pack", () -> assertRefused(find(id), 503, code));
     assertThat(everything()).isEqualTo(before);
     prepare(form).then().statusCode(200);
     changeAppointment(id, 1, APPOINTMENT).then().statusCode(200);
-  }
-
-  private void whileHeld(String lock, Runnable work) throws SQLException {
-    try (var connection = helper.administratorDatabase().getConnection();
-        var statement = connection.createStatement()) {
-      connection.setAutoCommit(false);
-      statement.execute(lock);
-      work.run();
-      connection.rollback();
-    }
   }
 
   /** One sign can stand for many words, as in the Directory. */

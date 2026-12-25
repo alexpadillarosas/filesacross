@@ -89,6 +89,18 @@ public enum Setting {
    */
   NEW_REQUESTS_PER_DAY(
       "new-request.per-day", Type.COUNT, 500, 100, 5000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How often one person opens a request, because each opening is kept. Far more than anybody
+   * needs, so it stops only programs.
+   */
+  REQUEST_OPENINGS_PER_DAY(
+      "request-opening.per-day",
+      Type.COUNT,
+      1000,
+      200,
+      10_000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
   /** For a code that is emailed. The clock starts when somebody asks for it. */
   EMAILED_CODE(
       "emailed-code.length",

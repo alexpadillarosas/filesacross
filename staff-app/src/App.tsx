@@ -18,6 +18,7 @@ import { PracticeChecks } from './features/practice-checks/PracticeChecks';
 import { PracticeSettings } from './features/practice-settings/PracticeSettings';
 import { NewPracticeForm } from './features/practices/NewPracticeForm';
 import { PracticeList } from './features/practices/PracticeList';
+import { forgetPlace } from './features/requests/keptPlace';
 import { ChangePassword } from './features/security/ChangePassword';
 import { FirstCodes } from './features/security/FirstCodes';
 import { ForgetComputers } from './features/security/ForgetComputers';
@@ -29,7 +30,9 @@ import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
 import { OldPracticeSteps } from './OldPracticeSteps';
 import { Prepare, type PrepareStart } from './Prepare';
+import { AllRequests, OneRequest } from './Requests';
 import { LINK } from './shared/link';
+import { forgetOpenedPage } from './shared/openedPage';
 import type { Status } from './shared/status';
 import { TextButton } from './shared/TextButton';
 import { timeOf, TimeZone } from './shared/times';
@@ -46,6 +49,9 @@ export function App() {
       <Route path="/old-practices" element={<Start screen="directory" />} />
       <Route path="/prepare" element={<Start screen="prepare" />} />
       <Route path="/prepare/:pack" element={<Start screen="prepare" />} />
+      <Route path="/requests" element={<Start screen="requests" />} />
+      <Route path="/requests/finished" element={<Start screen="finished" />} />
+      <Route path="/requests/:request" element={<Start screen="request" />} />
       <Route path="/people" element={<Start screen="team" />} />
       <Route path="/people/:practice" element={<Start screen="people" />} />
       <Route path="/checks/:practice" element={<Start screen="checks" />} />
@@ -67,7 +73,10 @@ type ScreenName =
   | 'team'
   | 'checks'
   | 'directory'
-  | 'prepare';
+  | 'prepare'
+  | 'requests'
+  | 'finished'
+  | 'request';
 
 /** Every time on the screens is in the time zone of the practice. */
 function Start({ screen }: { screen: ScreenName }) {
@@ -75,6 +84,21 @@ function Start({ screen }: { screen: ScreenName }) {
   const { forgetFailure } = found.mode;
   // It has been read once somebody goes on to another page.
   useEffect(() => forgetFailure, [screen, forgetFailure]);
+  const { pack } = useParams();
+  const isSignedOut = found.session === 'signed-out';
+  const isAtRequest = !isSignedOut && (screen === 'request' || pack !== undefined);
+  useEffect(() => {
+    if (!isAtRequest) {
+      forgetOpenedPage();
+    }
+  }, [isAtRequest]);
+  const isAtList = !isSignedOut && (screen === 'requests' || screen === 'finished');
+  const isPlaceKept = isAtRequest || isAtList;
+  useEffect(() => {
+    if (!isPlaceKept) {
+      forgetPlace();
+    }
+  }, [isPlaceKept]);
   return (
     <TimeZone value={found.timeZone}>
       <Screen screen={screen} found={found} />
@@ -196,6 +220,32 @@ function Screen({ screen, found }: ScreenProps) {
           />
         );
       }
+      if ((screen === 'requests' || screen === 'finished') && practice && found.email) {
+        return (
+          <AllRequests
+            // As above, and each list begins again.
+            key={`${screen} ${practice} ${found.email}`}
+            list={screen === 'requests' ? 'OPEN' : 'FINISHED'}
+            practice={practice}
+            email={found.email}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
+      if (screen === 'request' && practice && found.email) {
+        return (
+          <OneRequest
+            // As above.
+            key={`${practice} ${found.email}`}
+            practice={practice}
+            email={found.email}
+            isPracticeAdmin={isPracticeAdmin}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
       if (screen === 'practices' && isSuperAdmin) {
         return <Practices status={status} onSessionChanged={checkAgain} />;
       }
@@ -219,8 +269,11 @@ function Screen({ screen, found }: ScreenProps) {
           )}
           {practice && (
             <>
+              <Link to="/requests" className={LINK}>
+                {t('requests.title')}
+              </Link>
               <Link to="/prepare" className={LINK}>
-                {t('request.title')}
+                {t('requests.start')}
               </Link>
               <Link to="/old-practices" className={LINK}>
                 {t('directory.title')}

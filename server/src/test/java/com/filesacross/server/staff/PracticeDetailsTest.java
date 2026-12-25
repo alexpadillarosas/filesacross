@@ -151,7 +151,16 @@ class PracticeDetailsTest {
         .body("timeZone", equalTo("Australia/Sydney"))
         .body("practice", nullValue());
     var other = practices.sessionOf(both.other(), "STAFF", null);
-    getIn(other, "/api/staff/session").then().body("timeZone", nullValue());
+    // It has chosen none, but its people see times by the zone in which the server counts days.
+    getIn(other, "/api/staff/session").then().body("timeZone", equalTo("Australia/Sydney"));
+    var otherAdmin = practices.sessionOf(both.other(), "PRACTICE_ADMIN", null);
+    getIn(otherAdmin, "/api/staff/practices/%s/details".formatted(both.other().id()))
+        .then()
+        .statusCode(200)
+        .body("timeZone", nullValue());
+    getIn(helper.signedIn(helper.account()), "/api/staff/session")
+        .then()
+        .body("timeZone", nullValue());
   }
 
   /** Copied text often has characters that nobody can see, and wide digits. */
@@ -402,10 +411,10 @@ class PracticeDetailsTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"PRACTICE_ADMIN", "STAFF"})
-  void withoutATimeZoneTheSessionNamesNone(String role) {
+  void untilATimeZoneIsChosenTheSessionNamesTheUsualOne(String role) {
     getIn(practices.sessionOf(both.one(), role, null), "/api/staff/session")
         .then()
         .statusCode(200)
-        .body("timeZone", nullValue());
+        .body("timeZone", equalTo("Australia/Sydney"));
   }
 }

@@ -1,0 +1,109 @@
+import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  earlierHistory,
+  type HistoryEntry,
+  type OpenedBy,
+  type OpenedRequest,
+} from '../../api/requests';
+import { useMomentText } from '../../shared/useMomentText';
+import { PartsEnd } from './PartsEnd';
+import { partOf, useParts } from './useParts';
+
+interface RequestHistoryProps {
+  practice: string;
+  page: OpenedBy;
+  /** As it was opened, with the newest entries. */
+  opened: OpenedRequest;
+  onSessionChanged: () => void;
+}
+
+const part = ({ history, moreHistory }: Pick<OpenedRequest, 'history' | 'moreHistory'>) => ({
+  rows: history,
+  next: moreHistory ? history.at(-1)?.id : undefined,
+});
+
+/** What happened to a Request, the newest first. Nobody can change it. */
+export function RequestHistory({ practice, page, opened, onSessionChanged }: RequestHistoryProps) {
+  const { t } = useTranslation();
+  const momentText = useMomentText();
+  const sentence = useSentence();
+  const who = useWho();
+  const { id } = opened;
+  const load = useCallback(
+    async (before: string | undefined, signal: AbortSignal) =>
+      // The newest ones came with the Request.
+      before === undefined
+        ? { rows: [] }
+        : partOf(await earlierHistory(practice, id, page, before, signal), part),
+    [practice, id, page],
+  );
+  const parts = useParts(load, onSessionChanged, part(opened));
+  return (
+    <section className="grid gap-3">
+      <h2 className="text-lg font-bold">{t('history.title')}</h2>
+      <ol className="grid gap-3">
+        {parts.rows?.map((entry) => (
+          <li
+            key={entry.id}
+            id={entry.id}
+            tabIndex={-1}
+            className="rounded-xl border border-line px-4 py-3 wrap-anywhere"
+          >
+            <p>{sentence(entry)}</p>
+            <p className="text-sm text-soft">
+              {t('history.when', {
+                moment: momentText(entry.at),
+                who: who(entry),
+              })}
+            </p>
+          </li>
+        ))}
+      </ol>
+      <PartsEnd of={parts} label={t('history.more')} />
+    </section>
+  );
+}
+
+/** Never a code, as below. */
+function useWho() {
+  const { t, i18n } = useTranslation();
+  return ({ name, actor }: HistoryEntry): string =>
+    name ??
+    (actor && i18n.exists(`history.actor.${actor}`)
+      ? t(`history.actor.${actor}`)
+      : t('history.somebody'));
+}
+
+/** Never a code, also when the server knows something that this page doesn't know yet. */
+function useSentence() {
+  const { t, i18n } = useTranslation();
+  return ({ event, from, to, closedReason, changed }: HistoryEntry): string => {
+    const nameOf = (status: typeof from) =>
+      status && i18n.exists(`request.status.${status}`) ? t(`request.status.${status}`) : undefined;
+    if (event === 'REQUEST_STATUS_CHANGED') {
+      if (closedReason && i18n.exists(`request.closed.${closedReason}`)) {
+        return t('history.closed', { reason: t(`request.closed.${closedReason}`) });
+      }
+      const names = { from: nameOf(from), to: nameOf(to) };
+      return t(
+        !names.to
+          ? `history.event.${event}`
+          : names.from
+            ? 'history.statusFromTo'
+            : 'history.statusTo',
+        names,
+      );
+    }
+    const known = changed.filter((one) => i18n.exists(`history.part.${one}`));
+    if (event === 'SIGNING_PACK_CHANGED' && known.length > 0) {
+      const list = new Intl.ListFormat(i18n.language).format(
+        known.map((one) => t(`history.part.${one}`)),
+      );
+      return t('history.partsChanged', { list });
+    }
+    return event && i18n.exists(`history.event.${event}`)
+      ? t(`history.event.${event}`)
+      : t('history.unknown');
+  };
+}

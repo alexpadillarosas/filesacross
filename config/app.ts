@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import { PAGE_HEADERS } from './page-headers.ts';
 import { portOf, readOrigin } from './origin.ts';
+import { requestLog } from './request-log.ts';
 
 /**
  * The build settings that both apps share.
@@ -27,8 +28,10 @@ export function appConfig(originSetting: string, ...plugins: Plugin[]) {
         },
       },
     };
+    const log = process.env.FILESACROSS_REQUEST_LOG;
+    const forTests = isPreview && log ? [requestLog(log, portOf(origin))] : [];
     return {
-      plugins: [react(), tailwindcss(), ...plugins],
+      plugins: [react(), tailwindcss(), ...plugins, ...forTests],
       define: { 'import.meta.env.VITE_ORIGIN': JSON.stringify(origin) },
       // Older browsers than these don't know light-dark() and other parts that we use.
       build: {

@@ -1,0 +1,29 @@
+package com.filesacross.core.history;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * One entry as it is read, with those details that an entry about a piece of work can have.
+ *
+ * @param type a {@link HistoryEvent}, or one that only a later release knows
+ * @param actor null for a kind that only a later release knows
+ * @param isOfPractice whether it was a person of the practice, also one who left
+ * @param actorName as it is now, also of somebody who left. Null when there is none
+ * @param oldStatus or null
+ * @param newStatus or null
+ * @param reason or null
+ * @param changed which parts, or empty
+ */
+public record HistoryEntry(
+    UUID id,
+    String type,
+    Instant at,
+    Actor.Kind actor,
+    boolean isOfPractice,
+    String actorName,
+    String oldStatus,
+    String newStatus,
+    String reason,
+    List<String> changed) {}

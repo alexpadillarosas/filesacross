@@ -9,10 +9,10 @@ export function ExistingRequests({ requests }: { requests: ExistingRequest[] }) 
   const dateText = useDateText();
   return (
     <ul className="grid gap-3">
-      {requests.map(({ id, pack, reference, oldPractice, preparedAt }) => (
+      {requests.map(({ id, reference, oldPractice, preparedAt }) => (
         <li key={id} className="rounded-xl border border-line px-4 py-3 wrap-anywhere">
           <Link
-            to={`/prepare/${pack}`}
+            to={`/requests/${id}`}
             target="_blank"
             rel="noopener"
             className="rounded text-act underline"

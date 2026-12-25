@@ -32,10 +32,16 @@ public record SigningPack(
 
   /**
    * @param reference for people, such as 7KQ-4TX
-   * @param reason why it was closed, or null
+   * @param status null when only a later release knows it. As far as we know, it hasn't ended
+   * @param reason why it was closed, or null, also as above
    */
   public record Request(
-      UUID id, String reference, Status status, ClosedReason reason, DirectoryEntry oldPractice) {}
+      UUID id, String reference, Status status, ClosedReason reason, DirectoryEntry oldPractice) {
+
+    private boolean isFinished() {
+      return status != null && status.isFinished();
+    }
+  }
 
   /** What can still be changed. */
   public enum State {
@@ -48,7 +54,7 @@ public record SigningPack(
   }
 
   public State state() {
-    if (requests.stream().allMatch(request -> request.status().isFinished())) {
+    if (requests.stream().allMatch(Request::isFinished)) {
       return State.ENDED;
     }
     return isSigned ? State.SIGNED : State.WAITING_FOR_SIGNATURE;
@@ -56,7 +62,7 @@ public record SigningPack(
 
   /** The Old Practices that the form names. A Request that has ended isn't on it. */
   Set<UUID> chosen() {
-    return entries(request -> !request.status().isFinished());
+    return entries(request -> !request.isFinished());
   }
 
   /** Of these, those that can be chosen: not where the Record has arrived already. */

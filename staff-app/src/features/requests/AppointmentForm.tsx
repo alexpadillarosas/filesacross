@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   changeAppointment,
   findRequests,
+  type OpenedBy,
   type SigningPack,
   type WrongRequest,
 } from '../../api/requests';
@@ -10,7 +11,9 @@ import { writtenDate } from '../../shared/dates';
 import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
+import { openedPage } from '../../shared/openedPage';
 import { Problem } from '../../shared/Problem';
+import { useLimitText } from '../../shared/useLimitText';
 
 interface AppointmentFormProps {
   practice: string;
@@ -26,6 +29,8 @@ interface AppointmentFormProps {
 export function AppointmentForm(props: AppointmentFormProps) {
   const { practice, email, pack, onChanged, onSessionChanged } = props;
   const { t } = useTranslation();
+  const limitText = useLimitText('requests.limit');
+  const [page] = useState<OpenedBy>(() => ({ page: openedPage(pack.id), openedBy: email }));
   const [typed, setTyped] = useState(writtenDate(pack.appointment ?? ''));
   const [wrong, setWrong] = useState<WrongRequest>();
   const [problem, setProblem] = useState<string>();
@@ -37,12 +42,13 @@ export function AppointmentForm(props: AppointmentFormProps) {
     setWrong(undefined);
     setProblem(undefined);
     setSaved(false);
-    const answer = await changeAppointment(practice, pack, email, typed).catch(() => undefined);
+    const answer = await changeAppointment(practice, pack, page, typed).catch(() => undefined);
     if (answer?.result === 'session-changed') {
+      setProblem(t('request.problem'));
       onSessionChanged();
-      return;
-    }
-    if (answer?.result === 'done') {
+    } else if (answer?.result === 'opening-limit') {
+      setProblem(limitText(answer));
+    } else if (answer?.result === 'done') {
       setSaved(true);
       onChanged(answer.now, true);
     } else if (answer?.result === 'wrong') {
@@ -57,17 +63,17 @@ export function AppointmentForm(props: AppointmentFormProps) {
 
   /** Somebody else saved first. What was typed stays, and what is saved is shown. */
   async function showChanges() {
-    const now = await findRequests(practice, pack.id, AbortSignal.timeout(20_000)).catch(
-      () => undefined,
-    );
-    if (now === 'session-changed') {
-      onSessionChanged();
-    } else if (typeof now === 'object') {
-      const theirs = writtenDate(now.appointment ?? '') || t('settings.nothing');
+    const signal = AbortSignal.timeout(20_000);
+    const found = await findRequests(practice, pack.id, page, signal).catch(() => undefined);
+    if (found?.result === 'done') {
+      const theirs = writtenDate(found.shown.appointment ?? '') || t('settings.nothing');
       setProblem(t('request.appointmentChanged', { theirs }));
-      onChanged(now, false);
-    } else {
-      setProblem(t('request.problem'));
+      onChanged(found.shown, false);
+      return;
+    }
+    setProblem(found?.result === 'limit' ? limitText(found) : t('request.problem'));
+    if (found?.result === 'session-changed') {
+      onSessionChanged();
     }
   }
 

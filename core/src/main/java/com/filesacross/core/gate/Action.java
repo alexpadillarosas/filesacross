@@ -63,6 +63,8 @@ public enum Action implements Gate.Rule {
   PREPARE_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
   /** One that is there. While the practice is suspended, nobody sees whom it is about. */
   SEE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** Which people of the practice opened one, and when. */
+  SEE_WHO_OPENED_REQUEST(Who.PRACTICE_ADMIN, Work.OPEN),
   /** What it says. Adding another recipient is preparing one, too. */
   CHANGE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
