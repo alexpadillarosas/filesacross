@@ -13,7 +13,11 @@ public enum TokenCookie {
   /** Without an age, so the browser forgets it when it closes. */
   SESSION("__Host-session"),
   /** Makes the authenticator code needless on this computer, but never the password. */
-  COMPUTER("__Host-computer");
+  COMPUTER("__Host-computer"),
+  /** For one sign-in with a passkey: only this browser can answer its question. */
+  PASSKEY("__Host-passkey"),
+  /** After opening a link that sets up passkeys: only this browser can go on. */
+  SET_UP("__Host-set-up");
 
   /** Our own tokens have at most 80 characters. */
   private static final int LONGEST = 100;

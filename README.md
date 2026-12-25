@@ -40,6 +40,8 @@ It shows a link that works once, for 30 minutes. Open it, scan the QR code with 
 
 If you lose the phone, choose **I lost my phone: use a recovery code** on the sign-in page. Each recovery code works once, and then you connect a new app and get new codes. If you lose a computer, sign in on another one and choose **Account security**, then **Forget all my computers**. The command with `--reset` is the last way, when the password or all recovery codes are lost too.
 
+On **Account security**, the Super Admin can add passkeys: two, on two separate devices, each used once. From then on only they work. The password, the app, the recovery codes and the remembered computers are gone, and `--reset` gives a link for two new passkeys. An older version of FilesAcross can't let the Super Admin in after that, because it knows only the password that is gone. They work at `http://app.localhost:15173` in Chrome and Firefox, but not in Safari, which knows that address only with HTTPS.
+
 After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details. On the live server the command is another one: see [infra/README.md](infra/README.md#create-or-reset-the-super-admin).
 
 ### Invite somebody

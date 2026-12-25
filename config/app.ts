@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
-import { PAGE_HEADERS } from './page-headers.ts';
+import { STAFF_HEADERS, VISITOR_HEADERS } from './page-headers.ts';
 import { portOf, readOrigin } from './origin.ts';
 
 /**
@@ -14,6 +14,7 @@ import { portOf, readOrigin } from './origin.ts';
 export function appConfig(originSetting: string, ...plugins: Plugin[]) {
   return defineConfig(({ command, mode, isPreview }): UserConfig => {
     const production = command === 'build' && mode === 'production';
+    const headers = originSetting === 'FILESACROSS_STAFF_ORIGIN' ? STAFF_HEADERS : VISITOR_HEADERS;
     const origin = readOrigin(originSetting, process.env, production);
     // Only this computer can connect. The proxy keeps the browser's Host, which the server checks.
     const local = {
@@ -37,7 +38,7 @@ export function appConfig(originSetting: string, ...plugins: Plugin[]) {
         assetsInlineLimit: 0,
       },
       ...(command === 'serve' && !isPreview ? { server: local } : {}),
-      ...(isPreview ? { preview: { ...local, ...certificate(), headers: PAGE_HEADERS } } : {}),
+      ...(isPreview ? { preview: { ...local, ...certificate(), headers } } : {}),
     };
   });
 }

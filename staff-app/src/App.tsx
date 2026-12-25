@@ -30,6 +30,7 @@ import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
 import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
 import { OldPracticeSteps } from './OldPracticeSteps';
+import { PasskeySecurity } from './PasskeySecurity';
 import { Prepare, type PrepareStart } from './Prepare';
 import { LINK } from './shared/link';
 import type { Status } from './shared/status';
@@ -96,6 +97,8 @@ function Screen({ screen, found }: ScreenProps) {
   const { t, i18n } = useTranslation();
   const { session, isSuperAdmin, isPracticeAdmin, practice, problem, endsAt } = found;
   const { checkAgain, askNow, signedOut, changeTimeZone, mode, palette } = found;
+  // Kept here, because the page of the passkeys is gone once its session has ended.
+  const [unsure, setUnsure] = useState(false);
   const time = endsAt && timeOf(endsAt, i18n.language, found.timeZone);
   const news = [
     ...(problem ? [t('status.problem')] : []),
@@ -112,8 +115,19 @@ function Screen({ screen, found }: ScreenProps) {
       return <Page key={session} title={t('product')} {...status} />;
     case 'signed-out':
       return (
-        <Page key={session} title={t('signIn.title')} {...status}>
-          <SignInForm onSignedIn={checkAgain} />
+        <Page
+          key={session}
+          title={t('signIn.title')}
+          {...(unsure && !status.status
+            ? { status: t('passkeys.maybeOldWayEnded'), statusKind: 'problem' }
+            : status)}
+        >
+          <SignInForm
+            onSignedIn={() => {
+              setUnsure(false);
+              checkAgain();
+            }}
+          />
         </Page>
       );
     case 'new-app':
@@ -140,7 +154,16 @@ function Screen({ screen, found }: ScreenProps) {
       );
     case 'signed-in':
       if (screen === 'security') {
-        return <Security email={found.email} status={status} onSessionChanged={checkAgain} />;
+        return (
+          <Security
+            email={found.email}
+            isSuperAdmin={isSuperAdmin}
+            status={status}
+            onSessionChanged={checkAgain}
+            onSessionRenewed={askNow}
+            onUnsure={setUnsure}
+          />
+        );
       }
       if (screen === 'appearance') {
         return (
@@ -538,9 +561,13 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
 
 interface SecurityProps extends SignedInProps {
   email: string | undefined;
+  isSuperAdmin: boolean;
+  onSessionRenewed: () => void;
+  onUnsure: (unsure: boolean) => void;
 }
 
-function Security({ email, status, onSessionChanged }: SecurityProps) {
+function Security(props: SecurityProps) {
+  const { email, isSuperAdmin, status, onSessionChanged, onSessionRenewed, onUnsure } = props;
   const { t } = useTranslation();
   const [made, setMade] = useState<NewCodes>();
   const [changing, setChanging] = useState(false);
@@ -585,12 +612,11 @@ function Security({ email, status, onSessionChanged }: SecurityProps) {
     replaced: t('recovery.replaced'),
     password: t('newPassword.done'),
   };
-  const news: Status =
-    ended && !status.status
-      ? { status: texts[ended], statusKind: ended === 'replaced' ? 'problem' : 'neutral' }
-      : status;
-  return (
-    <Page key="security" title={t('security.title')} {...news}>
+  const done: Status = ended
+    ? { status: texts[ended], statusKind: ended === 'replaced' ? 'problem' : 'neutral' }
+    : {};
+  const ofPassword = (
+    <>
       <TextButton
         label={t('newPassword.open')}
         onClick={() => {
@@ -608,6 +634,24 @@ function Security({ email, status, onSessionChanged }: SecurityProps) {
       />
       <hr className="border-line" />
       <ForgetComputers onSessionChanged={onSessionChanged} />
+    </>
+  );
+  if (isSuperAdmin) {
+    return (
+      <PasskeySecurity
+        status={status}
+        earlier={done}
+        onSessionChanged={onSessionChanged}
+        onSessionRenewed={onSessionRenewed}
+        onUnsure={onUnsure}
+      >
+        {ofPassword}
+      </PasskeySecurity>
+    );
+  }
+  return (
+    <Page key="security" title={t('security.title')} {...(status.status ? status : done)}>
+      {ofPassword}
       <Link to="/" className={LINK}>
         {t('security.toHome')}
       </Link>

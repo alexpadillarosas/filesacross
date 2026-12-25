@@ -2,7 +2,7 @@
 # Creates the one Super Admin, or resets that sign-in. It shows a link that works once, for a short
 # time, and only here. Nothing on the website can do this.
 #   filesacross-account           asks for the email address
-#   filesacross-account --reset   stops the password, the authenticator app and the sessions at once
+#   filesacross-account --reset   stops the password, the app, the passkeys and the sessions at once
 set -uo pipefail
 
 fail() { echo "FAILED: $*"; exit 1; }

@@ -80,6 +80,16 @@ public enum ProblemCode {
   PACK_ENDED(409, "pack-ended"),
   /** The same form was sent before with other details, which were used. */
   FORM_USED(409, "form-used"),
+  /** There are as many passkeys as there can be. One must be removed first. */
+  PASSKEYS_FULL(409, "passkeys-full"),
+  /** Never fewer than two: a replacement must be added and used before one is removed. */
+  PASSKEY_NEEDED(409, "passkey-needed"),
+  /** The device doesn't say whose passkey it is, so nobody could sign in with it later. */
+  PASSKEY_UNSUITABLE(409, "passkey-unsuitable"),
+  /** The question for a passkey was asked again since, or is too old. That isn't a wrong try. */
+  QUESTION_ENDED(409, "question-ended"),
+  /** What the page shows has changed, so it must show the new list before anything else. */
+  LIST_CHANGED(409, "list-changed"),
   TOO_MANY_TRIES(429, "too-many-tries"),
   /** No more codes by email for now. The answer says when the next one is possible. */
   CODE_LIMIT(429, "code-limit"),

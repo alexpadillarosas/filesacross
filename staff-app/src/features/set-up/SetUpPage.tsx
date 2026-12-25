@@ -3,11 +3,22 @@ import { useTranslation } from 'react-i18next';
 import { openSetUp, type OpenedSetUp } from '../../api/setUp';
 import { Page } from '../../layout/Page';
 import { MainButton } from '../../shared/MainButton';
+import { PasskeySetUp } from './PasskeySetUp';
 import { SetUpForm } from './SetUpForm';
 
 type State =
-  | { step: 'opening' | 'problem' | 'link-missing' | 'link-refused' | 'maybe-done' }
-  | { step: 'opened'; account: OpenedSetUp };
+  | {
+      step:
+        | 'opening'
+        | 'problem'
+        | 'link-missing'
+        | 'link-refused'
+        | 'maybe-done'
+        | 'passkeys-again'
+        | 'passkeys-maybe-done';
+    }
+  | { step: 'opened'; account: OpenedSetUp }
+  | { step: 'passkeys'; email: string };
 
 export type Origin = 'command' | 'invitation' | 'reset';
 
@@ -24,6 +35,7 @@ interface SetUpPageProps {
 export function SetUpPage({ origin, token, onDone }: SetUpPageProps) {
   const { t } = useTranslation();
   const [state, setState] = useState<State>({ step: token ? 'opening' : 'link-missing' });
+  const [passkeyStep, setPasskeyStep] = useState('start');
   // Each opening makes a new key, and only the last one works. React runs effects twice in
   // development, and the page must not show the first of two keys.
   const opened = useRef(false);
@@ -31,11 +43,23 @@ export function SetUpPage({ origin, token, onDone }: SetUpPageProps) {
   const open = useCallback(async () => {
     try {
       const account = await openSetUp(token);
-      setState(account ? { step: 'opened', account } : { step: 'link-refused' });
+      if (!account) {
+        setState({ step: 'link-refused' });
+        return;
+      }
+      if (account.key) {
+        setState({ step: 'opened', account });
+        return;
+      }
+      setPasskeyStep('start');
+      // Nobody else has passkeys.
+      setState(
+        origin === 'command' ? { step: 'passkeys', email: account.email } : { step: 'problem' },
+      );
     } catch {
       setState({ step: 'problem' });
     }
-  }, [token]);
+  }, [token, origin]);
 
   useEffect(() => {
     if (token && !opened.current) {
@@ -74,11 +98,45 @@ export function SetUpPage({ origin, token, onDone }: SetUpPageProps) {
           {origin !== 'command' && <MainButton label={t('setUp.toSignIn')} onClick={onDone} />}
         </Page>
       );
+    case 'passkeys-again':
+      return (
+        <Page
+          title={title}
+          step={state.step}
+          status={t('passkeys.startAgain')}
+          statusKind="problem"
+        >
+          <MainButton
+            label={t('passkeys.again')}
+            onClick={() => {
+              setState({ step: 'opening' });
+              void open();
+            }}
+          />
+        </Page>
+      );
     case 'maybe-done':
+    case 'passkeys-maybe-done':
       return (
         <Page title={t('setUp.maybeDone')}>
-          <p>{t('setUp.maybeDoneHelp')}</p>
+          <p>{t(state.step === 'maybe-done' ? 'setUp.maybeDoneHelp' : 'passkeys.maybeDoneHelp')}</p>
           <MainButton label={t('setUp.toSignIn')} onClick={onDone} />
+        </Page>
+      );
+    case 'passkeys':
+      return (
+        <Page title={title} step={`passkeys ${passkeyStep}`}>
+          <PasskeySetUp
+            email={state.email}
+            onStep={setPasskeyStep}
+            onEnd={(result) => {
+              if (result === 'done') {
+                onDone();
+              } else {
+                setState({ step: result === 'link-refused' ? result : `passkeys-${result}` });
+              }
+            }}
+          />
         </Page>
       );
     case 'opened':

@@ -64,3 +64,16 @@ export function expectOnlyRefusals(complaints: string[]) {
     complaints.filter((text) => !/^Failed to load resource: .* 4(01|03|09|22) /.test(text)),
   ).toEqual([]);
 }
+
+/** Runs the private command, as a person does in a terminal. */
+export function newLink(...options: string[]): string {
+  const jar = `${setting('FILESACROSS_SERVER')}/quarkus-run.jar`;
+  const shown = execFileSync('java', ['-jar', jar, 'account', ...options], {
+    input: `${secret(SUPER_ADMIN)}\n`,
+    encoding: 'utf8',
+  });
+  const [link = '', token = ''] = /http\S+\/set-up#(\S+)/.exec(shown) ?? [];
+  expect(link).toBe(`${STAFF}/set-up#${token}`);
+  secret(token);
+  return link;
+}

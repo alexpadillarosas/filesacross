@@ -38,7 +38,15 @@ public enum Template {
   /** The private command shows the link in its terminal, so this email only says what happened. */
   SUPER_ADMIN_RESET(
       Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
-  PASSWORD_CHANGED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.of(Field.HELP));
+  PASSWORD_CHANGED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.of(Field.HELP)),
+  /** Only the Super Admin has passkeys, as in the next ones. */
+  PASSKEY_ADDED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  PASSKEY_REMOVED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  /** The password and everything else of the old way are gone. */
+  PASSKEYS_COMPLETE(
+      Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  /** A device used one with an old counter, so another one may have the same key. */
+  PASSKEY_COPIED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class));
 
   private final Audience audience;
   private final Action action;

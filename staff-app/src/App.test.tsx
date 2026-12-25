@@ -91,6 +91,7 @@ beforeEach(() => {
     'GET session': signedOut,
     'GET status': running,
     'GET remembered-computers': remembered(false),
+    'GET passkeys': () => Response.json({ complete: false, passkeys: [] }),
   };
   server.mockImplementation(async (request) => {
     expect(request.url).toMatch(/^http:\/\/app\.localhost\/api\/staff\//);
@@ -5692,5 +5693,496 @@ describe('a Request', () => {
     answers[FIND] = saved();
     await press('Try again');
     expect(valueOf('Full name')).toBe('Zoë Invented');
+  });
+});
+
+describe('the passkeys of the Super Admin', () => {
+  const ID = '0190c1a0-0000-7000-8000-00000000000a';
+  const OTHER = '0190c1a0-0000-7000-8000-00000000000b';
+  const AT = '2026-12-24T01:00:00Z';
+  const passkey = (id: string, name: string, used: boolean, more = {}) => ({
+    ...{ id, name, canBeCopied: false, addedAt: AT, ofThisSession: false },
+    ...(used && { lastUsedAt: AT }),
+    ...more,
+  });
+  const all =
+    (complete: boolean, ...passkeys: object[]) =>
+    () =>
+      Response.json({ complete, passkeys });
+  const question = () =>
+    Response.json({ challenge: '-_8', address: 'app.localhost', allowed: ['AQI'], seconds: 300 });
+  const newQuestion = () =>
+    Response.json({
+      ...{ challenge: '-_8', address: 'app.localhost', owner: 'AQ', email: 'robin@clinic.example' },
+      ...{ algorithms: [-7, -257], present: ['AQI'], seconds: 300 },
+    });
+  const bytes = (...values: number[]) => new Uint8Array(values).buffer;
+  const create = vi.fn<(options: CredentialCreationOptions) => Promise<Credential | null>>();
+  const get = vi.fn<(options: CredentialRequestOptions) => Promise<Credential | null>>();
+  class FakeCredential {
+    rawId = bytes(1, 2);
+    constructor(readonly response: object) {}
+  }
+  const made = () =>
+    Promise.resolve(
+      new FakeCredential({
+        ...{ clientDataJSON: bytes(251, 255), attestationObject: bytes(1) },
+      }) as unknown as Credential,
+    );
+  const used = () =>
+    Promise.resolve(
+      new FakeCredential({
+        ...{ clientDataJSON: bytes(251, 255), authenticatorData: bytes(1) },
+        ...{ signature: bytes(2), userHandle: bytes(3) },
+      }) as unknown as Credential,
+    );
+  const USE = {
+    ...{ credential: 'AQI', clientData: '-_8', authenticatorData: 'AQ', signature: 'Ag' },
+    userHandle: 'Aw',
+  };
+  const bodyOf = (what: string) => asked.filter((one) => one.what === what).at(-1)?.body;
+  const text = () => document.body.textContent;
+
+  beforeEach(() => {
+    answers['GET session'] = signedIn;
+    create.mockReset().mockImplementation(made);
+    get.mockReset().mockImplementation(used);
+    vi.stubGlobal('PublicKeyCredential', FakeCredential);
+    Object.defineProperty(navigator, 'credentials', { value: { create, get }, configurable: true });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'credentials');
+    Reflect.deleteProperty(globalThis, 'PublicKeyCredential');
+  });
+
+  async function typeProof() {
+    type('Password', 'invented horse battery');
+    type('6-digit code', '123 456');
+    await press('Continue');
+  }
+
+  it('are added with the password and a code, and count after their first use', async () => {
+    await open('/security');
+    expect(screen.getByRole('button', { name: 'Change my password' })).toBeTruthy();
+    await press('Add a passkey');
+    expect(heading()).toBe('Add a passkey');
+    await press('Continue');
+    expect(text()).toContain('Give the device a name.');
+    type('Name of the device', 'ä'.repeat(61));
+    await press('Continue');
+    expect(text()).toContain('This name is too long.');
+    type('Name of the device', ' Laptop ');
+    await press('Continue');
+    expect(reason()).toContain('Fill in your password');
+    expect(times('POST passkeys/new')).toBe(0);
+
+    answers['POST passkeys/new'] = newQuestion;
+    await typeProof();
+    expect(bodyOf('POST passkeys/new')).toEqual({
+      name: ' Laptop ',
+      proof: { password: 'invented horse battery', code: '123456' },
+    });
+    expect(create).not.toHaveBeenCalled();
+    answers['POST passkeys'] = () => Response.json({ id: ID });
+    await press('Make the passkey');
+    const { publicKey } = create.mock.calls[0]?.[0] ?? {};
+    expect(publicKey).toMatchObject({
+      challenge: new Uint8Array([251, 255]),
+      rp: { id: 'app.localhost' },
+      excludeCredentials: [{ id: new Uint8Array([1, 2]) }],
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -257 },
+      ],
+    });
+    expect(bodyOf('POST passkeys')).toEqual({
+      name: ' Laptop ',
+      clientData: '-_8',
+      attestation: 'AQ',
+    });
+    expect(heading()).toBe('Use your new passkey');
+    expect(text()).not.toContain("can't be undone");
+
+    answers[`POST passkeys/${ID}/first-use/question`] = question;
+    answers[`POST passkeys/${ID}/first-use`] = nothing;
+    answers['GET passkeys'] = all(false, passkey(ID, 'Laptop', true));
+    const sessions = times('GET session');
+    await press('Sign in with this passkey');
+    // The new session ends at another time than the one before.
+    expect(times('GET session')).toBe(sessions + 1);
+    expect(get.mock.calls[0]?.[0].publicKey).toMatchObject({
+      rpId: 'app.localhost',
+      userVerification: 'required',
+      allowCredentials: [{ id: new Uint8Array([1, 2]) }],
+    });
+    expect(bodyOf(`POST passkeys/${ID}/first-use`)).toEqual({ endsOldWay: false, ...USE });
+    expect(heading()).toBe('Account security');
+    expect(status()).toBe('The passkey works, and it counts from now on.');
+    expect(screen.getByRole('button', { name: 'Change my password' })).toBeTruthy();
+  });
+
+  it('say before the last step that everything else ends, and then show nothing of it', async () => {
+    const phone = passkey(OTHER, 'Phone', false, { canBeCopied: true });
+    answers['GET passkeys'] = all(false, passkey(ID, 'Laptop', true), phone);
+    await open('/security');
+    expect(text()).toContain("can't be copied to another device");
+    expect(text()).toContain('can be copied to other devices');
+    expect(screen.queryByRole('button', { name: 'Add a passkey' })).toBeNull();
+    await press('Use it once: Phone');
+    expect(text()).toContain("it can't be undone");
+    answers[`POST passkeys/${OTHER}/first-use/question`] = question;
+    answers[`POST passkeys/${OTHER}/first-use`] = nothing;
+    answers['GET passkeys'] = all(
+      true,
+      passkey(ID, 'Laptop', true),
+      passkey(OTHER, 'Phone', true, { ofThisSession: true }),
+    );
+    await press('Sign in with this passkey');
+    expect(bodyOf(`POST passkeys/${OTHER}/first-use`)).toEqual({ endsOldWay: true, ...USE });
+    expect(status()).toContain('only your two passkeys let you in');
+    expect(screen.queryByRole('button', { name: 'Change my password' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(text()).toContain('You are signed in with this one now.');
+  });
+
+  it('are removed after the question, with another passkey', async () => {
+    const third = '0190c1a0-0000-7000-8000-00000000000c';
+    answers['GET passkeys'] = all(
+      true,
+      passkey(ID, 'Laptop', true),
+      passkey(OTHER, 'Phone', true),
+      passkey(third, 'Key', true, { ofThisSession: true }),
+    );
+    await open('/security');
+    await press('Remove: Key');
+    expect(text()).toContain('you will be signed out here too');
+    await press('Back to account security');
+    await press('Remove: Laptop');
+    expect(heading()).toBe('Remove a passkey');
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    answers['POST passkeys/confirmation'] = question;
+    answers[`POST passkeys/${ID}/remove`] = problem(403, 'sign-in-refused');
+    await press('Remove this passkey');
+    expect(bodyOf('POST passkeys/confirmation')).toEqual({ passkey: ID });
+    expect(bodyOf(`POST passkeys/${ID}/remove`)).toEqual({ use: USE });
+    expect(reason()).toContain("couldn't be accepted");
+    answers[`POST passkeys/${ID}/remove`] = nothing;
+    await press('Remove this passkey');
+    expect(status()).toContain('The passkey is removed');
+  });
+
+  it('that opened this session sign out with it', async () => {
+    answers['GET passkeys'] = all(false, passkey(ID, 'Laptop', true, { ofThisSession: true }));
+    await open('/security');
+    await press('Remove: Laptop');
+    await press('Remove this passkey');
+    expect(reason()).toContain('Fill in your password');
+    type('Password', 'invented horse battery');
+    type('6-digit code', '123456');
+    answers[`POST passkeys/${ID}/remove`] = nothing;
+    answers['GET session'] = signedOut;
+    await press('Remove this passkey');
+    expect(heading()).toBe('Sign in');
+  });
+
+  it('say why the device made none', async () => {
+    answers['POST passkeys/new'] = newQuestion;
+    await open('/security');
+    await press('Add a passkey');
+    type('Name of the device', 'Laptop');
+    await typeProof();
+    for (const [name, words] of [
+      ['NotAllowedError', 'No passkey was used or made'],
+      ['InvalidStateError', 'already has a passkey'],
+      ['NotSupportedError', "can't use passkeys"],
+      ['SecurityError', "don't work at this web address"],
+    ] as const) {
+      create.mockRejectedValueOnce(new DOMException('invented', name));
+      await press('Make the passkey');
+      expect(reason()).toContain(words);
+    }
+    Reflect.deleteProperty(globalThis, 'PublicKeyCredential');
+    await press('Make the passkey');
+    expect(reason()).toContain("can't use passkeys");
+    vi.stubGlobal('PublicKeyCredential', FakeCredential);
+    answers['POST passkeys'] = problem(403, 'sign-in-refused');
+    await press('Make the passkey');
+    expect(reason()).toContain('That took too long');
+    expect(valueOf('Name of the device')).toBe('Laptop');
+    expect(valueOf('Password')).toBe('');
+  });
+
+  it('take another name without another password and code', async () => {
+    answers['POST passkeys/new'] = newQuestion;
+    await open('/security');
+    await press('Add a passkey');
+    type('Name of the device', 'Laptop');
+    await typeProof();
+    await press('Change the name');
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    type('Name of the device', ' ');
+    await press('Continue');
+    expect(text()).toContain('Give the device a name.');
+    type('Name of the device', 'Phone');
+    await press('Continue');
+    expect(times('POST passkeys/new')).toBe(1);
+    answers['POST passkeys'] = () => Response.json({ id: ID });
+    await press('Make the passkey');
+    expect(bodyOf('POST passkeys')).toMatchObject({ name: 'Phone' });
+  });
+
+  it('ask for a name before a passkey in use', async () => {
+    answers['GET passkeys'] = all(true, passkey(ID, 'Laptop', true), passkey(OTHER, 'Phone', true));
+    await open('/security');
+    await press('Add a passkey');
+    await press('Continue');
+    expect(text()).toContain('Give the device a name.');
+    expect(times('POST passkeys/confirmation')).toBe(0);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('show the new list when another tab went on, with the warning', async () => {
+    const [laptop, phone] = [passkey(ID, 'Laptop', false), passkey(OTHER, 'Phone', false)];
+    answers['GET passkeys'] = all(false, laptop, phone);
+    await open('/security');
+    await press('Use it once: Phone');
+    expect(text()).not.toContain("can't be undone");
+    answers[`POST passkeys/${OTHER}/first-use/question`] = question;
+    answers[`POST passkeys/${OTHER}/first-use`] = problem(409, 'list-changed');
+    answers['GET passkeys'] = all(false, passkey(ID, 'Laptop', true), phone);
+    await press('Sign in with this passkey');
+    expect(heading()).toBe('Account security');
+    expect(status()).toContain('Your passkeys changed meanwhile');
+    await press('Use it once: Phone');
+    expect(text()).toContain("it can't be undone");
+    await press('Back to account security');
+
+    // The old way has ended elsewhere, so a passkey confirms what the password did.
+    await press('Remove: Phone');
+    type('Password', 'invented horse battery');
+    type('6-digit code', '123456');
+    answers[`POST passkeys/${OTHER}/remove`] = problem(409, 'list-changed');
+    answers['GET passkeys'] = all(true, passkey(ID, 'Laptop', true), passkey(OTHER, 'Phone', true));
+    await press('Remove this passkey');
+    expect(status()).toContain('Your passkeys changed meanwhile');
+    expect(screen.queryByRole('button', { name: 'Change my password' })).toBeNull();
+    await press('Add a passkey');
+    type('Name of the device', 'Key');
+    answers['POST passkeys/confirmation'] = problem(409, 'list-changed');
+    await press('Continue');
+    expect(status()).toContain('Your passkeys changed meanwhile');
+  });
+
+  it('say that a device is of no use, or that another tab asked', async () => {
+    answers['GET passkeys'] = all(false, passkey(ID, 'Old key', false));
+    await open('/security');
+    await press('Use it once: Old key');
+    answers[`POST passkeys/${ID}/first-use/question`] = question;
+    answers[`POST passkeys/${ID}/first-use`] = problem(409, 'passkey-unsuitable');
+    await press('Sign in with this passkey');
+    expect(reason()).toContain('take another device');
+    answers[`POST passkeys/${ID}/first-use`] = problem(409, 'question-ended');
+    await press('Sign in with this passkey');
+    expect(reason()).toContain('another tab asked too');
+  });
+
+  it('may have taken the place of the password when the last answer was lost', async () => {
+    answers['GET passkeys'] = all(
+      false,
+      passkey(ID, 'Laptop', true),
+      passkey(OTHER, 'Phone', false),
+    );
+    await open('/security');
+    await press('Use it once: Phone');
+    answers[`POST passkeys/${OTHER}/first-use/question`] = question;
+    answers[`POST passkeys/${OTHER}/first-use`] = unreachable;
+    await press('Sign in with this passkey');
+    expect(reason()).toContain('There is a problem');
+    answers[`POST passkeys/${OTHER}/first-use/question`] = signedOut;
+    answers['GET session'] = signedOut;
+    await press('Sign in with this passkey');
+    expect(heading()).toBe('Sign in');
+    expect(status()).toContain('Then only your two passkeys let you in');
+    answers['POST session/passkey/question'] = question;
+    answers['POST session/passkey'] = nothing;
+    answers['GET session'] = signedIn;
+    await press('Sign in with a passkey');
+    expect(heading()).toBe('Account security');
+    answers['GET session'] = signedOut;
+    answers['GET passkeys'] = signedOut;
+    await pass(3000);
+    expect(heading()).toBe('Sign in');
+    expect(status()).not.toContain('only your two passkeys');
+  });
+
+  it('look again when no answer came, because it may have worked', async () => {
+    answers['POST passkeys/new'] = newQuestion;
+    await open('/security');
+    await press('Add a passkey');
+    type('Name of the device', 'Laptop');
+    await typeProof();
+    answers['POST passkeys'] = unreachable;
+    answers['GET passkeys'] = all(false, passkey(ID, 'Laptop', false));
+    await press('Make the passkey');
+    expect(status()).toContain('This is how it is now');
+    expect(text()).toContain("Not used yet, so it doesn't count");
+    await press('Use it once: Laptop');
+    answers[`POST passkeys/${ID}/first-use/question`] = problem(404, 'not-found');
+    await press('Sign in with this passkey');
+    expect(heading()).toBe('Account security');
+  });
+
+  it('say when the server gives no list, and ask again', async () => {
+    answers['GET passkeys'] = unreachable;
+    await open('/security');
+    expect(reason()).toContain("can't be shown");
+    expect(screen.queryByRole('button', { name: 'Change my password' })).toBeNull();
+    answers['GET passkeys'] = all(false);
+    await press('Try again');
+    expect(screen.getByRole('button', { name: 'Add a passkey' })).toBeTruthy();
+    cleanup();
+    answers['GET passkeys'] = signedOut;
+    answers['GET session'] = signedIn;
+    await open('/');
+    fireEvent.click(screen.getByRole('link', { name: 'Account security' }));
+    answers['GET session'] = signedOut;
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+
+  it('are never asked for by anybody else', async () => {
+    answers['GET session'] = () =>
+      Response.json({
+        ...{ role: 'STAFF', state: 'SIGNED_IN', practice: ID, email: 'lee@clinic.example' },
+        ...MODE,
+        ...{ endsInSeconds: 28_800, warnInSeconds: 28_200 },
+      });
+    await open('/security');
+    expect(screen.getByRole('button', { name: 'Change my password' })).toBeTruthy();
+    expect(times('GET passkeys')).toBe(0);
+    expect(text()).not.toContain('passkey');
+  });
+
+  it('sign in without an email address', async () => {
+    answers['GET session'] = signedOut;
+    await open('/');
+    answers['POST session/passkey/question'] = question;
+    answers['POST session/passkey'] = problem(403, 'sign-in-refused');
+    await press('Sign in with a passkey');
+    expect(reason()).toContain("couldn't be accepted");
+    get.mockRejectedValueOnce(new DOMException('invented', 'NotAllowedError'));
+    await press('Sign in with a passkey');
+    expect(reason()).toContain('No passkey was used or made');
+    answers['POST session/passkey/question'] = problem(429, 'too-many-tries');
+    await press('Sign in with a passkey');
+    expect(reason()).toContain('too many wrong tries');
+    answers['POST session/passkey/question'] = unreachable;
+    await press('Sign in with a passkey');
+    expect(reason()).toContain('There is a problem');
+    await press('Sign in');
+    expect(reason()).toContain('Fill in your email address');
+
+    answers['POST session/passkey/question'] = question;
+    answers['POST session/passkey'] = nothing;
+    answers['GET session'] = signedIn;
+    await press('Sign in with a passkey');
+    expect(bodyOf('POST session/passkey')).toEqual(USE);
+    expect(heading()).toBe('Home');
+  });
+
+  describe('with a link of the private command', () => {
+    const link = () => Response.json({ email: 'robin@clinic.example' });
+
+    async function make(name: string, id: string) {
+      type('Name of the device', name);
+      answers['POST set-up/passkeys/new'] = newQuestion;
+      answers['POST set-up/passkeys'] = () => Response.json({ id });
+      await press('Continue');
+      await press('Make the passkey');
+    }
+    async function useIt(finished: boolean) {
+      answers['POST set-up/passkeys/first-use/question'] = question;
+      answers['POST set-up/passkeys/first-use'] = () => Response.json({ finished });
+      await press('Sign in with this passkey');
+    }
+
+    beforeEach(() => {
+      answers['GET session'] = signedOut;
+      answers['POST set-up/open'] = link;
+    });
+
+    it('are two, one after the other, and never a password', async () => {
+      await open('/set-up#invented-link');
+      expect(screen.getByRole('heading', { name: 'Passkey 1 of 2' })).toBeTruthy();
+      expect(screen.queryByLabelText('New password')).toBeNull();
+      await make('Laptop', ID);
+      await useIt(false);
+      expect(bodyOf('POST set-up/passkeys/first-use')).toEqual({
+        ...{ passkey: ID, endsOldWay: false },
+        ...USE,
+      });
+      expect(screen.getByRole('heading', { name: 'Passkey 2 of 2' })).toBeTruthy();
+      await make('Phone', OTHER);
+      answers['GET session'] = signedIn;
+      await useIt(true);
+      expect(bodyOf('POST set-up/passkeys/first-use')).toMatchObject({ endsOldWay: true });
+      expect(heading()).toBe('Home');
+    });
+
+    it('start again when it is not known how far it went', async () => {
+      await open('/set-up#invented-link');
+      type('Name of the device', 'Laptop');
+      answers['POST set-up/passkeys/new'] = newQuestion;
+      answers['POST set-up/passkeys'] = unreachable;
+      await press('Continue');
+      await press('Make the passkey');
+      expect(status()).toContain('Start from the beginning');
+      await press('Start from the beginning');
+      expect(times('POST set-up/open')).toBe(2);
+      expect(screen.getByRole('heading', { name: 'Passkey 1 of 2' })).toBeTruthy();
+    });
+
+    it('start again when the device is of no use', async () => {
+      await open('/set-up#invented-link');
+      await make('Old key', ID);
+      expect(screen.queryByRole('button', { name: 'Start from the beginning' })).toBeNull();
+      answers['POST set-up/passkeys/first-use/question'] = question;
+      answers['POST set-up/passkeys/first-use'] = problem(409, 'passkey-unsuitable');
+      await press('Sign in with this passkey');
+      await press('Start from the beginning');
+      await press('Start from the beginning');
+      expect(times('POST set-up/open')).toBe(2);
+      expect(screen.getByRole('heading', { name: 'Passkey 1 of 2' })).toBeTruthy();
+    });
+
+    it('may be ready when the last answer was lost', async () => {
+      await open('/set-up#invented-link');
+      await make('Laptop', ID);
+      await useIt(false);
+      await make('Phone', OTHER);
+      answers['POST set-up/passkeys/first-use/question'] = question;
+      answers['POST set-up/passkeys/first-use'] = unreachable;
+      await press('Sign in with this passkey');
+      expect(reason()).toContain('There is a problem');
+      answers['POST set-up/passkeys/first-use/question'] = problem(403, 'link-refused');
+      await press('Sign in with this passkey');
+      expect(heading()).toBe('Your account may be ready');
+      expect(text()).toContain('one of your new passkeys');
+      expect(text()).toContain('--reset');
+    });
+
+    it('end when the link is too old', async () => {
+      await open('/set-up#invented-link');
+      type('Name of the device', 'Laptop');
+      answers['POST set-up/passkeys/new'] = problem(403, 'link-refused');
+      await press('Continue');
+      expect(status()).toMatch(/^This link can't be used/);
+    });
+
+    it('are for nobody who was invited', async () => {
+      await open('/join#invented-link');
+      expect(status()).toContain('There is a problem');
+    });
   });
 });

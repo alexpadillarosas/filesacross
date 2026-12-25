@@ -30,6 +30,11 @@ for (const { name, address, heading, running, complaints: expected } of APPS) {
 
         // The strict headers are in force, and nothing on the page breaks them.
         expect(answer?.headers()).toMatchObject(PAGE_HEADERS);
+        // Passkeys only in the app for staff.
+        const where = name === 'staff-app' ? '(self)' : '()';
+        expect(answer?.headers()['permissions-policy']).toBe(
+          `publickey-credentials-create=${where}, publickey-credentials-get=${where}`,
+        );
         expect(complaints).toEqual(expected);
       });
 

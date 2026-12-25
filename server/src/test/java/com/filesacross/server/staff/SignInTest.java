@@ -23,6 +23,7 @@ import com.filesacross.core.signin.SignInResult;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.testing.AuthenticatorApp;
 import com.filesacross.server.testing.KnownSecrets;
+import com.filesacross.server.testing.PasskeyHelper;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.Sites;
@@ -61,6 +62,7 @@ class SignInTest {
   private static final String UNKNOWN = KnownSecrets.remember("nobody.invented@clinic.example");
 
   @Inject SignInHelper helper;
+  @Inject PasskeyHelper passkeys;
   @Inject TestClock clock;
   @Inject Transactions transactions;
   @Inject SecretBox secretBox;
@@ -809,6 +811,28 @@ class SignInTest {
     helper.signInOn(computer, EMAIL, PASSWORD).then().statusCode(204);
     goodTry().then().statusCode(204);
     helper.recover(codes.getFirst()).then().statusCode(204);
+  }
+
+  /** The address of somebody whom only passkeys let in is one that nobody has. */
+  @Test
+  void aPasswordForSomebodyWithPasskeysRunsTheSameStatementsAsForNobody() throws Exception {
+    helper.startEmpty();
+    passkeys.complete();
+    var statements = new AtomicInteger();
+    var counting = signInCounting(statements);
+    counting.signIn(attempt(UNKNOWN)); // makes what later ones only read
+    for (var recoveryCode : new String[] {null, "invented"}) {
+      var counts = new ArrayList<Integer>();
+      for (var email : List.of(UNKNOWN, EMAIL)) {
+        helper.asAdministrator("DELETE FROM core.sign_in_try");
+        statements.set(0);
+        var code = recoveryCode == null ? "000000" : null;
+        assertThat(counting.signIn(tried(email, PASSWORD, code, recoveryCode, null)))
+            .isInstanceOf(SignInResult.Refused.class);
+        counts.add(statements.get());
+      }
+      assertThat(Set.copyOf(counts)).as("%s", counts).hasSize(1);
+    }
   }
 
   private SignIn signInCounting(AtomicInteger statements) {

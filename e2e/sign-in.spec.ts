@@ -1,6 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { expectAccessible, setting } from './apps';
+import { expectAccessible } from './apps';
 import { codeOf, untilCodeLasts } from './authenticator';
 import {
   expectHeading,
@@ -8,24 +7,12 @@ import {
   inDatabase,
   inEmailTo,
   invitationFor,
+  newLink,
   resetLinkFor,
   secret,
   STAFF,
   SUPER_ADMIN as EMAIL,
 } from './steps';
-
-/** Runs the private command, as a person does in a terminal. */
-function newLink(...options: string[]): string {
-  const jar = `${setting('FILESACROSS_SERVER')}/quarkus-run.jar`;
-  const shown = execFileSync('java', ['-jar', jar, 'account', ...options], {
-    input: `${secret(EMAIL)}\n`,
-    encoding: 'utf8',
-  });
-  const [link = '', token = ''] = /http\S+\/set-up#(\S+)/.exec(shown) ?? [];
-  expect(link).toBe(`${STAFF}/set-up#${token}`);
-  secret(token);
-  return link;
-}
 
 /** Lets the sessions of the Super Admin end soon, as if they had been open for hours. */
 function endSessionsIn(seconds: number) {

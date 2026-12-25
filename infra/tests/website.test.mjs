@@ -33,6 +33,7 @@ describe('the website', () => {
     expect({
       'Content-Security-Policy': security.ContentSecurityPolicy.ContentSecurityPolicy,
       'Cross-Origin-Opener-Policy': custom.Items[0].Value,
+      'Permissions-Policy': custom.Items[1].Value,
       'Referrer-Policy': security.ReferrerPolicy.ReferrerPolicy,
       'Strict-Transport-Security': `max-age=${String(security.StrictTransportSecurity.AccessControlMaxAgeSec)}`,
       'X-Content-Type-Options': 'nosniff',
@@ -40,6 +41,7 @@ describe('the website', () => {
     }).toEqual(WEBSITE_HEADERS);
     expect(custom.Items.map((/** @type {{ Header: string }} */ { Header }) => Header)).toEqual([
       'Cross-Origin-Opener-Policy',
+      'Permissions-Policy',
     ]);
     expect(security.ContentTypeOptions).toEqual({ Override: true });
     const { DefaultCacheBehavior: behaviour } = website.Website.Properties.DistributionConfig;

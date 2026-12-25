@@ -216,7 +216,7 @@ class TemplateTest {
         .contains("This person is Staff.");
     assertThat(Template.values())
         .filteredOn(template -> template.action() == Action.EMAIL_ABOUT_SIGN_IN)
-        .hasSize(4)
+        .hasSize(8)
         .filteredOn(template -> template.secret() != null)
         .containsExactly(Template.SIGN_IN_RESET);
   }

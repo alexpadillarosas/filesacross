@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isComputerRemembered } from '../../api/computers';
+import { signInWithPasskey } from '../../api/passkeys';
 import { signIn, type Proof } from '../../api/session';
 import { digitsOf, isCode, isRecoveryCode } from '../../shared/code';
 import { Field } from '../../shared/Field';
@@ -8,6 +9,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { Tick } from '../../shared/Tick';
+import { usePasskeyText, type PasskeyReason } from '../../shared/usePasskeyText';
 
 type Method = 'code' | 'recovery' | 'remembered';
 type Reason = 'incomplete' | 'refused' | 'too-many-tries' | 'problem';
@@ -24,6 +26,8 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
   const [remembered, setRemembered] = useState(false);
   const [chosen, setChosen] = useState<'code' | 'recovery'>();
   const [reason, setReason] = useState<{ why: Reason; method: Method }>();
+  const [passkeyReason, setPasskeyReason] = useState<PasskeyReason>();
+  const passkeyText = usePasskeyText();
   const [busy, setBusy] = useState(false);
   const method: Method = chosen ?? (remembered ? 'remembered' : 'code');
 
@@ -46,7 +50,21 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
     remembered: 'remembered-computer',
   };
 
+  async function sendPasskey() {
+    setBusy(true);
+    setReason(undefined);
+    setPasskeyReason(undefined);
+    const result = await signInWithPasskey().catch(() => 'problem' as const);
+    if (result === 'signed-in') {
+      onSignedIn();
+      return;
+    }
+    setBusy(false);
+    setPasskeyReason(result);
+  }
+
   async function send() {
+    setPasskeyReason(undefined);
     // The server would count it as a wrong try.
     if (!email.trim() || !password || !complete[method]) {
       setReason({ why: 'incomplete', method });
@@ -170,7 +188,7 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
         />
       )}
       {method === 'remembered' && <p className="text-soft">{t('signIn.remembered')}</p>}
-      <Problem text={reason && textOf(reason)} />
+      <Problem text={reason ? textOf(reason) : passkeyReason && passkeyText(passkeyReason)} />
       <MainButton label={t(busy ? 'signIn.sending' : 'signIn.submit')} busy={busy} />
       {remembered && method !== 'remembered' && (
         <TextButton
@@ -197,6 +215,10 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
         />
       )}
       <p className="text-sm text-soft">{t('signIn.passwordLost')}</p>
+      <div className="grid gap-1">
+        <TextButton label={t('passkeys.signIn')} busy={busy} onClick={() => void sendPasskey()} />
+        <p className="text-sm text-soft">{t('passkeys.signInHelp')}</p>
+      </div>
     </form>
   );
 }

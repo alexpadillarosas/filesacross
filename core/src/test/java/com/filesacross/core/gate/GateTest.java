@@ -190,7 +190,9 @@ class GateTest {
           entry(Action.EMAIL_ABOUT_SIGN_IN, WORKER),
           entry(Action.REMOVE_EXPIRED_SIGN_INS, WORKER),
           entry(Action.CREATE_SUPER_ADMIN, COMMAND),
-          entry(Action.RESET_SUPER_ADMIN, COMMAND));
+          entry(Action.RESET_SUPER_ADMIN, COMMAND),
+          entry(Action.SEE_OWN_PASSKEYS, SUPER_ADMIN),
+          entry(Action.CHANGE_OWN_PASSKEYS, SUPER_ADMIN));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {
     return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, Set.of(switchedOn));

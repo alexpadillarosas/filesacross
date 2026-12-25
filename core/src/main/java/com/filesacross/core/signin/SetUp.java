@@ -37,11 +37,12 @@ public class SetUp {
   }
 
   /**
-   * What the authenticator app needs.
+   * What the person needs to go on.
    *
-   * @param key the new secret, as such apps take it
+   * @param key the new secret, as authenticator apps take it, or null for a link for passkeys
+   * @param browserToken that only this browser gets, for {@link Passkeys.WithLink}, or null
    */
-  public record Opened(String email, String key) {}
+  public record Opened(String email, String key, String browserToken) {}
 
   /**
    * @param token of the new session, when the set-up is finished. It still misses the recovery
@@ -57,6 +58,7 @@ public class SetUp {
    * A link that works now.
    *
    * @param person also of somebody invited, whose ID is the one of the invitation
+   * @param passkeys whether it sets up passkeys, and never a password
    * @param closedSecret null until somebody opens it
    */
   private record Link(
@@ -65,6 +67,7 @@ public class SetUp {
       UUID person,
       String email,
       boolean invited,
+      boolean passkeys,
       byte[] closedSecret) {}
 
   /** Undoes everything, so that the link still works when the Super Admin has corrected this. */
@@ -76,6 +79,7 @@ public class SetUp {
   private final SecretBox secretBox;
   private final Passwords passwords;
   private final Sessions sessions;
+  private final Passkeys passkeys;
   private final History history;
   private final Clock clock;
 
@@ -84,18 +88,21 @@ public class SetUp {
       SecretBox secretBox,
       Passwords passwords,
       Sessions sessions,
+      Passkeys passkeys,
       History history,
       Clock clock) {
     this.transactions = transactions;
     this.secretBox = secretBox;
     this.passwords = passwords;
     this.sessions = sessions;
+    this.passkeys = passkeys;
     this.history = history;
     this.clock = clock;
   }
 
   /**
-   * Makes a new authenticator secret each time, so whoever saw an earlier one can't use it.
+   * Makes a new authenticator secret each time, so whoever saw an earlier one can't use it. For
+   * passkeys, it starts from the beginning each time.
    *
    * @param token from the link, or null
    */
@@ -104,6 +111,11 @@ public class SetUp {
     if (link.isEmpty()) {
       return Optional.empty();
     }
+    if (link.get().passkeys()) {
+      return passkeys
+          .open(link.get().id(), link.get().person())
+          .map(browser -> new Opened(link.get().email(), null, browser));
+    }
     var secret = SecretToken.randomBytes(AuthenticatorCodes.SECRET_BYTES);
     var closed = secretBox.close(secret, link.get().person());
     var kept =
@@ -111,14 +123,14 @@ public class SetUp {
             link.get().scope(),
             connection -> keepSecret(connection, link.get(), closed, clock.instant()));
     return kept
-        ? Optional.of(new Opened(link.get().email(), Base32.encode(secret)))
+        ? Optional.of(new Opened(link.get().email(), Base32.encode(secret), null))
         : Optional.empty();
   }
 
   /** Each text can be null. Nothing changes unless everything is right. */
   public Answer finish(String token, String password, String code) {
     var link = find(token);
-    if (link.isEmpty() || link.get().closedSecret() == null) {
+    if (link.isEmpty() || link.get().passkeys() || link.get().closedSecret() == null) {
       return new Answer(Result.LINK_REFUSED);
     }
     if (password == null || !Passwords.isTooLong(password) && Passwords.isTooShort(password)) {
@@ -189,7 +201,7 @@ public class SetUp {
               connection.prepareStatement(
                   """
                   SELECT l.id, coalesce(p.id, i.id), coalesce(p.email, i.email), i.id IS NOT NULL,
-                    l.authenticator_secret
+                    l.passkeys, l.authenticator_secret
                   FROM core.set_up_link l LEFT JOIN core.person p ON p.id = l.person_id
                     LEFT JOIN core.invitation i ON i.id = l.invitation_id
                   WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > ?\
@@ -205,7 +217,8 @@ public class SetUp {
                           answer.getObject(2, UUID.class),
                           answer.getString(3),
                           answer.getBoolean(4),
-                          answer.getBytes(5)))
+                          answer.getBoolean(5),
+                          answer.getBytes(6)))
                   : Optional.empty();
             }
           }
@@ -233,7 +246,8 @@ public class SetUp {
         connection.prepareStatement(
             """
             UPDATE core.set_up_link SET used_at = ?, authenticator_secret = NULL
-            WHERE id = ? AND used_at IS NULL AND expires_at > ? AND authenticator_secret = ?\
+            WHERE id = ? AND used_at IS NULL AND expires_at > ? AND authenticator_secret = ?
+              AND NOT passkeys\
             """)) {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
       change.setObject(2, link.id());

@@ -168,12 +168,20 @@ public class Sessions {
         });
   }
 
-  /** Leaves one whose time is over to {@link #deleteOld}, because nobody signed out of it. */
   void end(Connection connection, String token, Instant now) throws SQLException {
+    end(connection, SecretToken.hash(token), now);
+  }
+
+  /**
+   * Leaves one whose time is over to {@link #deleteOld}, because nobody signed out of it.
+   *
+   * @param session the hash of its token
+   */
+  void end(Connection connection, byte[] session, Instant now) throws SQLException {
     try (var change =
         connection.prepareStatement(
             "DELETE FROM core.session WHERE token_hash = ? AND expires_at > ? RETURNING person_id")) {
-      change.setBytes(1, SecretToken.hash(token));
+      change.setBytes(1, session);
       change.setObject(2, now.atOffset(ZoneOffset.UTC));
       recordEach(connection, change, HistoryEvent.SIGNED_OUT);
     }
@@ -205,6 +213,69 @@ public class Sessions {
     }
   }
 
+  /**
+   * How many sessions end with a passkey. The database ends them when the passkey is deleted.
+   *
+   * @param passkey or null for every one of this person
+   */
+  static int openedWith(Connection connection, UUID person, UUID passkey) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*) FROM core.session
+            WHERE person_id = ? AND passkey_id = coalesce(?, passkey_id)\
+            """)) {
+      question.setObject(1, person);
+      question.setObject(2, passkey, java.sql.Types.OTHER);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getInt(1);
+      }
+    }
+  }
+
+  /** The session of this request stays when the passkey that opened it goes. */
+  static void keepWithoutPasskey(Connection connection, SignedIn who) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            DELETE FROM core.session
+            WHERE token_hash = ? AND person_id = ? AND passkey_id IS NOT NULL
+            RETURNING started_at, expires_at, step\
+            """)) {
+      change.setBytes(1, who.session());
+      change.setObject(2, who.person());
+      try (var answer = change.executeQuery()) {
+        if (answer.next()) {
+          var step = answer.getString(3);
+          insert(
+              connection,
+              who.session(),
+              who.person(),
+              step == null ? null : Step.valueOf(step),
+              null,
+              answer.getObject(1, OffsetDateTime.class).toInstant(),
+              answer.getObject(2, OffsetDateTime.class).toInstant());
+        }
+      }
+    }
+  }
+
+  /** The passkey that opened a session, unless it was opened in another way. */
+  static Optional<UUID> passkeyOf(Connection connection, SignedIn who) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT passkey_id FROM core.session WHERE token_hash = ? AND person_id = ?")) {
+      question.setBytes(1, who.session());
+      question.setObject(2, who.person());
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.ofNullable(answer.getObject(1, UUID.class))
+            : Optional.empty();
+      }
+    }
+  }
+
   static int endAll(Connection connection, UUID person) throws SQLException {
     try (var change = connection.prepareStatement("DELETE FROM core.session WHERE person_id = ?")) {
       change.setObject(1, person);
@@ -218,30 +289,55 @@ public class Sessions {
    * @param step what the person must still do before anything else, or null
    */
   String start(Connection connection, UUID person, Step step, Instant now) throws SQLException {
+    return start(connection, person, step, null, now);
+  }
+
+  /** Starts a session that ends with the passkey that opened it. */
+  String startWith(Connection connection, UUID person, UUID passkey, Instant now)
+      throws SQLException {
+    return start(connection, person, null, passkey, now);
+  }
+
+  private String start(Connection connection, UUID person, Step step, UUID passkey, Instant now)
+      throws SQLException {
     deleteOld(connection, now);
     var end = now.plus(SettingValues.time(connection, Setting.SESSION_LENGTH));
-    return insert(connection, person, step, now, end);
+    return insert(connection, person, step, passkey, now, end);
   }
 
   private static String insert(
-      Connection connection, UUID person, Step step, Instant started, Instant end)
+      Connection connection, UUID person, Step step, UUID passkey, Instant started, Instant end)
       throws SQLException {
     var token = SecretToken.next();
+    insert(connection, SecretToken.hash(token), person, step, passkey, started, end);
+    return token;
+  }
+
+  private static void insert(
+      Connection connection,
+      byte[] tokenHash,
+      UUID person,
+      Step step,
+      UUID passkey,
+      Instant started,
+      Instant end)
+      throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
-            INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, step)
-            VALUES (?, ?, ?, ?, ?, ?)\
+            INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, step,
+              passkey_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)\
             """)) {
       change.setObject(1, Ids.next(started));
-      change.setBytes(2, SecretToken.hash(token));
+      change.setBytes(2, tokenHash);
       change.setObject(3, person);
       change.setObject(4, started.atOffset(ZoneOffset.UTC));
       change.setObject(5, end.atOffset(ZoneOffset.UTC));
       change.setString(6, step == null ? null : step.name());
+      change.setObject(7, passkey, java.sql.Types.OTHER);
       change.executeUpdate();
     }
-    return token;
   }
 
   /**
@@ -302,6 +398,7 @@ public class Sessions {
                     connection,
                     answer.getObject(1, UUID.class),
                     next,
+                    null, // only a password leaves a step
                     answer.getObject(2, OffsetDateTime.class).toInstant(),
                     answer.getObject(3, OffsetDateTime.class).toInstant()))
             : Optional.empty();

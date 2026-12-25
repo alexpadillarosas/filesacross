@@ -79,7 +79,11 @@ public enum Action implements Gate.Rule {
   EMAIL_ABOUT_SIGN_IN(Who.WORKER),
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
-  RESET_SUPER_ADMIN(Who.SERVER_COMMAND);
+  RESET_SUPER_ADMIN(Who.SERVER_COMMAND),
+  /** Nobody else has any. */
+  SEE_OWN_PASSKEYS(Who.SUPER_ADMIN),
+  /** With a passkey in use, or before there are two with the password and a code. */
+  CHANGE_OWN_PASSKEYS(Who.SUPER_ADMIN);
 
   public enum Who {
     /** Visitors and signed-in people. */

@@ -133,6 +133,15 @@ public enum Setting {
       10,
       10,
       ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** For one use of a passkey, or for making one. The clock starts when the page asks for it. */
+  PASSKEY_CHALLENGE(
+      "passkey-challenge.length",
+      Type.MINUTES,
+      5,
+      2,
+      10,
+      ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START);
 
   public enum Type {

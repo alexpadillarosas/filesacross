@@ -22,6 +22,7 @@ public final class Detail {
     /** How somebody signed in. */
     METHOD,
     COMPUTERS,
+    PASSKEYS,
     SESSIONS,
     /** Which one of a practice. */
     CHECK,
