@@ -11,6 +11,7 @@ import {
 import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
+import { openedPage } from '../../shared/openedPage';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { Tick } from '../../shared/Tick';
@@ -69,6 +70,9 @@ export function RequestForm(props: RequestFormProps) {
     props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('request.limit');
+  const openingLimitText = useLimitText('requests.limit');
+  /** A new one isn't there yet, so nobody opened it. */
+  const [page] = useState(() => (base ? openedPage(base.id) : ''));
   const { typed, wrong, most, exists } = draft;
   const [said, setSaid] = useState<Said>();
   const [saved, setSaved] = useState(false);
@@ -107,12 +111,15 @@ export function RequestForm(props: RequestFormProps) {
       shown: exists?.requests.map(({ id }) => id) ?? [],
     };
     const answer = await (
-      base ? changeRequests(practice, base, sent) : prepareRequests(practice, draft.form, sent)
+      base
+        ? changeRequests(practice, base, page, sent)
+        : prepareRequests(practice, draft.form, sent)
     ).catch(() => undefined);
     switch (answer?.result) {
       case 'session-changed':
+        setSaid('problem');
         onSessionChanged();
-        return;
+        break;
       case 'done':
         onDraft((latest) => ({
           ...latest,
@@ -135,6 +142,9 @@ export function RequestForm(props: RequestFormProps) {
       case 'limit':
         setSaid({ text: limitText(answer) });
         break;
+      case 'opening-limit':
+        setSaid({ text: openingLimitText(answer) });
+        break;
       case 'refused':
         if (base && answer.reason.startsWith('pack-')) {
           await showChanges(base);
@@ -150,17 +160,23 @@ export function RequestForm(props: RequestFormProps) {
 
   /** Somebody else saved first. Nothing that either of them typed is lost. */
   async function showChanges(earlier: SigningPack) {
-    const now = await findRequests(practice, earlier.id, AbortSignal.timeout(20_000)).catch(
-      () => undefined,
-    );
-    if (now === 'session-changed') {
-      onSessionChanged();
+    const signal = AbortSignal.timeout(20_000);
+    const opened = { page, openedBy: email };
+    const found = await findRequests(practice, earlier.id, opened, signal).catch(() => undefined);
+    if (found?.result !== 'done') {
+      setSaid(
+        found?.result === 'limit'
+          ? { text: openingLimitText(found) }
+          : found?.result === 'practice-suspended'
+            ? found.result
+            : 'problem',
+      );
+      if (found?.result === 'session-changed') {
+        onSessionChanged();
+      }
       return;
     }
-    if (typeof now !== 'object') {
-      setSaid(now === 'practice-suspended' ? now : 'problem');
-      return;
-    }
+    const now = found.shown;
     const isWaiting = now.state === 'WAITING_FOR_SIGNATURE';
     const [before, theirs] = [formOf(earlier), isWaiting ? formOf(now) : formAgain(now)];
     const list = new Intl.ListFormat(i18n.language).format(

@@ -72,12 +72,12 @@ export function ChosenOldPractices(props: ChosenOldPracticesProps) {
       )}
       {complete.length > 0 && (
         <ul className="grid gap-1 text-sm">
-          {complete.map(({ id, reference, status, oldPractice }) => (
+          {complete.map(({ id, reference, oldPractice }) => (
             <li key={id} className="wrap-anywhere">
               {t('request.arrived', {
                 place: placeOf(oldPractice),
                 reference,
-                status: t(`request.status.${status}`),
+                status: t('request.status.COMPLETE'),
               })}
             </li>
           ))}

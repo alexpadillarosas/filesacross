@@ -106,13 +106,19 @@ class SeparationTest {
             other.entryForm().toString(),
             other.signingPack().toString(),
             other.packForm().toString(),
-            other.request().toString());
+            other.request().toString(),
+            other.opening().toString(),
+            other.openingPage().toString(),
+            other.historyEntry().toString());
   }
 
   private static TwoPractices.Practice nowhere() {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),

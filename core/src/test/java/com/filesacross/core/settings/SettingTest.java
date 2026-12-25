@@ -32,6 +32,7 @@ class SettingTest {
     assertRange(Setting.RECIPIENTS_PER_FORM, 10, 1, 20);
     assertRange(Setting.NEW_REQUESTS_PER_DAY, 500, 100, 5000);
     assertRange(Setting.PASSKEY_CHALLENGE, 5, 2, 10);
+    assertRange(Setting.REQUEST_OPENINGS_PER_DAY, 1000, 200, 10_000);
     assertThat(Setting.EMAILED_CODE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.PASSKEY_CHALLENGE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.INVITATION.type()).isEqualTo(Setting.Type.DAYS);

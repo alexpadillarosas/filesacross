@@ -13,7 +13,7 @@ import { ReplyInboxPart } from './ReplyInboxPart';
 interface PracticeSettingsProps {
   practice: string;
   /** The one of the practice, as soon as it is known here. */
-  onTimeZone: (timeZone: string | undefined) => void;
+  onTimeZone: (timeZone: string) => void;
   /** The palette of the practice can be the one of this person. Only the server decides it. */
   onSaved: () => void;
   onSessionChanged: () => void;
@@ -95,7 +95,10 @@ export function PracticeSettings(props: PracticeSettingsProps) {
         onSaved={(now) => {
           setDetails(now);
           showCheck(now.check);
-          onTimeZone(now.timeZone);
+          // Without one, the server says which one is in use.
+          if (now.timeZone) {
+            onTimeZone(now.timeZone);
+          }
           onSaved();
         }}
         onSessionChanged={onSessionChanged}

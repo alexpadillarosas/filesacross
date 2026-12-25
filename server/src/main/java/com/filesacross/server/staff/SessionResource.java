@@ -49,8 +49,8 @@ public class SessionResource {
 
   /**
    * @param practice the ID of the person's practice, only when nothing is missing and there is one
-   * @param timeZone of that practice, for every time on a screen, also while something is missing.
-   *     Not there until somebody chose it
+   * @param timeZone in use in that practice, for every time on a screen, also while something is
+   *     missing. Until somebody chose one, it is the usual one, by which the server counts days too
    * @param email of the person, only when nothing is missing
    * @param mode of the person, also while something is missing
    * @param modeVersion goes up with each choice of a mode

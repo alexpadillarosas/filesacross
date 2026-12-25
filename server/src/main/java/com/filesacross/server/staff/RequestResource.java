@@ -1,0 +1,614 @@
+package com.filesacross.server.staff;
+
+import com.filesacross.core.details.AustralianState;
+import com.filesacross.core.gate.Action;
+import com.filesacross.server.access.Access;
+import com.filesacross.server.access.CurrentCaller;
+import com.filesacross.server.access.SignIn;
+import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
+import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
+import com.filesacross.server.web.Problem;
+import com.filesacross.server.web.ProblemCode;
+import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.HistoryActor;
+import com.filesacross.transfers.requests.HistoryPart;
+import com.filesacross.transfers.requests.ListedRequest;
+import com.filesacross.transfers.requests.OpenResult;
+import com.filesacross.transfers.requests.OpenedRequest;
+import com.filesacross.transfers.requests.Openings;
+import com.filesacross.transfers.requests.PackPart;
+import com.filesacross.transfers.requests.RequestEvent;
+import com.filesacross.transfers.requests.RequestHistoryEntry;
+import com.filesacross.transfers.requests.RequestPage;
+import com.filesacross.transfers.requests.RequestPage.OpenOrFinished;
+import com.filesacross.transfers.requests.RequestPage.Place;
+import com.filesacross.transfers.requests.Requests;
+import com.filesacross.transfers.requests.Status;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.Year;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Function;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.eclipse.microprofile.openapi.annotations.media.Content;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
+
+/**
+ * The Requests of a practice for its own people: the lists, and the page of one with its History.
+ * Nothing here changes a Request. As in {@link SigningPackResource}, no address says anything about
+ * a Patient.
+ */
+@Path("/api/staff/practices/{practice}/requests")
+@Extension(name = "x-smallrye-profile-staff", value = "")
+public class RequestResource {
+
+  /**
+   * Where a list goes on, exactly as the server gave it.
+   *
+   * @param appointment left out unless the list was at the coming appointments
+   */
+  @Schema(
+      name = "RequestPlace",
+      requiredProperties = {"day", "since", "id"})
+  public record PlaceInList(LocalDate day, LocalDate appointment, Instant since, UUID id) {
+
+    static PlaceInList of(Place place) {
+      return place == null
+          ? null
+          : new PlaceInList(place.day(), place.appointment(), place.since(), place.id());
+    }
+
+    private Place place() {
+      ProblemException.unlessPresent(id);
+      var hasUsualYears =
+          isUsual(ProblemException.unlessPresent(day))
+              && (appointment == null || isUsual(appointment))
+              && isUsual(ProblemException.unlessPresent(since));
+      if (!hasUsualYears) {
+        throw new ProblemException(ProblemCode.BAD_REQUEST);
+      }
+      return new Place(day, appointment, since, id);
+    }
+
+    /** The database knows fewer years than Java. */
+    private static boolean isUsual(LocalDate date) {
+      return date.getYear() > 0 && date.getYear() < 10_000;
+    }
+
+    private static boolean isUsual(Instant moment) {
+      return moment.isAfter(Instant.EPOCH)
+          && moment.isBefore(Year.of(9999).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC));
+    }
+  }
+
+  /**
+   * @param after left out for the beginning
+   */
+  @Schema(requiredProperties = {"list"})
+  public record RequestListQuestion(OpenOrFinished list, PlaceInList after) {}
+
+  /** The Old Practice in a list. */
+  @Schema(
+      name = "ListedOldPractice",
+      requiredProperties = {"name", "suburb", "state"})
+  public record ListedOldPracticeAnswer(String name, String suburb, AustralianState state) {}
+
+  /**
+   * One Request in a list, with only what the list shows.
+   *
+   * @param patient the name
+   * @param status left out when this version doesn't know it
+   * @param closedReason only of a closed one
+   * @param since when it got its status
+   * @param days since then, by the calendar of the practice
+   */
+  @Schema(
+      name = "ListedRequest",
+      requiredProperties = {"id", "reference", "patient", "oldPractice", "since", "days"})
+  public record ListedRequestAnswer(
+      UUID id,
+      String reference,
+      String patient,
+      ListedOldPracticeAnswer oldPractice,
+      Status status,
+      ClosedReason closedReason,
+      Instant since,
+      long days,
+      LocalDate appointment) {
+
+    static ListedRequestAnswer of(ListedRequest one) {
+      var old = one.oldPractice();
+      return new ListedRequestAnswer(
+          one.id(),
+          one.reference(),
+          one.patient(),
+          new ListedOldPracticeAnswer(old.name(), old.suburb(), old.state()),
+          one.status(),
+          one.reason(),
+          one.since(),
+          one.days(),
+          one.appointment());
+    }
+  }
+
+  /**
+   * @param next where the rest begins. Left out when this is the end
+   */
+  @Schema(
+      name = "RequestList",
+      requiredProperties = {"requests"})
+  public record RequestListAnswer(List<ListedRequestAnswer> requests, PlaceInList next) {
+
+    static RequestListAnswer of(RequestPage page) {
+      return new RequestListAnswer(
+          page.requests().stream().map(ListedRequestAnswer::of).toList(),
+          PlaceInList.of(page.next()));
+    }
+  }
+
+  /**
+   * @param page an ID made by the browser when somebody opens the page, and sent again by the same
+   *     page. One that is missing or no ID counts as another opening
+   * @param openedBy the email of whoever opened it, as the session said it. An old page can belong
+   *     to somebody else
+   */
+  @Schema(requiredProperties = {"page", "openedBy"})
+  public record OpenRequest(String page, String openedBy) {
+
+    UUID pageId() {
+      return idOf(page);
+    }
+
+    /** Null for anything but an ID as browsers write it. Java also takes 1-1-1-1-1. */
+    static UUID idOf(String page) {
+      try {
+        var id = page == null ? null : UUID.fromString(page);
+        return id != null && id.toString().equalsIgnoreCase(page) ? id : null;
+      } catch (IllegalArgumentException _) {
+        return null;
+      }
+    }
+  }
+
+  /**
+   * As above, for the page that is open.
+   *
+   * @param before the last entry that is there, to get the ones before it
+   */
+  @Schema(requiredProperties = {"page", "openedBy", "before"})
+  public record EarlierHistoryRequest(String page, String openedBy, UUID before) {}
+
+  /**
+   * What happened, and who did it.
+   *
+   * @param event left out when this version doesn't know it
+   * @param actor as above
+   * @param name of a person of the practice, also of one who left. Left out without one
+   * @param from the status before. Left out for a new Request
+   * @param changed only which parts, never what they say
+   */
+  @Schema(
+      name = "RequestHistoryEntry",
+      requiredProperties = {"id", "at", "changed"})
+  public record HistoryEntryAnswer(
+      UUID id,
+      RequestEvent event,
+      Instant at,
+      HistoryActor actor,
+      String name,
+      Status from,
+      Status to,
+      ClosedReason closedReason,
+      List<PackPart> changed) {
+
+    static HistoryEntryAnswer of(RequestHistoryEntry entry) {
+      return new HistoryEntryAnswer(
+          entry.id(),
+          entry.event(),
+          entry.at(),
+          entry.actor(),
+          entry.actorName(),
+          entry.from(),
+          entry.to(),
+          entry.reason(),
+          entry.changed());
+    }
+  }
+
+  /**
+   * Everything about one Request.
+   *
+   * @param pack what one signature is for, which can hold more Requests
+   * @param status left out when this version doesn't know it
+   * @param patient the name
+   * @param days since it got its status, by the calendar of the practice
+   * @param history the newest first
+   * @param moreHistory whether there are entries before these
+   */
+  @Schema(
+      name = "OpenedRequest",
+      requiredProperties = {
+        "id",
+        "pack",
+        "reference",
+        "since",
+        "days",
+        "oldPractice",
+        "patient",
+        "dateOfBirth",
+        "someoneElseSigns",
+        "history",
+        "moreHistory"
+      })
+  public record OpenedRequestAnswer(
+      UUID id,
+      UUID pack,
+      String reference,
+      Status status,
+      ClosedReason closedReason,
+      Instant since,
+      long days,
+      OldPracticeAnswer oldPractice,
+      String patient,
+      LocalDate dateOfBirth,
+      String previousName,
+      String email,
+      String phone,
+      boolean someoneElseSigns,
+      LocalDate appointment,
+      List<HistoryEntryAnswer> history,
+      boolean moreHistory) {
+
+    static OpenedRequestAnswer of(OpenedRequest opened) {
+      var request = opened.request();
+      var patient = opened.pack().patient();
+      return new OpenedRequestAnswer(
+          request.id(),
+          opened.pack().id(),
+          request.reference(),
+          request.status(),
+          request.reason(),
+          opened.since(),
+          opened.days(),
+          OldPracticeAnswer.of(request.oldPractice()),
+          patient.name(),
+          patient.dateOfBirth(),
+          patient.previousName(),
+          patient.email(),
+          patient.phone(),
+          patient.someoneElseSigns(),
+          opened.pack().appointment(),
+          opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
+          opened.history().hasMore());
+    }
+  }
+
+  /** An older part of the History, without anything about the Patient. */
+  @Schema(
+      name = "EarlierHistory",
+      requiredProperties = {"history", "moreHistory"})
+  public record HistoryAnswer(List<HistoryEntryAnswer> history, boolean moreHistory) {
+
+    static HistoryAnswer of(HistoryPart part) {
+      return new HistoryAnswer(
+          part.entries().stream().map(HistoryEntryAnswer::of).toList(), part.hasMore());
+    }
+  }
+
+  /**
+   * @param name of a person of the practice, also of one who left. Left out without one
+   */
+  @Schema(
+      name = "RequestOpening",
+      requiredProperties = {"id", "at"})
+  public record OpeningAnswer(UUID id, String name, Instant at) {}
+
+  /**
+   * @param openings the last one first
+   * @param more whether there are some before these
+   */
+  @Schema(
+      name = "RequestOpenings",
+      requiredProperties = {"openings", "more"})
+  public record OpeningsAnswer(List<OpeningAnswer> openings, boolean more) {
+
+    static OpeningsAnswer of(Openings found) {
+      return new OpeningsAnswer(
+          found.openings().stream()
+              .map(one -> new OpeningAnswer(one.id(), one.name(), one.at()))
+              .toList(),
+          found.hasMore());
+    }
+  }
+
+  private final Requests requests;
+  private final CurrentCaller caller;
+
+  RequestResource(Requests requests, CurrentCaller caller) {
+    this.requests = requests;
+    this.caller = caller;
+  }
+
+  /** Changes nothing. The place to go on from holds a date, so it stays out of the address. */
+  @POST
+  @Path("list")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_REQUEST, signIn = SignIn.PERSON_OF_PRACTICE)
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "Open ones with the nearest coming appointment first, then the oldest. Finished ones with the last one first",
+      content = @Content(schema = @Schema(implementation = RequestListAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, or practice-suspended",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for something of another practice, and for the Super Admin",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public RequestListAnswer listRequests(
+      @PathParam("practice") UUID practice, RequestListQuestion question) {
+    onlyOwn(practice);
+    var asked = ProblemException.unlessPresent(question);
+    return RequestListAnswer.of(
+        requests.list(
+            caller.scope(),
+            caller.signedIn(),
+            ProblemException.unlessPresent(asked.list()),
+            asked.after() == null ? null : asked.after().place()));
+  }
+
+  /** Records who opened it, so it is no GET. */
+  @POST
+  @Path("{request}/open")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_REQUEST, signIn = SignIn.PERSON_OF_PRACTICE)
+  @APIResponse(
+      responseCode = "200",
+      description = "Everything about it. The opening is recorded, once for each page",
+      content = @Content(schema = @Schema(implementation = OpenedRequestAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, or practice-suspended",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for something of another practice, and for the Super Admin",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "429",
+      description = "opening-limit, when the person opened too many. Nothing was recorded",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = RequestLimitProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response openRequest(
+      @PathParam("practice") UUID practice,
+      @PathParam("request") UUID request,
+      OpenRequest question) {
+    onlyOwn(practice);
+    var asked = ProblemException.unlessPresent(question);
+    onlyBy(asked.openedBy());
+    return answer(
+        requests.open(caller.scope(), caller.signedIn(), request, asked.pageId()),
+        OpenedRequestAnswer::of);
+  }
+
+  /** For the page that is open. It is recorded too, when the page wasn't. */
+  @POST
+  @Path("{request}/history")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_REQUEST, signIn = SignIn.PERSON_OF_PRACTICE)
+  @APIResponse(
+      responseCode = "200",
+      description = "The entries before one that the page has",
+      content = @Content(schema = @Schema(implementation = HistoryAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request, also for an entry that isn't in this History",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, or practice-suspended",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for something of another practice, and for the Super Admin",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "429",
+      description = "opening-limit, when the person opened too many. Nothing was recorded",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = RequestLimitProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response earlierHistory(
+      @PathParam("practice") UUID practice,
+      @PathParam("request") UUID request,
+      EarlierHistoryRequest question) {
+    onlyOwn(practice);
+    var asked = ProblemException.unlessPresent(question);
+    onlyBy(asked.openedBy());
+    return answer(
+        requests.openHistory(
+            caller.scope(),
+            caller.signedIn(),
+            request,
+            OpenRequest.idOf(asked.page()),
+            ProblemException.unlessPresent(asked.before())),
+        HistoryAnswer::of);
+  }
+
+  /**
+   * "Viewed by". Nothing else says that it exists, so Staff learn of it from no answer.
+   *
+   * @param before the last opening that is there, to get the ones before it
+   */
+  @GET
+  @Path("{request}/viewed-by")
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_WHO_OPENED_REQUEST, signIn = SignIn.PRACTICE_ADMIN)
+  @APIResponse(
+      responseCode = "200",
+      description = "Who opened it and when, the last one first",
+      content = @Content(schema = @Schema(implementation = OpeningsAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request, for an opening that isn't in this list",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, or practice-suspended",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for something of another practice, and for the Super Admin",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response requestViewedBy(
+      @PathParam("practice") UUID practice,
+      @PathParam("request") UUID request,
+      @QueryParam("before") UUID before) {
+    onlyOwn(practice);
+    return answer(
+        requests.openings(caller.scope(), caller.signedIn(), request, before), OpeningsAnswer::of);
+  }
+
+  /** The same for everything that shows a Patient. */
+  static <T> Response answer(OpenResult<T> result, Function<T, ?> body) {
+    return switch (result) {
+      case OpenResult.Opened<T>(var shown) -> Response.ok(body.apply(shown)).build();
+      case OpenResult.NotFound<T>() -> throw new ProblemException(ProblemCode.NOT_FOUND);
+      case OpenResult.NoSuchPlace<T>() -> throw new ProblemException(ProblemCode.BAD_REQUEST);
+      case OpenResult.Limit<T>(var nextAt) -> SigningPackResource.openingLimit(nextAt);
+    };
+  }
+
+  private void onlyBy(String openedBy) {
+    if (!caller.session().email().equals(ProblemException.unlessPresent(openedBy))) {
+      throw new ProblemException(ProblemCode.NOT_FOUND);
+    }
+  }
+
+  private void onlyOwn(UUID practice) {
+    if (!caller.belongsTo(practice)) {
+      throw new ProblemException(ProblemCode.NOT_FOUND);
+    }
+  }
+}

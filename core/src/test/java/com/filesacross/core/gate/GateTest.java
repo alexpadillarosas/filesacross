@@ -184,6 +184,7 @@ class GateTest {
           entry(Action.ADD_SHARED_ENTRY, PERSON_OF_PRACTICE),
           entry(Action.PREPARE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.SEE_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.SEE_WHO_OPENED_REQUEST, PRACTICE_ADMIN),
           entry(Action.CHANGE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_INVITATION, WORKER),
@@ -363,6 +364,9 @@ class GateTest {
       assertThat(gate.decide(switchedOff, action))
           .isEqualTo(action == Action.PREPARE_REQUEST ? PRODUCT_OFF : ALLOWED);
     }
+    var admin =
+        new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(true, TRANSFERS));
+    assertThat(gate.decide(admin, Action.SEE_WHO_OPENED_REQUEST)).isEqualTo(PRACTICE_SUSPENDED);
   }
 
   /** An invitation comes from the platform, but a code is for the practice itself. */

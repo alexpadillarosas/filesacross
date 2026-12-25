@@ -105,6 +105,8 @@ public enum ProblemCode {
   ENTRY_LIMIT(429, "entry-limit"),
   /** The practice can start no more Requests for now. The answer says when it can. */
   REQUEST_LIMIT(429, "request-limit"),
+  /** The person can open no more Requests for now. The answer says when it is possible again. */
+  OPENING_LIMIT(429, "opening-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

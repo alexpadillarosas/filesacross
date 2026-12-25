@@ -38,6 +38,8 @@ OUTPUT="$PWD/target/e2e"
 rm -rf "$OUTPUT" && mkdir -p "$OUTPUT"
 # Notes of e2e/apps.ts for scripts/check-screens.mjs.
 export FILESACROSS_SCREENS=$OUTPUT/screens
+# When each question to the server arrived at the web server of the tests, and when it was answered.
+export FILESACROSS_REQUEST_LOG=$OUTPUT/requests.log
 # Made for this run only. The browsers of the tests accept it, and no other browser does.
 export FILESACROSS_TEST_CERTIFICATE=$OUTPUT/certificate
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
@@ -69,7 +71,13 @@ npx playwright test --project 'firefox afterwards' --project 'webkit afterwards'
 npx playwright test --project passkeys --global-timeout 300000 || result=1
 npx playwright test --project outage --global-timeout 120000 || result=1
 node scripts/check-screens.mjs "$FILESACROSS_SCREENS" || result=1
-# None of the secrets may be in the log of the server (Q-15).
+# None of the secrets may be in the logs (Q-15).
 scripts/check-logs.sh "$FILESACROSS_KNOWN_SECRETS" "$OUTPUT/server.log" || result=1
+if ! scripts/check-logs.sh "$FILESACROSS_KNOWN_SECRETS" "$FILESACROSS_REQUEST_LOG"; then
+  result=1
+elif [ "$result" -ne 0 ]; then
+  # Beside the traces of the browsers, which GitHub keeps after a failure.
+  mkdir -p test-results && cp "$FILESACROSS_REQUEST_LOG" test-results/
+fi
 [ "$result" -eq 0 ] || tail -n 40 "$OUTPUT/server.log"
 exit $result

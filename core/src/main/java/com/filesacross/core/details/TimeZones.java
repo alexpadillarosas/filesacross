@@ -38,10 +38,23 @@ public final class TimeZones {
 
   /** The date at this moment in the practice of the transaction. */
   public static LocalDate today(Connection connection, Instant now) throws SQLException {
+    return LocalDate.ofInstant(now, zone(connection));
+  }
+
+  /** The one of the practice of the transaction. */
+  public static ZoneId zone(Connection connection) throws SQLException {
     try (var question = connection.prepareStatement("SELECT time_zone FROM core.practice");
         var answer = question.executeQuery()) {
-      var chosen = answer.next() ? answer.getString(1) : null;
-      return LocalDate.ofInstant(now, ZoneId.of(chosen == null ? USUAL : chosen));
+      return ZoneId.of(inUse(answer.next() ? answer.getString(1) : null));
     }
+  }
+
+  /**
+   * The one place that decides what counts until a practice has chosen one.
+   *
+   * @param chosen or null
+   */
+  public static String inUse(String chosen) {
+    return chosen == null ? USUAL : chosen;
   }
 }

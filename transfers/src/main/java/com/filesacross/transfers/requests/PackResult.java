@@ -46,4 +46,11 @@ public sealed interface PackResult {
    * @param nextAt when these can be started
    */
   record Limit(Instant nextAt) implements PackResult {}
+
+  /**
+   * It said the same already, and the person opened too many Requests to see it.
+   *
+   * @param nextAt when the next one can be opened
+   */
+  record OpeningLimit(Instant nextAt) implements PackResult {}
 }

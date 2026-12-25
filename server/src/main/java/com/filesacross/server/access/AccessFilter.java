@@ -1,13 +1,17 @@
 package com.filesacross.server.access;
 
+import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
+import com.filesacross.core.gate.Role;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ResourceInfo;
+import java.util.EnumSet;
+import java.util.Set;
 import org.jboss.logging.Logger;
 import org.jboss.resteasy.reactive.server.ServerRequestFilter;
 
@@ -15,6 +19,13 @@ import org.jboss.resteasy.reactive.server.ServerRequestFilter;
 public class AccessFilter {
 
   private static final Logger LOG = Logger.getLogger(AccessFilter.class);
+
+  /**
+   * What a practice has of these, the Super Admin can see only in the support view (FR-31).
+   * Everywhere else they are "not found", as for another practice.
+   */
+  private static final Set<Action> HIDDEN_FROM_SUPER_ADMIN =
+      EnumSet.of(Action.SEE_REQUEST, Action.CHANGE_REQUEST, Action.SEE_WHO_OPENED_REQUEST);
 
   private final Gate gate;
   private final Sessions sessions;
@@ -42,9 +53,16 @@ public class AccessFilter {
     var caller = session.map(Sessions.Found::caller).orElseGet(Caller.Visitor::new);
     var decision = gate.decide(caller, access.action());
     if (decision != Decision.ALLOWED) {
-      throw new ProblemException(problemOf(decision));
+      throw new ProblemException(
+          isHidden(caller, access.action()) ? ProblemCode.NOT_FOUND : problemOf(decision));
     }
     session.ifPresent(found -> current.set(found, token));
+  }
+
+  private static boolean isHidden(Caller caller, Action action) {
+    return caller instanceof Caller.Person person
+        && person.role() == Role.SUPER_ADMIN
+        && HIDDEN_FROM_SUPER_ADMIN.contains(action);
   }
 
   static ProblemCode problemOf(Decision refusal) {

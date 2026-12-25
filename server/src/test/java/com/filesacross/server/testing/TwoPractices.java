@@ -31,6 +31,9 @@ public class TwoPractices {
    * @param entryForm the form that added it
    * @param signingPack one that waits for its signature, with one Request to the directoryEntry
    * @param packForm the form that prepared it
+   * @param opening of that Request, by the Practice Admin
+   * @param openingPage the page that was opened
+   * @param historyEntry about the practice itself
    */
   public record Practice(
       UUID id,
@@ -45,7 +48,10 @@ public class TwoPractices {
       UUID entryForm,
       UUID signingPack,
       UUID packForm,
-      UUID request) {}
+      UUID request,
+      UUID opening,
+      UUID openingPage,
+      UUID historyEntry) {}
 
   /**
    * @param link the token of an open set-up link
@@ -84,6 +90,9 @@ public class TwoPractices {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID());
     var id = practice.id();
     var now = clock.instant().atOffset(ZoneOffset.UTC);
@@ -103,7 +112,7 @@ public class TwoPractices {
         INSERT INTO core.history (id, type, happened_at, actor_kind, subject_id, details, practice_id)
         VALUES (?, 'PRACTICE_CREATED', ?, 'VISITOR', ?, '{}', ?)\
         """,
-        UUID.randomUUID(),
+        practice.historyEntry(),
         now,
         id,
         id);
@@ -270,6 +279,18 @@ public class TwoPractices {
         practice.directoryEntry(),
         new References().next(),
         now,
+        now,
+        id);
+    run(
+        """
+        INSERT INTO transfers.request_opening (id, request_id, opened_by, page_id, opened_at,
+          practice_id)
+        VALUES (?, ?, ?, ?, ?, ?)\
+        """,
+        practice.opening(),
+        practice.request(),
+        practice.practiceAdmin(),
+        practice.openingPage(),
         now,
         id);
     return practice;

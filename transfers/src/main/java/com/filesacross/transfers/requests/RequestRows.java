@@ -1,0 +1,197 @@
+package com.filesacross.transfers.requests;
+
+import com.filesacross.transfers.directory.Directory;
+import com.filesacross.transfers.directory.DirectoryEntry;
+import com.filesacross.transfers.requests.RequestPage.Place;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+
+/** What is read of Requests for the lists and for the page of one. */
+final class RequestRows {
+
+  private static final String SELECT =
+      """
+      SELECT r.id, r.reference, p.patient_name, r.entry_id, r.status, r.closed_reason,
+        r.status_since, p.appointment_date, r.created_at
+      FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+      """;
+
+  /** The two conditions of the status are those of the indexes. */
+  private static final String OPEN =
+      SELECT
+          + """
+          CROSS JOIN LATERAL (SELECT CASE WHEN p.appointment_date >= ? THEN p.appointment_date
+            ELSE 'infinity' END AS coming) c
+          WHERE r.status NOT IN ('COMPLETE', 'CLOSED')
+            AND (?::uuid IS NULL
+              OR (c.coming, r.created_at, r.id) > (coalesce(?, 'infinity'::date), ?, ?))
+          ORDER BY c.coming, r.created_at, r.id LIMIT ?\
+          """;
+
+  private static final String FINISHED =
+      SELECT
+          + """
+          WHERE r.status IN ('COMPLETE', 'CLOSED')
+            AND (?::uuid IS NULL OR (r.status_since, r.id) < (?, ?))
+          ORDER BY r.status_since DESC, r.id DESC LIMIT ?\
+          """;
+
+  private RequestRows() {}
+
+  /**
+   * @param zone of the practice
+   * @param day for which an appointment is coming or past
+   * @param after or null for the beginning
+   * @param most how many
+   */
+  static RequestPage open(
+      Connection connection, ZoneId zone, LocalDate today, LocalDate day, Place after, int most)
+      throws SQLException {
+    try (var question = connection.prepareStatement(OPEN)) {
+      question.setObject(1, day);
+      question.setObject(2, idOf(after), java.sql.Types.OTHER);
+      question.setObject(3, after == null ? null : after.appointment(), java.sql.Types.DATE);
+      question.setObject(4, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(5, idOf(after), java.sql.Types.OTHER);
+      question.setInt(6, most + 1);
+      return page(connection, question, zone, today, day, most, true);
+    }
+  }
+
+  /** As above. */
+  static RequestPage finished(
+      Connection connection, ZoneId zone, LocalDate today, Place after, int most)
+      throws SQLException {
+    try (var question = connection.prepareStatement(FINISHED)) {
+      question.setObject(1, idOf(after), java.sql.Types.OTHER);
+      question.setObject(2, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(3, idOf(after), java.sql.Types.OTHER);
+      question.setInt(4, most + 1);
+      return page(connection, question, zone, today, today, most, false);
+    }
+  }
+
+  private static UUID idOf(Place place) {
+    return place == null ? null : place.id();
+  }
+
+  private static OffsetDateTime sinceOf(Place place) {
+    return place == null ? null : place.since().atOffset(ZoneOffset.UTC);
+  }
+
+  /**
+   * @param make with its Old Practice, which is read apart
+   */
+  private record Row(UUID entry, Place place, Function<DirectoryEntry, ListedRequest> make) {}
+
+  private static RequestPage page(
+      Connection connection,
+      PreparedStatement question,
+      ZoneId zone,
+      LocalDate today,
+      LocalDate day,
+      int most,
+      boolean isOpen)
+      throws SQLException {
+    var rows = new ArrayList<Row>();
+    try (var answer = question.executeQuery()) {
+      while (answer.next()) {
+        var id = answer.getObject(1, UUID.class);
+        var reference = answer.getString(2);
+        var patient = answer.getString(3);
+        var status = Known.of(Status.class, answer.getString(5));
+        var reason = Known.of(ClosedReason.class, answer.getString(6));
+        var since = answer.getObject(7, OffsetDateTime.class).toInstant();
+        var appointment = answer.getObject(8, LocalDate.class);
+        var isComing = isOpen && appointment != null && !appointment.isBefore(day);
+        rows.add(
+            new Row(
+                answer.getObject(4, UUID.class),
+                new Place(
+                    day,
+                    isComing ? appointment : null,
+                    isOpen ? answer.getObject(9, OffsetDateTime.class).toInstant() : since,
+                    id),
+                oldPractice ->
+                    new ListedRequest(
+                        id,
+                        reference,
+                        patient,
+                        oldPractice,
+                        status,
+                        reason,
+                        since,
+                        days(since, zone, today),
+                        appointment)));
+      }
+    }
+    var shown = rows.subList(0, Math.min(rows.size(), most));
+    var entries =
+        Directory.entries(connection, new HashSet<>(shown.stream().map(Row::entry).toList()));
+    return new RequestPage(
+        shown.stream().map(row -> row.make().apply(entries.get(row.entry()))).toList(),
+        rows.size() > most ? shown.getLast().place() : null);
+  }
+
+  /**
+   * By the calendar and not by 24 hours, so what began just before midnight is a day old after it.
+   */
+  static long days(Instant since, ZoneId zone, LocalDate today) {
+    return Math.max(0, ChronoUnit.DAYS.between(LocalDate.ofInstant(since, zone), today));
+  }
+
+  /**
+   * @param since when it got its status
+   */
+  record Found(UUID pack, Instant since, Instant createdAt) {}
+
+  /** It stays there until the transaction ends, and everything about it can change meanwhile. */
+  static Optional<Found> hold(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT pack_id, status_since, created_at FROM transfers.request WHERE id = ?
+            FOR KEY SHARE\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Found(
+                    answer.getObject(1, UUID.class),
+                    answer.getObject(2, OffsetDateTime.class).toInstant(),
+                    answer.getObject(3, OffsetDateTime.class).toInstant()))
+            : Optional.empty();
+      }
+    }
+  }
+
+  /** All of a SigningPack, as above. */
+  static List<UUID> holdAll(Connection connection, UUID pack) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT id FROM transfers.request WHERE pack_id = ? ORDER BY id FOR KEY SHARE")) {
+      question.setObject(1, pack);
+      try (var answer = question.executeQuery()) {
+        var ids = new ArrayList<UUID>();
+        while (answer.next()) {
+          ids.add(answer.getObject(1, UUID.class));
+        }
+        return ids;
+      }
+    }
+  }
+}

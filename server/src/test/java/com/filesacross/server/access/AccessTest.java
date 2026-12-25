@@ -87,6 +87,10 @@ class AccessTest {
   void theSuperAdminReachesEveryOneExceptTheStepsOfASignInAndThePageOfAPractice(
       Endpoints.Endpoint endpoint) {
     var token = helper.signedIn(helper.account());
+    if (isHiddenFromSuperAdmin(endpoint)) {
+      call(endpoint, token).then().statusCode(404).body("code", equalTo("not-found"));
+      return;
+    }
     assertReaches(
         endpoint,
         token,
@@ -192,6 +196,12 @@ class AccessTest {
     } else {
       answer.then().statusCode(403).body("code", equalTo("not-allowed"));
     }
+  }
+
+  /** What the Super Admin sees only in the support view (FR-31): Requests, and who opened them. */
+  private static boolean isHiddenFromSuperAdmin(Endpoints.Endpoint endpoint) {
+    var path = endpoint.path();
+    return path.contains("/{practice}/requests/") || path.contains("/{practice}/signing-packs/");
   }
 
   private static Response call(Endpoints.Endpoint endpoint, String token) {

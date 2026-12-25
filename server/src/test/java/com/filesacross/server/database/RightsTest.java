@@ -136,6 +136,9 @@ class RightsTest {
         "UPDATE transfers.request SET entry_id = gen_random_uuid()",
         "UPDATE transfers.request SET created_at = now()",
         "DELETE FROM transfers.request",
+        "UPDATE transfers.request_opening SET opened_at = now()",
+        "UPDATE transfers.request_opening SET opened_by = gen_random_uuid()",
+        "DELETE FROM transfers.request_opening",
         "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
@@ -270,6 +273,7 @@ class RightsTest {
             "transfers.directory_addition INSERT SELECT",
             "transfers.directory_entry INSERT SELECT",
             "transfers.request INSERT SELECT",
+            "transfers.request_opening INSERT SELECT",
             "transfers.signing_pack INSERT SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))

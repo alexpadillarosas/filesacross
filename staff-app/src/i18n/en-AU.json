@@ -1,6 +1,7 @@
 {
   "product": "FilesAcross",
   "pageTitle": "{{page}} - FilesAcross",
+  "moment": "{{date}}, {{time}}",
   "status": {
     "checking": "Checking the system",
     "problem": "There is a problem. Please try again soon."
@@ -807,6 +808,7 @@
       "COMPLETE": "Complete",
       "CLOSED": "Closed"
     },
+    "unknownStatus": "Another status",
     "wrong": {
       "NAME_MISSING": "Fill in the full name of the patient.",
       "NAME_TOO_LONG": "This name is too long. Use 200 characters at most.",
@@ -906,5 +908,71 @@
       "other-address": "Passkeys don't work at this web address. Open FilesAcross at its usual address.",
       "unsupported": "This browser or device can't use passkeys. Update it, or take another one."
     }
+  },
+  "requests": {
+    "title": "All requests",
+    "finishedTitle": "Finished requests",
+    "oneTitle": "Request",
+    "start": "Request records",
+    "help": "These are the open Requests of your practice. The one with the nearest coming appointment is first, then the oldest.",
+    "finishedHelp": "These Requests are complete or closed. The one that ended last is first.",
+    "empty": {
+      "OPEN": "There is no open Request. To start one, choose \"Request records\", fill in the details of the patient, and choose the practices that have the records. It is in this list from then on.",
+      "FINISHED": "No Request has finished yet."
+    },
+    "loading": "Loading",
+    "more": "Show more Requests",
+    "status": "Status",
+    "waiting": "Waiting",
+    "ended": "Ended on",
+    "appointment": "Appointment",
+    "reference": "Reference",
+    "days_zero": "Since today",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "oldPracticePhone": "Phone number of the Old Practice",
+    "toForm": "Open the form of this Request",
+    "failed": "This can't be shown now, because the server didn't answer.",
+    "not-found": "This Request wasn't found in your practice.",
+    "practice-suspended": "This can't be shown, because your practice is suspended.",
+    "limit": "This Request can't be shown now, because you opened too many within 24 hours. You can open the next one at {{time}} on {{date}}."
+  },
+  "history": {
+    "title": "History",
+    "more": "Show earlier entries",
+    "when": "{{moment}}, {{who}}",
+    "event": {
+      "SIGNING_PACK_PREPARED": "The Request was prepared.",
+      "SIGNING_PACK_CHANGED": "The details of the Request were changed.",
+      "REQUEST_STATUS_CHANGED": "The status was changed."
+    },
+    "statusTo": "The status is now: {{to}}.",
+    "statusFromTo": "The status changed from \"{{from}}\" to \"{{to}}\".",
+    "closed": "The Request ended. {{reason}}.",
+    "partsChanged": "These details were changed: {{list}}.",
+    "part": {
+      "NAME": "full name",
+      "DATE_OF_BIRTH": "date of birth",
+      "PREVIOUS_NAME": "previous name",
+      "EMAIL": "email address",
+      "PHONE": "phone number",
+      "SOMEONE_ELSE_SIGNS": "who will sign",
+      "APPOINTMENT": "date of the appointment",
+      "OLD_PRACTICES": "Old Practices"
+    },
+    "unknown": "Something changed.",
+    "actor": {
+      "PERSON": "somebody in your practice whose name isn't known",
+      "PERSON_OUTSIDE": "somebody outside your practice",
+      "VISITOR": "somebody who wasn't signed in",
+      "SERVER_COMMAND": "FilesAcross"
+    },
+    "somebody": "somebody"
+  },
+  "viewed": {
+    "title": "Viewed by",
+    "show": "Show who opened this Request",
+    "more": "Show earlier ones",
+    "entry": "{{name}}, {{moment}}"
   }
 }

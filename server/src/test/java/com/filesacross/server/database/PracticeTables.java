@@ -52,6 +52,7 @@ final class PracticeTables {
    *   <li>history: an entry stays when what it is about is deleted
    *   <li>practice_check.checked_by, reset_call.called_by: the Super Admin belongs to no practice
    *   <li>recovery_code.set_id: a set has no row of its own
+   *   <li>request_opening.page_id: made by the browser for one page
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, signing_pack.form_id:
    *       made by the browser for one form
    * </ul>
@@ -67,7 +68,8 @@ final class PracticeTables {
           "core.reset_call.called_by",
           "core.invitation.form_id",
           "transfers.directory_addition.form_id",
-          "transfers.signing_pack.form_id");
+          "transfers.signing_pack.form_id",
+          "transfers.request_opening.page_id");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

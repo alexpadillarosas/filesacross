@@ -66,8 +66,10 @@ final class EndpointRegistry {
           "confirmed",
           "credential",
           "dateOfBirth",
+          "day",
           "email",
           "endsOldWay",
+          "list",
           "listing",
           "mode",
           "name",
@@ -75,6 +77,7 @@ final class EndpointRegistry {
           "noPalette",
           "numberCalled",
           "open",
+          "openedBy",
           "palette",
           "password",
           "phone",
@@ -86,6 +89,7 @@ final class EndpointRegistry {
           "replyInboxConfirmed",
           "role",
           "signature",
+          "since",
           "software",
           "someoneElseSigns",
           "state",
@@ -204,15 +208,41 @@ final class EndpointRegistry {
               new Id("form", Practice::packForm),
               new Id("oldPractices", practice -> List.of(practice.directoryEntry())),
               new Id("shown", practice -> List.of(practice.request()))),
-          openWorkOfPractice("GET", "signing-packs/{pack}", new Id("pack", Practice::signingPack)),
+          openWorkOfPractice(
+              "POST",
+              "signing-packs/{pack}/open",
+              new Id("pack", Practice::signingPack),
+              new Id("page", Practice::openingPage)),
           openWorkOfPractice(
               "POST",
               "signing-packs/{pack}",
               new Id("pack", Practice::signingPack),
+              new Id("page", Practice::openingPage),
               new Id("oldPractices", practice -> List.of(practice.directoryEntry())),
               new Id("shown", practice -> List.of(practice.request()))),
           openWorkOfPractice(
-              "POST", "signing-packs/{pack}/appointment", new Id("pack", Practice::signingPack)),
+              "POST",
+              "signing-packs/{pack}/appointment",
+              new Id("pack", Practice::signingPack),
+              new Id("page", Practice::openingPage)),
+          // In the own practice, the IDs of the other one are tried in RequestListTest.
+          openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/open",
+              new Id("request", Practice::request),
+              new Id("page", Practice::openingPage)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/history",
+              new Id("request", Practice::request),
+              new Id("page", Practice::openingPage),
+              new Id("before", Practice::historyEntry)),
+          changeOfPractice(
+              "GET",
+              "requests/{request}/viewed-by",
+              new Id("request", Practice::request),
+              new Id("before", Practice::opening)),
           entry("POST", "/api/staff/recovery-codes", SignIn.SIGNED_IN, NOTHING),
           entry("POST", "/api/staff/recovery-codes/first", SignIn.SAVING_CODES, NOTHING),
           // Codes that aren't there any more were replaced by newer ones, and the app says so.
@@ -289,7 +319,7 @@ final class EndpointRegistry {
             403));
   }
 
-  /** By its own Practice Admin, and not while the practice is suspended. */
+  /** Also what only a Practice Admin may see, and not while the practice is suspended. */
   private static Entry changeOfPractice(String path, Id... more) {
     return changeOfPractice("POST", path, more);
   }

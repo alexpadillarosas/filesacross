@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { LAVENDER } from '@filesacross/ui-tokens/palettes';
 import { LAVENDER_COLOURS, OUR_COLOUR } from '@filesacross/ui-tokens/practiceColour';
 import { PrimeReactProvider } from 'primereact/api';
+import { readFileSync } from 'node:fs';
 import { StrictMode } from 'react';
 import { BrowserRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,8 @@ import { nameOfPalette } from './api/palette';
 import { App } from './App';
 import { QrCode } from './features/set-up/QrCode';
 import './i18n';
+import words from './i18n/en-AU.json';
+import { forgetOpenedPage, startOpenedPage } from './shared/openedPage';
 import { PRIMEREACT } from './shared/primereact';
 
 const nothing = () => new Response(null, { status: 204 });
@@ -3290,6 +3293,11 @@ describe('the settings of a practice', () => {
     answers['GET session'] = admin('Australia/Perth');
     await pass(3000);
     expect(screen.getByText(/works until 10:05\sam\./)).toBeTruthy();
+
+    // A practice that has chosen none still has one in use, and only the server knows which.
+    answers[SAVE] = details(WAITING, { version: 7, timeZone: null });
+    await press('Save the details');
+    expect(screen.getByText(/works until 10:05\sam\./)).toBeTruthy();
   });
 
   /** Each part of the page keeps what it owns, whatever comes last. */
@@ -5189,7 +5197,7 @@ describe('a Request', () => {
   const PACK = '0190c1a0-0000-7000-8000-0000000000aa';
   const BASE = `practices/${PRACTICE}/signing-packs`;
   const PREPARE = `POST ${BASE}`;
-  const FIND = `GET ${BASE}/${PACK}`;
+  const FIND = `POST ${BASE}/${PACK}/open`;
   const CHANGE = `POST ${BASE}/${PACK}`;
   const APPOINTMENT = `POST ${BASE}/${PACK}/appointment`;
   const SEARCH = `POST practices/${PRACTICE}/directory/search`;
@@ -5246,6 +5254,7 @@ describe('a Request', () => {
   const conflict = (code: string, requests: object[] = []) => refused(409, code, { requests });
   const bodies = (what: string) =>
     asked.filter((one) => one.what === what).map((one) => one.body as Record<string, unknown>);
+  const pageOf = (what: string) => bodies(what)[0]?.page;
   const text = () => document.body.textContent;
   const tick = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
 
@@ -5285,14 +5294,14 @@ describe('a Request', () => {
 
   it('starts on Home, and not for the Super Admin', async () => {
     await open('/');
-    fireEvent.click(screen.getByRole('link', { name: 'Prepare a Request' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Request records' }));
     await pass(0);
     expect(heading()).toBe('Prepare a Request');
     cleanup();
     answers['GET session'] = signedIn;
     await open('/prepare');
     expect(heading()).toBe('Home');
-    expect(screen.queryByRole('link', { name: 'Prepare a Request' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Request records' })).toBeNull();
   });
 
   it('is prepared, and nothing typed is lost while an Old Practice is chosen', async () => {
@@ -5494,7 +5503,7 @@ describe('a Request', () => {
     const link = screen.getByRole('link', {
       name: '9CD-2FG, Harbour Medical, prepared on 1 December 2026 (opens in a new tab)',
     });
-    expect(link.getAttribute('href')).toBe('/prepare/other-pack');
+    expect(link.getAttribute('href')).toBe('/requests/first');
     expect(link.getAttribute('target')).toBe('_blank');
 
     // About another patient, it means nothing.
@@ -5645,10 +5654,10 @@ describe('a Request', () => {
     await press('Save the appointment');
     expect(text()).toContain('The changes are saved.');
     expect(bodies(APPOINTMENT).at(-1)).toEqual({
-      version: 2,
-      typedBy: EMAIL,
-      appointment: '4/2/2027',
+      ...{ version: 2, typedBy: EMAIL, appointment: '4/2/2027' },
+      page: pageOf(FIND),
     });
+    expect(new Set(bodies(FIND).map(({ page }) => page)).size).toBe(1);
   });
 
   it('that has ended can only be prepared again', async () => {
@@ -5693,6 +5702,678 @@ describe('a Request', () => {
     answers[FIND] = saved();
     await press('Try again');
     expect(valueOf('Full name')).toBe('Zoë Invented');
+  });
+
+  it('counts as one opening for as long as its form is there', async () => {
+    answers[FIND] = saved({ requests: [requestTo(HARBOUR)] });
+    await open(`/prepare/${PACK}`);
+    answers[CHANGE] = saved({ version: 1 });
+    await press('Save the changes');
+    answers[CHANGE] = conflict('pack-changed');
+    await press('Save the changes');
+    const first = pageOf(FIND);
+    expect(first).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    expect(bodies(FIND).every(({ page, openedBy }) => page === first && openedBy === EMAIL)).toBe(
+      true,
+    );
+    expect(bodies(CHANGE).map(({ page }) => page)).toEqual([first, first]);
+    // Left, and opened again.
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Home' }));
+    await pass(0);
+    window.history.back();
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    await pass(0);
+    expect(heading()).toBe('Request details');
+    expect(bodies(FIND).at(-1)?.page).not.toBe(first);
+  });
+
+  it('says when somebody opened too many to see it', async () => {
+    const limit = refused(429, 'opening-limit', { nextAt: '2026-12-24T02:00:00Z' });
+    const words = /you opened too many within 24 hours.* at 1:00\spm on 24 December 2026/;
+    answers[FIND] = limit;
+    await open(`/prepare/${PACK}`);
+    expect(reason()).toMatch(words);
+    cleanup();
+    answers[FIND] = saved();
+    await open(`/prepare/${PACK}`);
+    answers[CHANGE] = limit;
+    await press('Save the changes');
+    expect(reason()).toMatch(words);
+    cleanup();
+    answers[FIND] = saved({ state: 'SIGNED', requests: [requestTo(HARBOUR, 'SENT')] });
+    await open(`/prepare/${PACK}`);
+    answers[APPOINTMENT] = limit;
+    await press('Save the appointment');
+    expect(reason()).toMatch(words);
+  });
+
+  it('that this page has no word for is shown all the same', async () => {
+    const later = requestTo(HARBOUR, 'LATER');
+    answers[FIND] = saved({
+      state: 'SIGNED',
+      requests: [later, { ...later, id: 'x', status: null }],
+    });
+    await open(`/prepare/${PACK}`);
+    expect(screen.getAllByText('Another status')).toHaveLength(2);
+  });
+
+  it.each([
+    ['opening', FIND],
+    ['saving', CHANGE],
+    ['saving the appointment', APPOINTMENT],
+  ])('leads to the sign-in when the session has ended while %s', async (_, what) => {
+    answers[FIND] = saved(
+      what === APPOINTMENT ? { state: 'SIGNED', requests: [requestTo(HARBOUR, 'SENT')] } : {},
+    );
+    if (what === FIND) {
+      answers[FIND] = unreachable;
+    }
+    await open(`/prepare/${PACK}`);
+    answers[what] = problem(404, 'not-found');
+    answers['GET session'] = signedOut;
+    await press(
+      what === FIND ? 'Try again' : what === CHANGE ? 'Save the changes' : 'Save the appointment',
+    );
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+});
+
+describe('the Requests', () => {
+  const PRACTICE = '0190c1a0-0000-7000-8000-00000000000a';
+  const EMAIL = 'kim@clinic.example';
+  const LIST = `POST practices/${PRACTICE}/requests/list`;
+  const OPEN = `POST practices/${PRACTICE}/requests/one/open`;
+  const EARLIER = `POST practices/${PRACTICE}/requests/one/history`;
+  const VIEWED = `GET practices/${PRACTICE}/requests/one/viewed-by`;
+  const row = (id: string, more: object = {}) => ({
+    id,
+    reference: '7KQ-4TX',
+    patient: `Zoë ${id}`,
+    oldPractice: { name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
+    status: 'SENT',
+    since: '2026-12-20T13:30:00Z',
+    days: 4,
+    ...more,
+  });
+  const NEXT = { day: '2026-12-24', since: '2026-12-20T13:30:00Z', id: 'b' };
+  const list =
+    (requests: object[], next: object | null = null) =>
+    () =>
+      Response.json({ requests, next });
+  const entry = (id: string, more: object = {}) => ({
+    ...{ id, at: '2026-12-23T13:30:00Z', actor: 'PERSON', name: 'Kim Invented', changed: [] },
+    // As the server sends what isn't there.
+    ...{ event: null, from: null, to: null, closedReason: null },
+    ...more,
+  });
+  const ONE = {
+    ...row('one', { patient: 'Zoë Invented', appointment: '2027-02-03' }),
+    pack: 'pack-of-one',
+    oldPractice: {
+      ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
+      ...{ phone: '0255501234', listing: 'https://a.example/', emailState: 'NOT_CONFIRMED' },
+    },
+    dateOfBirth: '1961-04-03',
+    phone: '0491570006',
+    someoneElseSigns: true,
+    history: [entry('newest', { event: 'SIGNING_PACK_PREPARED' })],
+    moreHistory: false,
+  };
+  const one =
+    (more: object = {}) =>
+    () =>
+      Response.json({ ...ONE, ...more });
+  const as =
+    (role: string, email = EMAIL) =>
+    () =>
+      Response.json({
+        ...{ role, state: 'SIGNED_IN', practice: PRACTICE, email, timeZone: 'Australia/Sydney' },
+        ...{ ...MODE, endsInSeconds: 28_800, warnInSeconds: 28_200 },
+      });
+  const text = () => document.body.textContent;
+  const rows = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+  const bodies = (what: string) =>
+    asked.filter((found) => found.what === what).map((found) => found.body as { page: string });
+  /** React asks twice in tests, and the same page then gives the same ID. */
+  const pages = () => new Set(bodies(OPEN).map(({ page }) => page));
+  async function follow(name: string) {
+    fireEvent.click(screen.getByRole('link', { name }));
+    await pass(0);
+  }
+
+  beforeEach(() => {
+    forgetOpenedPage();
+    answers['GET session'] = as('STAFF');
+    answers[`GET practices/${PRACTICE}`] = () =>
+      Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
+    answers[LIST] = list([row('a'), row('b')]);
+    answers[OPEN] = one();
+  });
+
+  it('are listed with every fact, from Home', async () => {
+    answers[LIST] = list([
+      row('a', { days: 0, appointment: '2027-02-03' }),
+      row('b', { days: 1, status: 'CANNOT_UPLOAD' }),
+      row('c'),
+    ]);
+    await open('/');
+    await follow('All requests');
+    expect(heading()).toBe('All requests');
+    const [first, second, third] = rows();
+    for (const fact of ['Zoë a', 'Harbour Medical, Nowra, NSW', 'Sent', 'Since today']) {
+      expect(first).toContain(fact);
+    }
+    expect(first).toContain('3 February 2027');
+    expect(first).toContain('7KQ-4TX');
+    expect(second).toContain("Can't upload");
+    expect(second).toMatch(/1 day(?!s)/);
+    expect(second).not.toContain('Appointment');
+    expect(third).toContain('4 days');
+    expect(bodies(LIST)[0]).toEqual({ list: 'OPEN' });
+    await follow('Zoë a');
+    expect(window.location.pathname).toBe('/requests/a');
+  });
+
+  it('that have finished are in another list', async () => {
+    await open('/requests');
+    answers[LIST] = list([
+      row('c', { status: 'CLOSED', closedReason: 'WITHDRAWN' }),
+      row('d', { status: 'COMPLETE' }),
+    ]);
+    await follow('Finished requests');
+    expect(heading()).toBe('Finished requests');
+    expect(bodies(LIST).at(-1)).toEqual({ list: 'FINISHED' });
+    const [closed, complete] = rows();
+    expect(closed).toContain('Closed: the permission was withdrawn');
+    // In Sydney it was the next day already.
+    expect(closed).toContain('21 December 2026');
+    expect(complete).toContain('Complete');
+    expect(text()).not.toContain('4 days');
+    answers[LIST] = list([row('a')]);
+    await follow('All requests');
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('explain how to start when there are none', async () => {
+    answers[LIST] = list([]);
+    await open('/requests');
+    expect(text()).toContain('There is no open Request. To start one, choose "Request records"');
+    expect(screen.queryByRole('list')).toBeNull();
+    await follow('Request records');
+    expect(heading()).toBe('Prepare a Request');
+    await follow('All requests');
+    await follow('Finished requests');
+    expect(text()).toContain('No Request has finished yet.');
+  });
+
+  it('come in parts, and nobody is there twice', async () => {
+    answers[LIST] = list([row('a'), row('b')], NEXT);
+    await open('/requests');
+    answers[LIST] = unreachable;
+    await press('Show more Requests');
+    expect(reason()).toMatch(/server didn't answer/);
+    expect(rows()).toHaveLength(2);
+    answers[LIST] = list([row('b', { status: 'OPENED' }), row('c')]);
+    await press('Try again');
+    expect(bodies(LIST).at(-1)).toEqual({ list: 'OPEN', after: NEXT });
+    expect(rows()).toHaveLength(3);
+    expect(rows()[1]).toContain('Opened');
+    expect(document.activeElement?.textContent).toBe('Zoë c');
+    expect(reason()).toBe('');
+    expect(screen.queryByRole('button', { name: 'Show more Requests' })).toBeNull();
+  });
+
+  it('are asked for only once at a time', async () => {
+    answers[LIST] = list([row('a')], NEXT);
+    await open('/requests');
+    const before = times(LIST);
+    answers[LIST] = never;
+    await press('Show more Requests');
+    await press('Show more Requests');
+    expect(times(LIST)).toBe(before + 1);
+  });
+
+  it.each<[string, Answer, RegExp]>([
+    ['the server is unreachable', unreachable, /server didn't answer/],
+    ['the practice is suspended', problem(403, 'practice-suspended'), /suspended/],
+  ])('say why they are not shown: %s', async (_, answer, words) => {
+    answers[LIST] = answer;
+    await open('/requests');
+    expect(reason()).toMatch(words);
+    expect(text()).not.toContain('There is no open Request');
+    answers[OPEN] = answer;
+    await open('/requests/one');
+    expect(reason()).toMatch(words);
+  });
+
+  it('are not for the Super Admin', async () => {
+    answers['GET session'] = signedIn;
+    for (const address of ['/requests', '/requests/finished', '/requests/one']) {
+      await open(address);
+      expect(heading()).toBe('Home');
+      expect(screen.queryByRole('link', { name: 'All requests' })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('show everything about one, and nothing of it in the address or the title', async () => {
+    answers[OPEN] = one({ previousName: 'Zoë Before', email: 'zoe@patient.example' });
+    await open('/requests/one');
+    expect(heading()).toBe('Request');
+    for (const fact of [
+      ...['Zoë Invented', '3 April 1961', 'Zoë Before', 'zoe@patient.example', '0491 570 006'],
+      ...['Harbour Medical, Nowra, NSW', '(02) 5550 1234', '7KQ-4TX', 'Sent', '4 days'],
+      '3 February 2027',
+    ]) {
+      expect(text()).toContain(fact);
+    }
+    expect(bodies(OPEN)[0]).toEqual({ page: expect.any(String) as string, openedBy: EMAIL });
+    expect(document.title).toBe('Request - FilesAcross');
+    expect(
+      window.location.href + JSON.stringify(window.history.state) + JSON.stringify(sessionStorage),
+    ).not.toMatch(/Zo|1961|patient\./);
+    expect(
+      screen.getByRole('link', { name: 'Open the form of this Request' }).getAttribute('href'),
+    ).toBe('/prepare/pack-of-one');
+  });
+
+  it('that has finished says when it ended, and not that it waits', async () => {
+    answers[OPEN] = one({ status: 'CLOSED', closedReason: 'NOT_SIGNED' });
+    await open('/requests/one');
+    expect(text()).toContain('Closed: not signed in time');
+    expect(text()).toContain('21 December 2026');
+    expect(text()).not.toContain('Waiting');
+  });
+
+  it('tell what happened in plain sentences', async () => {
+    const change = { event: 'REQUEST_STATUS_CHANGED' };
+    const history = [
+      entry('1', { event: 'SOMETHING_NEW' }),
+      entry('2', { actor: 'VISITOR', name: null }),
+      entry('3', { ...change, from: 'SENT', to: 'CLOSED', closedReason: 'EXPIRED' }),
+      entry('4', { ...change, from: 'READY_TO_SEND', to: 'SENT' }),
+      entry('5', { ...change, to: 'WAITING_FOR_SIGNATURE' }),
+      entry('6', { ...change, actor: 'SERVER_COMMAND', name: null }),
+      entry('7', { event: 'SIGNING_PACK_CHANGED', changed: ['EMAIL', 'PHONE'] }),
+      entry('8', { event: 'SIGNING_PACK_CHANGED', name: null }),
+      entry('8b', { event: 'SIGNING_PACK_PREPARED', actor: 'PERSON_OUTSIDE', name: null }),
+      // A later server knows more than this page.
+      entry('8c', { event: null, actor: null, name: null }),
+      entry('8d', { ...change, to: 'LATER', actor: 'LATER', name: null }),
+      entry('8e', { event: 'SIGNING_PACK_CHANGED', changed: ['LATER'] }),
+      entry('9', { event: 'SIGNING_PACK_PREPARED' }),
+    ];
+    answers[OPEN] = one({ history });
+    await open('/requests/one');
+    // In Sydney, where the practice is, it was the next day.
+    const when = '24 December 2026, 12:30 am, ';
+    expect(rows().map((words) => words.replace(/\s/g, ' '))).toEqual([
+      `Something changed.${when}Kim Invented`,
+      `Something changed.${when}somebody who wasn't signed in`,
+      `The Request ended. Closed: the link for the Old Practice expired.${when}Kim Invented`,
+      `The status changed from "Ready to send" to "Sent".${when}Kim Invented`,
+      `The status is now: Waiting for signature.${when}Kim Invented`,
+      `The status was changed.${when}FilesAcross`,
+      `These details were changed: email address and phone number.${when}Kim Invented`,
+      `The details of the Request were changed.${when}somebody in your practice whose name isn't known`,
+      `The Request was prepared.${when}somebody outside your practice`,
+      `Something changed.${when}somebody`,
+      `The status was changed.${when}somebody`,
+      `The details of the Request were changed.${when}Kim Invented`,
+      `The Request was prepared.${when}Kim Invented`,
+    ]);
+  });
+
+  it('have words for all that the server can say', () => {
+    const { components } = JSON.parse(readFileSync('server/openapi/staff.json', 'utf8')) as {
+      components: { schemas: Record<string, { enum?: string[] }> };
+    };
+    const known = (name: string) => components.schemas[name]?.enum?.toSorted();
+    expect(Object.keys(words.history.event).toSorted()).toEqual(known('RequestEvent'));
+    expect(Object.keys(words.history.part).toSorted()).toEqual(known('PackPart'));
+    expect(Object.keys(words.history.actor).toSorted()).toEqual(known('HistoryActor'));
+    expect(Object.keys(words.request.status).toSorted()).toEqual(known('Status'));
+    expect(Object.keys(words.request.closed).toSorted()).toEqual(known('ClosedReason'));
+  });
+
+  it('show an earlier part of a long History, for the same opening', async () => {
+    answers[OPEN] = one({ moreHistory: true });
+    await open('/requests/one');
+    answers[EARLIER] = () => Response.json({ history: [entry('earlier')], moreHistory: false });
+    await press('Show earlier entries');
+    expect(bodies(EARLIER)).toEqual([
+      { before: 'newest', openedBy: EMAIL, page: bodies(OPEN)[0]?.page },
+    ]);
+    expect(pages().size).toBe(1);
+    expect(rows()).toHaveLength(2);
+    expect(document.activeElement?.id).toBe('earlier');
+    expect(screen.queryByRole('button', { name: 'Show earlier entries' })).toBeNull();
+  });
+
+  it('are opened again only when the page was left', async () => {
+    answers[OPEN] = unreachable;
+    await open('/requests/one');
+    answers[OPEN] = one();
+    await press('Try again');
+    expect(text()).toContain('Zoë Invented');
+    // A moment without an answer about the session, and a reload.
+    answers['GET session'] = as('STAFF');
+    cleanup();
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+      { type: 'reload' } as PerformanceNavigationTiming,
+    ]);
+    startOpenedPage();
+    await open('/requests/one');
+    expect(pages().size).toBe(1);
+
+    // The list, and back.
+    await follow('All requests');
+    window.history.back();
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    await pass(0);
+    expect(heading()).toBe('Request');
+    expect(pages().size).toBe(2);
+
+    // Another tab, or the address again.
+    cleanup();
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+      { type: 'navigate' } as PerformanceNavigationTiming,
+    ]);
+    startOpenedPage();
+    await open('/requests/one');
+    expect(pages().size).toBe(3);
+
+    // Somebody signs in again.
+    answers['GET session'] = signedOut;
+    await pass(3000);
+    expect(heading()).toBe('Sign in');
+    answers['GET session'] = as('STAFF');
+    fireEvent(document, new Event('visibilitychange'));
+    await pass(0);
+    expect(heading()).toBe('Request');
+    expect(pages().size).toBe(4);
+    vi.restoreAllMocks();
+  });
+
+  it('say when too many were opened, and when one is not there', async () => {
+    answers[OPEN] = () =>
+      Response.json(
+        {
+          ...{ type: 'about:blank', status: 429, code: 'opening-limit' },
+          nextAt: '2026-12-24T02:00:00Z',
+        },
+        { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    await open('/requests/one');
+    expect(reason().replace(/\s/g, ' ')).toContain('at 1:00 pm on 24 December 2026');
+    cleanup();
+    answers[OPEN] = problem(404, 'not-found');
+    await open('/requests/one');
+    expect(reason()).toBe("This Request wasn't found in your practice.");
+    expect(heading()).toBe('Request');
+  });
+
+  it('show only a Practice Admin who opened one', async () => {
+    await open('/requests/one');
+    expect(text()).not.toMatch(/viewed by|who opened/i);
+    cleanup();
+    answers['GET session'] = as('PRACTICE_ADMIN');
+    await open('/requests/one');
+    expect(times(VIEWED)).toBe(0);
+    answers[VIEWED] = unreachable;
+    await press('Show who opened this Request');
+    expect(document.activeElement?.textContent).toBe('Viewed by');
+    expect(reason()).toMatch(/server didn't answer/);
+    const opening = (id: string, name?: string) => ({ id, name, at: '2026-12-23T13:30:00Z' });
+    answers[VIEWED] = () =>
+      Response.json({ openings: [opening('x', 'Kim Invented'), opening('y')], more: true });
+    await press('Try again');
+    expect(text().replace(/\s/g, ' ')).toContain('Kim Invented, 24 December 2026, 12:30 am');
+    answers[`${VIEWED}?before=y`] = () =>
+      Response.json({ openings: [opening('z', 'Lee Invented')], more: false });
+    await press('Show earlier ones');
+    expect(document.activeElement?.textContent).toContain('Lee Invented');
+
+    // Made Staff meanwhile.
+    answers['GET session'] = as('STAFF');
+    await pass(3000);
+    expect(heading()).toBe('Request');
+    expect(text()).not.toMatch(/viewed by|Lee Invented/i);
+  });
+
+  it('never stay for whoever signs in next', async () => {
+    await open('/requests/one');
+    expect(text()).toContain('Zoë Invented');
+    answers['GET session'] = as('STAFF', 'lee@clinic.example');
+    answers[OPEN] = never;
+    await pass(3000);
+    expect(text()).not.toContain('Zoë Invented');
+    expect(bodies(OPEN).at(-1)).toMatchObject({ openedBy: 'lee@clinic.example' });
+  });
+
+  const signedOutFrom = (what: string) => {
+    answers['GET session'] = signedOut;
+    answers[what] = problem(404, 'not-found');
+  };
+
+  it.each<[string, () => Promise<void>]>([
+    [
+      'listing them',
+      async () => {
+        await open('/');
+        signedOutFrom(LIST);
+        await follow('All requests');
+      },
+    ],
+    [
+      'listing more',
+      async () => {
+        answers[LIST] = list([row('a')], NEXT);
+        await open('/requests');
+        signedOutFrom(LIST);
+        await press('Show more Requests');
+      },
+    ],
+    [
+      'opening one',
+      async () => {
+        answers[LIST] = list([row('one')]);
+        await open('/requests');
+        signedOutFrom(OPEN);
+        await follow('Zoë one');
+      },
+    ],
+    [
+      'reading its History',
+      async () => {
+        answers[OPEN] = one({ moreHistory: true });
+        await open('/requests/one');
+        signedOutFrom(EARLIER);
+        await press('Show earlier entries');
+      },
+    ],
+    [
+      'reading who opened it',
+      async () => {
+        answers['GET session'] = as('PRACTICE_ADMIN');
+        await open('/requests/one');
+        signedOutFrom(VIEWED);
+        await press('Show who opened this Request');
+      },
+    ],
+  ])('lead to the sign-in when the session has ended while %s', async (_, act) => {
+    await act();
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+
+  it('are not said to be missing when somebody else is signed in', async () => {
+    answers[LIST] = list([row('one')]);
+    await open('/requests');
+    const theirs = as('STAFF', 'lee@clinic.example');
+    answers['GET session'] = theirs;
+    answers[OPEN] = () => {
+      const isTheirs = bodies(OPEN).at(-1) as { openedBy?: string };
+      return isTheirs.openedBy === EMAIL ? problem(404, 'not-found')() : one()();
+    };
+    await follow('Zoë one');
+    await pass(0);
+    expect(text()).toContain('Zoë Invented');
+    expect(reason()).toBe('');
+    expect(bodies(OPEN).at(-1)).toMatchObject({ openedBy: 'lee@clinic.example' });
+  });
+
+  it('can be asked for again when the same person is still there', async () => {
+    answers['GET session'] = as('PRACTICE_ADMIN');
+    answers[LIST] = problem(404, 'not-found');
+    await open('/requests');
+    const before = times(LIST);
+    await pass(1000);
+    expect(times(LIST)).toBe(before);
+    expect(reason()).toMatch(/server didn't answer/);
+    expect(text()).not.toContain('Loading');
+    answers[LIST] = list([row('one')]);
+    await press('Try again');
+    expect(document.activeElement?.textContent).toBe('Zoë one');
+
+    // The session was replaced by another one of the same person.
+    answers[OPEN] = () => {
+      answers[OPEN] = one();
+      return signedOut();
+    };
+    await follow('Zoë one');
+    await pass(0);
+    expect(text()).toContain('Zoë Invented');
+    expect(text()).not.toContain('Loading');
+  });
+
+  it('give the focus to the heading when there is no new row', async () => {
+    answers[LIST] = unreachable;
+    await open('/requests');
+    answers[LIST] = list([]);
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await press('Try again');
+    expect(document.activeElement?.textContent).toBe('All requests');
+    cleanup();
+
+    answers[LIST] = unreachable;
+    await open('/requests');
+    answers[LIST] = problem(403, 'practice-suspended');
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await press('Try again');
+    expect(document.activeElement?.textContent).toBe('All requests');
+    cleanup();
+
+    answers[OPEN] = unreachable;
+    await open('/requests/one');
+    answers[OPEN] = one();
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await press('Try again');
+    expect(text()).toContain('Zoë Invented');
+    expect(document.activeElement?.textContent).toBe('Request');
+  });
+
+  it('are another opening when the browser brings back the whole page', async () => {
+    await open('/requests/one');
+    startOpenedPage();
+    expect(pages().size).toBe(1);
+    const before = times(OPEN);
+    answers[OPEN] = one({ patient: 'Zoë Newer' });
+    const back = new Event('pageshow');
+    Object.defineProperty(back, 'persisted', { value: true });
+    fireEvent(window, back);
+    // Until the server says who is signed in, nothing is shown.
+    expect(text()).not.toContain('Zoë');
+    await pass(0);
+    expect(text()).toContain('Zoë Newer');
+    expect(times(OPEN)).toBeGreaterThan(before);
+    expect(pages().size).toBe(2);
+    expect(bodies(OPEN).at(-1)?.page).not.toBe(bodies(OPEN)[0]?.page);
+  });
+
+  it('that a later server knows are shown without a word for their status', async () => {
+    const later = { status: 'LATER' };
+    answers[LIST] = list([row('a', later), row('b', { status: null }), row('c')]);
+    await open('/requests');
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0]).toContain('Another status');
+    expect(rows()[1]).toContain('Another status');
+    await open('/requests/finished');
+    cleanup();
+    answers[OPEN] = one({ status: 'CLOSED', closedReason: 'LATER' });
+    await open('/requests/one');
+    expect(text()).toContain('Closed');
+    expect(text()).not.toContain('LATER');
+  });
+
+  it('are at the same place after one was opened', async () => {
+    const THIRD = { ...NEXT, id: 'c' };
+    const part = (more: object = {}) => {
+      const { after } = bodies(LIST).at(-1) as unknown as { after?: { id: string } };
+      return after === undefined
+        ? list([row('a'), row('b', more)], NEXT)()
+        : after.id === 'b'
+          ? list([row('c')], THIRD)()
+          : list([row('d')])();
+    };
+    answers[LIST] = () => part();
+    await open('/requests');
+    await press('Show more Requests');
+    expect(rows()).toHaveLength(3);
+    answers[`POST practices/${PRACTICE}/requests/b/open`] = one();
+    await follow('Zoë b');
+    expect(heading()).toBe('Request');
+    answers[LIST] = () => part({ status: 'OPENED' });
+    await follow('All requests');
+    await pass(0);
+    // Everything was asked for again, but not more than was there.
+    expect(rows()).toHaveLength(3);
+    expect(rows()[1]).toContain('Opened');
+    expect(document.activeElement?.textContent).toBe('Zoë b');
+    expect(screen.getByRole('button', { name: 'Show more Requests' })).toBeTruthy();
+    expect(JSON.stringify([localStorage, sessionStorage, window.history.state])).not.toContain(
+      'Zo',
+    );
+
+    // After another screen it begins again.
+    await follow('Zoë b');
+    await follow('Back to Home');
+    await follow('All requests');
+    expect(rows()).toHaveLength(2);
+    expect(document.activeElement?.textContent).toBe('All requests');
+
+    // And for whoever signs in next.
+    await press('Show more Requests');
+    await follow('Zoë b');
+    answers['GET session'] = as('STAFF', 'lee@clinic.example');
+    await pass(3000);
+    await follow('All requests');
+    await pass(0);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('say every time as it is where the practice is', async () => {
+    answers['GET session'] = () =>
+      Response.json({
+        ...{ role: 'PRACTICE_ADMIN', state: 'SIGNED_IN', practice: PRACTICE, email: EMAIL },
+        ...{ ...MODE, endsInSeconds: 28_800, warnInSeconds: 28_200, timeZone: 'Australia/Perth' },
+      });
+    answers[OPEN] = one({ status: 'COMPLETE', since: '2026-12-20T15:30:00Z' });
+    answers[VIEWED] = () =>
+      Response.json({
+        openings: [{ id: 'x', name: null, at: '2026-12-23T16:05:00Z' }],
+        more: false,
+      });
+    await open('/requests/one');
+    await press('Show who opened this Request');
+    const said = text().replace(/\s/g, ' ');
+    // In Sydney it was the next day already.
+    expect(said).toContain('23 December 2026, 9:30 pm, Kim Invented');
+    expect(said).toContain('20 December 2026');
+    expect(said).toContain(
+      "somebody in your practice whose name isn't known, 24 December 2026, 12:05 am",
+    );
   });
 });
 
