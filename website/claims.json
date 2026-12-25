@@ -1,0 +1,442 @@
+{
+  "every page": {
+    "Skip to the content": [],
+    "FilesAcross": [],
+    "Home": [],
+    "Received a request?": [],
+    "Security": [],
+    "Privacy": [],
+    "Terms": [],
+    "FilesAcross is run by {{legal name}}.": [],
+    "Questions? Write to {{contact}}. Please don't send patient details by email.": [],
+    "Main": []
+  },
+  "index.html": {
+    "FilesAcross: patient records without USB sticks": ["3-3", "4-2", "4-7"],
+    "Get a new patient's record without a USB stick": ["4-2", "4-7"],
+    "Your patient signs a request. Their old practice uploads the record on a web page. You download it once it has passed a virus scan.": [
+      "2-9",
+      "3-3",
+      "4-2",
+      "4-3",
+      "4-7"
+    ],
+    "Did you get an email from us?": [],
+    "If your practice was asked for a patient's record, open the request here. You don't need an account. How to tell if the email is genuine": [
+      "3-6"
+    ],
+    "Go to secure.filesacross.com": ["3-3", "3-6"],
+    "Type the reference there.": ["3-3", "3-6"],
+    "Reference": [],
+    "It is in the email and looks like 7KQ-4TX.": ["2-2", "3-3", "3-6"],
+    "Continue": [],
+    "The next page is on secure.filesacross.com. This website doesn't keep the reference.": ["6-7"],
+    "How a transfer works": [],
+    "The patient signs": ["2-9"],
+    "They sign on your practice's tablet, on their own phone, from an emailed form or on paper. Before they sign, the form says that the old practice will learn where they go now, and that it may charge a fee.": [
+      "2-4",
+      "2-6",
+      "2-9",
+      "4-11",
+      "7-1"
+    ],
+    "Your staff check and send": ["3-2", "3-3"],
+    "They record how they checked who the patient is, then send the request. The email to the old practice has no patient details in it.": [
+      "3-2",
+      "3-3"
+    ],
+    "The old practice uploads the record": ["4-2"],
+    "It opens the request with a code that we send to its own email address. It installs nothing and pays us nothing.": [
+      "3-1",
+      "3-4",
+      "4-2",
+      "founder"
+    ],
+    "You download the record and check it": ["4-7"],
+    "Once you confirm that it belongs to the right patient, we delete our copy of the files.": [
+      "4-8"
+    ],
+    "While you wait": [],
+    "One list shows every open request and what your practice has to do next, such as a phone call to an old practice that hasn't opened the request.": [
+      "2-3",
+      "5-6"
+    ],
+    "Reminders to the old practice go out by themselves. You can pause them.": ["5-1", "5-2"],
+    "If a record arrives another way, for example on paper, you can note that on the same list.": [
+      "5-7"
+    ],
+    "What it doesn't do": [],
+    "The old practice may still charge the patient a fee, and arranges that with the patient. We don't collect the fee and never ask patients for money.": [
+      "2-4",
+      "3-5",
+      "founder"
+    ],
+    "Your practice uses it to ask for records. If another practice asks you for one, you answer on the web page in its email, without an account.": [
+      "3-3",
+      "3-4",
+      "4-2"
+    ],
+    "It passes records on. It isn't a place to store them.": ["4-8"],
+    "Use it at your practice": [],
+    "FilesAcross is made for medical practices in Australia. Write to {{contact}} and tell us the name of your practice.": [],
+    "Before a practice can send its first request, we check its ABN and its public listing, and phone it on the number in that listing.": [
+      "1-8",
+      "3-3"
+    ],
+    "Medical practices use FilesAcross to ask a new patient's old practice for the record, and to receive it without a USB stick.": [
+      "3-3",
+      "4-2",
+      "4-7"
+    ],
+    "Type the reference from the email.": []
+  },
+  "not-found.html": {
+    "Page not found | FilesAcross": [],
+    "There is no page at this address": [],
+    "Looking for a request for records? Go to Received a request? and type the reference from the email.": [],
+    "This address has no page.": []
+  },
+  "privacy.html": {
+    "Privacy | FilesAcross": [],
+    "FilesAcross is run by {{legal name}}. This page says what we do with personal information.": [],
+    "Last changed on 25 December 2026.": [],
+    "On this website": [],
+    "This website sets no cookies, has no advertising, and doesn't count its visitors. When you type a reference, your browser takes it to secure.filesacross.com.": [
+      "6-7"
+    ],
+    "Amazon Web Services delivers these pages. It needs your internet address to do that.": ["6-7"],
+    "What we hold": [],
+    "About patients: name, any previous name, date of birth, contact details, the practices they name, the signed form, how the new practice checked who they are, its notes, the date of an appointment if it enters one, and for a short time the record.": [
+      "2-2",
+      "2-9",
+      "3-2",
+      "4-2",
+      "4-8",
+      "5-5"
+    ],
+    "About somebody who signs for a patient, or helps: their name. For a signer also their contact details, why they may sign, and what the new practice saw to check that.": [
+      "2-7"
+    ],
+    "About people who work at a practice: name, work email address, what they need to sign in, and what they did in FilesAcross.": [
+      "1-9"
+    ],
+    "About people who send a record: their name, their practice and its email address.": [
+      "3-1",
+      "4-2"
+    ],
+    "About anybody who uses our pages: we use the internet address to stop people who guess codes. Our logs keep only a part of it.": [
+      "1-2",
+      "1-3",
+      "3-4"
+    ],
+    "We get this from the patient, from the person who signs for them, and from the two practices.": [
+      "2-2",
+      "2-7",
+      "3-1",
+      "4-2"
+    ],
+    "What we use it for": [],
+    "We use it to pass the record from one practice to the other, to tell the patient and both practices what happened, and to keep the service secure. We don't sell it, and we don't use patients' information for advertising.": [
+      "3-3",
+      "4-6",
+      "5-9",
+      "founder"
+    ],
+    "Somebody who sends a record can say yes to hearing more about FilesAcross. Then we use their email address for that too, until they unsubscribe.": [
+      "4-6"
+    ],
+    "A program scans every file for viruses, and checks its real type and whether it is about more than one patient. It also compares the name and date of birth in the file with the request, and uses nothing else from the record for that. If it can read whose file it is, it refuses one with another date of birth or a completely different name. If it can't tell, for example with a scan, a photo or a PDF without these details, the old practice has to look at the file and confirm it.": [
+      "4-3",
+      "4-4",
+      "4-5"
+    ],
+    "Who sees it": [],
+    "The new practice sees the request, the form and the record.": ["2-3", "2-9", "4-7"],
+    "The old practice sees its own request and its own copy of the form. It learns which practice the patient goes to now. It doesn't learn which other practices the patient named.": [
+      "2-4",
+      "3-5"
+    ],
+    "We can see a patient's name and date of birth, and what happened to the request, when we help a practice with a problem. Each time is recorded. We also run the servers and manage the encryption keys, because our system has to scan the files. So technically we could reach the files. No page of FilesAcross shows them to us or lets us download them.": [
+      "1-2",
+      "2-9",
+      "4-2",
+      "4-3",
+      "4-7",
+      "6-4"
+    ],
+    "Amazon Web Services stores the information, scans the files and sends our emails for us.": [
+      "1-2",
+      "1-6",
+      "2-9",
+      "4-2",
+      "4-3"
+    ],
+    "We may also have to give information to somebody else when the law requires it.": [],
+    "Where it is kept": [],
+    "We store the information about requests and records in Sydney. An email that we send is then kept wherever the person who gets it has their mailbox, which can be outside Australia.": [
+      "1-2",
+      "1-12",
+      "2-9",
+      "4-2",
+      "founder"
+    ],
+    "When it is deleted": [],
+    "The record: once the new practice confirms that it is the right patient's. If nobody confirms it, 30 days after it arrived, or after the 7 to 60 days that the practice chose. While we stop a practice, this time waits.": [
+      "4-8",
+      "6-1",
+      "6-2"
+    ],
+    "A file that was blocked as another person's: after 7 days.": ["4-10"],
+    "A request that was never sent: 30 days after it is closed.": ["2-8", "6-16", "7-6"],
+    "A finished request, with its form, receipts and list of events: {{request period}} after it ended. The practices may need these to show what was agreed.": [
+      "6-16"
+    ],
+    "What we delete is gone from our backups within 30 days.": ["1-12", "2-8", "4-8", "6-16"],
+    "A practice that has downloaded a record keeps it under its own rules. Ask that practice about its copy.": [],
+    "If you change your mind": [],
+    "Phone the new practice. It can withdraw the request until the record has arrived.": [
+      "2-8",
+      "3-8"
+    ],
+    "If you write to us": [],
+    "We keep your email address and what you write, so that we can answer. The company that runs our mailbox also holds these emails, and that can be outside Australia. We delete them {{email period}} after our last answer.": [
+      "founder"
+    ],
+    "See, correct or complain": [],
+    "Write to {{contact}} to ask what we hold about you, to have it corrected, or to complain. Please don't put medical details in the email. We check who you are before we answer.": [
+      "founder"
+    ],
+    "If you aren't happy with our answer, you can complain to the Office of the Australian Information Commissioner.": [],
+    "If information gets into the wrong hands and serious harm is likely, we tell the people affected and that office.": [
+      "founder"
+    ],
+    "What FilesAcross does with personal information, who sees it, where it is kept and when it is deleted.": []
+  },
+  "received-a-request.html": {
+    "Received a request for records? | FilesAcross": [],
+    "Did you receive a request for a patient's record?": [],
+    "A medical practice uses FilesAcross to ask you for the record of a patient who has moved to it. You can open the request here, without the link in the email.": [
+      "3-3",
+      "3-6"
+    ],
+    "Open the request": [],
+    "Go to secure.filesacross.com": ["3-3", "3-6"],
+    "Type the reference there.": ["3-3", "3-6"],
+    "Reference": [],
+    "It is in the email and looks like 7KQ-4TX.": ["2-2", "3-3", "3-6"],
+    "Continue": [],
+    "The next page is on secure.filesacross.com. This website doesn't keep the reference.": ["6-7"],
+    "Is the email genuine?": [],
+    "A genuine request from FilesAcross:": ["3-3"],
+    "comes from an address that ends in @filesacross.com": ["1-6", "3-3"],
+    "has a link that starts with https://secure.filesacross.com/": ["1-6", "3-3"],
+    "names the practice that is asking, with its phone number and a reference": ["3-3"],
+    "doesn't name the patient or give a date of birth": ["3-3"],
+    "doesn't ask you for a password or a payment": ["3-3", "3-4", "3-5"],
+    "A sender's address can be faked, so these signs aren't proof. If you aren't sure, look up the phone number of the practice yourself and ask whether it sent the request.": [],
+    "Before a practice can send a request, we check its ABN and its public listing, and phone it on the number in that listing.": [
+      "1-8",
+      "3-3"
+    ],
+    "What happens next": [],
+    "You type a code": ["3-4", "3-6"],
+    "If the reference is right and the request can be opened, we send a 6-digit code to the email address that we have for your practice. No code? Check the reference, look in the junk mail, or phone the practice that is asking.": [
+      "3-1",
+      "3-4",
+      "3-6"
+    ],
+    "You see who the patient is": ["3-5"],
+    "The page then shows the patient's name and date of birth, and the signed form. You can keep a copy of the form.": [
+      "3-5"
+    ],
+    "You upload the record": ["4-2"],
+    "Export the record from your practice software and add the files to the page. We scan them for viruses, and compare the name and date of birth where we can read them. The page may ask you to look at a file and confirm whose it is.": [
+      "4-2",
+      "4-3",
+      "4-4",
+      "4-5"
+    ],
+    "You get a receipt": ["4-6"],
+    "The page lists the files that were sent. We also email you the number of files and the time, without the patient's name.": [
+      "4-6"
+    ],
+    "If you charge a fee": [],
+    "The patient pays it, not the practice that is asking. Contact the patient with the details in your own file, not only those on the form.": [
+      "3-3",
+      "3-5"
+    ],
+    "You can upload the record after the fee is paid. The page lets you choose a day for a reminder.": [
+      "4-2",
+      "5-2"
+    ],
+    "If you can't send it": [],
+    "You can say so on the same page: the person isn't your patient, you can't send the record, you need help, or you want a phone call first.": [
+      "3-7"
+    ],
+    "How to check that an email from FilesAcross is genuine, and how to open the request without using the link in the email.": [
+      "3-6"
+    ],
+    "Type the reference from the email.": []
+  },
+  "security.html": {
+    "Security | FilesAcross": [],
+    "How we protect patient records": [],
+    "What FilesAcross does, what your practice must do itself, and what no check can promise.": [],
+    "Who can ask for a record": [],
+    "A practice can't send a request until we have checked its ABN and its public listing, and phoned it on the number in that listing.": [
+      "1-8",
+      "3-3"
+    ],
+    "Staff sign in with a password and a code from an authenticator app. They can let us remember a computer for up to 30 days, and it then asks only for the password. Our own administrators can do that for up to 7 days. A practice sees only its own requests.": [
+      "1-3",
+      "1-4",
+      "1-6",
+      "1-9",
+      "2-3"
+    ],
+    "Each request needs a signature, and staff must record how they checked who the patient is.": [
+      "2-9",
+      "3-2",
+      "3-3"
+    ],
+    "Who can open a request": [],
+    "The email address of an old practice is confirmed by phone, on its publicly listed number, before a request is sent there.": [
+      "3-1",
+      "3-3"
+    ],
+    "The link in the email shows no patient details. They appear only after somebody types a code that we send to that email address. After too many wrong codes, the link stops.": [
+      "3-4",
+      "3-5"
+    ],
+    "The person can let us remember the browser for this one request. It then opens the request again without a new code, for up to 30 days.": [
+      "3-4"
+    ],
+    "What happens to the files": [],
+    "Every file is scanned for viruses. Nobody can download a file that hasn't passed the scan. Programs are refused.": [
+      "4-3",
+      "4-7"
+    ],
+    "Where a file has text that we can read, we compare the name and date of birth in it with the request.": [
+      "4-4"
+    ],
+    "Files are encrypted when they are sent and when they are stored.": [
+      "1-2",
+      "2-9",
+      "4-2",
+      "4-7"
+    ],
+    "We delete the files once the new practice confirms that they belong to the right patient. Files that nobody confirms are normally deleted after 30 days. The practice can choose from 7 to 60 days, and is warned first.": [
+      "4-8",
+      "6-1"
+    ],
+    "If a file turns out to be another person's, the new practice can block it, and nobody can open it here any more. We delete it after 7 days.": [
+      "4-10"
+    ],
+    "Where they are kept": [],
+    "The records, the signed forms, our database and its backups are stored in Sydney, with Amazon Web Services.": [
+      "1-2",
+      "1-12",
+      "2-9",
+      "4-2"
+    ],
+    "What we can see": [],
+    "To help a practice with a problem, we can look up a request: the patient's name and date of birth, and what happened to the request. That page never shows the record, the signed form or the practice's notes. Each time we open it, that is recorded.": [
+      "6-4"
+    ],
+    "We run the servers and manage the encryption keys, because our system has to scan the files. So technically we could reach the files. No page of FilesAcross shows them to us or lets us download them.": [
+      "1-2",
+      "2-9",
+      "4-2",
+      "4-3",
+      "4-7",
+      "6-4"
+    ],
+    "What no check can promise": [],
+    "A virus scan lowers the risk of a harmful file. It can't prove that a file is safe.": [],
+    "Our comparison of names can miss a page that is about somebody else. Your staff must open every file and look at it before they add it to a patient's record.": [
+      "4-4"
+    ],
+    "After you download a file, we can't protect it any more. Delete the copy in your Downloads folder once it is in your practice software.": [],
+    "Found a problem?": [],
+    "Write to {{contact}} and say what you saw and when. If a patient could be affected, phone the other practice as well.": [],
+    "How FilesAcross protects patient records, what your practice must check itself, and what no check can promise.": [
+      "6-12"
+    ]
+  },
+  "terms.html": {
+    "Terms | FilesAcross": [],
+    "These are the rules for using FilesAcross. FilesAcross is run by {{legal name}}, called \"we\" here.": [],
+    "Last changed on 25 December 2026.": [],
+    "What FilesAcross does": [],
+    "It passes a patient's record from an old practice to a new one, with a request that the patient, or somebody who may sign for them, has signed. It isn't an archive and gives no medical advice.": [
+      "2-7",
+      "2-9",
+      "4-7",
+      "4-8"
+    ],
+    "Don't rely on it when somebody needs treatment now. Phone the other practice, and in an emergency call 000.": [],
+    "If your practice asks for records": [],
+    "Ask only for the records of your own patients, and only with their signature.": [],
+    "Check who the patient is, and record truthfully how you did it.": [],
+    "Give each person their own sign-in. Remove people when they leave.": ["1-9"],
+    "Open every file and check whose it is before you add it to a patient's record. Our hints can be wrong.": [
+      "4-7"
+    ],
+    "If a file is about somebody else, block it at once and delete your own copies.": ["4-10"],
+    "Tell us when the name, phone number or email address of your practice changes.": [],
+    "What you pay is agreed with your practice in writing before you start.": ["founder"],
+    "If your practice sends a record": [],
+    "You need no account, and you pay us nothing.": ["3-4", "4-2", "founder"],
+    "You decide whether the signed form is enough for you to release the record. If you aren't sure, phone the practice that is asking.": [],
+    "Send only the record of the patient who is named in the request.": [],
+    "A fee is between you and the patient. We don't set it, collect it or pass it on.": [
+      "3-5",
+      "founder"
+    ],
+    "When we stop a practice": [],
+    "We can stop a practice at once if we think that it isn't genuine, that its sign-in was stolen, or that it breaks these rules. Its open requests are then on hold.": [
+      "6-2",
+      "founder"
+    ],
+    "What we can't promise": [],
+    "FilesAcross won't always be available, and an old practice may answer late or not at all. A virus scan can't prove that a file is safe.": [],
+    "Nothing here takes away the rights that the law gives you, such as those under the Australian Consumer Law.": [],
+    "Privacy and changes": [],
+    "Privacy says what we do with personal information. If we change these terms, we tell the practices that use FilesAcross before the change counts.": [
+      "founder"
+    ],
+    "The rules for practices that ask for records with FilesAcross, and for practices that send them.": [],
+    "To help your practice with a problem, we can see a patient's name and date of birth, and what happened to the request. Each time is recorded.": [
+      "6-4"
+    ]
+  },
+  "first/index.html": {
+    "FilesAcross isn't open yet": [],
+    "FilesAcross": [],
+    "We're building a way to move patient records without USB sticks": ["founder"],
+    "FilesAcross isn't open yet. You can't sign up or send a record here.": [],
+    "What it will do": [],
+    "When a patient moves to a new medical practice in Australia, that practice will be able to ask the old one for the record. The patient will sign the request first.": [
+      "founder"
+    ],
+    "The old practice will upload the record on a web page, without an account. We will scan the files for viruses, and the new practice will download them. After that we will delete our copy.": [
+      "founder"
+    ],
+    "Got an email from us?": [],
+    "We aren't asking anybody for patient records yet. If you get such a request in our name, don't open its link. Please tell us.": [],
+    "Contact": [],
+    "Write to {{contact}}. Please don't send patient details by email. We keep your email to answer you, and so does the company that runs our mailbox.": [
+      "founder"
+    ],
+    "FilesAcross will let medical practices in Australia ask for a new patient's record and receive it without a USB stick.": [
+      "founder"
+    ]
+  },
+  "first/not-found.html": {
+    "Page not found | FilesAcross": [],
+    "FilesAcross": [],
+    "There is no page at this address": [],
+    "Go to the first page": [],
+    "This address has no page.": []
+  }
+}

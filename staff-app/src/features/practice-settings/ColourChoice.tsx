@@ -1,4 +1,9 @@
-import { asColour, OUR_COLOUR, practiceColours } from '@filesacross/ui-tokens/practiceColour';
+import {
+  asColour,
+  LAVENDER_COLOURS,
+  OUR_COLOUR,
+  practiceColours,
+} from '@filesacross/ui-tokens/practiceColour';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field } from '../../shared/Field';
@@ -52,7 +57,8 @@ export function ColourChoice(props: ColourChoiceProps) {
             <div
               key={mode}
               data-preview={mode}
-              style={{ ...colours, colorScheme: mode }}
+              // Patients see it in Lavender, whatever palette this person has.
+              style={{ ...LAVENDER_COLOURS, ...colours, colorScheme: mode }}
               className="grid content-start gap-2 rounded-xl border border-line bg-paper p-3 text-sm text-ink"
             >
               <p>{t(`settings.previewIn.${mode}`)}</p>

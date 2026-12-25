@@ -1237,10 +1237,13 @@ class PracticeChecksTest {
                 "state",
                 "QLD",
                 "timeZone",
-                "Australia/Brisbane"))
+                "Australia/Brisbane",
+                "palette",
+                "SEA"))
         .then()
         .statusCode(200)
-        .body("software", equalTo("Other Software"));
+        .body("software", equalTo("Other Software"))
+        .body("palette", equalTo("SEA"));
 
     assertThat(sending()).isEqualTo(Decision.ALLOWED);
     assertThat(inList().getString("check")).isEqualTo("CHECKED");

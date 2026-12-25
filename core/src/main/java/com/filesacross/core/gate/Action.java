@@ -19,6 +19,8 @@ public enum Action implements Gate.Rule {
   CHANGE_OWN_PASSWORD(Who.SIGNED_IN),
   /** Light, dark, or as the computer has it. */
   CHOOSE_OWN_MODE(Who.SIGNED_IN),
+  /** Of the own screens. The one of the practice is one of its details. */
+  CHOOSE_OWN_PALETTE(Who.SIGNED_IN),
   LIST_PRACTICES(Who.SUPER_ADMIN),
   CREATE_PRACTICE(Who.SUPER_ADMIN),
   LIST_PEOPLE_OF_PRACTICE(Who.SUPER_ADMIN),

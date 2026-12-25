@@ -111,16 +111,40 @@
     "toHome": "Back to Home"
   },
   "appearance": {
-    "title": "Light or dark",
+    "title": "Colours",
     "help": "This changes only what you see. It stays with your account, also on other computers.",
-    "choose": "Colours of the screens",
+    "choose": "Light or dark",
     "mode": {
       "system": "System",
       "light": "Light",
       "dark": "Dark"
     },
     "systemHelp": "Follows this computer or phone, and changes with it.",
-    "failed": "There was a problem, so your choice between light and dark may not be saved. You see the last one that we know is saved. Please try again."
+    "failed": "There was a problem, so your choice between light and dark may not be saved. You see the last one that we know is saved. Please try again.",
+    "palette": {
+      "choose": "Palette",
+      "help": "Each one is there in light and dark. Patients and old practices never see it.",
+      "practice": "Same as my practice",
+      "practiceHelp": "This is {{palette}} now. It changes when your practice chooses another one.",
+      "usual": "The usual one",
+      "usualHelp": "This is {{palette}}.",
+      "look": {
+        "standard": "Standard",
+        "vivid": "Vivid"
+      },
+      "name": {
+        "blue": "Clear blue",
+        "white": "Clean white",
+        "eucalyptus": "Eucalyptus",
+        "lavender": "Lavender",
+        "sunset": "Sunset",
+        "sea": "Sea",
+        "lagoon": "Lagoon",
+        "mango": "Mango",
+        "flamingo": "Flamingo"
+      },
+      "failed": "There was a problem, so your choice of a palette may not be saved. You see the last one that we know is saved. Please try again."
+    }
   },
   "renew": {
     "title": "Make new recovery codes",
@@ -217,7 +241,8 @@
       "SOFTWARE": "practice software",
       "COLOUR": "colour",
       "STATE": "state or territory",
-      "TIME_ZONE": "time zone"
+      "TIME_ZONE": "time zone",
+      "PALETTE": "the colours of its screens"
     },
     "details": "What you check",
     "part": {
@@ -521,7 +546,8 @@
       "software": "Practice software",
       "state": "State or territory",
       "timeZone": "Time zone",
-      "colour": "Colour"
+      "colour": "Colour",
+      "palette": "Colours of your team's screens"
     },
     "nameHelp": "As people know it.",
     "phoneHelp": "The number that anybody can look up, such as (02) 5550 1234.",
@@ -567,6 +593,8 @@
     },
     "previewText": "A link",
     "previewButton": "A button",
+    "paletteHelp": "People who have chosen their own keep it. Patients and old practices never see it.",
+    "paletteNone": "Not chosen, so Lavender",
     "save": "Save the details",
     "saving": "Saving…",
     "saved": "The details are saved.",

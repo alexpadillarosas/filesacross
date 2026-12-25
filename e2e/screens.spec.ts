@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { APPS, expectAccessible, LAVENDER, PROBLEM } from './apps';
-import { expectReadable } from './contrast';
+import { expectReadable, paletteColour } from './contrast';
 import { codeOf, untilCodeLasts } from './authenticator';
 import { cornerOf, holdApp } from './firstFrame';
 import { backgroundOf, invite, linkFor, newPerson, newPractice } from './people';
@@ -146,11 +146,11 @@ for (const mode of MODES) {
     const other = mode === 'light' ? 'dark' : 'light';
     await page.goto(`${STAFF}/appearance`);
     await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
-    await expectScreen(page, 'Light or dark', mode);
+    await expectScreen(page, 'Colours', mode);
     const saved = page.waitForResponse('**/api/staff/mode');
     await page.getByRole('radio', { name: mode === 'light' ? 'Dark' : 'Light' }).press('Space');
     expect((await saved).status()).toBe(200);
-    await expectScreen(page, 'Light or dark', other);
+    await expectScreen(page, 'Colours', other);
     const release = await holdApp(page);
     await page.reload({ waitUntil: 'commit' });
     await expect(page.locator('body')).toHaveCSS('background-color', LAVENDER[other]);
@@ -167,8 +167,21 @@ for (const mode of MODES) {
     expect(await cornerOf(reader, picture)).toBe(LAVENDER[other]);
     await reader.close();
     await page.unroute('**/api/staff/session');
-    await expectHeading(page, 'Light or dark');
+    await expectHeading(page, 'Colours');
+    // Signing out too early would leave the other one stored.
+    const savedAgain = page.waitForResponse('**/api/staff/mode');
     await page.getByRole('radio', { name: 'System' }).press('Space');
+    expect((await savedAgain).status()).toBe(200);
+    await expect.poll(() => backgroundOf(page)).toBe(LAVENDER[mode]);
+    // Another palette, and back to the one of the practice. palette.spec.ts tries them all in Chrome.
+    await page.getByRole('radio', { name: 'Sea', exact: true }).press('Space');
+    await expect.poll(() => backgroundOf(page)).toBe(paletteColour('sea', 'sea', mode));
+    await expectReadable(page);
+    await expect.poll(() => page.evaluate(() => document.cookie)).toContain('__Host-palette=sea.');
+    await page.reload();
+    await expect(page.getByRole('radio', { name: 'Sea', exact: true })).toBeChecked();
+    expect(await backgroundOf(page)).toBe(paletteColour('sea', 'sea', mode));
+    await page.getByRole('radio', { name: 'Same as my practice' }).press('Space');
     await expect.poll(() => backgroundOf(page)).toBe(LAVENDER[mode]);
     await link(page, 'Back to Home').press('Enter');
 

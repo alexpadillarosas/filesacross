@@ -9,6 +9,7 @@ const BEFORE: DetailsForm = {
   state: 'NSW',
   timeZone: 'Australia/Sydney',
   colour: OUR_COLOUR,
+  palette: '',
 };
 const but = (changed: Partial<DetailsForm>): DetailsForm => ({ ...BEFORE, ...changed });
 
@@ -40,8 +41,20 @@ describe('when somebody else saved first', () => {
   });
 
   it('different changes of a field are a conflict, also when one emptied it', () => {
-    const theirs = but({ phone: '', software: 'Theirs', state: 'VIC', name: 'Newer Clinic' });
-    const typed = but({ phone: '0491 570 006', software: 'Mine', state: 'QLD', colour: '' });
-    expect(conflicts(typed, BEFORE, theirs)).toEqual(['phone', 'software', 'state']);
+    const theirs = but({
+      phone: '',
+      software: 'Theirs',
+      state: 'VIC',
+      name: 'Newer Clinic',
+      palette: 'mango',
+    });
+    const typed = but({
+      phone: '0491 570 006',
+      software: 'Mine',
+      state: 'QLD',
+      colour: '',
+      palette: 'sea',
+    });
+    expect(conflicts(typed, BEFORE, theirs)).toEqual(['phone', 'software', 'state', 'palette']);
   });
 });

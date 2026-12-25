@@ -32,6 +32,8 @@ export default defineConfig({
         'mode.spec.ts',
         'links.spec.ts',
         'directory.spec.ts',
+        'palette.spec.ts',
+        'paletteCopy.spec.ts',
         'requests.spec.ts',
       ],
       outputDir: 'test-results/running',
@@ -40,7 +42,13 @@ export default defineConfig({
     ...(['firefox', 'webkit'] as const).flatMap((name) => [
       {
         name,
-        testMatch: ['screens.spec.ts', 'links.spec.ts', 'directory.spec.ts', 'requests.spec.ts'],
+        testMatch: [
+          'screens.spec.ts',
+          'links.spec.ts',
+          'directory.spec.ts',
+          'requests.spec.ts',
+          'paletteCopy.spec.ts',
+        ],
         outputDir: `test-results/${name}`,
         use: OTHERS[name],
       },
@@ -52,5 +60,12 @@ export default defineConfig({
       },
     ]),
     { name: 'outage', testMatch: 'outage.spec.ts', outputDir: 'test-results/outage', workers: 1 },
+    // scripts/website.sh. It needs no server.
+    ...(['chromium', 'firefox', 'webkit'] as const).map((name) => ({
+      name: `website ${name}`,
+      testMatch: 'website.spec.ts',
+      outputDir: `test-results/website-${name}`,
+      use: name === 'chromium' ? {} : OTHERS[name],
+    })),
   ],
 });

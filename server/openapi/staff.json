@@ -237,6 +237,12 @@
           "timeZone" : {
             "type" : "string",
             "enum" : [ "Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Lindeman", "Australia/Adelaide", "Australia/Broken_Hill", "Australia/Darwin", "Australia/Perth", "Australia/Eucla", "Australia/Hobart", "Australia/Lord_Howe", "Pacific/Norfolk", "Indian/Christmas", "Indian/Cocos" ]
+          },
+          "palette" : {
+            "$ref" : "#/components/schemas/Palette"
+          },
+          "noPalette" : {
+            "type" : "boolean"
           }
         }
       },
@@ -740,7 +746,7 @@
       },
       "OfPractice" : {
         "type" : "string",
-        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE" ]
+        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE" ]
       },
       "OldPractice" : {
         "type" : "object",
@@ -931,6 +937,26 @@
       "PackPart" : {
         "type" : "string",
         "enum" : [ "NAME", "DATE_OF_BIRTH", "PREVIOUS_NAME", "EMAIL", "PHONE", "SOMEONE_ELSE_SIGNS", "APPOINTMENT", "OLD_PRACTICES" ]
+      },
+      "Palette" : {
+        "type" : "string",
+        "enum" : [ "BLUE", "WHITE", "EUCALYPTUS", "LAVENDER", "SUNSET", "SEA", "LAGOON", "MANGO", "FLAMINGO" ]
+      },
+      "PaletteRequest" : {
+        "required" : [ "email", "version" ],
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "palette" : {
+            "$ref" : "#/components/schemas/Palette"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
       },
       "Part" : {
         "type" : "string",
@@ -1149,6 +1175,9 @@
           "timeZone" : {
             "type" : "string",
             "enum" : [ "Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Lindeman", "Australia/Adelaide", "Australia/Broken_Hill", "Australia/Darwin", "Australia/Perth", "Australia/Eucla", "Australia/Hobart", "Australia/Lord_Howe", "Pacific/Norfolk", "Indian/Christmas", "Indian/Cocos" ]
+          },
+          "palette" : {
+            "$ref" : "#/components/schemas/Palette"
           },
           "replyInbox" : {
             "$ref" : "#/components/schemas/ReplyInbox"
@@ -1544,7 +1573,7 @@
         }
       },
       "Session" : {
-        "required" : [ "role", "state", "mode", "modeVersion", "endsInSeconds", "warnInSeconds" ],
+        "required" : [ "role", "state", "mode", "modeVersion", "palette", "startPalette", "paletteVersion", "endsInSeconds", "warnInSeconds" ],
         "type" : "object",
         "properties" : {
           "role" : {
@@ -1566,6 +1595,19 @@
             "$ref" : "#/components/schemas/Mode"
           },
           "modeVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "palette" : {
+            "$ref" : "#/components/schemas/Palette"
+          },
+          "ownPalette" : {
+            "$ref" : "#/components/schemas/Palette"
+          },
+          "startPalette" : {
+            "$ref" : "#/components/schemas/Palette"
+          },
+          "paletteVersion" : {
             "type" : "integer",
             "format" : "int32"
           },
@@ -1683,6 +1725,25 @@
         "properties" : {
           "mode" : {
             "$ref" : "#/components/schemas/Mode"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "StoredPalette" : {
+        "required" : [ "palette", "startPalette", "version" ],
+        "type" : "object",
+        "properties" : {
+          "palette" : {
+            "$ref" : "#/components/schemas/Palette"
+          },
+          "ownPalette" : {
+            "$ref" : "#/components/schemas/Palette"
+          },
+          "startPalette" : {
+            "$ref" : "#/components/schemas/Palette"
           },
           "version" : {
             "type" : "integer",
@@ -2320,6 +2381,87 @@
         "summary" : "Open New App",
         "tags" : [ "New App Resource" ],
         "x-sign-in" : "CONNECTING_APP",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/palette" : {
+      "post" : {
+        "operationId" : "choosePalette",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaletteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Stored, also when it was the one before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StoredPalette"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "palette-changed, when another one was chosen since this version, or by somebody else",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Choose Palette",
+        "tags" : [ "Palette Resource" ],
+        "x-sign-in" : "SIGNED_IN",
         "x-roles" : [ ]
       }
     },

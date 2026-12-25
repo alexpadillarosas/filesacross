@@ -14,12 +14,14 @@ interface PracticeSettingsProps {
   practice: string;
   /** The one of the practice, as soon as it is known here. */
   onTimeZone: (timeZone: string) => void;
+  /** The palette of the practice can be the one of this person. Only the server decides it. */
+  onSaved: () => void;
   onSessionChanged: () => void;
 }
 
 /** What a practice says about itself, for its Practice Admin. */
 export function PracticeSettings(props: PracticeSettingsProps) {
-  const { practice, onTimeZone, onSessionChanged } = props;
+  const { practice, onTimeZone, onSaved, onSessionChanged } = props;
   const { t } = useTranslation();
   // Every answer has everything. Each part keeps its own answers, so that a late one of the other
   // part never hides something newer.
@@ -97,6 +99,7 @@ export function PracticeSettings(props: PracticeSettingsProps) {
           if (now.timeZone) {
             onTimeZone(now.timeZone);
           }
+          onSaved();
         }}
         onSessionChanged={onSessionChanged}
       />

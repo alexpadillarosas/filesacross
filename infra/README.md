@@ -11,6 +11,8 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 | `server.yaml`              | Step 4: network, server, disks, address, logs and the store of release packages                  |
 | `github-release.yaml`      | Step 7: lets GitHub install a release, and nothing else                                          |
 | `email.yaml`               | Step 9: emails from our domain, and what happened to them                                        |
+| `website.yaml`             | Step 10: the public website, apart from the server                                               |
+| `old-domain.json`          | Step 11: the forwarding of the old domain, and its records about email                           |
 | `server/`                  | What the server runs: set-up, services, and the commands for releases, backups and switching off |
 | `caddy/Caddyfile`          | The web proxy: HTTPS, security headers, visitor address, logs                                    |
 | `database/create-roles.sh` | The three database roles                                                                         |
@@ -18,9 +20,9 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 
 ## Set it up
 
-Do the steps in this order. Each one says what it creates, and what can't be undone. The five files are uploaded in the AWS console under **CloudFormation**, **Create stack**, **With new resources**, always in the region **Asia Pacific (Sydney), ap-southeast-2**. Before anything is created, the console lists it.
+Do the steps in this order. Only step 10 can also be done earlier, straight after step 1, for the simple first page. Each step says what it creates, and what can't be undone. The files are uploaded in the AWS console under **CloudFormation**, **Create stack**, **With new resources**, in the region **Asia Pacific (Sydney), ap-southeast-2**, except the one of step 10. Before anything is created, the console lists it.
 
-Never put an account number, a password or a price in this repository. It is public.
+Never put an account number, a password or a price of ours in this repository. It is public.
 
 ### 1. Spending alert
 
@@ -168,6 +170,144 @@ AWS answers within 96 hours, and may first ask more by email. If so, say that ea
 **E. Try it.** AWS has addresses that only pretend. Create an invented practice and invite `success@simulator.amazonses.com` and `bounce@simulator.amazonses.com`. After about two minutes the first one must be shown as delivered, and the second one as returned. `complaint@simulator.amazonses.com` must be shown as marked as spam. Then invite an address of your own, open the link, and look at the email: it must not be in the spam folder. Cancel the invented invitations.
 
 When an email isn't sent, `journalctl -t email-one` on the server shows the name of the problem.
+
+### 10. The public website
+
+`filesacross.com` has two websites in this repository. Only one is online at a time, and both use the same stack:
+
+- **The simple first page:** what the product will do, that it isn't open yet, and a contact address. It can go online before steps 2 to 9. Once Story 3.3, which sends requests, is done, its command refuses, because the page says that nobody is asked for records yet.
+- **The five pages:** they describe the finished version 1. The command that builds them for publishing refuses while a story behind one of their claims isn't done, the legal business name or how long something is kept is missing, or Privacy and Terms aren't accepted.
+
+`www.filesacross.com` isn't part of this step. It stays without a page until the founder decides about it.
+
+**First do [step 1](#1-spending-alert), also for the simple first page.** From this step on something can cost money, and only the alert tells you.
+
+**Read this first.** Looked up on 25 December 2026. Prices are in US dollars. Look again before you start, because AWS changes its terms.
+
+- **Costs of CloudFront:** each month, 1 TB of data and 10 million requests are free ([price page](https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/)). These pages are some kilobytes, so normal visits stay far below that. Above it, visits are charged, also those of an attack. The alert of step 1 warns, but doesn't stop anything.
+- **Don't choose the flat-rate plan Free, although a page may offer it.** It costs nothing and never charges more, but it allows only the ready-made headers of AWS. Our own strict ones need the plan Business, at $200 a month ([features](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html), [prices](https://aws.amazon.com/cloudfront/pricing/)).
+- **Costs of the rest:** the certificate has no charge ([price page](https://aws.amazon.com/certificate-manager/pricing/)). The store in S3 is charged by size and by request, for less than a megabyte. We could not read its price, so look at the [calculator](https://calculator.aws/). The DNS records cost nothing extra in Cloudflare.
+- **Can't be undone:**
+  - The certificate appears in a public list, with the name `filesacross.com`.
+  - Browsers that opened the website insist on HTTPS there for a year (`Strict-Transport-Security`). So the name must always have a valid certificate from then on.
+  - What was online can have been copied, by search engines and by archives.
+- **Check first:**
+  - In Cloudflare, **DNS**, whether `filesacross.com` itself has an **A**, **AAAA** or **CNAME** record already. If there is one, find out what it is for.
+  - Whether there are **CAA** records. If so, one must allow `amazon.com`, or AWS can't make the certificate.
+  - That somebody reads the contact address every day.
+  - The **TXT** record `_dmarc` of `filesacross.com`. It tells other mail servers what to do with an email that only pretends to come from us. See D below for what it should say.
+
+**A. Create the stack.** In the AWS console, choose the region **US East (N. Virginia)**. CloudFront takes certificates only from there ([rule](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html)). Nothing about patients is in this stack. Upload `website.yaml` and name it `filesacross-website`. It has no parameters. Tick that it may create access rights.
+
+- **Creates:** a private store for the pages, a role that can list, add and delete files in that store and nothing else, a certificate, and the distribution of CloudFront. It keeps no log of the visitors.
+- The stack waits for the certificate. Open **Certificate Manager** in the same region, then the certificate. It shows a CNAME name and a CNAME value. In Cloudflare, add that **CNAME** record, set to **DNS only** (grey cloud). Cloudflare adds `filesacross.com` to the name by itself, so check that it isn't there twice. Leave this record there for good, because AWS renews the certificate with it.
+- **To undo:** remove the record of step C first, then empty the store, then delete the stack.
+
+**B. Build and upload.** On your own computer, in the folder of this repository. The values stay out of the repository, because it is public:
+
+```sh
+# The simple first page, into target/website/publish-first
+FILESACROSS_CONTACT_EMAIL='…' npm run website:first
+
+# Or the five pages, into target/website/publish
+FILESACROSS_CONTACT_EMAIL='…' FILESACROSS_LEGAL_NAME='…' \
+  FILESACROSS_REQUEST_PERIOD='…' FILESACROSS_EMAIL_PERIOD='…' npm run website
+```
+
+The two periods are shown in Privacy, such as `7 years`: how long finished requests are kept, which must be the period that is set in the system (Story 6.16), and how long emails to the contact address are kept.
+
+Both commands empty their folder first, also when they refuse. Both read the status of the stories from the private planning folder in `_bmad-output/`, or from the file in `FILESACROSS_SPRINT_STATUS`. When one refuses, it shows every reason. To accept Privacy and Terms, read them, and write the two codes that it shows into `website/accepted.json`. Each later change of these pages needs a new code, also of a link, and so does a change of the header or footer. Change the date on the page as well. If the command says **Not the usual file**, stop: it then didn't read the usual list of stories or your own yes. **Never upload `website/dist`:** it holds drafts.
+
+Open the built pages once more and read them.
+
+Then sign in for the upload. Never make a permanent access key for this. You need the AWS command line, version 2.32 or newer, and the sign-in that you use for the console ([explanation](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)). `UploadRole` and `Bucket` are in the **Outputs** of the stack:
+
+```sh
+aws login --profile filesacross-owner --region us-east-1
+aws configure set role_arn 'UPLOADROLE' --profile filesacross-upload
+aws configure set source_profile filesacross-owner --profile filesacross-upload
+aws configure set region us-east-1 --profile filesacross-upload
+```
+
+The profile `filesacross-owner` can do what you can do in the console, for up to 12 hours. The upload uses only `filesacross-upload`, whose rights end at this one store. A user without administrator rights also needs the ready-made policy `SignInLocalDevelopmentAccess`, and the right to use the role. AWS lets nobody use a role who signed in as the **root user**: then use the console, as described below.
+
+First look at what would happen. `--dryrun` changes nothing:
+
+```sh
+aws s3 sync 'target/website/FOLDER/assets' 's3://BUCKET/assets' --profile filesacross-upload \
+  --cache-control 'public, max-age=31536000, immutable' --dryrun
+aws s3 sync 'target/website/FOLDER' 's3://BUCKET' --profile filesacross-upload \
+  --exclude 'assets/*' --delete --cache-control 'public, max-age=300' --dryrun
+```
+
+It must name only pages and files in `assets/`, and this one store. Then run both again without `--dryrun`, in this order, and sign out with `aws logout --profile filesacross-owner`.
+
+**Or in the console:** **S3**, the store, **Upload**. Add the folder `assets` and, under **Properties**, **Metadata**, the system-defined key `Cache-Control` with the value `public, max-age=31536000, immutable`. Then upload the pages in the same way, with `public, max-age=300`. Without this value, a change can take a day to be seen. Delete pages that no longer exist.
+
+A change is visible after 5 minutes at most. To go back, build and upload the version before.
+
+**C. Show it to everybody.** Open the `Target` from the **Outputs** first: it shows the website under its own address of CloudFront. Then, in Cloudflare, add a **CNAME** record with the name `@` and this target, set to **DNS only** (grey cloud).
+
+- **To undo:** delete the record.
+- Then open `https://filesacross.com` on a computer and a phone, and an address without a page, such as `https://filesacross.com/nothing`. With the five pages, type a reference: the browser must go to `secure.filesacross.com`.
+
+**D. The record about false emails.** In Cloudflare, **DNS**, look at the **TXT** record `_dmarc` of `filesacross.com`. There must be exactly one. If there is none, add `v=DMARC1; p=none`, as in step 9. It only watches, so somebody can still send in our name, and the page **Received a request?** says that a sender can be faked.
+
+Make it stricter in this order, and only when an email from **both** Amazon SES (step 9) and the mailbox of the contact address was shown to pass. Send one from each to a mailbox of another provider, and open its full headers: `dmarc=pass` must be there for both.
+
+1. `v=DMARC1; p=quarantine`: what fails goes to the spam folder. Wait some weeks, and send both emails again.
+2. `v=DMARC1; p=reject`: what fails is refused.
+
+**Never choose `reject` before that.** Our own emails could then be refused, and nobody would tell you. **To undo:** put the earlier content back. Other servers can remember the old one for as long as the record's TTL says.
+
+### 11. The old domain
+
+`docsharevault.com` and `www.docsharevault.com` only forward to `https://filesacross.com`. Do this after step 10, or visitors land on nothing.
+
+**Read this first.** Looked up on 25 December 2026.
+
+- **Costs:** none beyond the yearly price of the domain itself. The Free plan of Cloudflare has 10 redirect rules for each domain ([limits](https://developers.cloudflare.com/rules/url-forwarding/)), and includes the certificate for both names ([Universal SSL](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/)). Don't buy a plan for this.
+- **Can't be undone:** browsers remember a permanent forwarding (301). Whoever opened the old address may be forwarded for a long time, also after you delete the rule.
+- **Keep paying for the old domain.** If it ends, anybody can buy it, and then get its emails or imitate us.
+- **Check first:**
+  - **Whether any account uses an email address at `docsharevault.com`**, for example Cloudflare, AWS, GitHub or the seller of the domain. After this step such an address gets no more email, also no link to reset a password. Change it there first.
+  - In Cloudflare, that the plan of `docsharevault.com` is **Free**, and which DNS records it has. Write them down before you replace them.
+
+**A. The records.** In Cloudflare, choose `docsharevault.com`, then **DNS**. Remove every other A, AAAA, CNAME, MX and TXT record, and add these:
+
+| Type | Name           | Content                                          | Also                                   |
+| ---- | -------------- | ------------------------------------------------ | -------------------------------------- |
+| AAAA | `@`            | `100::`                                          | **Proxied** (orange cloud)             |
+| AAAA | `www`          | `100::`                                          | **Proxied** (orange cloud)             |
+| MX   | `@`            | `.`                                              | Priority 0. It accepts no email        |
+| TXT  | `@`            | `v=spf1 -all`                                    | No server may send for it              |
+| TXT  | `_dmarc`       | `v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s` | Others should refuse email in its name |
+| TXT  | `*._domainkey` | `v=DKIM1; p=`                                    | No signature is valid                  |
+
+`100::` leads nowhere. It is only there so that Cloudflare answers itself ([explanation](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/)). Here the orange cloud is right, other than for `app` and `secure`: a redirect rule works only with it, and nothing private goes this way. The four records about email follow the [advice of the British government](https://www.gov.uk/guidance/protect-domains-that-dont-send-email) and [RFC 7505](https://www.rfc-editor.org/rfc/rfc7505). We found no page of Cloudflare that says whether it accepts the content `.` for MX. If it doesn't, leave that one out: the others already say that the domain sends nothing.
+
+**B. The rule.** **Rules**, **Redirect Rules**, **Create rule**:
+
+| Setting               | Value                     |
+| --------------------- | ------------------------- |
+| When                  | **All incoming requests** |
+| Type                  | **Static**                |
+| URL                   | `https://filesacross.com` |
+| Status code           | **301**                   |
+| Preserve query string | Off                       |
+
+- **To undo:** delete the rule, then the records. See above for what stays.
+
+**C. Try it.** Each of these must answer with `301` and `location: https://filesacross.com`:
+
+```sh
+curl -sI 'http://docsharevault.com'
+curl -sI 'https://docsharevault.com/some/page?x=1'
+curl -sI 'http://www.docsharevault.com/some/page'
+curl -sI 'https://www.docsharevault.com'
+```
+
+The certificate for the old names can take some time after the records are new. `old-domain.json` holds the same records and rule for the tests. Nothing reads it on Cloudflare.
 
 ## What a release does
 
@@ -349,11 +489,13 @@ Tested on a developer's computer, by `./check.sh`:
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on, and the search of the Directory after a restore. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
 - The weekly update with stand-ins for the package manager and the restart.
+- The public website in Chromium, Firefox and WebKit, with the headers that `website.yaml` sends, and the commands that build it for publishing. The rule and the records of the old domain only by reading `old-domain.json`.
 - The waiting step of the release workflow, and the check of the approval, with invented answers.
 
 **Not tested, because it needs AWS or the live addresses:**
 
-- Creating the five stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
+- **The public website:** its stack, its certificate, its real headers and the page for an unknown address. **The old domain:** everything, also whether Cloudflare accepts each record.
+- Creating the six stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
 - Connecting, formatting and mounting the real database disk, making it larger, connecting a kept one, and rebuilding the server.
 - Real certificates, and opening the sites from the internet.
 - The release workflow as a whole, GitHub's access to AWS, and the real AWS command for the package, the passwords and Session Manager. For emails, their reports and the key it was tested, but only with stand-ins for the services.

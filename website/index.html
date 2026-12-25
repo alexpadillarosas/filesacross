@@ -3,12 +3,124 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>FilesAcross</title>
+    <title>FilesAcross: patient records without USB sticks</title>
+    <meta
+      name="description"
+      content="Medical practices use FilesAcross to ask a new patient's old practice for the record, and to receive it without a USB stick."
+    />
+    <link rel="canonical" href="https://filesacross.com/" />
     <link rel="stylesheet" href="/src/index.css" />
+    <script type="module" src="/src/reference.ts"></script>
   </head>
-  <body class="grid min-h-dvh place-items-center bg-sea p-6 text-ink">
-    <main>
-      <h1 class="text-3xl font-bold">FilesAcross</h1>
+  <body>
+    <!-- part:boat -->
+    <!-- part:header -->
+    <main id="content" tabindex="-1">
+      <div class="hero">
+        <div>
+          <h1>Get a new patient's record without a USB stick</h1>
+          <p>
+            Your patient signs a request. Their old practice uploads the record on a web page. You
+            download it once it has passed a virus scan.
+          </p>
+        </div>
+        <svg viewBox="0 0 360 190" aria-hidden="true">
+          <use href="#boat" x="90" y="34" width="190" height="118" />
+          <path class="far" d="M0 128q30-18 60 0t60 0 60 0 60 0 60 0 60 0V190H0Z" />
+          <path class="near" d="M0 152q30-18 60 0t60 0 60 0 60 0 60 0 60 0V190H0Z" />
+        </svg>
+      </div>
+
+      <section>
+        <h2>Did you get an email from us?</h2>
+        <div>
+          <p>
+            If your practice was asked for a patient's record, open the request here. You don't need
+            an account. <a href="/received-a-request.html">How to tell if the email is genuine</a>
+          </p>
+          <!-- part:reference -->
+        </div>
+      </section>
+
+      <section>
+        <h2>How a transfer works</h2>
+        <ol>
+          <li>
+            <h3>The patient signs</h3>
+            <p>
+              They sign on your practice's tablet, on their own phone, from an emailed form or on
+              paper. Before they sign, the form says that the old practice will learn where they go
+              now, and that it may charge a fee.
+            </p>
+          </li>
+          <li>
+            <h3>Your staff check and send</h3>
+            <p>
+              They record how they checked who the patient is, then send the request. The email to
+              the old practice has no patient details in it.
+            </p>
+          </li>
+          <li>
+            <h3>The old practice uploads the record</h3>
+            <p>
+              It opens the request with a code that we send to its own email address. It installs
+              nothing and pays us nothing.
+            </p>
+          </li>
+          <li>
+            <h3>You download the record and check it</h3>
+            <p>
+              Once you confirm that it belongs to the right patient, we delete our copy of the
+              files.
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section>
+        <h2>While you wait</h2>
+        <div>
+          <p>
+            One list shows every open request and what your practice has to do next, such as a phone
+            call to an old practice that hasn't opened the request.
+          </p>
+          <p>Reminders to the old practice go out by themselves. You can pause them.</p>
+          <p>
+            If a record arrives another way, for example on paper, you can note that on the same
+            list.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>What it doesn't do</h2>
+        <div>
+          <p>
+            The old practice may still charge the patient a fee, and arranges that with the patient.
+            We don't collect the fee and never ask patients for money.
+          </p>
+          <p>
+            Your practice uses it to ask for records. If another practice asks you for one, you
+            answer on the web page in its email, without an account.
+          </p>
+          <p>It passes records on. It isn't a place to store them.</p>
+        </div>
+      </section>
+
+      <section>
+        <h2>Use it at your practice</h2>
+        <div>
+          <p>
+            FilesAcross is made for medical practices in Australia. Write to {{contact}} and tell us
+            the name of your practice.
+          </p>
+          <p>
+            Before a practice can send its first request, we check its ABN and its public listing,
+            and phone it on the number in that listing.
+          </p>
+        </div>
+      </section>
     </main>
+    <!-- part:footer -->
   </body>
 </html>

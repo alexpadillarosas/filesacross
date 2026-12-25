@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Security | FilesAcross</title>
+    <meta
+      name="description"
+      content="How FilesAcross protects patient records, what your practice must check itself, and what no check can promise."
+    />
+    <link rel="canonical" href="https://filesacross.com/security.html" />
+    <link rel="stylesheet" href="/src/index.css" />
+  </head>
+  <body>
+    <!-- part:boat -->
+    <!-- part:header -->
+    <main id="content" tabindex="-1">
+      <div class="intro">
+        <h1>How we protect patient records</h1>
+        <p>
+          What FilesAcross does, what your practice must do itself, and what no check can promise.
+        </p>
+      </div>
+
+      <section>
+        <h2>Who can ask for a record</h2>
+        <div>
+          <p>
+            A practice can't send a request until we have checked its ABN and its public listing,
+            and phoned it on the number in that listing.
+          </p>
+          <p>
+            Staff sign in with a password and a code from an authenticator app. They can let us
+            remember a computer for up to 30 days, and it then asks only for the password. Our own
+            administrators can do that for up to 7 days. A practice sees only its own requests.
+          </p>
+          <p>
+            Each request needs a signature, and staff must record how they checked who the patient
+            is.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>Who can open a request</h2>
+        <div>
+          <p>
+            The email address of an old practice is confirmed by phone, on its publicly listed
+            number, before a request is sent there.
+          </p>
+          <p>
+            The link in the email shows no patient details. They appear only after somebody types a
+            code that we send to that email address. After too many wrong codes, the link stops.
+          </p>
+          <p>
+            The person can let us remember the browser for this one request. It then opens the
+            request again without a new code, for up to 30 days.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>What happens to the files</h2>
+        <div>
+          <p>
+            Every file is scanned for viruses. Nobody can download a file that hasn't passed the
+            scan. Programs are refused.
+          </p>
+          <p>
+            Where a file has text that we can read, we compare the name and date of birth in it with
+            the request.
+          </p>
+          <p>Files are encrypted when they are sent and when they are stored.</p>
+          <p>
+            We delete the files once the new practice confirms that they belong to the right
+            patient. Files that nobody confirms are normally deleted after 30 days. The practice can
+            choose from 7 to 60 days, and is warned first.
+          </p>
+          <p>
+            If a file turns out to be another person's, the new practice can block it, and nobody
+            can open it here any more. We delete it after 7 days.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>Where they are kept</h2>
+        <div>
+          <p>
+            The records, the signed forms, our database and its backups are stored in Sydney, with
+            Amazon Web Services.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>What we can see</h2>
+        <div>
+          <p>
+            To help a practice with a problem, we can look up a request: the patient's name and date
+            of birth, and what happened to the request. That page never shows the record, the signed
+            form or the practice's notes. Each time we open it, that is recorded.
+          </p>
+          <p>
+            We run the servers and manage the encryption keys, because our system has to scan the
+            files. So technically we could reach the files. No page of FilesAcross shows them to us
+            or lets us download them.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>What no check can promise</h2>
+        <div>
+          <p>A virus scan lowers the risk of a harmful file. It can't prove that a file is safe.</p>
+          <p>
+            Our comparison of names can miss a page that is about somebody else. Your staff must
+            open every file and look at it before they add it to a patient's record.
+          </p>
+          <p>
+            After you download a file, we can't protect it any more. Delete the copy in your
+            Downloads folder once it is in your practice software.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>Found a problem?</h2>
+        <div>
+          <p>
+            Write to {{contact}} and say what you saw and when. If a patient could be affected,
+            phone the other practice as well.
+          </p>
+        </div>
+      </section>
+    </main>
+    <!-- part:footer -->
+  </body>
+</html>

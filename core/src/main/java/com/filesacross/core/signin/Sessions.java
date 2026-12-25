@@ -36,6 +36,7 @@ public class Sessions {
    * @param timeZone in use in that practice, or null without a practice
    * @param email of that person
    * @param mode of that person
+   * @param palette of that person, and of the practice
    */
   public record Found(
       Caller caller,
@@ -43,7 +44,8 @@ public class Sessions {
       PracticeScope scope,
       String timeZone,
       String email,
-      Mode.Stored mode) {}
+      Mode.Stored mode,
+      Palette.Stored palette) {}
 
   /**
    * @param untilWarning zero when the warning is due
@@ -78,7 +80,7 @@ public class Sessions {
               connection.prepareStatement(
                   """
                   SELECT p.id, p.role, s.step, s.expires_at, o.time_zone, p.email, p.mode,
-                    p.mode_version, o.id IS NOT NULL
+                    p.mode_version, p.palette, o.palette, p.palette_version, o.id IS NOT NULL
                   FROM core.session s JOIN core.person p ON p.id = s.person_id
                     LEFT JOIN core.practice o ON o.id = p.practice_id
                   WHERE s.token_hash = ? AND p.removed_at IS NULL\
@@ -103,9 +105,10 @@ public class Sessions {
                           : new Caller.Unfinished(person, role, Step.valueOf(step)),
                       endsAt,
                       scope,
-                      answer.getBoolean(9) ? TimeZones.inUse(answer.getString(5)) : null,
+                      answer.getBoolean(12) ? TimeZones.inUse(answer.getString(5)) : null,
                       answer.getString(6),
-                      new Mode.Stored(Mode.valueOf(answer.getString(7)), answer.getInt(8))));
+                      new Mode.Stored(Mode.valueOf(answer.getString(7)), answer.getInt(8)),
+                      Palette.Stored.read(answer, 9)));
             }
           }
         });

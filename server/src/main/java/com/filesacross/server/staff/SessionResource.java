@@ -4,6 +4,7 @@ import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.signin.Mode;
+import com.filesacross.core.signin.Palette;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SignIn.Attempt;
 import com.filesacross.core.signin.SignInResult;
@@ -53,6 +54,10 @@ public class SessionResource {
    * @param email of the person, only when nothing is missing
    * @param mode of the person, also while something is missing
    * @param modeVersion goes up with each choice of a mode
+   * @param palette what the person sees, also while something is missing
+   * @param ownPalette what the person chose. Not there for the same as the practice
+   * @param startPalette what the person sees without an own choice
+   * @param paletteVersion goes up with each choice of a palette
    * @param endsInSeconds a length and not a moment, because the clock of a computer can be wrong
    * @param warnInSeconds zero when the warning is due
    */
@@ -63,6 +68,9 @@ public class SessionResource {
         "state",
         "mode",
         "modeVersion",
+        "palette",
+        "startPalette",
+        "paletteVersion",
         "endsInSeconds",
         "warnInSeconds"
       })
@@ -74,6 +82,10 @@ public class SessionResource {
       String email,
       Mode mode,
       int modeVersion,
+      Palette palette,
+      Palette ownPalette,
+      Palette startPalette,
+      int paletteVersion,
       long endsInSeconds,
       long warnInSeconds) {}
 
@@ -126,6 +138,7 @@ public class SessionResource {
   public SessionAnswer getSession() {
     var session = caller.session();
     var mode = session.mode();
+    var palette = session.palette();
     var left = sessions.timeLeft(session.endsAt());
     var ends = left.untilEnd().toSeconds();
     var warns = left.untilWarning().toSeconds();
@@ -139,6 +152,10 @@ public class SessionResource {
               session.email(),
               mode.mode(),
               mode.version(),
+              palette.shown(),
+              palette.own(),
+              palette.start(),
+              palette.version(),
               ends,
               warns);
       case Caller.Unfinished(_, var role, var step) ->
@@ -153,6 +170,10 @@ public class SessionResource {
               null,
               mode.mode(),
               mode.version(),
+              palette.shown(),
+              palette.own(),
+              palette.start(),
+              palette.version(),
               ends,
               warns);
       case Caller.Visitor _, Caller.ServerCommand _, Caller.Worker _ ->

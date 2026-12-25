@@ -41,7 +41,7 @@ public class Modes {
         connection -> {
           Accounts.hold(connection, who.person());
           PracticeLock.check(connection, clock, who, Action.CHOOSE_OWN_MODE);
-          if (!emailOf(connection, who.person()).equals(email)) {
+          if (!Accounts.emailOf(connection, who.person()).equals(email)) {
             return Optional.empty();
           }
           var stored = stored(connection, who.person());
@@ -50,16 +50,6 @@ public class Modes {
           }
           return stored.mode() == mode ? Optional.of(stored) : Optional.empty();
         });
-  }
-
-  private static String emailOf(Connection connection, UUID person) throws SQLException {
-    try (var question = connection.prepareStatement("SELECT email FROM core.person WHERE id = ?")) {
-      question.setObject(1, person);
-      try (var answer = question.executeQuery()) {
-        answer.next();
-        return answer.getString(1);
-      }
-    }
   }
 
   private static Mode.Stored stored(Connection connection, UUID person) throws SQLException {

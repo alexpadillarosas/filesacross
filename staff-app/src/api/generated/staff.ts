@@ -85,6 +85,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/palette": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose Palette */
+        post: operations["choosePalette"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/password": {
         parameters: {
             query?: never;
@@ -893,6 +910,8 @@ export interface components {
             state?: components["schemas"]["AustralianState"];
             /** @enum {string} */
             timeZone?: "Australia/Sydney" | "Australia/Melbourne" | "Australia/Brisbane" | "Australia/Lindeman" | "Australia/Adelaide" | "Australia/Broken_Hill" | "Australia/Darwin" | "Australia/Perth" | "Australia/Eucla" | "Australia/Hobart" | "Australia/Lord_Howe" | "Pacific/Norfolk" | "Indian/Christmas" | "Indian/Cocos";
+            palette?: components["schemas"]["Palette"];
+            noPalette?: boolean;
         };
         EarlierHistory: {
             history: components["schemas"]["RequestHistoryEntry"][];
@@ -1064,7 +1083,7 @@ export interface components {
             shown: string[];
         };
         /** @enum {string} */
-        OfPractice: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE";
+        OfPractice: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE";
         OldPractice: {
             id: components["schemas"]["UUID"];
             name: string;
@@ -1130,6 +1149,14 @@ export interface components {
         };
         /** @enum {string} */
         PackPart: "NAME" | "DATE_OF_BIRTH" | "PREVIOUS_NAME" | "EMAIL" | "PHONE" | "SOMEONE_ELSE_SIGNS" | "APPOINTMENT" | "OLD_PRACTICES";
+        /** @enum {string} */
+        Palette: "BLUE" | "WHITE" | "EUCALYPTUS" | "LAVENDER" | "SUNSET" | "SEA" | "LAGOON" | "MANGO" | "FLAMINGO";
+        PaletteRequest: {
+            email: string;
+            palette?: components["schemas"]["Palette"];
+            /** Format: int32 */
+            version: number;
+        };
         /** @enum {string} */
         Part: "NAME" | "ABN" | "PHONE" | "REPLY_INBOX";
         PasswordLimitProblem: {
@@ -1201,6 +1228,7 @@ export interface components {
             state?: components["schemas"]["AustralianState"];
             /** @enum {string} */
             timeZone?: "Australia/Sydney" | "Australia/Melbourne" | "Australia/Brisbane" | "Australia/Lindeman" | "Australia/Adelaide" | "Australia/Broken_Hill" | "Australia/Darwin" | "Australia/Perth" | "Australia/Eucla" | "Australia/Hobart" | "Australia/Lord_Howe" | "Pacific/Norfolk" | "Indian/Christmas" | "Indian/Cocos";
+            palette?: components["schemas"]["Palette"];
             replyInbox?: components["schemas"]["ReplyInbox"];
             newReplyInbox?: components["schemas"]["NewReplyInbox"];
             missing: components["schemas"]["OfPractice"][];
@@ -1341,6 +1369,11 @@ export interface components {
             mode: components["schemas"]["Mode"];
             /** Format: int32 */
             modeVersion: number;
+            palette: components["schemas"]["Palette"];
+            ownPalette?: components["schemas"]["Palette"];
+            startPalette: components["schemas"]["Palette"];
+            /** Format: int32 */
+            paletteVersion: number;
             /** Format: int64 */
             endsInSeconds: number;
             /** Format: int64 */
@@ -1382,6 +1415,13 @@ export interface components {
         Status: "WAITING_FOR_SIGNATURE" | "NEW_FROM_WEBSITE" | "READY_TO_SEND" | "SENT" | "OPENED" | "CANNOT_UPLOAD" | "REFUSED" | "BEING_CHECKED" | "RECEIVED" | "NOT_COLLECTED" | "COMPLETE" | "CLOSED";
         StoredMode: {
             mode: components["schemas"]["Mode"];
+            /** Format: int32 */
+            version: number;
+        };
+        StoredPalette: {
+            palette: components["schemas"]["Palette"];
+            ownPalette?: components["schemas"]["Palette"];
+            startPalette: components["schemas"]["Palette"];
             /** Format: int32 */
             version: number;
         };
@@ -1811,6 +1851,75 @@ export interface operations {
                 };
             };
             /** @description temporarily-unavailable or database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    choosePalette: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaletteRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored, also when it was the one before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredPalette"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description palette-changed, when another one was chosen since this version, or by somebody else */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

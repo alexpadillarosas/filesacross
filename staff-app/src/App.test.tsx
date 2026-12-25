@@ -1,10 +1,12 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { OUR_COLOUR } from '@filesacross/ui-tokens/practiceColour';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { LAVENDER } from '@filesacross/ui-tokens/palettes';
+import { LAVENDER_COLOURS, OUR_COLOUR } from '@filesacross/ui-tokens/practiceColour';
 import { PrimeReactProvider } from 'primereact/api';
 import { readFileSync } from 'node:fs';
 import { StrictMode } from 'react';
 import { BrowserRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nameOfPalette } from './api/palette';
 import { App } from './App';
 import { QrCode } from './features/set-up/QrCode';
 import './i18n';
@@ -19,7 +21,9 @@ const problem = (status: number, code: string) => () =>
     { status, headers: { 'Content-Type': 'application/problem+json' } },
   );
 /** Of an account that never chose one. */
-const MODE = { mode: 'SYSTEM', modeVersion: 0 };
+const OURS = nameOfPalette(LAVENDER);
+const PALETTE = { palette: OURS, startPalette: OURS, paletteVersion: 0 };
+const MODE = { mode: 'SYSTEM', modeVersion: 0, ...PALETTE };
 const running = () => Response.json({ status: 'running' });
 const session =
   (state: string, endsInSeconds = 28_800, warnInSeconds = Math.max(0, endsInSeconds - 600)) =>
@@ -3126,6 +3130,7 @@ describe('the settings of a practice', () => {
         state: 'SIGNED_IN',
         practice: '1',
         timeZone,
+        ...MODE,
         endsInSeconds,
         warnInSeconds: Math.max(0, endsInSeconds - 600),
       });
@@ -3212,6 +3217,7 @@ describe('the settings of a practice', () => {
       phone: '02 55501234',
       software: '',
       colour: '',
+      noPalette: true,
     });
     expect(screen.getByText('The details are saved.')).toBeTruthy();
     expect(valueOf('Listed phone number')).toBe('(02) 5550 1234');
@@ -3276,6 +3282,8 @@ describe('the settings of a practice', () => {
     await pass(3000);
     type('Time zone', 'Australia/Brisbane');
     answers[SAVE] = details(WAITING, { version: 6, timeZone: 'Australia/Brisbane' });
+    // The page asks again after saving. Only the question from before gets an answer.
+    answers['GET session'] = never;
     await press('Save the details');
     expect(screen.getByText(/works until 12:05\spm\./)).toBeTruthy();
     await olderAnswer(admin('Australia/Sydney'));
@@ -3451,7 +3459,9 @@ describe('the settings of a practice', () => {
         one.style.getPropertyValue('--act'),
       ]);
     expect(screen.getByText(/^How it looks with our colour/)).toBeTruthy();
-    expect(shades().map(([, act]) => act)).toEqual(['', '']);
+    // By name, so that it is Lavender whatever palette this person has.
+    const ours = LAVENDER_COLOURS['--act'];
+    expect(shades().map(([, act]) => act)).toEqual([ours, ours]);
 
     type('Colour', 'FFFF00');
     expect(screen.getByText(/a darker or lighter shade of it is used/)).toBeTruthy();
@@ -3464,7 +3474,39 @@ describe('the settings of a practice', () => {
     type('Or pick it here', valueOf('Or pick it here').replace('ffff00', '00ffff'));
     expect(valueOf('Colour')).toMatch(/^.00ffff$/);
     type('Colour', '00ff');
-    expect(shades().map(([, act]) => act)).toEqual(['', '']);
+    expect(shades().map(([, act]) => act)).toEqual([ours, ours]);
+  });
+
+  /** PRACTICE (Story 8.1). */
+  it('have the palette for the screens of the team, apart from the colour for patients', async () => {
+    const label = "Colours of your team's screens";
+    await open('/practice');
+    /** Beside the list, and only for the eyes, because the list has its name. */
+    const picture = () => {
+      const place = screen.getByLabelText(label).parentElement?.querySelector('svg');
+      expect(place?.getAttribute('aria-hidden')).toBe('true');
+      return place?.dataset.palette;
+    };
+    expect(picture()).toBe('lavender');
+    expect(valueOf(label)).toBe('');
+    expect(described(label)).toMatch(/Patients and old practices never see it/);
+    expect(checklist().join()).not.toContain(label);
+    type(label, 'sea');
+    expect(picture()).toBe('sea');
+    answers[SAVE] = details(EMPTY, { version: 2, palette: 'SEA' });
+    await press('Save the details');
+    expect(lastBody(SAVE)).toMatchObject({ version: 1, colour: '', palette: 'SEA' });
+    expect(valueOf(label)).toBe('sea');
+
+    // Somebody else chose another one meanwhile.
+    type(label, '');
+    answers[SAVE] = problem(409, 'details-changed');
+    answers[SEE] = details(EMPTY, { version: 3, palette: 'MANGO' });
+    await press('Save the details');
+    expect(lastBody(SAVE)).toMatchObject({ version: 2, noPalette: true });
+    expect(lastBody(SAVE)).not.toHaveProperty('palette');
+    expect(reason()).toContain(`They saved: ${label}: Mango.`);
+    expect(valueOf(label)).toBe('');
   });
 
   /** CODE_OK. */
@@ -3779,6 +3821,7 @@ describe('light or dark', () => {
         role: 'STAFF',
         state: 'SIGNED_IN',
         email,
+        ...PALETTE,
         mode: stored.mode,
         modeVersion: stored.version,
         endsInSeconds: 28_800,
@@ -3803,7 +3846,11 @@ describe('light or dark', () => {
   };
   /** The page itself. Without a name it follows the computer. */
   const shown = () => document.documentElement.dataset.mode ?? 'system';
-  const chosen = () => screen.getByRole<HTMLInputElement>('radio', { checked: true }).labels?.[0];
+  const chosen = () =>
+    within(screen.getByRole('group', { name: 'Light or dark' })).getByRole<HTMLInputElement>(
+      'radio',
+      { checked: true },
+    ).labels?.[0];
   const choose = (name: string) => {
     fireEvent.click(screen.getByLabelText(name));
   };
@@ -3828,12 +3875,14 @@ describe('light or dark', () => {
 
   it('is System for a new account', async () => {
     await open('/');
-    fireEvent.click(screen.getByRole('link', { name: 'Light or dark' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Colours' }));
 
-    expect(heading()).toBe('Light or dark');
+    expect(heading()).toBe('Colours');
     expect(chosen()?.textContent).toBe('System');
     expect(shown()).toBe('system');
-    expect(screen.getAllByRole('radio')).toHaveLength(3);
+    expect(
+      within(screen.getByRole('group', { name: 'Light or dark' })).getAllByRole('radio'),
+    ).toHaveLength(3);
   });
 
   it.each([
@@ -3870,7 +3919,7 @@ describe('light or dark', () => {
   it('is there while the sign-in still misses a step', async () => {
     answers['GET session'] = () =>
       Response.json({
-        ...{ role: 'STAFF', state: 'SAVE_CODES', mode: 'DARK', modeVersion: 1 },
+        ...{ role: 'STAFF', state: 'SAVE_CODES', ...PALETTE, mode: 'DARK', modeVersion: 1 },
         ...{ endsInSeconds: 600, warnInSeconds: 0 },
       });
     await open('/');
@@ -3978,7 +4027,8 @@ describe('light or dark', () => {
         give = () => {
           resolve(
             Response.json({
-              ...{ role: 'STAFF', state: 'SIGNED_IN', email, mode, modeVersion: version },
+              ...{ role: 'STAFF', state: 'SIGNED_IN', ...PALETTE },
+              ...{ email, mode, modeVersion: version },
               ...{ endsInSeconds: 28_800, warnInSeconds: 28_200 },
             }),
           );
@@ -4575,6 +4625,569 @@ describe('the Old Practices', () => {
     }
     await pass(0);
     expect(heading()).toBe('Sign in');
+  });
+});
+
+/** Story 8.1. What it shares with light and dark is tested there. */
+describe('the palette', () => {
+  const FAILED = /your choice of a palette may not be saved/;
+  const PRACTICE = 'Same as my practice';
+  interface Has {
+    own?: string;
+    version: number;
+  }
+  /** What the server has. */
+  let stored: Has;
+  let ofPractice: string | undefined;
+  let email: string;
+
+  /** As Palette.Stored decides it. */
+  const paletteNow = () => {
+    const startPalette = ofPractice ?? OURS;
+    return { palette: stored.own ?? startPalette, ownPalette: stored.own ?? null, startPalette };
+  };
+  const answerNow = (endsInSeconds = 28_800) =>
+    Response.json({
+      ...{
+        role: 'STAFF',
+        state: 'SIGNED_IN',
+        practice: '1',
+        email,
+        mode: 'SYSTEM',
+        modeVersion: 0,
+      },
+      ...{ ...paletteNow(), paletteVersion: stored.version },
+      ...{ endsInSeconds, warnInSeconds: Math.max(0, endsInSeconds - 600) },
+    });
+  /** As Palettes.choose decides it, for the last press that came. */
+  const save = () => {
+    const press = asked.findLast(({ what }) => what === 'POST palette')?.body;
+    const {
+      email: whose,
+      palette,
+      version,
+    } = press as {
+      email: string;
+      palette?: string;
+      version: number;
+    };
+    if (whose !== email || (version !== stored.version && palette !== stored.own)) {
+      return problem(409, 'palette-changed')();
+    }
+    if (version === stored.version) {
+      stored = { version: version + 1, ...(palette && { own: palette }) };
+    }
+    return Response.json({ ...paletteNow(), version: stored.version });
+  };
+  /** The page itself. Without a name it is Lavender. */
+  const shown = () => document.documentElement.dataset.palette ?? 'lavender';
+  const copy = () => /__Host-palette=([^;]*)/.exec(document.cookie)?.[1];
+  const kept = () => copy()?.split('.')[0];
+  /** As another tab, or an earlier page of this one, kept it. */
+  const keep = (value: string) => {
+    document.cookie = `__Host-palette=${value}; Path=/; Secure; SameSite=Strict`;
+  };
+  const FAR = '9999999999999';
+  /** The channels of this page and of other tabs. Each one tells every other one, and not itself. */
+  let channels: { name: string; onmessage?: (event: unknown) => void }[];
+  class Channel {
+    onmessage?: (event: unknown) => void;
+    constructor(readonly name: string) {
+      channels.push(this);
+    }
+    postMessage(data: unknown) {
+      for (const one of channels) {
+        if (one !== this && one.name === this.name) {
+          one.onmessage?.({ data });
+        }
+      }
+    }
+    close() {
+      channels = channels.filter((one) => one !== this);
+    }
+  }
+  const group = () => within(screen.getByRole('group', { name: 'Palette' }));
+  const chosen = () =>
+    group().getByRole<HTMLInputElement>('radio', { checked: true }).labels?.[0]?.textContent;
+  const choose = (name: string) => {
+    fireEvent.click(group().getByRole('radio', { name }));
+  };
+  const saved = () =>
+    asked
+      .filter(({ what }) => what === 'POST palette')
+      .map(({ body }) => (body as { palette?: string }).palette);
+  /** An answer that comes when the test says so, about what the server had when it was asked. */
+  function later(what: string, answer: Answer) {
+    let give = (): void => undefined;
+    answers[what] = () => {
+      const now = answer();
+      return new Promise<Response>((resolve) => {
+        give = () => {
+          resolve(now);
+        };
+      });
+    };
+    return async () => {
+      give();
+      await pass(0);
+    };
+  }
+  /** What the browser tells every other tab. */
+  const removedInAnotherTab = () => {
+    act(() => {
+      new Channel('palette').postMessage('removed');
+    });
+  };
+
+  beforeEach(() => {
+    stored = { version: 0 };
+    ofPractice = undefined;
+    email = 'robin@clinic.example';
+    localStorage.clear();
+    document.cookie = '__Host-palette=; Path=/; Secure; SameSite=Strict; Max-Age=0';
+    channels = [];
+    vi.stubGlobal('BroadcastChannel', Channel);
+    delete document.documentElement.dataset.palette;
+    answers['GET session'] = () => answerNow();
+    answers['GET practices/1'] = () =>
+      Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
+    answers['POST palette'] = save;
+  });
+
+  /** NONE. */
+  it('is Lavender for a new account, and the nine stand under two headings', async () => {
+    await open('/appearance');
+    expect(shown()).toBe('lavender');
+    expect(chosen()).toBe(PRACTICE);
+    expect(screen.getByText(/^This is Lavender now\./)).toBeTruthy();
+    const names = (name: string) =>
+      within(screen.getByRole('group', { name }))
+        .getAllByRole<HTMLInputElement>('radio')
+        .map((one) => one.labels?.[0]?.textContent);
+    const standard = 'Clear blue, Clean white, Eucalyptus, Lavender, Sunset, Sea'.split(', ');
+    const vivid = ['Lagoon', 'Mango', 'Flamingo'];
+    expect(names('Standard')).toEqual(standard);
+    expect(names('Vivid')).toEqual(vivid);
+    expect(names('Palette')).toEqual([PRACTICE, ...standard, ...vivid]);
+    expect(screen.queryByText('Look')).toBeNull();
+  });
+
+  /** CHOOSE. */
+  it('shows at once, and is saved', async () => {
+    const answer = later('POST palette', save);
+    await open('/appearance');
+    choose('Sea');
+    expect(shown()).toBe('sea');
+    await pass(0);
+    expect(saved()).toEqual(['SEA']);
+    await answer();
+    expect(chosen()).toBe('Sea');
+    expect(status()).toBe('');
+    // Only the name, and until when it counts. Nothing about the person.
+    expect(copy()).toMatch(/^sea\.\d+$/);
+    expect(Object.keys(localStorage)).toEqual(['mode']);
+    // The end of the session, in whole minutes.
+    const end = Number(copy()?.split('.')[1]);
+    expect(end % 60_000).toBe(0);
+    const early = Date.now() + 28_800_000 - end;
+    expect(early).toBeGreaterThanOrEqual(0);
+    expect(early).toBeLessThan(60_000);
+  });
+
+  it('is kept without an age, for this address only', async () => {
+    const written = vi.spyOn(document, 'cookie', 'set');
+    try {
+      stored = { own: 'SEA', version: 1 };
+      await open('/');
+      const [first = ''] = written.mock.calls.map(([text]) => text);
+      expect(first).toMatch(/^__Host-palette=sea\.\d+; Path=\/; Secure; SameSite=Strict$/);
+    } finally {
+      written.mockRestore();
+    }
+  });
+
+  /** PRACTICE and OWN. */
+  it('is the one of the practice until somebody chooses, and again when they go back', async () => {
+    ofPractice = 'SEA';
+    await open('/appearance');
+    expect(shown()).toBe('sea');
+    expect(chosen()).toBe(PRACTICE);
+    choose('Lavender');
+    await pass(0);
+    expect(stored).toEqual({ own: OURS, version: 1 });
+    expect(shown()).toBe('lavender');
+    expect(kept()).toBeUndefined();
+
+    // The practice chooses another one. It is shown only to those who didn't choose.
+    ofPractice = 'MANGO';
+    await pass(3000);
+    expect(shown()).toBe('lavender');
+    expect(screen.getByText(/^This is Mango now\./)).toBeTruthy();
+    const answer = later('POST palette', save);
+    choose(PRACTICE);
+    expect(shown()).toBe('mango');
+    await pass(0);
+    await answer();
+    expect(saved()).toEqual([OURS, undefined]);
+    expect(stored).toEqual({ version: 2 });
+    expect(shown()).toBe('mango');
+    ofPractice = 'SUNSET';
+    await pass(3000);
+    expect(shown()).toBe('sunset');
+    expect(chosen()).toBe(PRACTICE);
+  });
+
+  it('has another name for the first choice of the Super Admin, who has no practice', async () => {
+    answers['GET session'] = signedIn;
+    await open('/appearance');
+    expect(chosen()).toBe('The usual one');
+    expect(screen.getByText('This is Lavender.')).toBeTruthy();
+    expect(screen.queryByText(PRACTICE)).toBeNull();
+  });
+
+  /** OFFLINE. */
+  it.each<[string, Answer]>([
+    ['the server has a problem', problem(503, 'database-unavailable')],
+    ['the server is unreachable', unreachable],
+  ])('goes back to the stored one when %s, and says so', async (_, answer) => {
+    stored = { own: 'SEA', version: 2 };
+    await open('/appearance');
+    answers['POST palette'] = answer;
+    choose('Mango');
+    await pass(0);
+    expect(status()).toMatch(FAILED);
+    expect(shown()).toBe('sea');
+    expect(chosen()).toBe('Sea');
+    expect(kept()).toBe('sea');
+    answers['POST palette'] = save;
+    choose('Mango');
+    await pass(0);
+    expect(status()).toBe('');
+    expect(shown()).toBe('mango');
+    answers['POST palette'] = answer;
+    choose('Sea');
+    await pass(0);
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Home' }));
+    expect(status()).toBe('');
+  });
+
+  /** SHARED. */
+  it('leaves nothing behind after signing out, and the sign-in page is Lavender', async () => {
+    stored = { own: 'SEA', version: 1 };
+    await open('/');
+    expect([shown(), kept()]).toEqual(['sea', 'sea']);
+    answers['DELETE session'] = nothing;
+    answers['GET session'] = signedOut;
+    await press('Sign out');
+    expect(heading()).toBe('Sign in');
+    expect([shown(), kept()]).toEqual(['lavender', undefined]);
+
+    // The next person never chose one.
+    stored = { version: 0 };
+    email = 'lee@clinic.example';
+    answers['GET session'] = () => answerNow();
+    fireEvent(document, new Event('visibilitychange'));
+    await pass(0);
+    expect(heading()).toBe('Home');
+    expect([shown(), kept()]).toEqual(['lavender', undefined]);
+  });
+
+  it('leaves nothing behind when the session has ended before the page starts', async () => {
+    // As firstPaint.js left it.
+    document.documentElement.dataset.palette = 'sea';
+    keep(`sea.${FAR}`);
+    answers['GET session'] = signedOut;
+    await open('/');
+    expect(heading()).toBe('Sign in');
+    expect([shown(), kept()]).toEqual(['lavender', undefined]);
+  });
+
+  it('is gone at the end of the session, also without the server', async () => {
+    stored = { own: 'SEA', version: 1 };
+    answers['GET session'] = () => answerNow(60);
+    await open('/');
+    expect(shown()).toBe('sea');
+    answers['GET session'] = unreachable;
+    await pass(61_000);
+    expect(heading()).toBe('FilesAcross');
+    expect([shown(), kept()]).toEqual(['lavender', undefined]);
+  });
+
+  it('of the next person replaces the one before in every tab', async () => {
+    stored = { own: 'SEA', version: 5 };
+    await open('/appearance');
+    stored = { own: 'MANGO', version: 1 };
+    email = 'lee@clinic.example';
+    await pass(3000);
+    expect([shown(), kept(), chosen()]).toEqual(['mango', 'mango', 'Mango']);
+  });
+
+  it('is not given to somebody else who signed in meanwhile', async () => {
+    await open('/appearance');
+    stored = { version: 0 };
+    email = 'lee@clinic.example';
+    choose('Sea');
+    await pass(0);
+    expect(stored).toEqual({ version: 0 });
+    await pass(3000);
+    expect([shown(), kept(), status()]).toEqual(['lavender', undefined, '']);
+  });
+
+  it('is not shown or kept by a late answer after signing out', async () => {
+    const answer = later('POST palette', save);
+    await open('/');
+    fireEvent.click(screen.getByRole('link', { name: 'Colours' }));
+    choose('Sea');
+    await pass(0);
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Home' }));
+    answers['DELETE session'] = nothing;
+    answers['GET session'] = signedOut;
+    await press('Sign out');
+    await answer();
+    expect(stored).toEqual({ own: 'SEA', version: 1 });
+    expect(heading()).toBe('Sign in');
+    expect([shown(), kept()]).toEqual(['lavender', undefined]);
+  });
+
+  it.each(['POST palette', 'GET session'])(
+    'is not kept by a late answer after signing out in another tab: %s',
+    async (what) => {
+      stored = { own: 'SEA', version: 1 };
+      await open('/appearance');
+      expect(kept()).toBe('sea');
+      const usual = answers['GET session'];
+      const answer = later(what, what === 'GET session' ? () => answerNow() : save);
+      if (what === 'GET session') {
+        await pass(3000);
+      } else {
+        choose('Mango');
+        await pass(0);
+      }
+      removedInAnotherTab();
+      await answer();
+      expect(kept()).toBeUndefined();
+
+      // The same person is still signed in after all: the next answer says so.
+      if (usual) answers['GET session'] = usual;
+      await pass(3000);
+      expect(kept()).toBe(what === 'GET session' ? 'sea' : 'mango');
+    },
+  );
+
+  it('of the person in another tab stays while this one shows the sign-in page', async () => {
+    answers['GET session'] = signedOut;
+    await open('/');
+    keep(`sea.${FAR}`);
+    await pass(9000);
+    expect(heading()).toBe('Sign in');
+    expect(kept()).toBe('sea');
+    expect(shown()).toBe('lavender');
+  });
+
+  it('does not go back because of an older answer that comes last', async () => {
+    stored = { own: 'SEA', version: 1 };
+    await open('/appearance');
+    const older = later('GET session', () => answerNow());
+    await pass(3000);
+    // Another window chose, and a second question is quicker than the first one.
+    stored = { own: 'MANGO', version: 2 };
+    answers['GET session'] = () => answerNow();
+    fireEvent(document, new Event('visibilitychange'));
+    await pass(0);
+    expect(shown()).toBe('mango');
+    await older();
+    expect([shown(), kept()]).toEqual(['mango', 'mango']);
+  });
+
+  /** The own version stays the same when the practice chooses, so it can't tell which is newer. */
+  it('of the practice does not go back because of an older answer either', async () => {
+    ofPractice = 'SEA';
+    await open('/appearance');
+    const older = later('GET session', () => answerNow());
+    await pass(3000);
+    ofPractice = 'MANGO';
+    answers['GET session'] = () => answerNow();
+    fireEvent(document, new Event('visibilitychange'));
+    await pass(0);
+    expect(shown()).toBe('mango');
+    await older();
+    expect([shown(), kept(), stored.version]).toEqual(['mango', 'mango', 0]);
+  });
+
+  it('of the practice shows at once to the Practice Admin who saved it', async () => {
+    const admin = () => ({
+      ...{ role: 'PRACTICE_ADMIN', state: 'SIGNED_IN', practice: '1', email },
+      ...{ ...MODE, ...paletteNow(), paletteVersion: stored.version },
+    });
+    const settings = (version: number) => ({
+      ...{ abn: '47999999901', name: 'Invented Clinic', missing: [], check: NOT_CHECKED },
+      version,
+    });
+    answers['GET session'] = () =>
+      Response.json({ ...admin(), endsInSeconds: 28_800, warnInSeconds: 28_200 });
+    answers['GET practices/1/details'] = () => Response.json(settings(1));
+    await open('/practice');
+    expect(shown()).toBe('lavender');
+    type("Colours of your team's screens", 'sea');
+    answers['POST practices/1/details'] = () => {
+      ofPractice = 'SEA';
+      return Response.json({ ...settings(2), palette: 'SEA' });
+    };
+    // Without the three seconds until the next question.
+    await press('Save the details');
+    expect(heading()).toBe('Practice settings');
+    expect([shown(), kept()]).toEqual(['sea', 'sea']);
+
+    // Whoever has an own one keeps it.
+    stored = { own: 'MANGO', version: 1 };
+    await pass(3000);
+    type("Colours of your team's screens", 'sunset');
+    answers['POST practices/1/details'] = () => {
+      ofPractice = 'SUNSET';
+      return Response.json({ ...settings(3), palette: 'SUNSET' });
+    };
+    await press('Save the details');
+    expect(shown()).toBe('mango');
+  });
+
+  /** A page that started with the copy, and never reached the server. */
+  it('ends when the kept end says so, also when no answer ever came', async () => {
+    document.documentElement.dataset.palette = 'sea';
+    keep(`sea.${String(Date.now() + 60_000)}`);
+    answers['GET session'] = unreachable;
+    await open('/');
+    await pass(58_000);
+    expect(heading()).toBe('FilesAcross');
+    expect([shown(), kept()]).toEqual(['sea', 'sea']);
+    await pass(3000);
+    expect([shown(), kept()]).toEqual(['lavender', undefined]);
+  });
+
+  /** The kept end is up to a minute early, and must not count for somebody who is signed in. */
+  it('stays after the kept end while the server says that the session goes on', async () => {
+    stored = { own: 'SEA', version: 1 };
+    keep(`sea.${String(Date.now() + 5000)}`);
+    await open('/');
+    await pass(20_000);
+    expect([shown(), kept()]).toEqual(['sea', 'sea']);
+  });
+
+  it("is gone when the browser's Back button brings a page back, before any answer", async () => {
+    stored = { own: 'SEA', version: 1 };
+    await open('/');
+    expect([shown(), kept()]).toEqual(['sea', 'sea']);
+    answers['GET session'] = never;
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(heading()).toBe('FilesAcross');
+    expect([shown(), kept()]).toEqual(['lavender', undefined]);
+  });
+
+  /** The answer on its way doesn't count any more, so somebody must ask again. */
+  it('is asked for again when a page that is still checking is brought back', async () => {
+    stored = { own: 'SEA', version: 1 };
+    const older = later('GET session', () => answerNow());
+    await open('/');
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
+    answers['GET session'] = () => answerNow();
+    await older();
+    await pass(5000);
+    expect(heading()).toBe('Home');
+    expect([shown(), kept()]).toEqual(['sea', 'sea']);
+  });
+
+  /** Such a sign-in has no email address yet, and other versions than the person before. */
+  it.each([true, false])(
+    'and the mode are the ones of the next person who still misses a step, after a sign-out here: %s',
+    async (here) => {
+      const mode = () => document.documentElement.dataset.mode;
+      const next = () =>
+        Response.json({
+          ...{ role: 'STAFF', state: 'SAVE_CODES', mode: 'DARK', modeVersion: 1 },
+          ...{ palette: 'MANGO', ownPalette: 'MANGO', startPalette: OURS, paletteVersion: 1 },
+          ...{ endsInSeconds: 600, warnInSeconds: 0 },
+        });
+      stored = { own: 'SEA', version: 7 };
+      answers['GET session'] = () =>
+        Response.json({
+          ...{ role: 'STAFF', state: 'SIGNED_IN', practice: '1', email },
+          ...{ mode: 'LIGHT', modeVersion: 7, ...paletteNow(), paletteVersion: 7 },
+          ...{ endsInSeconds: 28_800, warnInSeconds: 28_200 },
+        });
+      await open('/appearance');
+      expect([shown(), mode()]).toEqual(['sea', 'light']);
+      // The last press of the person before hangs.
+      answers['POST palette'] = never;
+      choose('Sunset');
+      await pass(0);
+      if (here) {
+        fireEvent.click(screen.getByRole('link', { name: 'Back to Home' }));
+        answers['DELETE session'] = nothing;
+        answers['GET session'] = signedOut;
+        await press('Sign out');
+        expect(shown()).toBe('lavender');
+      }
+      answers['GET session'] = next;
+      fireEvent(document, new Event('visibilitychange'));
+      await pass(0);
+      expect(heading()).toBe('Save your recovery codes');
+      expect([shown(), kept(), mode()]).toEqual(['mango', 'mango', 'dark']);
+    },
+  );
+
+  it('leaves no older copy when the new one can not be kept', async () => {
+    stored = { own: 'SEA', version: 1 };
+    await open('/appearance');
+    expect(kept()).toBe('sea');
+    const real = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+    // The browser says nothing when it refuses a cookie.
+    const full = vi.spyOn(document, 'cookie', 'set').mockImplementation((text) => {
+      if (text.includes('Max-Age=0')) {
+        real?.set?.call(document, text);
+      }
+    });
+    try {
+      choose('Mango');
+      await pass(0);
+      expect(shown()).toBe('mango');
+      expect(copy()).toBeUndefined();
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it('is there while the sign-in still misses a step', async () => {
+    answers['GET session'] = () =>
+      Response.json({
+        ...{ role: 'STAFF', state: 'SAVE_CODES', ...MODE, palette: 'SEA', ownPalette: 'SEA' },
+        ...{ endsInSeconds: 600, warnInSeconds: 0 },
+      });
+    await open('/');
+    expect(shown()).toBe('sea');
+  });
+
+  it('is never on a page that sets up a sign-in', async () => {
+    stored = { own: 'SEA', version: 1 };
+    const page = await open('/');
+    expect(shown()).toBe('sea');
+    page.unmount();
+    expect(shown()).toBe('lavender');
+    // Also when the page before the app had let one through.
+    document.documentElement.dataset.palette = 'sea';
+    await open('/join');
+    expect(shown()).toBe('lavender');
+  });
+
+  it('works without a place to keep it', async () => {
+    const blocked = vi.spyOn(document, 'cookie', 'set').mockImplementation(() => undefined);
+    try {
+      await open('/appearance');
+      choose('Sea');
+      await pass(0);
+      expect(shown()).toBe('sea');
+      expect(status()).toBe('');
+    } finally {
+      blocked.mockRestore();
+    }
   });
 });
 

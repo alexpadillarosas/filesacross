@@ -29,8 +29,8 @@ test('a choice shows at once, and goes with the person to other computers', asyn
   await signInAs(own, sam);
   const page = await own.newPage();
   await page.goto(STAFF);
-  await page.getByRole('link', { name: 'Light or dark' }).click();
-  await expectHeading(page, 'Light or dark');
+  await page.getByRole('link', { name: 'Colours' }).click();
+  await expectHeading(page, 'Colours');
 
   // NEW_ACCOUNT: System, in Lavender.
   await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
@@ -147,7 +147,7 @@ for (const mode of MODES) {
         .toBe(true);
       const before = frames.count();
       release();
-      await expectHeading(page, 'Light or dark');
+      await expectHeading(page, 'Colours');
       await expectColour(page, mode);
       await expect.poll(frames.count).toBeGreaterThan(before);
       const colours = [];

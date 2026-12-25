@@ -16,6 +16,7 @@ import com.filesacross.core.names.TypedName;
 import com.filesacross.core.practices.Abn;
 import com.filesacross.core.practices.PhoneNumber;
 import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.signin.Palette;
 import com.filesacross.core.signin.SignedIn;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
@@ -39,6 +40,8 @@ public class PracticeDetails {
    * work can be saved.
    *
    * @param version as the page showed it
+   * @param keepsPalette when the page didn't know that a practice has one, so it said nothing
+   * @param palette null when none is chosen
    */
   public record Typed(
       int version,
@@ -47,7 +50,9 @@ public class PracticeDetails {
       String software,
       String colour,
       AustralianState state,
-      String timeZone) {}
+      String timeZone,
+      boolean keepsPalette,
+      Palette palette) {}
 
   private final Transactions transactions;
   private final AccessCodes codes;
@@ -94,14 +99,6 @@ public class PracticeDetails {
     }
     var timeZone =
         chosenZone == null && typed.state() != null ? typed.state().usualTimeZone() : chosenZone;
-    var wanted =
-        new Details(
-            name,
-            phone.map(PhoneNumber::digits).orElse(null),
-            software.isEmpty() ? null : software,
-            colour.map(Colour::value).orElse(null),
-            typed.state(),
-            timeZone);
     return transactions.run(
         own,
         connection -> {
@@ -110,6 +107,15 @@ public class PracticeDetails {
           if (before.isEmpty()) {
             return new DetailsResult.NotFound();
           }
+          var wanted =
+              new Details(
+                  name,
+                  phone.map(PhoneNumber::digits).orElse(null),
+                  software.isEmpty() ? null : software,
+                  colour.map(Colour::value).orElse(null),
+                  typed.state(),
+                  timeZone,
+                  typed.keepsPalette() ? before.get().details().palette() : typed.palette());
           // Saved already, by a try whose answer was lost or by somebody with the same idea.
           if (before.get().details().equals(wanted)) {
             return new DetailsResult.Done(before.get());
@@ -148,7 +154,7 @@ public class PracticeDetails {
         connection.prepareStatement(
             """
             UPDATE core.practice SET name = ?, phone = ?, software = ?, colour = ?, state = ?,
-              time_zone = ?, details_version = details_version + 1
+              time_zone = ?, palette = ?, details_version = details_version + 1
             WHERE id = ?\
             """)) {
       change.setString(1, details.name());
@@ -157,7 +163,8 @@ public class PracticeDetails {
       change.setString(4, details.colour());
       change.setString(5, nameOf(details.state()));
       change.setString(6, details.timeZone());
-      change.setObject(7, practice);
+      change.setString(7, nameOf(details.palette()));
+      change.setObject(8, practice);
       change.executeUpdate();
     }
   }
@@ -170,6 +177,7 @@ public class PracticeDetails {
     add(changes, OfPractice.COLOUR, before.colour(), after.colour());
     add(changes, OfPractice.STATE, nameOf(before.state()), nameOf(after.state()));
     add(changes, OfPractice.TIME_ZONE, before.timeZone(), after.timeZone());
+    add(changes, OfPractice.PALETTE, nameOf(before.palette()), nameOf(after.palette()));
     return changes.toArray(Detail[]::new);
   }
 
@@ -179,8 +187,8 @@ public class PracticeDetails {
     }
   }
 
-  private static String nameOf(AustralianState state) {
-    return state == null ? null : state.name();
+  private static String nameOf(Enum<?> value) {
+    return value == null ? null : value.name();
   }
 
   /** For the practice of the transaction. Any other one is not there. */
@@ -188,7 +196,8 @@ public class PracticeDetails {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT abn, details_version, name, phone, software, colour, state, time_zone
+            SELECT abn, details_version, name, phone, software, colour, state, time_zone,
+              palette
             FROM core.practice WHERE id = ?\
             """)) {
       question.setObject(1, practice);
@@ -207,7 +216,8 @@ public class PracticeDetails {
                     answer.getString(5),
                     answer.getString(6),
                     state == null ? null : AustralianState.valueOf(state),
-                    answer.getString(8)),
+                    answer.getString(8),
+                    Palette.of(answer.getString(9))),
                 InboxRows.inUse(connection),
                 InboxRows.waiting(connection, codes),
                 Identities.standing(connection)));
