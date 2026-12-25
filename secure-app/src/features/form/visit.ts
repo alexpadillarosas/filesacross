@@ -1,0 +1,495 @@
+import {
+  giveDateOfBirth,
+  leaveForm,
+  lookAtForm,
+  openForm,
+  returnForm,
+  type FormProblem,
+  type OpenForm,
+  type SignerForm,
+} from '../../api/forms';
+import { takeCode } from './code';
+
+/** Why there is no form any more, or none yet. */
+export type End =
+  | 'bad-code'
+  | 'returned'
+  | 'locked'
+  /** Nobody did anything for too long. */
+  | 'timed-out'
+  /** Staff showed another code, or the Request was closed. The server doesn't say which. */
+  | 'ended'
+  /** The practice can't go on for now. */
+  | 'stopped';
+
+export type Place =
+  /** No form, and nothing to say about one. */
+  | { at: 'nowhere' }
+  | { at: 'opening' }
+  /** The server didn't answer, so the code is kept. */
+  | { at: 'not-opened' }
+  /** Its time is over by the clock of this device. Only the server knows whether it really is. */
+  | { at: 'checking' }
+  | { at: 'date' }
+  | { at: 'form'; says: SignerForm }
+  | { at: 'end'; why: End };
+
+export interface Visit {
+  place: Place;
+  /** While something that was pressed is on its way. */
+  busy: boolean;
+  /** The server doesn't answer. */
+  unreachable: boolean;
+  /** Nobody may see the form until the server has said that it is still open. */
+  covered: boolean;
+  /** Once it is due. The last one can't be put off: the form was open for the longest time. */
+  warning: { minutes: number; isLast: boolean } | undefined;
+  /** Goes up each time that Staff changed what the form says. */
+  changes: number;
+  /** Why the date of birth or the answer wasn't accepted. */
+  problem: 'wrong' | 'not-a-date' | 'not-sent' | undefined;
+}
+
+const NOTHING: Visit = {
+  place: { at: 'nowhere' },
+  busy: false,
+  unreachable: false,
+  covered: false,
+  warning: undefined,
+  changes: 0,
+  problem: undefined,
+};
+
+const PAUSE = 5000;
+/** So long the server can wait for the news that somebody is there. */
+const BETWEEN = 15_000;
+/** When the form warns already, but still not for every key. */
+const BETWEEN_WARNED = 1000;
+/** So long the details stay without an answer. Perhaps the form is closed already. */
+const UNSURE = 15_000;
+/** So close to the end by this device, the server had reached it. */
+const NEARLY = 5000;
+/** What a person does with the page. What the page does by itself is something else. */
+const DOING = ['pointerdown', 'keydown', 'wheel', 'input'] as const;
+
+/** The version also goes up for what isn't on the form, such as an appointment. */
+const isSame = (one: SignerForm, other: SignerForm) =>
+  JSON.stringify({ ...one, version: 0 }) === JSON.stringify({ ...other, version: 0 });
+
+/** By both clocks of this device: somebody can set the one, and the other can stop while it sleeps. */
+interface Moment {
+  date: number;
+  running: number;
+}
+const moment = (): Moment => ({ date: Date.now(), running: performance.now() });
+/** The longer one counts, so that no form stays for too long. In milliseconds. */
+const since = ({ date, running }: Moment) =>
+  Math.max(Date.now() - date, performance.now() - running);
+
+/**
+ * One tablet and the forms that it opens, one after the other. The server decides when a form is
+ * over. This only hides it earlier when it can't ask.
+ *
+ * Only one question is on its way at a time. A newer one takes its place, and its answer then counts
+ * for nothing, however late it comes.
+ */
+export function createVisit() {
+  let visit = NOTHING;
+  const listeners = new Set<() => void>();
+  function set(part: Partial<Visit>) {
+    visit = { ...visit, ...part };
+    listeners.forEach((listener) => {
+      listener();
+    });
+  }
+
+  let code: string | undefined;
+  let form: string | undefined;
+  let times:
+    { asked: Moment; untilWarning: number; untilEnd: number; canStay: boolean } | undefined;
+  /** What somebody has read last, also while it is covered or being checked. */
+  let read: SignerForm | undefined;
+  let answeredAt = moment();
+  let hasSeenLast = false;
+  let round = 0;
+  let asking: AbortController | undefined;
+  let next: ReturnType<typeof setTimeout> | undefined;
+  let isActive = false;
+  /** While the news that somebody is there is on its way. */
+  let isTelling = false;
+  let toldAt = moment();
+  let isOpening = false;
+
+  /** From now on, the answers to everything before count for nothing. */
+  function begin(): number {
+    clearTimeout(next);
+    asking?.abort();
+    isTelling = false;
+    return ++round;
+  }
+
+  /** Nothing stays of the form before. */
+  function forget() {
+    begin();
+    form = undefined;
+    times = undefined;
+    read = undefined;
+    isActive = false;
+    hasSeenLast = false;
+  }
+
+  const left = () => (times ? times.untilEnd - since(times.asked) : Infinity);
+
+  function end(why: End) {
+    forget();
+    set({ ...NOTHING, place: { at: 'end', why } });
+  }
+
+  function closed() {
+    const isLate = visit.place.at === 'checking' || left() < NEARLY;
+    end(isLate ? 'timed-out' : 'ended');
+  }
+
+  function stopped() {
+    const was = form;
+    end('stopped');
+    // It would otherwise be there again as soon as the practice can go on, whoever holds the tablet.
+    void leaveForm(was).catch(() => undefined);
+  }
+
+  function show(now: OpenForm, asked: Moment) {
+    times = {
+      asked,
+      untilWarning: now.secondsUntilWarning * 1000,
+      untilEnd: now.secondsLeft * 1000,
+      canStay: now.canStay,
+    };
+    answeredAt = moment();
+    const { changes } = visit;
+    const isOther = read !== undefined && (!now.says || !isSame(read, now.says));
+    read = now.says ?? undefined;
+    set({
+      place: read ? { at: 'form', says: read } : { at: 'date' },
+      unreachable: false,
+      covered: document.visibilityState === 'hidden',
+      changes: isOther ? changes + 1 : changes,
+      ...(isOther && { problem: undefined }),
+    });
+    tick();
+  }
+
+  function later(time = PAUSE) {
+    clearTimeout(next);
+    next = setTimeout(() => void ask(), time);
+  }
+
+  async function ask() {
+    if (form === undefined || visit.busy) {
+      return;
+    }
+    const mine = begin();
+    asking = new AbortController();
+    const wasActive = isActive;
+    isActive = false;
+    const asked = moment();
+    if (wasActive) {
+      isTelling = true;
+      toldAt = asked;
+    }
+    const answer = await lookAtForm(form, wasActive, asking.signal).catch(() => undefined);
+    if (mine !== round) {
+      // Whoever took its place says it instead.
+      isActive ||= wasActive;
+      return;
+    }
+    isTelling = false;
+    if (answer?.result === 'closed') {
+      closed();
+    } else if (answer?.result === 'stopped') {
+      stopped();
+    } else {
+      if (answer) {
+        show(answer, asked);
+      } else {
+        isActive ||= wasActive;
+        set({ unreachable: true });
+      }
+      later();
+    }
+  }
+
+  /** What somebody pressed. Until its answer comes, nothing else is asked. */
+  async function send<T>(
+    work: (form: string) => Promise<T>,
+    then: (answer: T, asked: Moment) => void,
+  ) {
+    if (form === undefined || visit.busy) {
+      return;
+    }
+    const mine = begin();
+    // This says it too.
+    isActive = false;
+    set({ busy: true, problem: undefined });
+    const asked = moment();
+    const answer = await work(form).catch(() => undefined);
+    if (mine !== round) {
+      return;
+    }
+    set({ busy: false });
+    if (answer === undefined) {
+      // Perhaps the server doesn't know that somebody is there.
+      isActive = true;
+      set({ problem: 'not-sent' });
+    } else {
+      then(answer, asked);
+    }
+    // Not when that was the end.
+    if (mine === round) {
+      later();
+    }
+  }
+
+  /**
+   * One code after the other, because the last answer decides what this browser has open. Only the
+   * newest code counts.
+   */
+  async function open() {
+    if (code === undefined) {
+      return;
+    }
+    forget();
+    set({ ...NOTHING, place: { at: 'opening' } });
+    if (isOpening) {
+      return;
+    }
+    isOpening = true;
+    while (isOpening) {
+      isOpening = await openNewest();
+    }
+  }
+
+  const hasCode = () => code !== undefined;
+
+  /** False when there is nothing more to open. */
+  async function openNewest(): Promise<boolean> {
+    if (code === undefined) {
+      return false;
+    }
+    const mine = round;
+    const asked = moment();
+    const answer = await openForm(code).catch(() => undefined);
+    if (mine !== round) {
+      // Nobody wants it any more. With another code, the server closes it by itself.
+      if (!hasCode() && answer?.result === 'opened') {
+        void leaveForm(answer.form).catch(() => undefined);
+      }
+      return true;
+    }
+    if (answer === undefined) {
+      set({ place: { at: 'not-opened' } });
+      return false;
+    }
+    code = undefined;
+    if (answer.result === 'refused') {
+      end('bad-code');
+      return false;
+    }
+    form = answer.form;
+    isActive = false;
+    toldAt = asked;
+    show(answer.now, asked);
+    later();
+    return false;
+  }
+
+  /** A page without a code is one that somebody came back to, or loaded again. */
+  function goNowhere() {
+    const was = form;
+    forget();
+    code = undefined;
+    set(NOTHING);
+    void leaveForm(was).catch(() => undefined);
+  }
+
+  /** The camera opens a new page, but a pasted address can also change only this one. */
+  function onAddress() {
+    const taken = takeCode();
+    if (taken !== undefined) {
+      code = taken;
+      void open();
+    }
+  }
+
+  function tick() {
+    if (!times || form === undefined) {
+      return;
+    }
+    if (left() <= 0) {
+      times = undefined;
+      set({ place: { at: 'checking' }, warning: undefined });
+      void ask();
+      return;
+    }
+    if (visit.place.at === 'form' && !visit.covered && since(answeredAt) > UNSURE) {
+      set({ covered: true });
+    }
+    const isLast = !times.canStay;
+    const isDue = since(times.asked) >= times.untilWarning && !(isLast && hasSeenLast);
+    const minutes = isDue ? Math.max(1, Math.ceil(left() / 60_000)) : undefined;
+    const warning = minutes === undefined ? undefined : { minutes, isLast };
+    if (warning?.minutes !== visit.warning?.minutes || warning?.isLast !== visit.warning?.isLast) {
+      set({ warning });
+    }
+  }
+
+  function onDoing() {
+    if (form === undefined || visit.place.at === 'checking') {
+      return;
+    }
+    isActive = true;
+    // The next question says it, unless that is too late.
+    const wait = visit.warning?.isLast === false ? BETWEEN_WARNED : BETWEEN;
+    if (!isTelling && since(toldAt) >= wait) {
+      void ask();
+    }
+  }
+
+  /** Whoever comes back to the page, or wakes the tablet up, can be somebody else. */
+  function onLook() {
+    if (form === undefined) {
+      return;
+    }
+    set({ covered: true });
+    if (document.visibilityState === 'visible') {
+      void ask();
+    }
+  }
+
+  /** The Back button can bring a whole page back as it was. */
+  function onShow(event: PageTransitionEvent) {
+    if (event.persisted) {
+      goNowhere();
+    }
+  }
+
+  return {
+    now: () => visit,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    /** React does this twice in development, but a code works only once. */
+    start: () => {
+      const clock = setInterval(tick, 1000);
+      window.addEventListener('hashchange', onAddress);
+      window.addEventListener('pageshow', onShow);
+      document.addEventListener('visibilitychange', onLook);
+      DOING.forEach((one) => {
+        window.addEventListener(one, onDoing, { passive: true });
+      });
+      onAddress();
+      if (visit === NOTHING) {
+        goNowhere();
+      }
+      return () => {
+        clearInterval(clock);
+        window.removeEventListener('hashchange', onAddress);
+        window.removeEventListener('pageshow', onShow);
+        document.removeEventListener('visibilitychange', onLook);
+        DOING.forEach((one) => {
+          window.removeEventListener(one, onDoing);
+        });
+      };
+    },
+    openAgain: () => {
+      void open();
+    },
+    needMoreTime: onDoing,
+    /** Read, but it can't be put off. */
+    goOn: () => {
+      hasSeenLast = true;
+      tick();
+    },
+    /** Whoever goes to another screen has read it. */
+    forgetProblem: () => {
+      set({ problem: undefined });
+    },
+    giveDate: (typed: string) => {
+      void send(
+        (form) => giveDateOfBirth(form, typed),
+        (answer, asked) => {
+          switch (answer.result) {
+            case 'open':
+              toldAt = asked;
+              show(answer, asked);
+              break;
+            case 'not-a-date':
+              // Somebody is there, but the server counted nothing.
+              isActive = true;
+              set({ problem: answer.result });
+              break;
+            case 'wrong':
+              set({ problem: answer.result });
+              break;
+            case 'locked':
+              end('locked');
+              break;
+            case 'closed':
+              closed();
+              break;
+            case 'stopped':
+              stopped();
+          }
+        },
+      );
+    },
+    /**
+     * Closes the form unsigned.
+     *
+     * @param seen what somebody read before they said so. The page can know something newer
+     */
+    giveBack: (seen: SignerForm, problem: FormProblem) => {
+      void send(
+        async (form) => {
+          const answer = await returnForm(form, seen.version, problem);
+          if (answer.result !== 'changed') {
+            return answer;
+          }
+          const now = await lookAtForm(form, true, new AbortController().signal);
+          // Only something that isn't on the form changed, so what was pressed still counts.
+          return now.result === 'open' && now.says && isSame(now.says, seen)
+            ? returnForm(form, now.says.version, problem)
+            : now;
+        },
+        (answer, asked) => {
+          switch (answer.result) {
+            case 'open': {
+              const { changes } = visit;
+              show(answer, asked);
+              // Said again, also when the page had said it before.
+              set({ changes: changes + 1 });
+              break;
+            }
+            case 'changed':
+              // The next question shows it.
+              isActive = true;
+              set({ problem: 'not-sent' });
+              break;
+            case 'returned':
+              end('returned');
+              break;
+            case 'closed':
+              closed();
+              break;
+            case 'stopped':
+              stopped();
+          }
+        },
+      );
+    },
+  };
+}
+
+export type VisitStore = ReturnType<typeof createVisit>;

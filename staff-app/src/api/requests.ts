@@ -157,7 +157,7 @@ async function isOfAnother(practice: string, email: string, signal: AbortSignal)
 }
 
 /** Rejects when the server didn't decide. */
-async function refusalOf(
+export async function refusalOf(
   error: { code: string } | Schemas['RequestLimitProblem'] | undefined,
   practice: string,
   email: string,

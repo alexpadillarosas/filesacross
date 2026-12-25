@@ -26,11 +26,16 @@ public final class PracticeLock {
    */
   public static void hold(Connection connection, Clock clock, SignedIn who, Action action)
       throws SQLException {
+    hold(connection);
+    check(connection, clock, who, action);
+  }
+
+  /** For whoever isn't a person of a practice, and asks the gate again afterwards. */
+  public static void hold(Connection connection) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT id FROM core.practice FOR NO KEY UPDATE")) {
       question.execute();
     }
-    check(connection, clock, who, action);
   }
 
   /**

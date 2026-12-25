@@ -5,7 +5,7 @@ import java.util.UUID;
 /** Who wants to do something. */
 public sealed interface Caller {
 
-  /** Anyone who isn't signed in. */
+  /** Anyone who isn't signed in, and has opened nothing. */
   record Visitor() implements Caller {}
 
   /**
@@ -25,6 +25,18 @@ public sealed interface Caller {
     /** The recovery codes must be saved. */
     SAVE_CODES
   }
+
+  /**
+   * Somebody who isn't signed in and opened one thing of one practice with a secret code. Nothing
+   * else of the practice is theirs: which thing it is, the grant says.
+   *
+   * @param grant that the code belongs to
+   * @param practice as it is at this moment
+   * @param isConfirmed whether they gave the right answer to the question that comes first. Before
+   *     that, they may see nothing private
+   */
+  record GrantHolder(UUID grant, GrantPurpose purpose, PracticeState practice, boolean isConfirmed)
+      implements Caller {}
 
   /** The private command, which only an administrator of the server can run. */
   record ServerCommand() implements Caller {}

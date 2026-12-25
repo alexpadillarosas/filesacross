@@ -1,5 +1,6 @@
 package com.filesacross.server.access;
 
+import com.filesacross.core.access.Grants;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -25,16 +26,25 @@ public class AccessFilter {
    * Everywhere else they are "not found", as for another practice.
    */
   private static final Set<Action> HIDDEN_FROM_SUPER_ADMIN =
-      EnumSet.of(Action.SEE_REQUEST, Action.CHANGE_REQUEST, Action.SEE_WHO_OPENED_REQUEST);
+      EnumSet.of(
+          Action.SEE_REQUEST,
+          Action.CHANGE_REQUEST,
+          Action.SEE_WHO_OPENED_REQUEST,
+          Action.SHOW_SIGNING_CODE);
 
   private final Gate gate;
   private final Sessions sessions;
   private final CurrentCaller current;
+  private final Grants grants;
+  private final CurrentVisitor visitor;
 
-  AccessFilter(Gate gate, Sessions sessions, CurrentCaller current) {
+  AccessFilter(
+      Gate gate, Sessions sessions, CurrentCaller current, Grants grants, CurrentVisitor visitor) {
     this.gate = gate;
     this.sessions = sessions;
     this.current = current;
+    this.grants = grants;
+    this.visitor = visitor;
   }
 
   @ServerRequestFilter
@@ -45,6 +55,10 @@ public class AccessFilter {
           "%s.%s doesn't declare its access, so it is refused",
           endpoint.getResourceClass().getName(), endpoint.getResourceMethod().getName());
       throw new ProblemException(ProblemCode.NOT_ALLOWED);
+    }
+    if (access.signIn().isOfVisitors()) {
+      checkVisitor(request, access.action());
+      return;
     }
     // An open endpoint doesn't need to know who asks, and works while the database is down.
     var token =
@@ -59,6 +73,18 @@ public class AccessFilter {
     session.ifPresent(found -> current.set(found, token));
   }
 
+  /** The session of a person means nothing here, and the one of a visitor nothing above. */
+  private void checkVisitor(ContainerRequestContext request, Action action) {
+    var token = TokenCookie.VISITOR.tokenIn(request.getCookies());
+    var visit = grants.find(token);
+    var caller = visit.<Caller>map(Grants.Visit::caller).orElseGet(Caller.Visitor::new);
+    var decision = gate.decide(caller, action);
+    if (decision != Decision.ALLOWED) {
+      throw new ProblemException(problemOf(decision));
+    }
+    visit.ifPresent(found -> visitor.set(found, token));
+  }
+
   private static boolean isHidden(Caller caller, Action action) {
     return caller instanceof Caller.Person person
         && person.role() == Role.SUPER_ADMIN
@@ -71,6 +97,7 @@ public class AccessFilter {
       case PRACTICE_SUSPENDED -> ProblemCode.PRACTICE_SUSPENDED;
       case PRODUCT_OFF -> ProblemCode.PRODUCT_OFF;
       case PRACTICE_NOT_CHECKED -> ProblemCode.PRACTICE_NOT_CHECKED;
+      case NOT_POSSIBLE_NOW -> ProblemCode.NOT_POSSIBLE_NOW;
       case NOT_ALLOWED -> ProblemCode.NOT_ALLOWED;
       case ALLOWED -> throw new IllegalArgumentException("This is no refusal");
     };

@@ -13,6 +13,11 @@ public enum Work {
   SENDING(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
   /** Going on with what was started, or changing the practice itself. */
   OPEN(Decision.PRACTICE_SUSPENDED, Decision.ALLOWED),
+  /**
+   * As {@link #OPEN}, but it shows the practice to visitors, by the name and phone number that were
+   * checked last. So somebody must have checked it once.
+   */
+  SHOWN_TO_VISITORS(Decision.PRACTICE_SUSPENDED, Decision.ALLOWED),
   CLEAN_UP(Decision.ALLOWED, Decision.ALLOWED);
 
   private final Decision whenSuspended;
@@ -34,11 +39,12 @@ public enum Work {
       return whenSuspended;
     }
     // TRANSFERS is the only product so far.
-    if (!practice.switchedOn().contains(Product.TRANSFERS)) {
+    if (!practice.switchedOn().contains(Product.TRANSFERS) && whenSwitchedOff != Decision.ALLOWED) {
       return whenSwitchedOff;
     }
-    return this == SENDING && !practice.missingChecks().isEmpty()
-        ? Decision.PRACTICE_NOT_CHECKED
-        : Decision.ALLOWED;
+    var isCheckMissing =
+        this == SENDING && !practice.missingChecks().isEmpty()
+            || this == SHOWN_TO_VISITORS && !practice.wasChecked();
+    return isCheckMissing ? Decision.PRACTICE_NOT_CHECKED : Decision.ALLOWED;
   }
 }

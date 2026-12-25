@@ -280,6 +280,10 @@
         "type" : "string",
         "enum" : [ "NOT_SENT", "TRYING_AGAIN", "SENT", "DELIVERED", "DELAYED", "RETURNED", "NO_MAILBOX", "COMPLAINT", "FAILED" ]
       },
+      "EndReason" : {
+        "type" : "string",
+        "enum" : [ "UNUSED", "REPLACED", "RETURNED", "TIMED_OUT", "WRONG_ANSWERS", "LEFT", "OTHER_CODE", "NOT_POSSIBLE", "ACCESS_ENDED" ]
+      },
       "EntryExistsProblem" : {
         "required" : [ "type", "status", "code", "entries", "more" ],
         "type" : "object",
@@ -366,6 +370,54 @@
           },
           "code" : {
             "type" : "string"
+          }
+        }
+      },
+      "FormCode" : {
+        "required" : [ "form", "address", "secondsLeft" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "secondsLeft" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "FormCodeRequest" : {
+        "required" : [ "typedBy" ],
+        "type" : "object",
+        "properties" : {
+          "typedBy" : {
+            "type" : "string"
+          }
+        }
+      },
+      "FormProblem" : {
+        "type" : "string",
+        "enum" : [ "NAME", "DATE_OF_BIRTH", "OLD_PRACTICE", "SOMETHING_ELSE" ]
+      },
+      "FormProgress" : {
+        "required" : [ "stage" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "stage" : {
+            "$ref" : "#/components/schemas/Stage"
+          },
+          "secondsLeft" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "correction" : {
+            "$ref" : "#/components/schemas/FormProblem"
           }
         }
       },
@@ -1361,7 +1413,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -1390,6 +1442,16 @@
           },
           "closedReason" : {
             "$ref" : "#/components/schemas/ClosedReason"
+          },
+          "problem" : {
+            "$ref" : "#/components/schemas/FormProblem"
+          },
+          "formEnded" : {
+            "$ref" : "#/components/schemas/EndReason"
+          },
+          "wrongDates" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "changed" : {
             "type" : "array",
@@ -1688,6 +1750,10 @@
             }
           }
         }
+      },
+      "Stage" : {
+        "type" : "string",
+        "enum" : [ "NOT_OPEN", "CODE_SHOWN", "CODE_TOO_OLD", "OPENED", "READING", "TIMED_OUT", "LOCKED", "CLOSED" ]
       },
       "Standing" : {
         "type" : "object",
@@ -5327,6 +5393,198 @@
         },
         "summary" : "Change Appointment",
         "tags" : [ "Signing Pack Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs/{pack}/form" : {
+      "get" : {
+        "operationId" : "seeFormProgress",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "How far the form got on the tablet",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormProgress"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "See Form Progress",
+        "tags" : [ "Signing Form Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs/{pack}/form/code" : {
+      "post" : {
+        "operationId" : "showFormCode",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FormCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "A new code for the tablet. It is shown only here",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormCode"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, practice-suspended, or practice-not-checked when nobody ever checked the practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-signed or pack-ended. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "code-limit, when the same form had too many codes. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show Form Code",
+        "tags" : [ "Signing Form Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

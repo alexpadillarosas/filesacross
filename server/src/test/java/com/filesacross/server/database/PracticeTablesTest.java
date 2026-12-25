@@ -331,6 +331,7 @@ class PracticeTablesTest {
         .contains("more() -> integer");
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
+            "core.find_access_grant(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_due_clean_ups(timestamp with time zone) -> TABLE(found_practice_id uuid)",
             "core.find_due_emails(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -345,6 +346,7 @@ class PracticeTablesTest {
             "core.find_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_set_up_link(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_super_admin(bytea,uuid,timestamp with time zone) -> TABLE(found_id uuid)",
+            "core.find_visitor_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.list_practice_checks() -> TABLE(found_practice_id uuid, is_complete boolean,"
                 + " was_checked boolean, found_kinds text[], found_checked_by uuid[],"
                 + " found_checked_at timestamp with time zone[], found_email_state text,"
@@ -406,6 +408,7 @@ class PracticeTablesTest {
         .contains("public.more SELECT id");
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
+            "core.access_grant SELECT id practice_id token_hash",
             "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
                 + " try_failed",
             "core.invitation SELECT email expires_at id practice_id state",
@@ -419,7 +422,8 @@ class PracticeTablesTest {
             "core.remembered_computer SELECT id practice_id",
             "core.reply_inbox SELECT address practice_id state",
             "core.session SELECT expires_at id person_id practice_id step token_hash",
-            "core.set_up_link SELECT id practice_id token_hash");
+            "core.set_up_link SELECT id practice_id token_hash",
+            "core.visitor_session SELECT id practice_id token_hash");
     assertThat(
             helper.asAdministrator(
                 """
@@ -558,6 +562,7 @@ class PracticeTablesTest {
             "DELETE FROM transfers.request WHERE practice_id",
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
+            "DELETE FROM core.access_grant WHERE practice_id",
             "DELETE FROM core.person WHERE practice_id",
             "DELETE FROM core.history WHERE practice_id",
             "DELETE FROM core.practice WHERE id")) {

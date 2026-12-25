@@ -1,5 +1,6 @@
 package com.filesacross.core.people;
 
+import com.filesacross.core.access.Grants;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.Outbox;
@@ -46,12 +47,19 @@ public class Team {
 
   private final Transactions transactions;
   private final Invitations invitations;
+  private final Grants grants;
   private final History history;
   private final Clock clock;
 
-  public Team(Transactions transactions, Invitations invitations, History history, Clock clock) {
+  public Team(
+      Transactions transactions,
+      Invitations invitations,
+      Grants grants,
+      History history,
+      Clock clock) {
     this.transactions = transactions;
     this.invitations = invitations;
+    this.grants = grants;
     this.history = history;
     this.clock = clock;
   }
@@ -87,6 +95,7 @@ public class Team {
             change.setObject(2, person);
             change.executeUpdate();
           }
+          grants.endAllBy(connection, person, practiceAdmin.person());
           if (role != Role.PRACTICE_ADMIN) {
             Outbox.removeNewsTo(connection, person);
           }
@@ -102,7 +111,8 @@ public class Team {
 
   /**
    * Everything that the person could sign in with ends at once, and so do the invitations that the
-   * person sent and nobody has used: whoever left can't bring in anybody any more.
+   * person sent and nobody has used, and the forms opened with a code of theirs: whoever left can't
+   * bring in anybody any more.
    */
   public Result remove(PracticeScope own, SignedIn practiceAdmin, UUID person) {
     return transactions.run(
@@ -121,6 +131,7 @@ public class Team {
           }
           invitations.cancelAllBy(connection, person, practiceAdmin.person());
           var ended = EndedSignIns.remove(connection, person, clock.instant());
+          grants.endAllBy(connection, person, practiceAdmin.person());
           history.record(
               connection,
               HistoryEvent.PERSON_REMOVED,

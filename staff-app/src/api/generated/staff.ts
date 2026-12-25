@@ -547,6 +547,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/signing-packs/{pack}/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See Form Progress */
+        get: operations["seeFormProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/signing-packs/{pack}/form/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show Form Code */
+        post: operations["showFormCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/signing-packs/{pack}/open": {
         parameters: {
             query?: never;
@@ -924,6 +958,8 @@ export interface components {
         };
         /** @enum {string} */
         EmailState: "NOT_SENT" | "TRYING_AGAIN" | "SENT" | "DELIVERED" | "DELAYED" | "RETURNED" | "NO_MAILBOX" | "COMPLAINT" | "FAILED";
+        /** @enum {string} */
+        EndReason: "UNUSED" | "REPLACED" | "RETURNED" | "TIMED_OUT" | "WRONG_ANSWERS" | "LEFT" | "OTHER_CODE" | "NOT_POSSIBLE" | "ACCESS_ENDED";
         EntryExistsProblem: {
             type: string;
             /** Format: int32 */
@@ -953,6 +989,24 @@ export interface components {
             token: string;
             password: string;
             code: string;
+        };
+        FormCode: {
+            form: components["schemas"]["UUID"];
+            address: string;
+            /** Format: int64 */
+            secondsLeft: number;
+        };
+        FormCodeRequest: {
+            typedBy: string;
+        };
+        /** @enum {string} */
+        FormProblem: "NAME" | "DATE_OF_BIRTH" | "OLD_PRACTICE" | "SOMETHING_ELSE";
+        FormProgress: {
+            form?: components["schemas"]["UUID"];
+            stage: components["schemas"]["Stage"];
+            /** Format: int64 */
+            secondsLeft?: number;
+            correction?: components["schemas"]["FormProblem"];
         };
         FoundOldPractices: {
             entries: components["schemas"]["OldPractice"][];
@@ -1289,7 +1343,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -1299,6 +1353,10 @@ export interface components {
             from?: components["schemas"]["Status"];
             to?: components["schemas"]["Status"];
             closedReason?: components["schemas"]["ClosedReason"];
+            problem?: components["schemas"]["FormProblem"];
+            formEnded?: components["schemas"]["EndReason"];
+            /** Format: int32 */
+            wrongDates?: number;
             changed: components["schemas"]["PackPart"][];
         };
         RequestLimitProblem: {
@@ -1402,6 +1460,8 @@ export interface components {
             appointment?: components["schemas"]["LocalDate"];
             requests: components["schemas"]["PreparedRequest"][];
         };
+        /** @enum {string} */
+        Stage: "NOT_OPEN" | "CODE_SHOWN" | "CODE_TOO_OLD" | "OPENED" | "READING" | "TIMED_OUT" | "LOCKED" | "CLOSED";
         Standing: {
             /** Format: int32 */
             version: number;
@@ -4241,6 +4301,155 @@ export interface operations {
                 };
             };
             /** @description opening-limit, as when it is opened */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    seeFormProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How far the form got on the tablet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormProgress"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    showFormCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description A new code for the tablet. It is shown only here */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormCode"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, practice-suspended, or practice-not-checked when nobody ever checked the practice */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description pack-signed or pack-ended. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description code-limit, when the same form had too many codes. Nothing was changed */
             429: {
                 headers: {
                     [name: string]: unknown;

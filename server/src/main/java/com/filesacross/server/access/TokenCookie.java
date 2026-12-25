@@ -13,7 +13,13 @@ public enum TokenCookie {
   /** Without an age, so the browser forgets it when it closes. */
   SESSION("__Host-session"),
   /** Makes the authenticator code needless on this computer, but never the password. */
-  COMPUTER("__Host-computer");
+  COMPUTER("__Host-computer"),
+  /**
+   * What a visitor opened with a code, only at the address of the visitors. As for a session, the
+   * browser forgets it when it closes. No answer removes it, because a late one could remove a
+   * newer one. Its token is worth nothing once the server has ended it.
+   */
+  VISITOR("__Host-visitor");
 
   /** Our own tokens have at most 80 characters. */
   private static final int LONGEST = 100;

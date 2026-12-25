@@ -142,7 +142,8 @@ class PeopleOfPracticesTest {
             person ->
                 assertThat(person.practice())
                     .isEqualTo(
-                        new PracticeState(other.id(), false, Set.of(), Set.of(Product.TRANSFERS))));
+                        new PracticeState(
+                            other.id(), false, Set.of(), false, Set.of(Product.TRANSFERS))));
   }
 
   private void assertCondition(String session, boolean suspended, Set<Product> switchedOn) {
@@ -151,7 +152,7 @@ class PeopleOfPracticesTest {
             new Caller.Person(
                 kim.id(),
                 Role.STAFF,
-                new PracticeState(practice.id(), suspended, Set.of(), switchedOn)));
+                new PracticeState(practice.id(), suspended, Set.of(), false, switchedOn)));
   }
 
   @Test

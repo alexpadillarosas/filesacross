@@ -116,6 +116,13 @@ class RightsTest {
         "UPDATE core.access_code SET made_at = now()",
         "UPDATE core.access_code SET reply_inbox_id = gen_random_uuid()",
         "UPDATE core.email SET access_code_id = gen_random_uuid()",
+        "UPDATE core.access_grant SET token_hash = ''",
+        "UPDATE core.access_grant SET subject_id = gen_random_uuid()",
+        "UPDATE core.access_grant SET expires_at = now()",
+        "UPDATE core.access_grant SET purpose = 'SIGN_ON_TABLET'",
+        "UPDATE core.visitor_session SET grant_id = gen_random_uuid()",
+        "UPDATE core.visitor_session SET token_hash = ''",
+        "INSERT INTO core.practice_setting (key, value) VALUES ('signing-code.length', 30)",
         "DELETE FROM core.practice",
         "UPDATE core.practice_product SET switched_on = true",
         "UPDATE core.session SET practice_id = NULL",
@@ -247,6 +254,7 @@ class RightsTest {
     assertThat(helper.asAdministrator(TABLE_RIGHTS))
         .containsExactly(
             "core.access_code DELETE INSERT SELECT",
+            "core.access_grant DELETE INSERT SELECT",
             "core.email DELETE INSERT SELECT",
             "core.history INSERT SELECT",
             "core.invitation INSERT SELECT",
@@ -256,6 +264,7 @@ class RightsTest {
             "core.practice_check INSERT SELECT",
             "core.practice_identity INSERT SELECT",
             "core.practice_product INSERT SELECT",
+            "core.practice_setting SELECT",
             "core.recovery_code DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
             "core.reply_inbox DELETE INSERT SELECT",
@@ -264,6 +273,7 @@ class RightsTest {
             "core.set_up_link DELETE SELECT",
             "core.setting SELECT",
             "core.sign_in_try DELETE INSERT SELECT UPDATE",
+            "core.visitor_session DELETE INSERT SELECT",
             "transfers.directory_addition INSERT SELECT",
             "transfers.directory_entry INSERT SELECT",
             "transfers.request INSERT SELECT",
@@ -277,6 +287,7 @@ class RightsTest {
     assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
             "core.access_code ended_at tries",
+            "core.access_grant confirmed_at end_reason ended_at opened_at tries wrong_answers",
             "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
@@ -292,8 +303,9 @@ class RightsTest {
             "core.session new_authenticator_secret",
             "core.set_up_link authenticator_secret used_at",
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
+            "core.visitor_session ends_at",
             "transfers.request closed_reason status status_since",
-            "transfers.signing_pack appointment_date date_of_birth patient_email patient_name"
+            "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
   }
 
@@ -436,6 +448,23 @@ class RightsTest {
             + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'OTHER',"
             + " gen_random_uuid(), '$argon2id$a', now(), now() + interval '1 minute')",
         "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())",
+        // A visitor may do only what the closed list says, with a secret that isn't readable.
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'OTHER',"
+            + " gen_random_uuid(), sha256('a'), gen_random_uuid(), now(), now() + interval '1 hour')",
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'SIGN_ON_TABLET',"
+            + " gen_random_uuid(), 'plain', gen_random_uuid(), now(), now() + interval '1 hour')",
+        // Nobody gave the right answer without opening it, and nothing ends without a reason.
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at, confirmed_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_ON_TABLET', gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
+            + " now() + interval '1 hour', now())",
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at, ended_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_ON_TABLET', gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
+            + " now() + interval '1 hour', now())",
+        "INSERT INTO core.practice_setting VALUES (gen_random_uuid(), 'signing-code.length', 30)",
         // Nobody adds an entry without a practice.
         "INSERT INTO transfers.directory_addition (entry_id, added_by, added_at, form_id)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), now(), gen_random_uuid())"
@@ -527,6 +556,7 @@ class RightsTest {
         "signing_pack | patient_email = NULL | signing_pack_check",
         "signing_pack | patient_name = repeat(U&'\\FDFA', 12) | signing_pack_name_words_check",
         "signing_pack | version = 0 | signing_pack_version_check",
+        "signing_pack | correction = 'Not our words' | signing_pack_correction_check",
         "request | reference = '7KQ4TX' | request_reference_check",
         "request | reference = 'AEI-OU0' | request_reference_check",
         "request | reference = '222-222' | request_reference_key",

@@ -26,13 +26,17 @@ public class Gate {
       return decision;
     }
     // Whoever works for no practice can only do what belongs to none.
-    return rule.work()
-        .decide(
-            switch (caller) {
-              case Caller.Person person -> person.practice();
-              case Caller.Worker worker -> worker.practice();
-              case Caller.Visitor _, Caller.Unfinished _, Caller.ServerCommand _ -> null;
-            });
+    var condition =
+        rule.work()
+            .decide(
+                switch (caller) {
+                  case Caller.Person person -> person.practice();
+                  case Caller.Worker worker -> worker.practice();
+                  case Caller.GrantHolder holder -> holder.practice();
+                  case Caller.Visitor _, Caller.Unfinished _, Caller.ServerCommand _ -> null;
+                });
+    var mayKnowWhy = !(caller instanceof Caller.GrantHolder holder) || holder.isConfirmed();
+    return condition == Decision.ALLOWED || mayKnowWhy ? condition : Decision.NOT_POSSIBLE_NOW;
   }
 
   private static Decision decideWho(Caller caller, Action.Who who) {
@@ -49,6 +53,13 @@ public class Gate {
       case PERSON_OF_PRACTICE -> withSession(caller, hasARole(caller) && !isSuperAdmin(caller));
       case PRACTICE_ADMIN -> withSession(caller, isPracticeAdmin(caller));
       case SUPER_ADMIN -> withSession(caller, isSuperAdmin(caller));
+      case SIGNER -> withSession(caller, isSigner(caller));
+      case CONFIRMED_SIGNER ->
+          withSession(
+              caller,
+              isSigner(caller)
+                  && caller instanceof Caller.GrantHolder holder
+                  && holder.isConfirmed());
       case WORKER -> allowedWhen(caller instanceof Caller.Worker);
     };
   }
@@ -71,6 +82,11 @@ public class Gate {
 
   private static boolean misses(Step step, Caller caller) {
     return caller instanceof Caller.Unfinished unfinished && unfinished.step() == step;
+  }
+
+  private static boolean isSigner(Caller caller) {
+    return caller instanceof Caller.GrantHolder holder
+        && holder.purpose() == GrantPurpose.SIGN_ON_TABLET;
   }
 
   private static Decision withSession(Caller caller, boolean allowed) {

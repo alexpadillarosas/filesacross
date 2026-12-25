@@ -56,6 +56,8 @@ class SeparationTest {
   void twoPractices() {
     helper.startEmpty();
     both = practices.add();
+    // So that the own practice may show itself to visitors.
+    practices.check(both.one(), "0255501199");
   }
 
   @AfterEach
@@ -106,6 +108,7 @@ class SeparationTest {
             other.entryForm().toString(),
             other.signingPack().toString(),
             other.packForm().toString(),
+            other.openForm().toString(),
             other.request().toString(),
             other.opening().toString(),
             other.openingPage().toString(),
@@ -116,6 +119,7 @@ class SeparationTest {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -257,13 +261,17 @@ class SeparationTest {
       TwoPractices.Practice from,
       String role,
       String step) {
-    var token = practices.sessionOf(both.one(), role, step);
+    var isOfVisitor = endpoint.path().startsWith("/api/visitor/");
+    var cookie =
+        isOfVisitor
+            ? SignInHelper.VISITOR + "=" + practices.openForm(both.one())
+            : SignInHelper.COOKIE + "=" + practices.sessionOf(both.one(), role, step);
     var host = hostOf(endpoint.path());
     var request =
         on(host)
             .header("Origin", "http://" + host)
             .header("X-Forwarded-For", helper.otherAddress())
-            .header("Cookie", SignInHelper.COOKIE + "=" + token)
+            .header("Cookie", cookie)
             .contentType("application/json");
     var path = endpoint.path();
     var body = new HashMap<String, Object>();

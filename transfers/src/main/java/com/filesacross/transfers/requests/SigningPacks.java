@@ -1,5 +1,7 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.Grants;
+import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.TimeZones;
@@ -13,7 +15,6 @@ import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.SignedIn;
-import com.filesacross.transfers.LimitedTime;
 import com.filesacross.transfers.directory.Directory;
 import com.filesacross.transfers.requests.SigningPack.State;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -176,8 +177,16 @@ public class SigningPacks {
           }
           PackRows.save(connection, id, patient, checked.appointment());
           var actor = Actor.person(who.person());
-          recordChange(
-              connection, actor, id, changes(before, patient, checked.appointment(), chosen));
+          var changed = changes(before, patient, checked.appointment(), chosen);
+          recordChange(connection, actor, id, changed);
+          var correction = PackRows.correction(connection, id);
+          if (correction != null && correction.isCorrectedBy(changed)) {
+            PackRows.saveCorrection(connection, id, null);
+          }
+          if (changed.contains(PackPart.DATE_OF_BIRTH)) {
+            // Whoever reads the form gave the other one, and this can be another Patient.
+            Grants.askAgain(connection, id);
+          }
           for (var request : before.requests()) {
             if (request.status() == Status.WAITING_FOR_SIGNATURE
                 && !chosen.contains(request.oldPractice().id())) {

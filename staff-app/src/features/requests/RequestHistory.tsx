@@ -78,7 +78,8 @@ function useWho() {
 /** Never a code, also when the server knows something that this page doesn't know yet. */
 function useSentence() {
   const { t, i18n } = useTranslation();
-  return ({ event, from, to, closedReason, changed }: HistoryEntry): string => {
+  return (entry: HistoryEntry): string => {
+    const { event, from, to, closedReason, changed, problem, formEnded } = entry;
     const nameOf = (status: typeof from) =>
       status && i18n.exists(`request.status.${status}`) ? t(`request.status.${status}`) : undefined;
     if (event === 'REQUEST_STATUS_CHANGED') {
@@ -101,6 +102,15 @@ function useSentence() {
         known.map((one) => t(`history.part.${one}`)),
       );
       return t('history.partsChanged', { list });
+    }
+    if (event === 'SIGNING_RETURNED' && problem && i18n.exists(`tablet.correction.${problem}`)) {
+      return t('history.returned', { what: t(`tablet.correction.${problem}`) });
+    }
+    if (event === 'SIGNING_ENDED' && formEnded && i18n.exists(`history.formEnded.${formEnded}`)) {
+      const ended = t(`history.formEnded.${formEnded as 'LEFT'}`);
+      return entry.wrongDates
+        ? t('history.withWrongDates', { ended, count: entry.wrongDates })
+        : ended;
     }
     return event && i18n.exists(`history.event.${event}`)
       ? t(`history.event.${event}`)

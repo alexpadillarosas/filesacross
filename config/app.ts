@@ -40,10 +40,13 @@ export function appConfig(originSetting: string, ...plugins: Plugin[]) {
         assetsInlineLimit: 0,
       },
       ...(command === 'serve' && !isPreview ? { server: local } : {}),
-      ...(isPreview ? { preview: { ...local, ...certificate(), headers: PAGE_HEADERS } } : {}),
+      ...(isPreview ? { preview: { ...local, ...certificate(), headers: PREVIEW_HEADERS } } : {}),
     };
   });
 }
+
+/** As the production web proxy sends them with a page, which no browser may keep (Q-51). */
+const PREVIEW_HEADERS = { ...PAGE_HEADERS, 'Cache-Control': 'no-store' };
 
 /** For the browser tests: Safari keeps our cookies only from an https address, even on localhost. */
 function certificate() {

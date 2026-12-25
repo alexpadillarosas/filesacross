@@ -78,6 +78,7 @@ final class EndpointRegistry {
           "phone",
           "practiceAdminConfirmed",
           "previousName",
+          "problem",
           "recoveryCode",
           "registerName",
           "remember",
@@ -218,6 +219,14 @@ final class EndpointRegistry {
               "signing-packs/{pack}/appointment",
               new Id("pack", Practice::signingPack),
               new Id("page", Practice::openingPage)),
+          // In the own practice, a SigningPack of the other one is tried in SigningFormsTest.
+          workOfPractice(
+              "POST",
+              "signing-packs/{pack}/form/code",
+              Work.SHOWN_TO_VISITORS,
+              new Id("pack", Practice::signingPack)),
+          openWorkOfPractice(
+              "GET", "signing-packs/{pack}/form", new Id("pack", Practice::signingPack)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           openWorkOfPractice(
@@ -252,6 +261,17 @@ final class EndpointRegistry {
           entry("POST", "/api/staff/set-up/open", SignIn.NONE, NOTHING),
           entry("POST", "/api/staff/set-up/finish", SignIn.NONE, NOTHING),
           entry("GET", "/api/staff/status", SignIn.NONE, NOTHING),
+          entry("POST", "/api/visitor/forms/open", SignIn.NONE, NOTHING),
+          // It answers the same, whatever the browser had open.
+          entry(
+              "POST",
+              "/api/visitor/forms/leave",
+              SignIn.NONE,
+              new Names(List.of(new Id("form", Practice::openForm)), 204)),
+          openForm("GET", "", SignIn.SIGNER),
+          openForm("POST", "/active", SignIn.SIGNER),
+          openForm("POST", "/date-of-birth", SignIn.SIGNER),
+          openForm("POST", "/return", SignIn.CONFIRMED_SIGNER),
           entry("GET", "/api/visitor/status", SignIn.NONE, NOTHING));
 
   private EndpointRegistry() {}
@@ -317,6 +337,17 @@ final class EndpointRegistry {
         List.of(),
         work,
         new Names(ids, 404));
+  }
+
+  /** What a visitor does with the form that the own browser opened. */
+  private static Entry openForm(String method, String path, SignIn signIn) {
+    return new Entry(
+        method,
+        "/api/visitor/forms/{form}" + path,
+        signIn,
+        List.of(),
+        Work.SHOWN_TO_VISITORS,
+        new Names(List.of(new Id("form", Practice::openForm)), 404));
   }
 
   static Entry of(Endpoints.Endpoint endpoint) {

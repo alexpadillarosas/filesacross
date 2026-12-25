@@ -31,6 +31,7 @@ public class TwoPractices {
    * @param entryForm the form that added it
    * @param signingPack one that waits for its signature, with one Request to the directoryEntry
    * @param packForm the form that prepared it
+   * @param openForm the grant with which it is open on a tablet
    * @param opening of that Request, by the Practice Admin
    * @param openingPage the page that was opened
    * @param historyEntry about the practice itself
@@ -48,6 +49,7 @@ public class TwoPractices {
       UUID entryForm,
       UUID signingPack,
       UUID packForm,
+      UUID openForm,
       UUID request,
       UUID opening,
       UUID openingPage,
@@ -80,6 +82,7 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -293,7 +296,52 @@ public class TwoPractices {
         practice.openingPage(),
         now,
         id);
+    run(
+        "INSERT INTO core.practice_setting (practice_id, key, value)"
+            + " VALUES (?, 'signing-code.length', 10)",
+        id);
+    openForm(practice);
     return practice;
+  }
+
+  /**
+   * The signingPack is open on a tablet, and its Patient gave the right date of birth.
+   *
+   * @return the token of the visitor's session, which lasts a day, so that no test ends it by the
+   *     way
+   */
+  public String openForm(Practice practice) {
+    var token = remember("invented-visitor-" + UUID.randomUUID());
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    helper.asAdministrator(
+        "DELETE FROM core.access_grant WHERE subject_id = '%s'".formatted(practice.signingPack()));
+    run(
+        """
+        INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at,
+          expires_at, opened_at, confirmed_at, practice_id)
+        VALUES (?, 'SIGN_ON_TABLET', ?, sha256(?::text::bytea), ?, ?, ?, ?, ?, ?)\
+        """,
+        practice.openForm(),
+        practice.signingPack(),
+        "code of " + token,
+        practice.practiceAdmin(),
+        now,
+        now.plusMinutes(10),
+        now,
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.visitor_session (id, grant_id, token_hash, started_at, ends_at, practice_id)
+        VALUES (?, ?, sha256(?::text::bytea), ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.openForm(),
+        token,
+        now,
+        now.plusDays(1),
+        practice.id());
+    return token;
   }
 
   /** All three checks of the details as they are now, with this phone number. */

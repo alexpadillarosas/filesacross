@@ -248,6 +248,33 @@ final class PackRows {
     change.setObject(7, appointment, java.sql.Types.DATE);
   }
 
+  /** What the Patient said is wrong, or null. */
+  static FormProblem correction(Connection connection, UUID pack) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT correction FROM transfers.signing_pack WHERE id = ?")) {
+      question.setObject(1, pack);
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? Known.of(FormProblem.class, answer.getString(1)) : null;
+      }
+    }
+  }
+
+  /**
+   * It is no change of what the pack says, so the version stays.
+   *
+   * @param problem or null when nothing is wrong any more
+   */
+  static void saveCorrection(Connection connection, UUID pack, FormProblem problem)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.signing_pack SET correction = ? WHERE id = ?")) {
+      change.setString(1, problem == null ? null : problem.name());
+      change.setObject(2, pack);
+      change.executeUpdate();
+    }
+  }
+
   static void raiseVersion(Connection connection, UUID pack) throws SQLException {
     try (var change =
         connection.prepareStatement(

@@ -1,5 +1,6 @@
 package com.filesacross.transfers.directory;
 
+import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Action;
@@ -9,7 +10,6 @@ import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.names.TypedName;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.SignedIn;
-import com.filesacross.transfers.LimitedTime;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;

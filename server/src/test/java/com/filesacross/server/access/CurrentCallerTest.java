@@ -31,4 +31,11 @@ class CurrentCallerTest {
         "invented");
     assertThatIllegalStateException().isThrownBy(caller::id);
   }
+
+  @Test
+  void withoutAnOpenFormThereIsNoVisitor() {
+    var visitor = new CurrentVisitor();
+    assertThatIllegalStateException().isThrownBy(visitor::visit);
+    assertThatIllegalStateException().isThrownBy(visitor::token);
+  }
 }

@@ -1,5 +1,6 @@
 package com.filesacross.core.people;
 
+import com.filesacross.core.access.Grants;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
@@ -87,6 +88,7 @@ public class SignInResets {
 
   private final Transactions transactions;
   private final Invitations people;
+  private final Grants grants;
   private final Outbox outbox;
   private final Links links;
   private final History history;
@@ -95,12 +97,14 @@ public class SignInResets {
   public SignInResets(
       Transactions transactions,
       Invitations people,
+      Grants grants,
       Outbox outbox,
       Links links,
       History history,
       Clock clock) {
     this.transactions = transactions;
     this.people = people;
+    this.grants = grants;
     this.outbox = outbox;
     this.links = links;
     this.history = history;
@@ -250,6 +254,7 @@ public class SignInResets {
       people.cancelAllBy(connection, person, by.who().person());
     }
     var ended = EndedSignIns.reset(connection, person, isOpen ? before.resetAt() : now, now);
+    grants.endAllBy(connection, person, by.who().person());
     if (!by.ofThePractice()) {
       useCall(connection, person, now);
     }

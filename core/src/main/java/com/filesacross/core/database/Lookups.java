@@ -22,6 +22,19 @@ public final class Lookups {
     return find(connection, "SELECT found_practice_id FROM core.find_session(?)", tokenHash);
   }
 
+  /** Of a code that a visitor scanned, whatever became of it. */
+  public static Optional<PracticeScope> accessGrant(Connection connection, byte[] tokenHash)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_access_grant(?)", tokenHash);
+  }
+
+  /** Of a visitor who opened something with such a code. */
+  public static Optional<PracticeScope> visitorSession(Connection connection, byte[] tokenHash)
+      throws SQLException {
+    return find(
+        connection, "SELECT found_practice_id FROM core.find_visitor_session(?)", tokenHash);
+  }
+
   /** Whether this is a complete session of the Super Admin, whose time isn't over. */
   public static boolean isSuperAdmin(
       Connection connection, byte[] tokenHash, UUID person, Instant now) throws SQLException {

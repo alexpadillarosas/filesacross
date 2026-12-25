@@ -1,9 +1,6 @@
-package com.filesacross.transfers;
+package com.filesacross.core.database;
 
 import com.filesacross.core.TemporarilyUnavailableException;
-import com.filesacross.core.database.DatabaseException;
-import com.filesacross.core.database.PracticeScope;
-import com.filesacross.core.database.Transactions;
 import java.sql.Connection;
 import java.sql.SQLException;
 

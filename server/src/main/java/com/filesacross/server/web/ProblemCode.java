@@ -10,6 +10,8 @@ public enum ProblemCode {
   PRODUCT_OFF(403, "product-off"),
   /** Nobody confirmed yet that the practice is genuine, so it can't send Requests. */
   PRACTICE_NOT_CHECKED(403, "practice-not-checked"),
+  /** A form that a visitor opened, who can't know yet what is the matter with the practice. */
+  NOT_POSSIBLE_NOW(403, "not-possible-now"),
   SIGN_IN_REFUSED(403, "sign-in-refused"),
   LINK_REFUSED(403, "link-refused"),
   ORIGIN_NOT_ALLOWED(403, "origin-not-allowed"),
@@ -39,6 +41,9 @@ public enum ProblemCode {
   ENTRY_WRONG(422, "entry-wrong"),
   /** A Request. The answer names everything that must be corrected. */
   REQUEST_WRONG(422, "request-wrong"),
+  /** It can't be read as a day, so it was no try. */
+  NOT_A_DATE(422, "not-a-date"),
+  BIRTH_DATE_WRONG(422, "birth-date-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
@@ -72,7 +77,7 @@ public enum ProblemCode {
   ENTRY_SIMILAR(409, "entry-similar"),
   /** Open Requests for the same Patient and Old Practice that the person wasn't shown yet. */
   REQUEST_EXISTS(409, "request-exists"),
-  /** Somebody else, or another window, changed what one signature is for. */
+  /** Somebody else, or another window, changed what one signature is for, since it was shown. */
   PACK_CHANGED(409, "pack-changed"),
   /** What was signed can't be changed. */
   PACK_SIGNED(409, "pack-signed"),
@@ -80,8 +85,10 @@ public enum ProblemCode {
   PACK_ENDED(409, "pack-ended"),
   /** The same form was sent before with other details, which were used. */
   FORM_USED(409, "form-used"),
+  /** After too many wrong dates of birth. Only another code from the practice helps. */
+  FORM_LOCKED(409, "form-locked"),
   TOO_MANY_TRIES(429, "too-many-tries"),
-  /** No more codes by email for now. The answer says when the next one is possible. */
+  /** No more codes for now. The answer says when the next one is possible. */
   CODE_LIMIT(429, "code-limit"),
   /**
    * The practice can send no more invitations for now. The answer says when the next one can go.

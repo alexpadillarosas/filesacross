@@ -20,6 +20,8 @@ import { PAGE_HEADERS } from '../../config/page-headers.ts';
 const STAFF = 'app.localhost';
 const VISITOR = 'secure.localhost';
 const TOKEN = 'invented-token-5f2c';
+/** Of an open form. It names nobody, but the log needs no ID either. */
+const FORM_ID = '0190c1a0-0000-7000-8000-00000000000f';
 const PROXY = `filesacross-proxy-check-${process.pid}`;
 const SERVER = `${PROXY}-server`;
 
@@ -275,6 +277,12 @@ describe('the logs', () => {
     await get(VISITOR, `/u/${TOKEN}?code=${TOKEN}`, { headers });
     await get(VISITOR, `/api/visitor/links/${TOKEN}?code=${TOKEN}`, { headers });
     await get(VISITOR, `/assets/${TOKEN}`, { headers });
+    // A scanned address, as a careless program would send it, and what the form asks for afterwards.
+    const scanned = await get(VISITOR, `/?#form=${TOKEN}`, { headers });
+    assert.equal(scanned.headers['cache-control'], 'no-store');
+    for (const path of ['', '/active', '/date-of-birth', '/return']) {
+      await get(VISITOR, `/api/visitor/forms/${FORM_ID}${path}`, { headers });
+    }
     docker('stop', '--time', '1', SERVER);
     const down = await get(VISITOR, `/api/visitor/links/${TOKEN}`, { headers });
     assert.equal(down.status, 502);
@@ -284,6 +292,7 @@ describe('the logs', () => {
     const { stdout, stderr } = spawnSync('docker', ['logs', PROXY], { encoding: 'utf8' });
     const log = stdout + stderr;
     assert.doesNotMatch(log, new RegExp(TOKEN));
+    assert.doesNotMatch(log, new RegExp(FORM_ID));
     // Only the network of a visitor is kept, and never its port.
     const requests = [...log.matchAll(/"request":\{[^}]*\}/g)].map(([request]) => request);
     assert.ok(requests.length > 5);

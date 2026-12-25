@@ -1,0 +1,31 @@
+import type { ReactNode } from 'react';
+
+interface ButtonProps {
+  label: string;
+  /** Without it, the button sends its form. */
+  onClick?: () => void;
+  /** It stays reachable while something is being sent, so the keyboard keeps its place. */
+  busy?: boolean;
+}
+
+function Plain({ label, onClick, busy = false, look }: ButtonProps & { look: string }): ReactNode {
+  return (
+    <button
+      type={onClick ? 'button' : 'submit'}
+      aria-disabled={busy}
+      onClick={busy ? undefined : onClick}
+      className={`cursor-pointer aria-disabled:cursor-progress ${look}`}
+    >
+      {label}
+    </button>
+  );
+}
+
+export const MainButton = (props: ButtonProps) => (
+  <Plain {...props} look="w-full rounded-xl bg-act px-4 py-3 font-bold text-on hover:bg-act2" />
+);
+
+/** For what is less important than the main button. */
+export const TextButton = (props: ButtonProps) => (
+  <Plain {...props} look="justify-self-start rounded py-1 text-left text-act underline" />
+);

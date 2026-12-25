@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { OpenedSetUp } from '../../api/setUp';
 import { authenticatorAddress } from './address';
-import { QrCode } from './QrCode';
+import { QrCode } from '../../shared/QrCode';
 
 /** The key of an authenticator app, to scan or to type. */
 export function AppKey({ account }: { account: OpenedSetUp }) {

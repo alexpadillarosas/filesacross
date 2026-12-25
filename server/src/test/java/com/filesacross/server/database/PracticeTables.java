@@ -41,6 +41,8 @@ final class PracticeTables {
    * <ul>
    *   <li>history: an entry stays when what it is about is deleted
    *   <li>practice_check.checked_by, reset_call.called_by: the Super Admin belongs to no practice
+   *   <li>access_grant.subject_id: what a visitor may see belongs to another module, which looks
+   *       for it only in the practice of the grant
    *   <li>recovery_code.set_id: a set has no row of its own
    *   <li>request_opening.page_id: made by the browser for one page
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, signing_pack.form_id:
@@ -52,6 +54,7 @@ final class PracticeTables {
           "core.history.actor_id",
           "core.history.subject_id",
           "core.history.practice_id",
+          "core.access_grant.subject_id",
           "core.recovery_code.set_id",
           "core.practice.form_id",
           "core.practice_check.checked_by",

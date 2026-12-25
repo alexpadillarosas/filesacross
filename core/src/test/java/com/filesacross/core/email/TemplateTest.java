@@ -251,7 +251,7 @@ class TemplateTest {
   }
 
   private static Decision decisionFor(Template template, boolean suspended) {
-    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), Set.of());
+    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), false, Set.of());
     return new Gate().decide(new Caller.Worker(practice), template.action());
   }
 

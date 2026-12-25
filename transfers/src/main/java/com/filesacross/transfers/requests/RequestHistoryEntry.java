@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.history.HistoryEntry;
 import java.time.Instant;
 import java.util.List;
@@ -14,6 +15,9 @@ import java.util.UUID;
  * @param from the status before, or null
  * @param to the status afterwards, or null
  * @param reason why it was closed, or null
+ * @param problem what the Patient said is wrong with the form, or null
+ * @param ended why the form was closed unsigned, or null
+ * @param wrongDates how many wrong dates of birth were given before that, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -24,18 +28,27 @@ public record RequestHistoryEntry(
     Status from,
     Status to,
     ClosedReason reason,
+    FormProblem problem,
+    EndReason ended,
+    Integer wrongDates,
     List<PackPart> changed) {
 
   static RequestHistoryEntry of(HistoryEntry entry) {
+    var event = Known.of(RequestEvent.class, entry.type());
+    var reason = entry.reason();
+    // What a reason means depends on the event, because the same word can be in each of the lists.
     return new RequestHistoryEntry(
         entry.id(),
-        Known.of(RequestEvent.class, entry.type()),
+        event,
         entry.at(),
         HistoryActor.of(entry),
         entry.actorName(),
         Known.of(Status.class, entry.oldStatus()),
         Known.of(Status.class, entry.newStatus()),
-        Known.of(ClosedReason.class, entry.reason()),
+        event == RequestEvent.REQUEST_STATUS_CHANGED ? Known.of(ClosedReason.class, reason) : null,
+        event == RequestEvent.SIGNING_RETURNED ? Known.of(FormProblem.class, reason) : null,
+        event == RequestEvent.SIGNING_ENDED ? Known.of(EndReason.class, reason) : null,
+        event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
         entry.changed().stream()
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)

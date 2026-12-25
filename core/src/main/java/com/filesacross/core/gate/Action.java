@@ -69,6 +69,17 @@ public enum Action implements Gate.Rule {
   SEE_WHO_OPENED_REQUEST(Who.PRACTICE_ADMIN, Work.OPEN),
   /** What it says. Adding another recipient is preparing one, too. */
   CHANGE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** The code with which another device opens the form. The last one, and its form, end. */
+  SHOW_SIGNING_CODE(Who.PERSON_OF_PRACTICE, Work.SHOWN_TO_VISITORS),
+  /** With the code, which is checked too. What it opens is asked about once it is found. */
+  USE_SIGNING_CODE(Who.ANYONE),
+  /** Whoever had something open, if anybody. Nobody has to have a session to be rid of it. */
+  LEAVE_SIGNING(Who.ANYONE),
+  /** Being there, and answering the question that comes first. It shows nothing private. */
+  GO_ON_SIGNING(Who.SIGNER, Work.SHOWN_TO_VISITORS),
+  SEE_WHAT_IS_SIGNED(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
+  /** Because something in it is wrong. */
+  RETURN_UNSIGNED(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** By the platform to somebody of a practice, whatever its condition. */
@@ -79,12 +90,13 @@ public enum Action implements Gate.Rule {
   EMAIL_PRACTICE_CHANGED(Who.WORKER),
   /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */
   EMAIL_ABOUT_SIGN_IN(Who.WORKER),
+  /** Also codes, and what visitors opened with them. */
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
   RESET_SUPER_ADMIN(Who.SERVER_COMMAND);
 
   public enum Who {
-    /** Visitors and signed-in people. */
+    /** Visitors, with a grant or without, and signed-in people. */
     ANYONE,
     /** Everybody with a session, also while a step of the sign-in is missing. */
     ANY_SESSION,
@@ -101,6 +113,10 @@ public enum Action implements Gate.Rule {
     PRACTICE_ADMIN,
     /** Signed in completely. */
     SUPER_ADMIN,
+    /** A visitor who opened a form to sign with its code, and nothing else. */
+    SIGNER,
+    /** That one, after the right answer to the question that comes first. */
+    CONFIRMED_SIGNER,
     SERVER_COMMAND,
     /** What the server does by itself for a practice. */
     WORKER
