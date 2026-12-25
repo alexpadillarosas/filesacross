@@ -209,6 +209,32 @@ describe('signing in', () => {
     });
   });
 
+  it('opens the home page although an older answer about the server arrives at the same moment', async () => {
+    await fillIn();
+    let sayRunning: (answer: Response) => void = () => undefined;
+    answers['GET status'] = () =>
+      new Promise((resolve) => {
+        sayRunning = resolve;
+      });
+    await pass(3000);
+    let sayYes: (answer: Response) => void = () => undefined;
+    answers['POST session'] = () =>
+      new Promise((resolve) => {
+        sayYes = resolve;
+      });
+    await press('Sign in');
+    answers['GET session'] = signedIn;
+    answers['GET status'] = running;
+    await act(async () => {
+      sayYes(nothing());
+      sayRunning(running());
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await pass(5000);
+
+    expect(heading()).toBe('Home');
+  });
+
   it.each<[string, Answer, RegExp, string]>([
     ['refused', problem(403, 'sign-in-refused'), /^These details can't be used/, ''],
     ['too many', problem(429, 'too-many-tries'), /^There were too many wrong tries/, '123 456'],
@@ -260,6 +286,18 @@ describe('signing in', () => {
 });
 
 describe('a session', () => {
+  it('is still asked about when something changed while a question was on its way', async () => {
+    answers['GET session'] = never;
+    answers['DELETE session'] = nothing;
+    await pass(3000);
+    await press('Sign out');
+    expect(heading()).toBe('Sign in');
+    const before = times('GET status');
+    await pass(10_000);
+
+    expect(times('GET status')).toBeGreaterThan(before);
+  });
+
   beforeEach(async () => {
     answers['GET session'] = signedIn;
     await open('/');

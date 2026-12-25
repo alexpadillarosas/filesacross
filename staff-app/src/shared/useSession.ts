@@ -80,10 +80,22 @@ export function useSession() {
   const [times, setTimes] = useState<Times>();
   const [warned, setWarned] = useState(false);
 
+  /**
+   * Goes up when this page itself knows something newer than any question on its way. The state starts
+   * the questions again, and the other one is there at once, also before the page is drawn again.
+   */
+  const changes = useRef(0);
+  const [round, setRound] = useState(0);
+  const change = useCallback((to: Session) => {
+    changes.current++;
+    setRound(changes.current);
+    setSession(to);
+  }, []);
+
   /** Something changed. Until the server has said what, nothing private is shown. */
   const checkAgain = useCallback(() => {
-    setSession('checking');
-  }, []);
+    change('checking');
+  }, [change]);
   const mode = useMode(checkAgain);
   const { found: modeFound, mark: markMode } = mode;
 
@@ -93,10 +105,12 @@ export function useSession() {
 
     async function ask(question: Question) {
       const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(LONGEST_WAIT)]);
-      const changesBefore = zoneChanges.current;
+      const changesBefore = changes.current;
+      const zonesBefore = zoneChanges.current;
       const modeAsked = markMode();
       const answer = await question(signal).catch(() => undefined);
-      if (closed.signal.aborted) {
+      // An older answer could undo what happened since, such as a sign-in.
+      if (closed.signal.aborted || changes.current !== changesBefore) {
         return;
       }
       setProblem(answer === undefined);
@@ -108,7 +122,7 @@ export function useSession() {
         setPractice(answer.practice);
         modeFound(answer.found, modeAsked);
         // An answer can be older than what was saved meanwhile.
-        if (zoneChanges.current === changesBefore) {
+        if (zoneChanges.current === zonesBefore) {
           setTimeZone(answer.timeZone);
         }
         setTimes((before) => (isSame(before, answer.times) ? before : answer.times));
@@ -130,7 +144,7 @@ export function useSession() {
     // The browser's Back button can bring a whole page back as it was, also after a sign-out.
     const onShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
-        setSession('checking');
+        checkAgain();
       }
     };
     document.addEventListener('visibilitychange', onReturn);
@@ -141,7 +155,7 @@ export function useSession() {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('pageshow', onShow);
     };
-  }, [session, modeFound, markMode]);
+  }, [session, round, checkAgain, modeFound, markMode]);
 
   // A short step each time, because a computer that slept would be late with a long one.
   useEffect(() => {
@@ -153,18 +167,18 @@ export function useSession() {
       setWarned(now >= times.warnAt);
       if (now >= times.endAt) {
         setTimes(undefined);
-        setSession('checking');
+        checkAgain();
       }
     }, 1000);
     return () => {
       clearInterval(clock);
     };
-  }, [times]);
+  }, [times, checkAgain]);
 
   const signedOut = useCallback(() => {
     setTimes(undefined);
-    setSession('signed-out');
-  }, []);
+    change('signed-out');
+  }, [change]);
   /** Saved on this page, so there is no need to wait for the next answer. */
   const changeTimeZone = useCallback((zone: string | undefined) => {
     zoneChanges.current++;
