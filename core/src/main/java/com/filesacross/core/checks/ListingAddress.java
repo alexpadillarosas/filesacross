@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * The one check of the address of a public listing (Q-23). It is only ever a link that a person
  * opens, so it is https at a named website, and shows honestly where it leads. We never open it.
  */
-record ListingAddress(String value) {
+public record ListingAddress(String value) {
 
   /** Also in the database. */
   private static final int LONGEST = 2000;
@@ -41,7 +41,7 @@ record ListingAddress(String value) {
    * Nothing when it isn't one. Only the ends and the website are cleaned. Everything after the
    * website stays as it was pasted, because any change there could lead to another page.
    */
-  static Optional<ListingAddress> of(String typed) {
+  public static Optional<ListingAddress> of(String typed) {
     if (typed == null || typed.length() > LONGEST) {
       return Optional.empty();
     }

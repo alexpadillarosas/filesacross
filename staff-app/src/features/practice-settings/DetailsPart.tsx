@@ -13,7 +13,8 @@ import { Problem } from '../../shared/Problem';
 import { ColourChoice } from './ColourChoice';
 import { conflicts, FIELDS, formOf, merge, type DetailsForm } from './form';
 import { News } from '../../shared/News';
-import { STATES, TIME_ZONES, USUAL_TIME_ZONE } from './timeZones';
+import { STATES } from '../../shared/states';
+import { TIME_ZONES, USUAL_TIME_ZONE } from './timeZones';
 
 interface DetailsPartProps {
   practice: string;

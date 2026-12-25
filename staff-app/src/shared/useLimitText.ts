@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { dateOf, roundedUp, timeOf, TimeZone } from './times';
 
 /** Says when something that was done too often is possible again. */
-export function useLimitText(text: 'invite.limit' | 'reset.limit' | 'newPassword.limit') {
+export function useLimitText(
+  text: 'invite.limit' | 'reset.limit' | 'newPassword.limit' | 'directory.limit',
+) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);
   return (limit: { nextAt: string }) => {

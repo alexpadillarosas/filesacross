@@ -22,7 +22,7 @@ system() {
   # Amazon Linux stays at the version of its image unless "latest" is asked for.
   dnf --quiet --assumeyes --releasever=latest upgrade
   dnf --quiet --assumeyes --releasever=latest install \
-    java-25-amazon-corretto-headless postgresql18-server glibc-langpack-en \
+    java-25-amazon-corretto-headless postgresql18-server postgresql18-contrib glibc-langpack-en \
     amazon-cloudwatch-agent logrotate zram-generator xfsprogs util-linux tar gzip findutils
 }
 

@@ -28,6 +28,7 @@ class SettingTest {
     assertRange(Setting.EMAILED_CODE, 20, 5, 30);
     assertRange(Setting.EMAILED_CODES_PER_HOUR, 3, 1, 5);
     assertRange(Setting.WRONG_EMAILED_CODE_TRIES, 5, 3, 5);
+    assertRange(Setting.SHARED_ENTRIES_PER_DAY, 30, 5, 200);
     assertThat(Setting.EMAILED_CODE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.INVITATION.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.REMEMBERED_COMPUTER.type()).isEqualTo(Setting.Type.DAYS);

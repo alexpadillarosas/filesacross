@@ -18,9 +18,12 @@ final class PracticeTables {
    * <ul>
    *   <li>setting: numbers of the platform
    *   <li>sign_in_try: counts by hashes of what was typed, also for people who don't exist
+   *   <li>directory_entry: the list of Old Practices that every practice sees (AD-14). Who added
+   *       one is in directory_addition, which belongs to a practice
    * </ul>
    */
-  static final Set<String> SHARED = Set.of("core.setting", "core.sign_in_try");
+  static final Set<String> SHARED =
+      Set.of("core.setting", "core.sign_in_try", "transfers.directory_entry");
 
   /** The practices themselves: their ID is the practice. */
   static final String PRACTICE = "core.practice";
@@ -39,7 +42,8 @@ final class PracticeTables {
    *   <li>history: an entry stays when what it is about is deleted
    *   <li>practice_check.checked_by, reset_call.called_by: the Super Admin belongs to no practice
    *   <li>recovery_code.set_id: a set has no row of its own
-   *   <li>practice.form_id, invitation.form_id: made by the browser for one form
+   *   <li>practice.form_id, invitation.form_id, directory_addition.form_id: made by the browser for
+   *       one form
    * </ul>
    */
   static final Set<String> WITHOUT_LINK =
@@ -51,7 +55,8 @@ final class PracticeTables {
           "core.practice.form_id",
           "core.practice_check.checked_by",
           "core.reset_call.called_by",
-          "core.invitation.form_id");
+          "core.invitation.form_id",
+          "transfers.directory_addition.form_id");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

@@ -26,6 +26,8 @@ public class TwoPractices {
    * @param replyInbox one that waits for its code, whose email was sent
    * @param practiceAdmin whom an old call confirmed. It counts for nothing now, and neither does an
    *     old call before a reset
+   * @param directoryEntry one that the practice added, which every other practice sees too
+   * @param entryForm the form that added it
    */
   public record Practice(
       UUID id,
@@ -35,7 +37,9 @@ public class TwoPractices {
       UUID invitation,
       UUID inviteForm,
       UUID replyInbox,
-      UUID practiceAdmin) {}
+      UUID practiceAdmin,
+      UUID directoryEntry,
+      UUID entryForm) {}
 
   /**
    * @param link the token of an open set-up link
@@ -64,6 +68,8 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -212,6 +218,24 @@ public class TwoPractices {
         UUID.randomUUID(),
         now.minusHours(2),
         now.minusHours(1),
+        id);
+    run(
+        """
+        INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)
+        VALUES (?, ?, 'Invented Town', 'NSW', ?, 'https://listing.example/shared', false)\
+        """,
+        practice.directoryEntry(),
+        "Shared Invention " + practice.directoryEntry(),
+        abn.equals(ABN) ? "0255501001" : "0255501002");
+    run(
+        """
+        INSERT INTO transfers.directory_addition (entry_id, added_by, added_at, form_id, practice_id)
+        VALUES (?, ?, ?, ?, ?)\
+        """,
+        practice.directoryEntry(),
+        practice.practiceAdmin(),
+        now,
+        practice.entryForm(),
         id);
     return practice;
   }

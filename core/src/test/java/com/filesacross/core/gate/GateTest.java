@@ -179,6 +179,8 @@ class GateTest {
           entry(Action.RESET_STAFF, PRACTICE_ADMIN),
           entry(Action.EMAIL_REPLY_INBOX_CODE, WORKER),
           entry(Action.EMAIL_PRACTICE_CHANGED, WORKER),
+          entry(Action.FIND_SHARED_ENTRY, PERSON_OF_PRACTICE),
+          entry(Action.ADD_SHARED_ENTRY, PERSON_OF_PRACTICE),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_INVITATION, WORKER),
           entry(Action.EMAIL_ABOUT_SIGN_IN, WORKER),

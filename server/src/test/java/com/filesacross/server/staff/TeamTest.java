@@ -784,7 +784,9 @@ class TeamTest {
     SAVE_REPLY_INBOX,
     WITHDRAW_REPLY_INBOX,
     CONFIRM_REPLY_INBOX,
-    SEND_ANOTHER_CODE
+    SEND_ANOTHER_CODE,
+    /** Staff may do this too. */
+    ADD_OLD_PRACTICE
   }
 
   private Callable<Response> does(Waiting what) {
@@ -821,6 +823,24 @@ class TeamTest {
                   session,
                   own + "/reply-inbox/another-code",
                   Map.of("inbox", both.one().replyInbox(), "codesSent", 1));
+          case ADD_OLD_PRACTICE ->
+              postIn(
+                  session,
+                  own + "/directory/entries",
+                  Map.of(
+                      "form",
+                      UUID.randomUUID(),
+                      "typedBy",
+                      admin.email(),
+                      "shown",
+                      List.of(),
+                      "details",
+                      Map.of(
+                          "name", "Invented Elsewhere",
+                          "suburb", "Invented Bay",
+                          "state", "QLD",
+                          "phone", "0755501234",
+                          "listing", "https://listing.example/bay")));
         };
   }
 
@@ -845,7 +865,7 @@ class TeamTest {
   }
 
   @ParameterizedTest
-  @EnumSource(Waiting.class)
+  @EnumSource(value = Waiting.class, mode = EnumSource.Mode.EXCLUDE, names = "ADD_OLD_PRACTICE")
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");
   }
@@ -893,7 +913,10 @@ class TeamTest {
             """
             SELECT (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.practice t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.reply_inbox t)
-              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_code t)\
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_code t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.directory_entry t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY entry_id)
+                FROM transfers.directory_addition t)\
             """)
         .getFirst();
   }
