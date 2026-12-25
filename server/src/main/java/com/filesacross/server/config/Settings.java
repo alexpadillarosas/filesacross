@@ -63,7 +63,7 @@ public class Settings {
       Pattern.compile("jdbc:postgresql://[^/:?]+(:(?<port>\\d+))?/[^?]+(\\?.*)?");
 
   /** The database ports of start.sh and of the checks that start their own system. */
-  private static final Set<String> DEVELOPMENT_DATABASE_PORTS = Set.of("54329", "54330", "54331");
+  private static final Set<String> DEVELOPMENT_DATABASE_PORTS = Set.of("24329", "24330", "24331");
 
   private static final Pattern TEST_HOST =
       Pattern.compile(

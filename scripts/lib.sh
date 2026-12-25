@@ -28,6 +28,9 @@ need_docker() {
 }
 
 need_free_port() {
+  # From 49152 up, Docker gives ports to any container by chance, also to the database of a test. Two
+  # programs then share it without noticing.
+  [ "$1" -lt 49152 ] || fail "Port $1 can be given to another program at any time. Use a lower one."
   node -e 'const server = require("node:net").createServer();
     server.on("error", () => process.exit(1));
     server.listen(Number(process.argv[1]), "127.0.0.1", () => server.close());' "$1" ||
