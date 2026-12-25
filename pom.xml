@@ -25,6 +25,7 @@
     <archunit.version>1.5.1</archunit.version>
     <assertj.version>3.27.7</assertj.version>
     <jacoco.version>0.8.16</jacoco.version>
+    <pdfbox.version>3.0.8</pdfbox.version>
     <google-java-format.version>2.0.0</google-java-format.version>
     <!-- The release that this Quarkus locks for its own passkeys, so they are tested together. -->
     <webauthn4j.version>0.31.11.RELEASE</webauthn4j.version>
@@ -76,6 +77,11 @@
         <groupId>com.webauthn4j</groupId>
         <artifactId>webauthn4j-core</artifactId>
         <version>${webauthn4j.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.pdfbox</groupId>
+        <artifactId>pdfbox</artifactId>
+        <version>${pdfbox.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

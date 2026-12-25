@@ -15,6 +15,8 @@ result=0
 [ "${PIPESTATUS[0]}" -eq 0 ] || result=1
 # Everything the servers of the tests logged is in there (Q-15).
 scripts/check-logs.sh server/target/known-secrets.txt target/java.log || result=1
+# Here, because the commands of the upload test start the Java program that was just built.
+infra/upload-test/invented-files.sh && node --test infra/tests/invented-files.check.mjs || result=1
 
 # $1: module, $2: end of the names of the tests, $3: the plugin that runs them
 expect_reports() {

@@ -13,10 +13,11 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 | `email.yaml`               | Step 9: emails from our domain, and what happened to them                                        |
 | `website.yaml`             | Step 10: the public website, apart from the server                                               |
 | `old-domain.json`          | Step 11: the forwarding of the old domain, and its records about email                           |
+| `upload-test.yaml`         | A temporary test of uploads from a clinic: [its own guide](upload-test/README.md)                |
 | `server/`                  | What the server runs: set-up, services, and the commands for releases, backups and switching off |
 | `caddy/Caddyfile`          | The web proxy: HTTPS, security headers, visitor address, logs                                    |
 | `database/create-roles.sh` | The three database roles                                                                         |
-| `tests/`                   | The checks. Run them with `./check.sh infra migrations proxy release backup`                     |
+| `tests/`                   | The checks. Run them with `./check.sh infra migrations proxy upload release backup`              |
 
 ## Set it up
 

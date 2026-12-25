@@ -10,7 +10,7 @@ docker build --quiet --tag filesacross-cfn-lint infra/tests/cfn-lint >/dev/null 
 docker run --rm --network none --volume "$PWD/infra:/infra:ro" filesacross-cfn-lint \
   --regions ap-southeast-2 --include-checks I -- \
   /infra/budget.yaml /infra/backup.yaml /infra/server.yaml /infra/github-release.yaml \
-  /infra/email.yaml || result=1
+  /infra/email.yaml /infra/upload-test.yaml || result=1
 # The certificate of the website can only be there.
 docker run --rm --network none --volume "$PWD/infra:/infra:ro" filesacross-cfn-lint \
   --regions us-east-1 --include-checks I -- /infra/website.yaml || result=1

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Upload test</title>
+    <link rel="stylesheet" href="upload-test.css" />
+    <script type="module" src="upload-test.mjs"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Upload test</h1>
+      <p>
+        This page checks whether this computer can send files to Amazon's storage in Sydney. It
+        makes the test files itself, from random numbers.
+        <strong>It can't open or send any file of this computer.</strong>
+      </p>
+      <p id="problem" role="alert"></p>
+      <div id="files"></div>
+      <h2>Result</h2>
+      <p>
+        Copy this text, or take a photo of it, when you are done. It stays in this browser until the
+        link runs out, also when you close the page.
+      </p>
+      <pre id="result" tabindex="0" aria-label="Result"></pre>
+    </main>
+    <noscript>This page needs JavaScript.</noscript>
+  </body>
+</html>
