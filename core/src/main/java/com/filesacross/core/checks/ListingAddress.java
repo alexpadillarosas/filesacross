@@ -21,9 +21,6 @@ public record ListingAddress(String value) {
   /** Characters inside words that nobody can see. Copied text has them. */
   private static final Pattern UNSEEN = Pattern.compile("\\p{Cf}+");
 
-  /** Up to the end of the website, and the rest. */
-  private static final Pattern PARTS = Pattern.compile("([^/]*//[^/?#\\\\]*)(.*)");
-
   private static final Pattern WEBSITE = Pattern.compile("(?i:https)://([^/?#\\\\@:]+)");
 
   private static final Pattern REST = Pattern.compile("([/?#][^\\p{Z}\\p{Cc}\\p{Cs}]*)?");
@@ -45,20 +42,38 @@ public record ListingAddress(String value) {
     if (typed == null || typed.length() > LONGEST) {
       return Optional.empty();
     }
-    var parts = PARTS.matcher(Pasted.withoutUnseenEnds(typed));
-    if (!parts.matches() || !REST.matcher(parts.group(2)).matches()) {
+    var address = Pasted.withoutUnseenEnds(typed);
+    int end = endOfWebsite(address);
+    var rest = address.substring(end);
+    if (!REST.matcher(rest).matches()) {
       return Optional.empty();
     }
-    var website = WEBSITE.matcher(UNSEEN.matcher(Pasted.plain(parts.group(1))).replaceAll(""));
+    var website =
+        WEBSITE.matcher(UNSEEN.matcher(Pasted.plain(address.substring(0, end))).replaceAll(""));
     if (!website.matches()) {
       return Optional.empty();
     }
     return DomainName.of(website.group(1).toLowerCase(Locale.ROOT))
         .map(DomainName::value)
         .filter(domain -> !ENDS_WITH_NUMBER.matcher(domain).matches())
-        .map(domain -> "https://" + domain + inStandard(parts.group(2)))
+        .map(domain -> "https://" + domain + inStandard(rest))
         .filter(value -> value.length() <= LONGEST)
         .map(ListingAddress::new);
+  }
+
+  /**
+   * Without a website, this is the start. A loop, because a pattern can take long for odd texts.
+   */
+  private static int endOfWebsite(String address) {
+    int slashes = address.indexOf('/');
+    if (slashes < 0 || !address.startsWith("//", slashes)) {
+      return 0;
+    }
+    int end = slashes + 2;
+    while (end < address.length() && "/?#\\".indexOf(address.charAt(end)) < 0) {
+      end++;
+    }
+    return end;
   }
 
   /** The same address, written as its standard wants it. */
