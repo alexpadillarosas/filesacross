@@ -653,7 +653,7 @@ for (const [colorScheme, option, abn] of [
     context,
     browser,
   }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     const complaints: string[] = [];
     page.on('console', (message) => complaints.push(message.text()));
     page.on('pageerror', (error) => complaints.push(error.message));

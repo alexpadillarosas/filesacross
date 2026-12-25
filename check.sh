@@ -6,8 +6,9 @@ set -u
 cd "$(dirname "$0")" || exit 1
 . scripts/lib.sh
 
-# The slow ones first, so that they don't wait for a free place.
-ALL="java browsers release backup start app-tests proxy format lint types css colours modules versions size java-format api secrets libraries infra migrations website"
+# The slow ones first, so that they don't wait for a free place. Java comes last of these, because it
+# needs the most, and pages in a browser would then answer too late.
+ALL="browsers release backup start website java app-tests proxy format lint types css colours modules versions size java-format api secrets libraries infra migrations"
 CHECKS=${*:-$ALL}
 
 for check in $CHECKS; do
@@ -148,7 +149,7 @@ say "Running: $CHECKS"
 # server of their own only two run together, with a few small ones beside them.
 BIG=" release backup java browsers start website "
 CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-SMALL_PLACES=${FILESACROSS_CHECKS_AT_ONCE:-$((CORES > 8 ? CORES / 4 : 2))}
+SMALL_PLACES=${FILESACROSS_CHECKS_AT_ONCE:-$((CORES > 8 ? CORES / 8 : 2))}
 BIG_PLACES=$((SMALL_PLACES > 1 ? 2 : 1))
 
 size_of() { case $BIG in *" $1 "*) echo big ;; *) echo small ;; esac; }

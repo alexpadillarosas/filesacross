@@ -18,7 +18,7 @@ const ABNS = {
  */
 for (const mode of MODES) {
   test(`every screen of the Super Admin in ${mode}`, async ({ browser }, { project }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     const label = `${project.name.replace(/ .*/, '')} ${mode}`;
     const { context, page, mistakes } = await open(browser, mode);
     await signInAs(context, { email: SUPER_ADMIN });
