@@ -35,6 +35,22 @@
           }
         }
       },
+      "AppointmentRequest" : {
+        "required" : [ "version", "typedBy" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "typedBy" : {
+            "type" : "string"
+          },
+          "appointment" : {
+            "type" : "string"
+          }
+        }
+      },
       "AustralianState" : {
         "type" : "string",
         "enum" : [ "NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT" ]
@@ -62,6 +78,38 @@
           },
           "replyInboxConfirmed" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "ChangedSigningPackRequest" : {
+        "required" : [ "version", "typedBy", "details", "oldPractices", "shown" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "typedBy" : {
+            "type" : "string"
+          },
+          "details" : {
+            "$ref" : "#/components/schemas/RequestDetails"
+          },
+          "oldPractices" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          },
+          "shown" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
           }
         }
       },
@@ -129,6 +177,10 @@
             "type" : "boolean"
           }
         }
+      },
+      "ClosedReason" : {
+        "type" : "string",
+        "enum" : [ "WITHDRAWN", "EXPIRED", "NOT_OUR_PATIENT", "NOT_SIGNED", "NOT_SENT_IN_TIME", "CLOSED_BY_STAFF" ]
       },
       "CodeLimitProblem" : {
         "required" : [ "type", "status", "code", "nextAt" ],
@@ -226,6 +278,27 @@
             "type" : "string"
           },
           "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "ExistingRequest" : {
+        "required" : [ "id", "pack", "reference", "oldPractice", "preparedAt" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "pack" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "oldPractice" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "preparedAt" : {
             "$ref" : "#/components/schemas/Instant"
           }
         }
@@ -373,6 +446,11 @@
             "type" : "boolean"
           }
         }
+      },
+      "LocalDate" : {
+        "type" : "string",
+        "format" : "date",
+        "examples" : [ "2022-03-10" ]
       },
       "MadeRecoveryCodes" : {
         "required" : [ "set", "codes", "email", "madeAt" ],
@@ -537,6 +615,37 @@
           },
           "emailState" : {
             "$ref" : "#/components/schemas/EmailState"
+          }
+        }
+      },
+      "NewSigningPackRequest" : {
+        "required" : [ "form", "typedBy", "details", "oldPractices", "shown" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "typedBy" : {
+            "type" : "string"
+          },
+          "details" : {
+            "$ref" : "#/components/schemas/RequestDetails"
+          },
+          "oldPractices" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          },
+          "shown" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
           }
         }
       },
@@ -922,6 +1031,27 @@
           }
         }
       },
+      "PreparedRequest" : {
+        "required" : [ "id", "reference", "status", "oldPractice" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/Status"
+          },
+          "closedReason" : {
+            "$ref" : "#/components/schemas/ClosedReason"
+          },
+          "oldPractice" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          }
+        }
+      },
       "Problem" : {
         "required" : [ "type", "status", "code" ],
         "type" : "object",
@@ -978,6 +1108,74 @@
           },
           "seen" : {
             "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "RequestConflictProblem" : {
+        "required" : [ "type", "status", "code", "requests" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "requests" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ExistingRequest"
+            }
+          }
+        }
+      },
+      "RequestDetails" : {
+        "type" : "object",
+        "required" : [ "name", "dateOfBirth", "someoneElseSigns" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "dateOfBirth" : {
+            "type" : "string"
+          },
+          "previousName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "someoneElseSigns" : {
+            "type" : "boolean"
+          },
+          "appointment" : {
+            "type" : "string"
+          }
+        }
+      },
+      "RequestLimitProblem" : {
+        "required" : [ "type", "status", "code", "nextAt" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -1121,6 +1319,49 @@
           }
         }
       },
+      "SigningPack" : {
+        "required" : [ "id", "version", "state", "name", "dateOfBirth", "someoneElseSigns", "requests" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/State"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "dateOfBirth" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "previousName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "someoneElseSigns" : {
+            "type" : "boolean"
+          },
+          "appointment" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "requests" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PreparedRequest"
+            }
+          }
+        }
+      },
       "Standing" : {
         "type" : "object",
         "required" : [ "version", "checked", "stopped", "changed" ],
@@ -1142,6 +1383,14 @@
             }
           }
         }
+      },
+      "State" : {
+        "type" : "string",
+        "enum" : [ "WAITING_FOR_SIGNATURE", "SIGNED", "ENDED" ]
+      },
+      "Status" : {
+        "type" : "string",
+        "enum" : [ "WAITING_FOR_SIGNATURE", "NEW_FROM_WEBSITE", "READY_TO_SEND", "SENT", "OPENED", "CANNOT_UPLOAD", "REFUSED", "BEING_CHECKED", "RECEIVED", "NOT_COLLECTED", "COMPLETE", "CLOSED" ]
       },
       "StoredMode" : {
         "required" : [ "mode", "version" ],
@@ -1356,6 +1605,36 @@
             "items" : {
               "$ref" : "#/components/schemas/WrongField"
             }
+          }
+        }
+      },
+      "WrongRequest" : {
+        "type" : "string",
+        "enum" : [ "NAME_MISSING", "NAME_TOO_LONG", "DATE_OF_BIRTH_MISSING", "DATE_OF_BIRTH_WRONG", "DATE_OF_BIRTH_IN_FUTURE", "PREVIOUS_NAME_TOO_LONG", "EMAIL_WRONG", "PHONE_WRONG", "CONTACT_MISSING", "OLD_PRACTICE_MISSING", "OLD_PRACTICE_TWICE", "TOO_MANY_OLD_PRACTICES", "APPOINTMENT_WRONG", "APPOINTMENT_TOO_FAR" ]
+      },
+      "WrongRequestProblem" : {
+        "required" : [ "type", "status", "code", "wrong", "most" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongRequest"
+            }
+          },
+          "most" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       }
@@ -3858,6 +4137,441 @@
         "summary" : "Withdraw Reply Inbox",
         "tags" : [ "Reply Inbox Resource" ],
         "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs" : {
+      "post" : {
+        "operationId" : "prepareRequests",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewSigningPackRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The Requests wait for the signature. Also when the same form was sent before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SigningPack"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-exists, when an open Request for the same Patient and Old Practice isn't named as shown, or form-used, with what this form prepared before with other details. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestConflictProblem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "request-wrong, with everything that must be corrected. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongRequestProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "request-limit, and nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Prepare Requests",
+        "tags" : [ "Signing Pack Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs/{pack}" : {
+      "get" : {
+        "operationId" : "signingPack",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "What it says now",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SigningPack"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Signing Pack",
+        "tags" : [ "Signing Pack Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      },
+      "post" : {
+        "operationId" : "changeSigningPack",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangedSigningPackRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is saved. Also when it said the same before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SigningPack"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-changed, when somebody saved something since the page was loaded, pack-signed, pack-ended, or request-exists as for a new one. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestConflictProblem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "request-wrong, with everything that must be corrected. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongRequestProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "request-limit, and nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Change Signing Pack",
+        "tags" : [ "Signing Pack Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs/{pack}/appointment" : {
+      "post" : {
+        "operationId" : "changeAppointment",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AppointmentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is saved. Also when it was the same before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SigningPack"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-changed, when somebody saved something since the page was loaded, or pack-ended. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestConflictProblem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "request-wrong, with everything that must be corrected. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongRequestProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Change Appointment",
+        "tags" : [ "Signing Pack Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }
     },

@@ -59,7 +59,8 @@ public class SignInHelper {
             + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
             + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
             + " core.practice_identity, core.practice_check, core.reset_call,"
-            + " transfers.directory_entry, transfers.directory_addition");
+            + " transfers.directory_entry, transfers.directory_addition,"
+            + " transfers.signing_pack, transfers.request");
     asAdministrator("TRUNCATE core.history");
     SentEmails.clear();
     clock.stopAt(START);

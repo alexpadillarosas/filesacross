@@ -19,6 +19,8 @@ interface FieldProps {
   problemTakesFocus?: boolean;
   /** For a field that takes the place of what had the focus. */
   startsWithFocus?: boolean;
+  /** While what stands in it is being sent. It keeps the focus. */
+  readOnly?: boolean;
 }
 
 const LOOKS = {
@@ -58,6 +60,7 @@ export function Field(props: FieldProps) {
     problem,
     problemTakesFocus = true,
     startsWithFocus = false,
+    readOnly = false,
   } = props;
   const { t } = useTranslation();
   const id = useId();
@@ -103,6 +106,7 @@ export function Field(props: FieldProps) {
         autoComplete={autoComplete}
         autoCapitalize={kind === 'text' ? 'words' : 'none'}
         spellCheck={false}
+        readOnly={readOnly}
         aria-describedby={
           [help && `${id}-help`, problem && `${id}-problem`].filter(Boolean).join(' ') || undefined
         }

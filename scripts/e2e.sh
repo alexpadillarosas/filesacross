@@ -62,9 +62,9 @@ wait_for "$FILESACROSS_VISITOR_ORIGIN/api/visitor/status" 60
 # the second one needs, and the last one stops the database. Together they may take less time than the
 # job on GitHub, which otherwise ends before the traces of a failure are kept.
 result=0
-npx playwright test --project running --project firefox --project webkit --global-timeout 600000 || result=1
+npx playwright test --project running --project firefox --project webkit --global-timeout 1500000 || result=1
 npx playwright test --project 'firefox afterwards' --project 'webkit afterwards' \
-  --global-timeout 240000 || result=1
+  --global-timeout 900000 || result=1
 npx playwright test --project outage --global-timeout 120000 || result=1
 node scripts/check-screens.mjs "$FILESACROSS_SCREENS" || result=1
 # None of the secrets may be in the log of the server (Q-15).

@@ -1098,7 +1098,19 @@ class PracticeChecksTest {
     var id = created.jsonPath().getString("id");
     practice =
         new Practice(
-            UUID.fromString(id), "First Name", null, null, null, null, null, null, null, null);
+            UUID.fromString(id),
+            "First Name",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
     anotherPracticeAdmin();
     admin = practices.sessionOf(practice, "PRACTICE_ADMIN", null);
 

@@ -81,6 +81,14 @@ public enum Setting {
    */
   SHARED_ENTRIES_PER_DAY(
       "shared-entry.per-day", Type.COUNT, 30, 5, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** That one form to sign may name. */
+  RECIPIENTS_PER_FORM(
+      "form.recipients", Type.COUNT, 10, 1, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * What the people of one practice start. Far more than anybody needs, so it stops only mistakes.
+   */
+  NEW_REQUESTS_PER_DAY(
+      "new-request.per-day", Type.COUNT, 500, 100, 5000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** For a code that is emailed. The clock starts when somebody asks for it. */
   EMAILED_CODE(
       "emailed-code.length",

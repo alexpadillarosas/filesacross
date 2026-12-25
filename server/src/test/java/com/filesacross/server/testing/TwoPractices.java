@@ -2,6 +2,7 @@ package com.filesacross.server.testing;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
 
+import com.filesacross.transfers.requests.References;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.time.Clock;
 import java.time.Duration;
@@ -28,6 +29,8 @@ public class TwoPractices {
    *     old call before a reset
    * @param directoryEntry one that the practice added, which every other practice sees too
    * @param entryForm the form that added it
+   * @param signingPack one that waits for its signature, with one Request to the directoryEntry
+   * @param packForm the form that prepared it
    */
   public record Practice(
       UUID id,
@@ -39,7 +42,10 @@ public class TwoPractices {
       UUID replyInbox,
       UUID practiceAdmin,
       UUID directoryEntry,
-      UUID entryForm) {}
+      UUID entryForm,
+      UUID signingPack,
+      UUID packForm,
+      UUID request) {}
 
   /**
    * @param link the token of an open set-up link
@@ -68,6 +74,9 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -236,6 +245,32 @@ public class TwoPractices {
         practice.practiceAdmin(),
         now,
         practice.entryForm(),
+        id);
+    run(
+        """
+        INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
+          someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
+        VALUES (?, ?, '1961-04-23', ?, false, ?, ?, ?, ?)\
+        """,
+        practice.signingPack(),
+        remember("Invented Patient " + practice.signingPack()),
+        remember(practice.signingPack() + "@patient.example"),
+        practice.packForm(),
+        practice.practiceAdmin(),
+        now,
+        id);
+    run(
+        """
+        INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+          created_at, practice_id)
+        VALUES (?, ?, ?, ?, 'WAITING_FOR_SIGNATURE', ?, ?, ?)\
+        """,
+        practice.request(),
+        practice.signingPack(),
+        practice.directoryEntry(),
+        new References().next(),
+        now,
+        now,
         id);
     return practice;
   }

@@ -37,6 +37,8 @@ public enum ProblemCode {
   CALL_WRONG(422, "call-wrong"),
   /** A new entry of the Directory. The answer names everything that must be corrected. */
   ENTRY_WRONG(422, "entry-wrong"),
+  /** A Request. The answer names everything that must be corrected. */
+  REQUEST_WRONG(422, "request-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
@@ -66,6 +68,14 @@ public enum ProblemCode {
   ABN_IN_USE(409, "abn-in-use"),
   /** Entries of the Directory that look like the new one, and that the person wasn't shown yet. */
   ENTRY_SIMILAR(409, "entry-similar"),
+  /** Open Requests for the same Patient and Old Practice that the person wasn't shown yet. */
+  REQUEST_EXISTS(409, "request-exists"),
+  /** Somebody else, or another window, changed what one signature is for. */
+  PACK_CHANGED(409, "pack-changed"),
+  /** What was signed can't be changed. */
+  PACK_SIGNED(409, "pack-signed"),
+  /** Every Request of it ended. */
+  PACK_ENDED(409, "pack-ended"),
   /** The same form was sent before with other details, which were used. */
   FORM_USED(409, "form-used"),
   TOO_MANY_TRIES(429, "too-many-tries"),
@@ -81,6 +91,8 @@ public enum ProblemCode {
   PASSWORD_LIMIT(429, "password-limit"),
   /** The practice can add no more to the Directory for now. The answer says when it can. */
   ENTRY_LIMIT(429, "entry-limit"),
+  /** The practice can start no more Requests for now. The answer says when it can. */
+  REQUEST_LIMIT(429, "request-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

@@ -64,8 +64,8 @@ async function press(name: string) {
   fireEvent.click(screen.getByRole('button', { name }));
   await pass(0);
 }
-async function open(address: string) {
-  window.history.replaceState(null, '', address);
+async function open(address: string, state: unknown = null) {
+  window.history.replaceState(state, '', address);
   const page = render(
     <StrictMode>
       <PrimeReactProvider value={PRIMEREACT}>
@@ -4529,5 +4529,517 @@ describe('the Old Practices', () => {
     }
     await pass(0);
     expect(heading()).toBe('Sign in');
+  });
+});
+
+describe('a Request', () => {
+  const PRACTICE = '0190c1a0-0000-7000-8000-00000000000a';
+  const PACK = '0190c1a0-0000-7000-8000-0000000000aa';
+  const BASE = `practices/${PRACTICE}/signing-packs`;
+  const PREPARE = `POST ${BASE}`;
+  const FIND = `GET ${BASE}/${PACK}`;
+  const CHANGE = `POST ${BASE}/${PACK}`;
+  const APPOINTMENT = `POST ${BASE}/${PACK}/appointment`;
+  const SEARCH = `POST practices/${PRACTICE}/directory/search`;
+  const EMAIL = 'kim@clinic.example';
+  const WHEN = 'Date of the appointment (optional)';
+  const old = (id: string, name: string) => ({
+    id,
+    name,
+    suburb: 'Nowra',
+    state: 'NSW',
+    phone: '0255501234',
+    listing: 'https://listing.example/a',
+    emailState: 'NOT_CONFIRMED',
+  });
+  const HARBOUR = old('harbour', 'Harbour Medical');
+  const HILL = old('hill', 'Hill Clinic');
+  const VALLEY = old('valley', 'Valley Rooms');
+  const requestTo = (
+    oldPractice: object,
+    status = 'WAITING_FOR_SIGNATURE',
+    reference = '7KQ-4TX',
+  ) => ({
+    id: `request ${reference}`,
+    reference,
+    status,
+    oldPractice,
+  });
+  const SAVED = {
+    id: PACK,
+    version: 1,
+    state: 'WAITING_FOR_SIGNATURE',
+    name: 'Zoë Invented',
+    dateOfBirth: '1961-04-03',
+    email: 'zoe@patient.example',
+    someoneElseSigns: false,
+    requests: [requestTo(HARBOUR)],
+  };
+  const EXISTING = {
+    id: 'first',
+    pack: 'other-pack',
+    reference: '9CD-2FG',
+    oldPractice: HARBOUR,
+    preparedAt: '2026-12-01T01:00:00Z',
+  };
+  const saved =
+    (more: object = {}) =>
+    () =>
+      Response.json({ ...SAVED, ...more });
+  const refused = (status: number, code: string, more: object) => () =>
+    Response.json(
+      { type: 'about:blank', status, code, ...more },
+      { status, headers: { 'Content-Type': 'application/problem+json' } },
+    );
+  const conflict = (code: string, requests: object[] = []) => refused(409, code, { requests });
+  const bodies = (what: string) =>
+    asked.filter((one) => one.what === what).map((one) => one.body as Record<string, unknown>);
+  const text = () => document.body.textContent;
+  const tick = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
+
+  async function choose(entry: ReturnType<typeof old>, first: boolean) {
+    answers[SEARCH] = () =>
+      Response.json({ entries: [entry], more: false, tooShort: false, tooLong: false });
+    await press(first ? 'Choose an Old Practice' : 'Choose another Old Practice');
+    expect(heading()).toBe('Old Practices');
+    type('Name, suburb or phone number', entry.name);
+    await pass(300);
+    await press(`${entry.name}, Nowra, NSW`);
+  }
+  /** Everything that must be there. */
+  async function fillIn() {
+    await open('/prepare');
+    type('Full name', 'Zoë Invented');
+    type('Date of birth', '3/4/1961');
+    type('Email address', 'zoe@patient.example');
+    await choose(HARBOUR, true);
+  }
+
+  beforeEach(() => {
+    answers['GET session'] = () =>
+      Response.json({
+        role: 'STAFF',
+        state: 'SIGNED_IN',
+        practice: PRACTICE,
+        email: EMAIL,
+        timeZone: 'Australia/Sydney',
+        ...MODE,
+        endsInSeconds: 28_800,
+        warnInSeconds: 28_200,
+      });
+    answers[`GET practices/${PRACTICE}`] = () =>
+      Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
+  });
+
+  it('starts on Home, and not for the Super Admin', async () => {
+    await open('/');
+    fireEvent.click(screen.getByRole('link', { name: 'Prepare a Request' }));
+    await pass(0);
+    expect(heading()).toBe('Prepare a Request');
+    cleanup();
+    answers['GET session'] = signedIn;
+    await open('/prepare');
+    expect(heading()).toBe('Home');
+    expect(screen.queryByRole('link', { name: 'Prepare a Request' })).toBeNull();
+  });
+
+  it('is prepared, and nothing typed is lost while an Old Practice is chosen', async () => {
+    await fillIn();
+    expect(heading()).toBe('Prepare a Request');
+    expect(status()).toBe('Harbour Medical, Nowra, NSW is on the form.');
+    expect(valueOf('Full name')).toBe('Zoë Invented');
+    type('Previous name (optional)', 'Zoë Before');
+    type(WHEN, '3/2/2027');
+    fireEvent.click(tick('Someone else will sign'));
+    await choose(HARBOUR, false);
+    expect(status()).toBe('Harbour Medical, Nowra, NSW was chosen already.');
+    await choose(HILL, false);
+    await press('Choose another Old Practice');
+    await press('Back to the Request');
+    expect(status()).toBe('');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+
+    answers[PREPARE] = unreachable;
+    await press('Prepare the Request');
+    expect(reason()).toMatch(/may have been saved although no answer came/);
+    answers[PREPARE] = saved();
+    answers[FIND] = saved();
+    await press('Prepare the Request');
+    await pass(0);
+    const [first, second] = bodies(PREPARE);
+    expect(second).toEqual(first);
+    expect(first).toEqual({
+      form: expect.any(String) as string,
+      typedBy: EMAIL,
+      details: {
+        name: 'Zoë Invented',
+        dateOfBirth: '3/4/1961',
+        previousName: 'Zoë Before',
+        email: 'zoe@patient.example',
+        phone: '',
+        someoneElseSigns: true,
+        appointment: '3/2/2027',
+      },
+      oldPractices: ['harbour', 'hill'],
+      shown: [],
+    });
+    expect(heading()).toBe('Request details');
+    expect(status()).toBe('The Request is prepared. Nothing was sent yet.');
+    expect(text()).toContain('Reference: 7KQ-4TX');
+    // Nothing about the Patient is in the address, the title or what the browser keeps.
+    expect(window.location.pathname).toBe(`/prepare/${PACK}`);
+    expect(JSON.stringify(window.history.state) + document.title).not.toMatch(/Zo|1961|patient\./);
+    // It was a moment ago only once.
+    cleanup();
+    await open(`/prepare/${PACK}`, window.history.state);
+    expect(valueOf('Full name')).toBe('Zoë Invented');
+    expect(status()).toBe('');
+  });
+
+  it('begins with an Old Practice that was chosen before', async () => {
+    answers[SEARCH] = () =>
+      Response.json({ entries: [HILL], more: false, tooShort: false, tooLong: false });
+    await open('/old-practices');
+    type('Name, suburb or phone number', 'hill');
+    await pass(300);
+    await press('Hill Clinic, Nowra, NSW');
+    fireEvent.click(screen.getByRole('link', { name: 'Prepare a Request to this practice' }));
+    await pass(0);
+    expect(heading()).toBe('Prepare a Request');
+    expect(screen.getByRole('listitem').textContent).toContain('Hill Clinic');
+    // Whoever opens this page next in the same tab begins with nothing.
+    expect(JSON.stringify(window.history.state)).not.toContain('Hill');
+    cleanup();
+    await open('/prepare', window.history.state);
+    expect(screen.queryByRole('listitem')).toBeNull();
+  });
+
+  it.each([
+    [PRACTICE, EMAIL, 1],
+    [PRACTICE, 'other@clinic.example', 0],
+    ['another-practice', EMAIL, 0],
+  ])('begins only with what the same person chose (%#)', async (practice, email, count) => {
+    await open('/prepare', { usr: { oldPractice: { entry: HILL, practice, email } } });
+    expect(heading()).toBe('Prepare a Request');
+    expect(screen.queryAllByRole('listitem')).toHaveLength(count);
+    expect(JSON.stringify(window.history.state)).not.toContain('Hill');
+  });
+
+  it('keeps what is on its way until the answer comes', async () => {
+    await fillIn();
+    let answer: (one: Response) => void = () => undefined;
+    const late = () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+    const fieldIsLocked = () => screen.getByLabelText<HTMLInputElement>('Full name').readOnly;
+    answers[PREPARE] = late;
+    await press('Prepare the Request');
+    expect(fieldIsLocked()).toBe(true);
+    type('Full name', 'Zoë Later');
+    fireEvent.click(tick('Someone else will sign'));
+    await press('Remove Harbour Medical, Nowra, NSW');
+    expect(valueOf('Full name')).toBe('Zoë Invented');
+    expect(tick('Someone else will sign').checked).toBe(false);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    answer(problem(503, 'temporarily-unavailable')());
+    await pass(0);
+    expect(fieldIsLocked()).toBe(false);
+    type('Full name', 'Zoë Later');
+    expect(valueOf('Full name')).toBe('Zoë Later');
+    answers[PREPARE] = saved({ name: 'Zoë Later' });
+    answers[FIND] = saved({ name: 'Zoë Later' });
+    await press('Prepare the Request');
+    await pass(0);
+
+    answers[CHANGE] = late;
+    type('Full name', 'Zoë Changed');
+    await press('Save the changes');
+    type('Full name', 'Zoë Too Early');
+    expect(text()).not.toContain('The changes are saved.');
+    answer(saved({ version: 2, name: 'Zoë Changed' })());
+    await pass(0);
+    expect(valueOf('Full name')).toBe('Zoë Changed');
+    expect(text()).toContain('The changes are saved.');
+    type('Full name', 'Zoë Again');
+    expect(text()).not.toContain('The changes are saved.');
+  });
+
+  it('tells two Old Practices with the same name apart', async () => {
+    const DUBBO = { ...HARBOUR, id: 'dubbo', suburb: 'Dubbo' };
+    answers[FIND] = saved({
+      requests: [requestTo(HARBOUR), requestTo(DUBBO, undefined, '222-222')],
+    });
+    await open(`/prepare/${PACK}`);
+    await press('Remove Harbour Medical, Dubbo, NSW');
+    const first = document.activeElement;
+    expect(first?.textContent).toBe('Harbour Medical, Dubbo, NSW is removed from the form.');
+    await press('Remove Harbour Medical, Nowra, NSW');
+    const second = document.activeElement;
+    expect(second?.textContent).toBe('Harbour Medical, Nowra, NSW is removed from the form.');
+    // Another place, so that it is read aloud and gets the focus even with the same words.
+    expect(second).not.toBe(first);
+  });
+
+  it('names no Old Practice again whose Record is there', async () => {
+    answers[FIND] = saved({
+      requests: [requestTo(HARBOUR, 'COMPLETE'), requestTo(HILL, undefined, '222-222')],
+    });
+    await open(`/prepare/${PACK}`);
+    expect(text()).toContain('Harbour Medical, Nowra, NSW, 7KQ-4TX: ');
+    expect(screen.queryByRole('button', { name: /^Remove Harbour/ })).toBeNull();
+    await choose(HARBOUR, false);
+    expect(status()).toBe('Harbour Medical, Nowra, NSW was chosen already.');
+    answers[CHANGE] = saved({ version: 2 });
+    await press('Save the changes');
+    expect(bodies(CHANGE)[0]).toMatchObject({ oldPractices: ['hill'] });
+  });
+
+  it('says everything that must be corrected, and the first one has the focus', async () => {
+    await open('/prepare');
+    answers[PREPARE] = refused(422, 'request-wrong', {
+      wrong: ['DATE_OF_BIRTH_WRONG', 'CONTACT_MISSING', 'OLD_PRACTICE_MISSING'],
+      most: 10,
+    });
+    await press('Prepare the Request');
+    expect(document.activeElement).toBe(screen.getByLabelText('Date of birth'));
+    expect(text()).toContain('This is not a date of birth that can be right.');
+    expect(text()).toContain('Fill in an email address or a phone number.');
+    expect(text()).toContain('Choose at least one Old Practice.');
+    // The others are still marked after one is corrected on another page.
+    await choose(HARBOUR, true);
+    expect(text()).not.toContain('Choose at least one Old Practice.');
+    expect(text()).toContain('Fill in an email address or a phone number.');
+
+    answers[PREPARE] = refused(422, 'request-wrong', {
+      wrong: ['TOO_MANY_OLD_PRACTICES'],
+      most: 4,
+    });
+    await press('Prepare the Request');
+    expect(reason()).toContain('One form can name 4 Old Practices at most.');
+  });
+
+  it.each([
+    ['DATE_OF_BIRTH_IN_FUTURE', 'Date of birth', 'This date of birth is in the future.'],
+    [
+      'APPOINTMENT_TOO_FAR',
+      WHEN,
+      'This date is more than 1 year ago or more than 5 years ahead. Correct it, or leave it out.',
+    ],
+  ])('says what is wrong with a date (%s)', async (wrong, label, words) => {
+    await fillIn();
+    answers[PREPARE] = refused(422, 'request-wrong', { wrong: [wrong], most: 0 });
+    await press('Prepare the Request');
+    expect(document.activeElement).toBe(screen.getByLabelText(label));
+    expect(text()).toContain(words);
+  });
+
+  it('warns about an open one for the same patient, and can go on', async () => {
+    await fillIn();
+    answers[PREPARE] = conflict('request-exists', [EXISTING]);
+    await press('Prepare the Request');
+    expect(reason()).toMatch(/already has an open Request to the same Old Practice/);
+    const link = screen.getByRole('link', {
+      name: '9CD-2FG, Harbour Medical, prepared on 1 December 2026 (opens in a new tab)',
+    });
+    expect(link.getAttribute('href')).toBe('/prepare/other-pack');
+    expect(link.getAttribute('target')).toBe('_blank');
+
+    // About another patient, it means nothing.
+    type('Full name', 'Zara Invented');
+    expect(screen.queryByRole('link', { name: /9CD-2FG/ })).toBeNull();
+    expect(reason()).toBe('');
+    await press('Prepare the Request');
+    type('Phone number', '0491 570 006');
+    answers[PREPARE] = saved();
+    answers[FIND] = saved();
+    await press('Prepare it anyway');
+    expect(bodies(PREPARE).map(({ shown }) => shown)).toEqual([[], [], ['first']]);
+  });
+
+  it('that an earlier try prepared is shown, and nothing typed is lost', async () => {
+    await fillIn();
+    answers[PREPARE] = conflict('form-used', [EXISTING]);
+    await press('Prepare the Request');
+    expect(reason()).toMatch(/an earlier try had worked with other details/);
+    expect(screen.getByRole('link', { name: /^9CD-2FG/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Prepare (the|it)/ })).toBeNull();
+    expect(valueOf('Full name')).toBe('Zoë Invented');
+    await press('Prepare another Request with what I typed');
+    answers[PREPARE] = saved();
+    answers[FIND] = saved();
+    await press('Prepare the Request');
+    const [first, second] = bodies(PREPARE);
+    expect(second?.form).not.toBe(first?.form);
+  });
+
+  it('that an earlier try prepared can be sent again with another Old Practice', async () => {
+    await fillIn();
+    answers[PREPARE] = conflict('form-used', [EXISTING]);
+    await press('Prepare the Request');
+    await choose(HILL, false);
+    answers[PREPARE] = saved();
+    answers[FIND] = saved();
+    await press('Prepare the Request');
+    const [first, second] = bodies(PREPARE);
+    expect(second?.form).not.toBe(first?.form);
+    expect(second).toMatchObject({ oldPractices: ['harbour', 'hill'], shown: [] });
+  });
+
+  it.each([
+    [problem(403, 'product-off'), /record transfers are switched off/],
+    [problem(403, 'practice-suspended'), /your practice is suspended/],
+    [problem(503, 'temporarily-unavailable'), /Nothing was saved, because it took too long/],
+    [
+      refused(429, 'request-limit', { nextAt: '2026-12-25T01:00:00Z' }),
+      /at 12:00\spm on 25 December 2026/,
+    ],
+  ])('says why it is not prepared (%#)', async (answer, said) => {
+    await fillIn();
+    answers[PREPARE] = answer;
+    await press('Prepare the Request');
+    expect(reason()).toMatch(said);
+    expect(valueOf('Full name')).toBe('Zoë Invented');
+  });
+
+  it('that waits can change, with its Old Practices', async () => {
+    answers[FIND] = saved({ requests: [requestTo(HARBOUR), requestTo(HILL, 'CLOSED', '222-222')] });
+    await open(`/prepare/${PACK}`);
+    expect(valueOf('Date of birth')).toBe('3/4/1961');
+    expect(text()).not.toContain('Hill Clinic');
+    await choose(VALLEY, false);
+    await press('Remove Harbour Medical, Nowra, NSW');
+    expect(document.activeElement?.textContent).toBe(
+      'Harbour Medical, Nowra, NSW is removed from the form.',
+    );
+    answers[CHANGE] = saved({ version: 3, requests: [requestTo(VALLEY, undefined, '333-333')] });
+    await press('Save the changes');
+    expect(bodies(CHANGE)[0]).toMatchObject({ version: 1, oldPractices: ['valley'], shown: [] });
+    expect(text()).toContain('The changes are saved.');
+    expect(text()).toContain('Reference: 333-333');
+    await press('Save the changes');
+    expect(bodies(CHANGE)[1]).toMatchObject({ version: 3 });
+  });
+
+  it('that somebody else changed keeps the changes of both', async () => {
+    answers[FIND] = saved();
+    await open(`/prepare/${PACK}`);
+    type('Full name', 'Zoë Mine');
+    type('Previous name (optional)', 'Zoë Before');
+    answers[CHANGE] = conflict('pack-changed');
+    answers[FIND] = saved({
+      version: 2,
+      name: 'Zoë Theirs',
+      phone: '0491570006',
+      requests: [requestTo(HARBOUR), requestTo(HILL, undefined, '222-222')],
+    });
+    await press('Save the changes');
+    expect(reason()).toMatch(/somebody else changed this Request meanwhile/);
+    expect(reason()).toContain('Zoë Theirs');
+    expect(valueOf('Full name')).toBe('Zoë Mine');
+    expect(valueOf('Phone number')).toBe('0491 570 006');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    answers[CHANGE] = saved({ version: 3 });
+    await press('Save the changes');
+    expect(bodies(CHANGE)[1]).toMatchObject({ version: 2, oldPractices: ['harbour', 'hill'] });
+  });
+
+  it('that was signed meanwhile offers a new one with what was typed', async () => {
+    answers[FIND] = saved();
+    await open(`/prepare/${PACK}`);
+    type('Full name', 'Zoë Corrected');
+    answers[CHANGE] = conflict('pack-signed');
+    const SIGNED = { state: 'SIGNED', requests: [requestTo(HARBOUR, 'READY_TO_SEND')] };
+    answers[FIND] = saved({ ...SIGNED, version: 2, phone: '0491570006' });
+    await press('Save the changes');
+    expect(status()).toMatch(/Your changes were not saved/);
+    expect(text()).toContain('Ready to send');
+    expect(screen.queryByLabelText('Full name')).toBeNull();
+    // Once something is saved, nothing says any more that it wasn't.
+    type(WHEN, '4/2/2027');
+    answers[APPOINTMENT] = saved({ ...SIGNED, version: 3, appointment: '2027-02-04' });
+    await press('Save the appointment');
+    expect(text()).toContain('The changes are saved.');
+    expect(status()).toBe('');
+    await press('Prepare a new Request with these details');
+    expect(heading()).toBe('Prepare a Request');
+    expect(valueOf('Full name')).toBe('Zoë Corrected');
+    // Somebody else had added it.
+    expect(valueOf('Phone number')).toBe('0491 570 006');
+    expect(valueOf(WHEN)).toBe('4/2/2027');
+    expect(screen.getByRole('listitem').textContent).not.toContain('7KQ-4TX');
+    answers[PREPARE] = conflict('request-exists', [EXISTING]);
+    await press('Prepare the Request');
+    expect(bodies(PREPARE)[0]).toMatchObject({ oldPractices: ['harbour'] });
+  });
+
+  it('that is signed can still get another appointment', async () => {
+    const SIGNED = { state: 'SIGNED', requests: [requestTo(HARBOUR, 'SENT')] };
+    answers[FIND] = saved({ ...SIGNED, appointment: '2027-02-03' });
+    await open(`/prepare/${PACK}`);
+    expect(text()).toContain('3 April 1961');
+    expect(valueOf(WHEN)).toBe('3/2/2027');
+    type(WHEN, 'soon');
+    answers[APPOINTMENT] = refused(422, 'request-wrong', { wrong: ['APPOINTMENT_WRONG'], most: 0 });
+    await press('Save the appointment');
+    expect(document.activeElement).toBe(screen.getByLabelText(WHEN));
+    type(WHEN, '4/2/2027');
+    answers[APPOINTMENT] = conflict('pack-changed');
+    answers[FIND] = saved({ ...SIGNED, version: 2, appointment: '2027-02-05' });
+    await press('Save the appointment');
+    expect(reason()).toContain('5/2/2027');
+    expect(valueOf(WHEN)).toBe('4/2/2027');
+    answers[APPOINTMENT] = saved({ ...SIGNED, version: 3, appointment: '2027-02-04' });
+    await press('Save the appointment');
+    expect(text()).toContain('The changes are saved.');
+    expect(bodies(APPOINTMENT).at(-1)).toEqual({
+      version: 2,
+      typedBy: EMAIL,
+      appointment: '4/2/2027',
+    });
+  });
+
+  it('that has ended can only be prepared again', async () => {
+    const closed = { ...requestTo(HILL, 'CLOSED', '222-222'), closedReason: 'EXPIRED' };
+    answers[FIND] = saved({ state: 'ENDED', requests: [requestTo(HARBOUR, 'COMPLETE'), closed] });
+    await open(`/prepare/${PACK}`);
+    expect(text()).toContain('Closed: the link for the Old Practice expired');
+    expect(text()).toContain('This Request has ended');
+    expect(screen.queryByLabelText(WHEN)).toBeNull();
+    await press('Prepare a new Request with these details');
+    expect(valueOf('Full name')).toBe('Zoë Invented');
+    expect(screen.getAllByRole('listitem').map((one) => one.textContent)).toEqual([
+      expect.stringContaining('Harbour Medical') as string,
+      expect.stringContaining('Hill Clinic') as string,
+    ]);
+  });
+
+  it('that ended meanwhile says so when its appointment is refused', async () => {
+    answers[FIND] = saved({ state: 'SIGNED', requests: [requestTo(HARBOUR, 'SENT')] });
+    await open(`/prepare/${PACK}`);
+    type(WHEN, '4/2/2027');
+    answers[APPOINTMENT] = conflict('pack-ended');
+    answers[FIND] = saved({ state: 'ENDED', requests: [requestTo(HARBOUR, 'COMPLETE')] });
+    await press('Save the appointment');
+    expect(screen.queryByLabelText(WHEN)).toBeNull();
+    expect(reason()).not.toBe('');
+    expect(document.activeElement?.textContent).toBe(reason());
+  });
+
+  it('that is not there, or not shown, says so', async () => {
+    answers[FIND] = problem(404, 'not-found');
+    await open(`/prepare/${PACK}`);
+    expect(reason()).toBe("This Request wasn't found in your practice.");
+    cleanup();
+    answers[FIND] = problem(403, 'practice-suspended');
+    await open(`/prepare/${PACK}`);
+    expect(reason()).toMatch(/suspended/);
+    cleanup();
+    answers[FIND] = unreachable;
+    await open(`/prepare/${PACK}`);
+    expect(reason()).toMatch(/server didn't answer/);
+    answers[FIND] = saved();
+    await press('Try again');
+    expect(valueOf('Full name')).toBe('Zoë Invented');
   });
 });

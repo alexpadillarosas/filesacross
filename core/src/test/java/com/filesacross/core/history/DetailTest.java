@@ -26,6 +26,17 @@ class DetailTest {
   }
 
   @Test
+  void holdsTheOldAndTheNewStatusAndWhichPartsChanged() {
+    assertThat(
+            Detail.asJson(
+                List.of(
+                    Detail.changed(Detail.Name.STATUS, null, Role.STAFF),
+                    Detail.of(Detail.Name.CHANGED, List.of(Role.STAFF, Role.SUPER_ADMIN)))))
+        .isEqualTo(
+            "{\"STATUS\":{\"OLD\":null,\"NEW\":\"STAFF\"},\"CHANGED\":[\"STAFF\",\"SUPER_ADMIN\"]}");
+  }
+
+  @Test
   void holdsTheOldAndTheNewValueOfAPractice() {
     assertThat(
             Detail.asJson(

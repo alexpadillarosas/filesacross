@@ -43,7 +43,7 @@ async function confirmCodes(page: Page): Promise<string[]> {
 
 for (const mode of MODES) {
   test(`every screen of a practice in ${mode}`, async ({ browser }, { project }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     const label = `${project.name} ${mode}`;
     const hasMouse = project.name !== 'webkit';
     const { context, page, mistakes } = await open(browser, mode);

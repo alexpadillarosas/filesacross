@@ -1,8 +1,10 @@
 package com.filesacross.core.history;
 
+import static java.util.stream.Collectors.joining;
+
 import com.filesacross.core.gate.Role;
+import java.util.Collection;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * One structured detail of a History entry. Its value can only be a number or one of our own fixed
@@ -23,7 +25,10 @@ public final class Detail {
     SESSIONS,
     /** Which one of a practice. */
     CHECK,
-    ROLE
+    ROLE,
+    STATUS,
+    /** Which parts changed, without what they say, because that is about a private person. */
+    CHANGED
   }
 
   /**
@@ -86,6 +91,19 @@ public final class Detail {
     return change(Name.ROLE, before.name(), after.name());
   }
 
+  /**
+   * @param before null for something new
+   */
+  public static Detail changed(Name name, Enum<?> before, Enum<?> after) {
+    return change(name, before == null ? null : before.name(), after.name());
+  }
+
+  public static Detail of(Name name, Collection<? extends Enum<?>> values) {
+    return new Detail(
+        name,
+        values.stream().map(value -> '"' + value.name() + '"').collect(joining(",", "[", "]")));
+  }
+
   private static Detail change(Enum<?> what, String before, String after) {
     return new Detail(what, "{\"OLD\":%s,\"NEW\":%s}".formatted(text(before), text(after)));
   }
@@ -112,6 +130,6 @@ public final class Detail {
   static String asJson(List<Detail> details) {
     return details.stream()
         .map(detail -> '"' + detail.name.name() + "\":" + detail.json)
-        .collect(Collectors.joining(",", "{", "}"));
+        .collect(joining(",", "{", "}"));
   }
 }

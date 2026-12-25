@@ -89,5 +89,11 @@ public enum HistoryEvent {
    * To a list that all practices share. Its subject is the entry. Only the History of the practice
    * that added it has this, so no other one learns who did.
    */
-  SHARED_ENTRY_ADDED
+  SHARED_ENTRY_ADDED,
+  /** What one signature is for, with its Requests. Its subject is the pack, as in the next one. */
+  SIGNING_PACK_PREPARED,
+  /** Which parts changed is a detail. What they say isn't in the History. */
+  SIGNING_PACK_CHANGED,
+  /** With the old status, unless it is new, and the new one. Its subject is the Request. */
+  REQUEST_STATUS_CHANGED
 }

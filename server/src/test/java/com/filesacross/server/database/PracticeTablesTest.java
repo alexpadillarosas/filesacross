@@ -369,6 +369,9 @@ class PracticeTablesTest {
             "core.is_platform()",
             "core.last_checked_identity(uuid)",
             "core.refuse_link_for_super_admin()",
+            "transfers.allows_status(text,text,text)",
+            "transfers.check_status()",
+            "transfers.keep_signed()",
             "transfers.words_of(text)");
   }
 
@@ -552,6 +555,8 @@ class PracticeTablesTest {
             "DELETE FROM core.remembered_computer WHERE practice_id",
             "DELETE FROM core.recovery_code WHERE practice_id",
             "DELETE FROM core.practice_check WHERE practice_id",
+            "DELETE FROM transfers.request WHERE practice_id",
+            "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
             "DELETE FROM core.person WHERE practice_id",
             "DELETE FROM core.history WHERE practice_id",

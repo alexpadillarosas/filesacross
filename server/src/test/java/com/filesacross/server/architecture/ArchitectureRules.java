@@ -3,6 +3,7 @@ package com.filesacross.server.architecture;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackages;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.filesacross.core.email.EmailSender;
@@ -11,9 +12,17 @@ import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.constantpool.Utf8Entry;
 import java.sql.Driver;
 import java.sql.DriverManager;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -34,6 +43,21 @@ final class ArchitectureRules {
       Set.of(
           "system", "systemUTC", "systemDefaultZone", "tickMillis", "tickSeconds", "tickMinutes");
 
+  /** A place in a text that is filled in at run time, in a class file and in a text to format. */
+  private static final String LATER = "(\\x{1}|%(\\d+\\$)?s)";
+
+  /**
+   * SQL that writes Requests. A table whose name comes only at run time counts too, because nobody
+   * can see which one it is. The moment of the signature belongs to them.
+   */
+  private static final Pattern WRITES_REQUESTS =
+      Pattern.compile(
+          "\\b(insert\\s+into|update|delete\\s+from|merge\\s+into|copy|truncate(\\s+table)?)\\s+(only\\s+)?"
+              + "(\"?transfers\"?\\s*\\.\\s*)?(\"?(request\\b|"
+              + LATER
+              + ")|$)|\\bset\\b[^;]*\\bsigned_at\"?\\s*=",
+          Pattern.CASE_INSENSITIVE);
+
   private ArchitectureRules() {}
 
   static List<ArchRule> all(String root) {
@@ -45,7 +69,8 @@ final class ArchitectureRules {
         oneWayToTheDatabase(root),
         oneWayFromTheWeb(root),
         noOtherKindOfEndpoint(root),
-        oneWayToSendEmail(root));
+        oneWayToSendEmail(root),
+        oneWriterOfRequests(root));
   }
 
   static ArchRule coreKnowsOnlyItself(String root) {
@@ -148,6 +173,46 @@ final class ArchitectureRules {
                     access.getTargetOwner().isAssignableTo(EmailSender.class)
                         && access.getTarget().getName().equals("send")))
         .allowEmptyShould(true);
+  }
+
+  /**
+   * AD-5: only the lifecycle writes a Request, and with it a status. The database refuses a change
+   * that isn't in the status table, whoever makes it.
+   */
+  static ArchRule oneWriterOfRequests(String root) {
+    var lifecycle = root + ".transfers.requests.RequestLifecycle";
+    return classes()
+        .that()
+        .doNotHaveFullyQualifiedName(lifecycle)
+        .should(
+            new ArchCondition<JavaClass>("leave the writing of Requests to " + lifecycle) {
+              @Override
+              public void check(JavaClass type, ConditionEvents events) {
+                for (var text : textsIn(type)) {
+                  if (WRITES_REQUESTS.matcher(text).find()) {
+                    events.add(
+                        SimpleConditionEvent.violated(type, type.getName() + " holds: " + text));
+                  }
+                }
+              }
+            })
+        .allowEmptyShould(true);
+  }
+
+  /** Each text that the class file holds, also those that the compiler put together. */
+  private static List<String> textsIn(JavaClass type) {
+    var file = type.getSource().orElseThrow().getUri();
+    try (var content = file.toURL().openStream()) {
+      var texts = new ArrayList<String>();
+      for (var entry : ClassFile.of().parse(content.readAllBytes()).constantPool()) {
+        if (entry instanceof Utf8Entry text) {
+          texts.add(text.stringValue());
+        }
+      }
+      return texts;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   static ArchRule oneClock(String root) {
