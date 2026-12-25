@@ -223,6 +223,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/directory/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Old Practice */
+        post: operations["addOldPractice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/directory/entries/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Old Practice */
+        post: operations["checkOldPractice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/directory/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search Old Practices */
+        post: operations["searchOldPractices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/invitations": {
         parameters: {
             query?: never;
@@ -659,6 +710,16 @@ export interface components {
         };
         /** @enum {string} */
         CheckState: "NOT_CHECKED" | "READY" | "CHECKED";
+        CheckedOldPractice: {
+            name: string;
+            suburb: string;
+            state: components["schemas"]["AustralianState"];
+            phone: string;
+            listing: string;
+            email?: string;
+            similar: components["schemas"]["OldPractice"][];
+            more: boolean;
+        };
         CodeLimitProblem: {
             type: string;
             /** Format: int32 */
@@ -681,6 +742,21 @@ export interface components {
         };
         /** @enum {string} */
         EmailState: "NOT_SENT" | "TRYING_AGAIN" | "SENT" | "DELIVERED" | "DELAYED" | "RETURNED" | "NO_MAILBOX" | "COMPLAINT" | "FAILED";
+        EntryExistsProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            entries: components["schemas"]["OldPractice"][];
+            more: boolean;
+        };
+        EntryLimitProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            nextAt: components["schemas"]["Instant"];
+        };
         FinishNewAppRequest: {
             code: string;
         };
@@ -688,6 +764,12 @@ export interface components {
             token: string;
             password: string;
             code: string;
+        };
+        FoundOldPractices: {
+            entries: components["schemas"]["OldPractice"][];
+            more: boolean;
+            tooShort: boolean;
+            tooLong: boolean;
         };
         IdentityAnswer: {
             name: string;
@@ -750,6 +832,12 @@ export interface components {
             name: string;
             email: string;
         };
+        NewOldPracticeRequest: {
+            form: components["schemas"]["UUID"];
+            typedBy: string;
+            details: components["schemas"]["OldPracticeDetails"];
+            shown: string[];
+        };
         NewPasswordRequest: {
             password: string;
             code: string;
@@ -776,6 +864,28 @@ export interface components {
         };
         /** @enum {string} */
         OfPractice: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE";
+        OldPractice: {
+            id: components["schemas"]["UUID"];
+            name: string;
+            suburb: string;
+            state: components["schemas"]["AustralianState"];
+            phone: string;
+            listing: string;
+            emailState: components["schemas"]["OldPracticeEmail"];
+        };
+        OldPracticeDetails: {
+            name: string;
+            suburb: string;
+            state?: components["schemas"]["AustralianState"];
+            phone: string;
+            listing: string;
+            email?: string;
+        };
+        /** @enum {string} */
+        OldPracticeEmail: "NOT_CONFIRMED";
+        OldPracticeSearch: {
+            text: string;
+        };
         OpenSetUpRequest: {
             token: string;
         };
@@ -1013,6 +1123,15 @@ export interface components {
             status: number;
             code: string;
             wrong: components["schemas"]["WrongDetail"][];
+        };
+        /** @enum {string} */
+        WrongEntry: "NAME_MISSING" | "NAME_TOO_LONG" | "SUBURB_MISSING" | "SUBURB_TOO_LONG" | "STATE_MISSING" | "PHONE_WRONG" | "LISTING_WRONG" | "EMAIL_WRONG";
+        WrongEntryProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongEntry"][];
         };
         /** @enum {string} */
         WrongField: "NAME_MISSING" | "NAME_TOO_LONG" | "EMAIL_WRONG" | "ROLE_MISSING";
@@ -2099,6 +2218,255 @@ export interface operations {
                 };
             };
             /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addOldPractice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOldPracticeRequest"];
+            };
+        };
+        responses: {
+            /** @description It is in the Directory. Also when the same form was sent before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OldPractice"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, product-off or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description entry-similar, when an entry looks like it that this request does not name as shown, or form-used, with the entry that this form added before with other details. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["EntryExistsProblem"];
+                };
+            };
+            /** @description entry-wrong, with everything that must be corrected. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongEntryProblem"];
+                };
+            };
+            /** @description entry-limit, and nothing was saved */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["EntryLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkOldPractice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OldPracticeDetails"];
+            };
+        };
+        responses: {
+            /** @description It can be saved like this. Nothing was saved yet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckedOldPractice"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, product-off or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description entry-wrong, with everything that must be corrected. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WrongEntryProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchOldPractices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OldPracticeSearch"];
+            };
+        };
+        responses: {
+            /** @description Those that fit, at most 10 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundOldPractices"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, product-off or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
             503: {
                 headers: {
                     [name: string]: unknown;

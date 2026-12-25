@@ -12,8 +12,6 @@ export const USUAL_TIME_ZONE: Record<AustralianState, TimeZoneName> = {
   NT: 'Australia/Darwin',
 };
 
-export const STATES = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'ACT', 'NT'] as const;
-
 /** The large ones first. */
 export const TIME_ZONES = [
   'Australia/Sydney',

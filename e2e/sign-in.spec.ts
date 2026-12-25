@@ -528,7 +528,7 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   expect(guest.url()).toBe(`${STAFF}/join`);
   await expectAccessible(guest);
   await finishSetUp(guest, practice, secret(`another ${scheme} password`));
-  await expect(guest.getByRole('link', { name: 'Practices' })).toHaveCount(0);
+  await expect(guest.getByRole('link', { name: 'Practices', exact: true })).toHaveCount(0);
   await expectAccessible(guest);
   await fillInSettings(guest, scheme);
 

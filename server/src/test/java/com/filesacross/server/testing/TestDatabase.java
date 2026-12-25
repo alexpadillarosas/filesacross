@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.concurrent.TimeUnit;
+import org.rnorth.ducttape.unreliables.Unreliables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 
@@ -39,6 +41,15 @@ public final class TestDatabase implements AutoCloseable {
   /** Starts the database with its roles, without any structure. */
   public TestDatabase start() {
     container.start();
+    // Its log says that it is ready, but on a busy computer Docker passes connections on only
+    // later.
+    Unreliables.retryUntilSuccess(
+        60,
+        TimeUnit.SECONDS,
+        () -> {
+          asAdministrator().close();
+          return true;
+        });
     return this;
   }
 

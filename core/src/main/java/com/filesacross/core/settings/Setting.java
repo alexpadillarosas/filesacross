@@ -75,6 +75,12 @@ public enum Setting {
   /** By the person, each with an email about it. */
   PASSWORD_CHANGES_PER_DAY(
       "password-change.per-day", Type.COUNT, 5, 3, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * What the people of one practice add to a list that all practices share, so that none can fill
+   * it.
+   */
+  SHARED_ENTRIES_PER_DAY(
+      "shared-entry.per-day", Type.COUNT, 30, 5, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** For a code that is emailed. The clock starts when somebody asks for it. */
   EMAILED_CODE(
       "emailed-code.length",

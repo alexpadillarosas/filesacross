@@ -26,14 +26,20 @@ export default defineConfig({
     { name: 'start', testMatch: 'start.spec.ts', outputDir: 'test-results/start' },
     {
       name: 'running',
-      testMatch: ['running.spec.ts', 'sign-in.spec.ts', 'mode.spec.ts', 'links.spec.ts'],
+      testMatch: [
+        'running.spec.ts',
+        'sign-in.spec.ts',
+        'mode.spec.ts',
+        'links.spec.ts',
+        'directory.spec.ts',
+      ],
       outputDir: 'test-results/running',
     },
     // The other browsers, in the versions that belong to the locked Playwright.
     ...(['firefox', 'webkit'] as const).flatMap((name) => [
       {
         name,
-        testMatch: ['screens.spec.ts', 'links.spec.ts'],
+        testMatch: ['screens.spec.ts', 'links.spec.ts', 'directory.spec.ts'],
         outputDir: `test-results/${name}`,
         use: OTHERS[name],
       },

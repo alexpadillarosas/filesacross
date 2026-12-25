@@ -515,6 +515,20 @@ part_3() {
   check "the structure of the release is there" has_structure
   check "the replaced password works" box env "PGPASSWORD=$(cat "$parameters/migration-db-password")" \
     psql -h 127.0.0.1 -U filesacross_migrator -d filesacross -XAtc 'SELECT 1'
+
+  say "" "The search of the Directory"
+  sql "INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)
+    VALUES (gen_random_uuid(), 'Harbour Medical', 'Nowra', 'NSW', '0255501234', 'https://harbour.example', false)"
+  # With the extension and the index of the restored files.
+  misspelt() {
+    sql "SET enable_seqscan = off; SELECT name FROM transfers.directory_entry
+      WHERE 'harbor' OPERATOR(transfers.<%) search_words"
+  }
+  same "finds a misspelt name" "Harbour Medical" "$(misspelt)"
+  check "a backup of it" box filesacross-backup
+  stop_all
+  check "restored" box filesacross-restore
+  same "it finds the same afterwards" "Harbour Medical" "$(misspelt)"
   show_logs
 }
 

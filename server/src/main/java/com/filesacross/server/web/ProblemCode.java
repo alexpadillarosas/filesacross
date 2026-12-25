@@ -35,6 +35,8 @@ public enum ProblemCode {
   CHECK_WRONG(422, "check-wrong"),
   /** A call before a reset. The answer names everything that must be corrected. */
   CALL_WRONG(422, "call-wrong"),
+  /** A new entry of the Directory. The answer names everything that must be corrected. */
+  ENTRY_WRONG(422, "entry-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
@@ -62,6 +64,8 @@ public enum ProblemCode {
   KEY_REPLACED(409, "key-replaced"),
   /** Another practice has it. The names of those are in the answer. */
   ABN_IN_USE(409, "abn-in-use"),
+  /** Entries of the Directory that look like the new one, and that the person wasn't shown yet. */
+  ENTRY_SIMILAR(409, "entry-similar"),
   /** The same form was sent before with other details, which were used. */
   FORM_USED(409, "form-used"),
   TOO_MANY_TRIES(429, "too-many-tries"),
@@ -75,6 +79,8 @@ public enum ProblemCode {
   RESET_LIMIT(429, "reset-limit"),
   /** No more changes of the password for now. The answer says when the next one is possible. */
   PASSWORD_LIMIT(429, "password-limit"),
+  /** The practice can add no more to the Directory for now. The answer says when it can. */
+  ENTRY_LIMIT(429, "entry-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

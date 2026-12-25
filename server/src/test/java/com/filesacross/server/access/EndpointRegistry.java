@@ -61,6 +61,7 @@ final class EndpointRegistry {
           "colour",
           "confirmed",
           "email",
+          "listing",
           "mode",
           "name",
           "newPassword",
@@ -76,10 +77,13 @@ final class EndpointRegistry {
           "role",
           "software",
           "state",
+          "suburb",
+          "text",
           "timeZone",
           "timesRecorded",
           "timesSent",
           "token",
+          "typedBy",
           "version");
 
   private static final Separation NOTHING = new NamesNothing();
@@ -134,6 +138,13 @@ final class EndpointRegistry {
               SignIn.PRACTICE_ADMIN,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           changeOfPractice("details"),
+          // Every practice sees every entry. That no answer says who added one is in DirectoryTest.
+          newWorkOfPractice("directory/search"),
+          newWorkOfPractice("directory/entries/check"),
+          newWorkOfPractice(
+              "directory/entries",
+              new Id("form", Practice::entryForm),
+              new Id("shown", practice -> List.of(practice.directoryEntry()))),
           // In the own practice, an ID of the other one is tried in ReplyInboxTest.
           changeOfPractice("reply-inbox", new Id("seen", Practice::replyInbox)),
           changeOfPractice("reply-inbox/another-code", new Id("inbox", Practice::replyInbox)),
@@ -231,6 +242,19 @@ final class EndpointRegistry {
         SignIn.PRACTICE_ADMIN,
         List.of(),
         Work.OPEN,
+        new Names(ids, 404));
+  }
+
+  /** By everybody of the practice, while it is active and has record transfers. */
+  private static Entry newWorkOfPractice(String path, Id... more) {
+    var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
+    ids.addAll(List.of(more));
+    return new Entry(
+        "POST",
+        "/api/staff/practices/{practice}/" + path,
+        SignIn.PERSON_OF_PRACTICE,
+        List.of(),
+        Work.NEW,
         new Names(ids, 404));
   }
 

@@ -29,12 +29,21 @@ public record PhoneNumber(String digits) {
 
   /** Nothing when it isn't a complete one. */
   public static Optional<PhoneNumber> of(String typed) {
+    var plain = dialled(typed);
+    return SHAPE.matcher(plain).matches() ? Optional.of(new PhoneNumber(plain)) : Optional.empty();
+  }
+
+  /**
+   * What was typed, as it is dialled within Australia. It can be a part of a number, or none at
+   * all.
+   */
+  public static String dialled(String typed) {
     var plain = BETWEEN.matcher(Pasted.compact(typed)).replaceAll("");
     var abroad = FROM_ABROAD.matcher(plain);
     if (abroad.matches()) {
       var rest = abroad.group(2);
       plain = rest.startsWith("1") && abroad.group(1).isEmpty() ? rest : "0" + rest;
     }
-    return SHAPE.matcher(plain).matches() ? Optional.of(new PhoneNumber(plain)) : Optional.empty();
+    return plain;
   }
 }

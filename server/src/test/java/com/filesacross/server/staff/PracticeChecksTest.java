@@ -1096,7 +1096,9 @@ class PracticeChecksTest {
                 List.of(practice.id())));
     created.then().statusCode(201);
     var id = created.jsonPath().getString("id");
-    practice = new Practice(UUID.fromString(id), "First Name", null, null, null, null, null, null);
+    practice =
+        new Practice(
+            UUID.fromString(id), "First Name", null, null, null, null, null, null, null, null);
     anotherPracticeAdmin();
     admin = practices.sessionOf(practice, "PRACTICE_ADMIN", null);
 

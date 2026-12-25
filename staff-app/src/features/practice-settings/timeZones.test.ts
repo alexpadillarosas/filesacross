@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { STATES, TIME_ZONES, USUAL_TIME_ZONE } from './timeZones';
+import { TIME_ZONES, USUAL_TIME_ZONE } from './timeZones';
+import { STATES } from '../../shared/states';
 
 /** The tests run in the main folder of the project. */
 const read = (file: string) => readFileSync(file, 'utf8');

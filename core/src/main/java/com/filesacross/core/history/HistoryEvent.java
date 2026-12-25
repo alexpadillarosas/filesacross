@@ -84,5 +84,10 @@ public enum HistoryEvent {
   /** With the last of the three checks. From now on the practice may send. */
   PRACTICE_CHECKED,
   /** Somebody of the practice changed a detail that the checks were about, so none counts now. */
-  PRACTICE_CHECKS_ENDED
+  PRACTICE_CHECKS_ENDED,
+  /**
+   * To a list that all practices share. Its subject is the entry. Only the History of the practice
+   * that added it has this, so no other one learns who did.
+   */
+  SHARED_ENTRY_ADDED
 }

@@ -14,11 +14,16 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TwoPractices;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.postgresql.util.PSQLException;
 
 /** What the running server may do with each table, and what it can never do. */
 @ServerTest
@@ -115,6 +120,11 @@ class RightsTest {
         "DELETE FROM core.practice",
         "UPDATE core.practice_product SET switched_on = true",
         "UPDATE core.session SET practice_id = NULL",
+        "UPDATE transfers.directory_entry SET name = 'A'",
+        "UPDATE transfers.directory_entry SET needs_approval = false",
+        "DELETE FROM transfers.directory_entry",
+        "UPDATE transfers.directory_addition SET added_by = gen_random_uuid()",
+        "DELETE FROM transfers.directory_addition",
         "SET ROLE filesacross_lookup"
       })
   void theApplicationCannotMakeASuperAdminOrTheirLinkOrChangeAPractice(String statement) {
@@ -242,7 +252,9 @@ class RightsTest {
             "core.session DELETE INSERT SELECT",
             "core.set_up_link DELETE SELECT",
             "core.setting SELECT",
-            "core.sign_in_try DELETE INSERT SELECT UPDATE");
+            "core.sign_in_try DELETE INSERT SELECT UPDATE",
+            "transfers.directory_addition INSERT SELECT",
+            "transfers.directory_entry INSERT SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
         .containsExactly(
@@ -403,7 +415,10 @@ class RightsTest {
         "INSERT INTO core.access_code (id, practice_id, purpose, reply_inbox_id, code_hash, made_at,"
             + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'OTHER',"
             + " gen_random_uuid(), '$argon2id$a', now(), now() + interval '1 minute')",
-        "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())"
+        "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())",
+        // Nobody adds an entry without a practice.
+        "INSERT INTO transfers.directory_addition (entry_id, added_by, added_at, form_id)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), now(), gen_random_uuid())"
       })
   void theDatabaseRefusesInvalidValues(String statement) {
     helper.newLink();
@@ -412,6 +427,77 @@ class RightsTest {
         .cause()
         .isInstanceOfSatisfying(
             SQLException.class, error -> assertThat(error.getSQLState()).startsWith("23"));
+  }
+
+  /** Each row is right except for one thing, so it is the named rule that refuses it. */
+  @ParameterizedTest
+  @CsvSource({
+    "name, ' A', directory_entry_name_check",
+    "name, '', directory_entry_name_check",
+    "suburb, ' ', directory_entry_suburb_check",
+    "state, XXX, directory_entry_state_check",
+    "phone, 5550 1234, directory_entry_phone_check",
+    "phone, 0155501234, directory_entry_phone_check",
+    "listing, http://a.example, directory_entry_listing_check",
+    "listing, https://a.example@b.example, directory_entry_listing_check",
+    // One sign can become many words.
+    "name, \uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA,"
+        + " directory_entry_name_words_check",
+    "suburb, \uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA,"
+        + " directory_entry_suburb_words_check"
+  })
+  void theDirectoryRefusesAnInvalidEntry(String column, String value, String rule) {
+    var right =
+        Map.of(
+            "name",
+            "A",
+            "suburb",
+            "B",
+            "state",
+            "NSW",
+            "phone",
+            "0255501234",
+            "listing",
+            "https://a.example");
+    addEntry(right);
+    var wrong = new HashMap<>(right);
+    wrong.put(column, value);
+    assertRefusedBy(rule, () -> addEntry(wrong));
+  }
+
+  private void addEntry(Map<String, String> values) {
+    helper.asAdministrator(
+        """
+        INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)
+        VALUES (gen_random_uuid(), '%s', '%s', '%s', '%s', '%s', false) RETURNING id\
+        """
+            .formatted(
+                values.get("name"),
+                values.get("suburb"),
+                values.get("state"),
+                values.get("phone"),
+                values.get("listing")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Not one", "Rooms@harbour.example", "rooms@har bour.example"})
+  void theDirectoryRefusesAnInvalidEmail(String email) {
+    var added = "transfers.directory_addition";
+    practices.add();
+    helper.asAdministrator("UPDATE %s SET unconfirmed_email = 'a@b.example'".formatted(added));
+    assertRefusedBy(
+        "directory_addition_unconfirmed_email_check",
+        () ->
+            helper.asAdministrator(
+                "UPDATE %s SET unconfirmed_email = '%s'".formatted(added, email)));
+  }
+
+  private static void assertRefusedBy(String rule, ThrowingCallable work) {
+    assertThatThrownBy(work)
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error -> assertThat(error.getServerErrorMessage().getConstraint()).isEqualTo(rule));
   }
 
   /** All zeros mean "no practice", so nothing belongs to a practice with that ID. */

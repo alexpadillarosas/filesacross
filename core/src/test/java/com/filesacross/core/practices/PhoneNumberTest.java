@@ -71,6 +71,13 @@ class PhoneNumberTest {
     assertThat(PhoneNumber.of("0".repeat(5000))).isEmpty();
   }
 
+  /** For a search, where a part is enough. */
+  @ParameterizedTest
+  @CsvSource({"'5550 12', 555012", "'(02) 55', 0255", "+61 2 55, 0255", "Nowra, Nowra", "'', ''"})
+  void showsHowAPartIsDialled(String typed, String dialled) {
+    assertThat(PhoneNumber.dialled(typed)).isEqualTo(dialled);
+  }
+
   @Test
   void canNotBeMadeOfAnythingElse() {
     assertThatIllegalArgumentException().isThrownBy(() -> new PhoneNumber("02 5550 1234"));

@@ -311,7 +311,10 @@ class PracticeTablesTest {
   }
 
   private static final String FUNCTIONS =
-      "SELECT %s FROM pg_proc p JOIN pg_namespace n ON n.oid = pronamespace WHERE %s AND "
+      "SELECT %s FROM pg_proc p JOIN pg_namespace n ON n.oid = pronamespace WHERE %s"
+          // The functions of an extension belong to it. Which ones there are is tested below.
+          + " AND NOT EXISTS (SELECT FROM pg_depend WHERE classid = 'pg_proc'::regclass"
+          + " AND objid = p.oid AND deptype = 'e') AND "
           + PracticeTables.OUR_SCHEMAS
           + " ORDER BY 1";
 
@@ -365,7 +368,23 @@ class PracticeTablesTest {
             "core.current_practice()",
             "core.is_platform()",
             "core.last_checked_identity(uuid)",
-            "core.refuse_link_for_super_admin()");
+            "core.refuse_link_for_super_admin()",
+            "transfers.words_of(text)");
+  }
+
+  @Test
+  void theExtensionsAreExactlyThese() {
+    assertThat(
+            helper.asAdministrator(
+                "SELECT extname || ' ' || extnamespace::regnamespace FROM pg_extension ORDER BY 1"))
+        .containsExactly("pg_trgm transfers", "plpgsql pg_catalog");
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT proname FROM pg_proc JOIN pg_depend ON objid = pg_proc.oid
+                WHERE classid = 'pg_proc'::regclass AND deptype = 'e' AND prosecdef\
+                """))
+        .isEmpty();
   }
 
   @Test
@@ -533,6 +552,7 @@ class PracticeTablesTest {
             "DELETE FROM core.remembered_computer WHERE practice_id",
             "DELETE FROM core.recovery_code WHERE practice_id",
             "DELETE FROM core.practice_check WHERE practice_id",
+            "DELETE FROM transfers.directory_addition WHERE practice_id",
             "DELETE FROM core.person WHERE practice_id",
             "DELETE FROM core.history WHERE practice_id",
             "DELETE FROM core.practice WHERE id")) {

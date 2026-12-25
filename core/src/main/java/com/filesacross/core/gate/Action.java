@@ -55,6 +55,10 @@ public enum Action implements Gate.Rule {
   REMOVE_PERSON(Who.PRACTICE_ADMIN, Work.OPEN),
   /** Of the own practice. */
   RESET_STAFF(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** In a list that all practices share, whichever product has one. */
+  FIND_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** For everybody, although only the own practice and the Super Admin may know who did it. */
+  ADD_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** By the platform to somebody of a practice, whatever its condition. */

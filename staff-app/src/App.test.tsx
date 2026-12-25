@@ -4098,3 +4098,436 @@ describe('light or dark', () => {
     }
   });
 });
+
+describe('the Old Practices', () => {
+  const PRACTICE = '0190c1a0-0000-7000-8000-00000000000a';
+  const BASE = `practices/${PRACTICE}/directory`;
+  const SEARCH = `POST ${BASE}/search`;
+  const CHECK = `POST ${BASE}/entries/check`;
+  const ADD = `POST ${BASE}/entries`;
+  const FIELD = 'Name, suburb or phone number';
+  const LISTING = 'Web page that shows the phone number';
+  const EMAIL = 'kim@clinic.example';
+  const HARBOUR = {
+    id: 'harbour',
+    name: 'Harbour Medical',
+    suburb: 'Nowra',
+    state: 'NSW',
+    phone: '0255501234',
+    listing: 'https://harbour.example/contact',
+    emailState: 'NOT_CONFIRMED',
+  };
+  const HILL = { ...HARBOUR, id: 'hill', name: 'Invented Hill Clinic', phone: '0255509876' };
+  const DETAILS = {
+    name: 'Harbour Medical',
+    suburb: 'Nowra',
+    state: 'NSW',
+    phone: '0255501234',
+    listing: 'https://harbour.example/contact',
+  };
+  const found =
+    (entries: object[], more = false, tooShort = false, tooLong = false) =>
+    () =>
+      Response.json({ entries, more, tooShort, tooLong });
+  const refused = (status: number, code: string, more: object) => () =>
+    Response.json(
+      { type: 'about:blank', status, code, ...more },
+      { status, headers: { 'Content-Type': 'application/problem+json' } },
+    );
+  const person = (role: string, email: string) => () =>
+    Response.json({
+      role,
+      state: 'SIGNED_IN',
+      practice: PRACTICE,
+      email,
+      timeZone: 'Australia/Sydney',
+      ...MODE,
+      endsInSeconds: 28_800,
+      warnInSeconds: 28_200,
+    });
+  const bodies = (what: string) =>
+    asked.filter((one) => one.what === what).map((one) => one.body as Record<string, unknown>);
+  const text = () => document.body.textContent;
+  async function search(typed: string) {
+    type(FIELD, typed);
+    await pass(300);
+  }
+  /** From the search to the form, filled in. */
+  async function fillIn() {
+    answers[SEARCH] = found([]);
+    await open('/old-practices');
+    await search('Harbour Medical');
+    await press("Add a practice that isn't listed");
+    type('Suburb or town', 'Nowra');
+    type('State or territory', 'NSW');
+    type('Phone number', '(02) 5550 1234');
+    type(LISTING, 'https://harbour.example/contact');
+  }
+  async function review(similar: object[] = [], more = false) {
+    await fillIn();
+    answers[CHECK] = () => Response.json({ ...DETAILS, similar, more });
+    await press('Check before saving');
+  }
+
+  beforeEach(() => {
+    answers['GET session'] = person('STAFF', EMAIL);
+    answers[`GET practices/${PRACTICE}`] = () =>
+      Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
+  });
+
+  it.each(['STAFF', 'PRACTICE_ADMIN'])('are one step from Home for %s', async (role) => {
+    answers['GET session'] = person(role, EMAIL);
+    await open('/');
+    fireEvent.click(screen.getByRole('link', { name: 'Old Practices' }));
+    await pass(0);
+    expect(heading()).toBe('Old Practices');
+  });
+
+  it('are not there for the Super Admin', async () => {
+    answers['GET session'] = signedIn;
+    await open('/old-practices');
+    expect(heading()).toBe('Home');
+    expect(screen.queryByRole('link', { name: 'Old Practices' })).toBeNull();
+  });
+
+  it('are found while typing, and one is chosen', async () => {
+    answers[SEARCH] = found([HARBOUR, HILL]);
+    await open('/old-practices');
+    type(FIELD, 'harb');
+    await pass(100);
+    type(FIELD, 'harbor');
+    expect(screen.getByText('Searching')).toBeTruthy();
+    await pass(300);
+    expect(bodies(SEARCH)).toEqual([{ text: 'harbor' }]);
+    expect(window.location.href).not.toContain('harb');
+    expect(screen.getByText('2 practices were found.').getAttribute('aria-live')).toBe('polite');
+    expect(screen.getAllByRole('listitem')[0]?.textContent).toBe(
+      'Harbour Medical, Nowra, NSW(02) 5550 1234',
+    );
+
+    await press('Harbour Medical, Nowra, NSW');
+    expect(heading()).toBe('Old Practice');
+    expect(text()).toContain('Email not confirmed');
+    const link = screen.getByRole('link', { name: /^https:\/\/harbour\.example\/contact/ });
+    expect(link.getAttribute('href')).toBe('https://harbour.example/contact');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+
+    await press('Back to the search');
+    expect(valueOf(FIELD)).toBe('harbor');
+  });
+
+  it('never shows a late answer to an earlier text', async () => {
+    let answerFirst: (answer: Response) => void = () => undefined;
+    answers[SEARCH] = () => new Promise<Response>((resolve) => (answerFirst = resolve));
+    await open('/old-practices');
+    await search('hill');
+    answers[SEARCH] = found([HARBOUR]);
+    await search('harbour');
+    answerFirst(found([HILL])());
+    await pass(0);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(text()).toContain('Harbour Medical');
+
+    type(FIELD, ' ');
+    await pass(300);
+    expect(screen.queryByRole('listitem')).toBeNull();
+    expect(times(SEARCH)).toBe(2);
+  });
+
+  it('says when there are more, too little was typed, or no answer came', async () => {
+    answers[SEARCH] = found([HARBOUR, HILL], true);
+    await open('/old-practices');
+    await search('med');
+    expect(text()).toContain('There are more than these 2.');
+
+    answers[SEARCH] = found([], false, true);
+    await search('m');
+    expect(text()).toContain('Type at least 3 letters or digits.');
+    expect(screen.queryByRole('button', { name: "Add a practice that isn't listed" })).toBeNull();
+
+    answers[SEARCH] = found([], false, false, true);
+    await search('m'.repeat(201));
+    expect(text()).toContain('This is too long to search for.');
+    expect(text()).not.toContain('No practice was found.');
+    expect(screen.queryByRole('button', { name: "Add a practice that isn't listed" })).toBeNull();
+
+    answers[SEARCH] = unreachable;
+    await search('medical');
+    expect(reason()).toMatch(/^The search didn't work/);
+    answers[SEARCH] = found([HARBOUR]);
+    await press('Try again');
+    await pass(300);
+    expect(reason()).toBe('');
+    expect(text()).toContain('1 practice was found.');
+
+    answers[SEARCH] = problem(403, 'product-off');
+    await search('harbour');
+    expect(reason()).toMatch(/record transfers are switched off/);
+  });
+
+  it.each([
+    ['Harbour Medical ', 'Harbour Medical', ''],
+    ['02 5550 1234', '', '02 5550 1234'],
+  ])('offer to add "%s" when nothing is found', async (typed, name, phone) => {
+    answers[SEARCH] = found([]);
+    await open('/old-practices');
+    await search(typed);
+    expect(text()).toContain('No practice was found.');
+    await press("Add a practice that isn't listed");
+    expect(heading()).toBe('Add an Old Practice');
+    expect(valueOf('Name of the practice')).toBe(name);
+    expect(valueOf('Phone number')).toBe(phone);
+  });
+
+  it('offer to add one only when the answer is about what stands in the field', async () => {
+    const add = () => screen.queryByRole('button', { name: "Add a practice that isn't listed" });
+    answers[SEARCH] = found([HILL]);
+    await open('/old-practices');
+    await search('hill');
+    expect(add()).not.toBeNull();
+    type(FIELD, 'hillside');
+    expect(add()).toBeNull();
+    // The earlier ones can still be chosen, so that the page doesn't jump.
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    answers[SEARCH] = unreachable;
+    await pass(300);
+    expect(add()).toBeNull();
+    answers[SEARCH] = found([]);
+    await search('hills');
+    expect(add()).not.toBeNull();
+  });
+
+  it('are added after a look at exactly what is saved', async () => {
+    await review();
+    expect(bodies(CHECK)).toEqual([{ ...DETAILS, phone: '(02) 5550 1234', email: '' }]);
+    expect(heading()).toBe('Save this Old Practice?');
+    expect(times(ADD)).toBe(0);
+    expect(text()).toContain('(02) 5550 1234');
+    expect(text()).toContain("You can't change or remove it afterwards");
+
+    // Going back keeps everything.
+    await press('Go back and correct it');
+    expect(valueOf(LISTING)).toBe('https://harbour.example/contact');
+    await press('Check before saving');
+
+    answers[ADD] = unreachable;
+    await press('Save it');
+    expect(reason()).toMatch(/may have been saved although no answer came/);
+    answers[ADD] = () => Response.json(HARBOUR);
+    await press('Save it');
+    expect(heading()).toBe('Old Practice');
+    expect(status()).toBe('Harbour Medical is in the list now.');
+    expect(text()).toContain('Email not confirmed');
+    const [first, second] = bodies(ADD);
+    expect(second).toEqual(first);
+    expect(first).toEqual({
+      form: expect.any(String) as string,
+      typedBy: EMAIL,
+      details: DETAILS,
+      shown: [],
+    });
+  });
+
+  it('take an email address along to the check, the last look and the saving', async () => {
+    await fillIn();
+    type('Email address (optional)', 'Rooms@Harbour.example');
+    answers[CHECK] = () =>
+      Response.json({ ...DETAILS, email: 'rooms@harbour.example', similar: [], more: false });
+    await press('Check before saving');
+    expect(bodies(CHECK)[0]?.email).toBe('Rooms@Harbour.example');
+    expect(text()).toContain('rooms@harbour.example');
+    answers[ADD] = () => Response.json(HARBOUR);
+    await press('Save it');
+    expect(bodies(ADD)[0]?.details).toEqual({ ...DETAILS, email: 'rooms@harbour.example' });
+  });
+
+  it('keep the form ID through a correction, and get a new one for the next', async () => {
+    await review();
+    answers[ADD] = unreachable;
+    await press('Save it');
+    await press('Go back and correct it');
+    await press('Check before saving');
+    answers[ADD] = () => Response.json(HARBOUR);
+    await press('Save it');
+    expect(heading()).toBe('Old Practice');
+
+    await press('Back to the search');
+    await pass(300);
+    await press("Add a practice that isn't listed");
+    await press('Check before saving');
+    await press('Save it');
+    const [failed, saved, next] = bodies(ADD).map(({ form }) => form);
+    expect(saved).toBe(failed);
+    expect(next).toEqual(expect.any(String));
+    expect(next).not.toBe(saved);
+  });
+
+  it('say at each field what is wrong with it', async () => {
+    await fillIn();
+    answers[CHECK] = refused(422, 'entry-wrong', { wrong: ['NAME_MISSING', 'EMAIL_WRONG'] });
+    await press('Check before saving');
+    const problemAt = (label: string) => {
+      const ids = screen.getByLabelText(label).getAttribute('aria-describedby') ?? '';
+      return ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
+    };
+    expect(problemAt('Name of the practice')).toEqual(['Fill in the name of the practice.']);
+    expect(problemAt('Email address (optional)')).toContain(
+      'This is not a complete email address. Correct it, or leave it out.',
+    );
+    expect(screen.getByLabelText('Suburb or town').getAttribute('aria-describedby')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Name of the practice'));
+  });
+
+  it('lead back to the form when something is wrong only when it is saved', async () => {
+    await review();
+    answers[ADD] = refused(422, 'entry-wrong', { wrong: ['SUBURB_TOO_LONG'] });
+    await press('Save it');
+    expect(heading()).toBe('Add an Old Practice');
+    expect(status()).toBe('Nothing was saved. Correct what is marked below.');
+    expect(text()).toContain('This is too long. Use 200 characters at most.');
+    expect(valueOf(LISTING)).toBe('https://harbour.example/contact');
+    await press('Check before saving');
+    expect(heading()).toBe('Save this Old Practice?');
+    expect(status()).toBe('');
+  });
+
+  it('say that nothing was saved when it took too long', async () => {
+    await review();
+    answers[ADD] = problem(503, 'temporarily-unavailable');
+    await press('Save it');
+    expect(reason()).toBe('Nothing was saved, because it took too long. Please try again.');
+    answers[ADD] = () => Response.json(HARBOUR);
+    await press('Save it');
+    expect(heading()).toBe('Old Practice');
+  });
+
+  it.each([
+    ['practice-suspended', /your practice is suspended/],
+    ['product-off', /record transfers are switched off/],
+  ])('say the reason for %s while checking and while saving', async (code, why) => {
+    await fillIn();
+    answers[CHECK] = problem(403, code);
+    await press('Check before saving');
+    expect(heading()).toBe('Add an Old Practice');
+    expect(reason()).toMatch(why);
+    answers[CHECK] = () => Response.json({ ...DETAILS, similar: [], more: false });
+    await press('Check before saving');
+    answers[ADD] = problem(403, code);
+    await press('Save it');
+    expect(heading()).toBe('Save this Old Practice?');
+    expect(reason()).toMatch(why);
+  });
+
+  it('say when more look like the new one than are shown', async () => {
+    await review([HILL], true);
+    const more = /^More practices look like yours than these 1\./;
+    const before = (one: Element, other: Element) =>
+      one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING;
+    const save = () => screen.getByRole('button', { name: 'It is none of these: save it' });
+    expect(before(screen.getByText(more), save())).toBeTruthy();
+    answers[ADD] = refused(409, 'entry-similar', { entries: [HARBOUR, HILL], more: false });
+    await press('It is none of these: save it');
+    expect(text()).not.toContain('More practices look like yours');
+    answers[ADD] = refused(409, 'entry-similar', { entries: [HARBOUR, HILL], more: true });
+    await press('It is none of these: save it');
+    expect(text()).toContain('More practices look like yours than these 2.');
+  });
+
+  it('name everything wrong together, and go to the first', async () => {
+    await fillIn();
+    answers[CHECK] = refused(422, 'entry-wrong', { wrong: ['SUBURB_MISSING', 'LISTING_WRONG'] });
+    await press('Check before saving');
+    expect(heading()).toBe('Add an Old Practice');
+    expect(document.activeElement).toBe(screen.getByLabelText('Suburb or town'));
+    expect(text()).toContain('Fill in the suburb or town.');
+    expect(text()).toContain('It must start with https://.');
+
+    answers[CHECK] = unreachable;
+    await press('Check before saving');
+    expect(reason()).toMatch(/Nothing was saved/);
+  });
+
+  it('that look like the new one are shown first, and one can be chosen', async () => {
+    await review([HILL]);
+    expect(screen.getByText('Is it one of these?')).toBeTruthy();
+    // Another practice added one meanwhile.
+    answers[ADD] = refused(409, 'entry-similar', { entries: [HARBOUR, HILL], more: false });
+    await press('It is none of these: save it');
+    expect(bodies(ADD)[0]?.shown).toEqual(['hill']);
+    expect(reason()).toMatch(/^Nothing was saved yet/);
+    expect(document.activeElement?.textContent).toBe(reason());
+    answers[ADD] = never;
+    await press('It is none of these: save it');
+    expect(bodies(ADD)[1]?.shown).toEqual(['harbour', 'hill']);
+    cleanup();
+
+    await review([HARBOUR]);
+    await press('Use Harbour Medical, Nowra, NSW');
+    expect(heading()).toBe('Old Practice');
+    expect(status()).toBe('');
+    expect(times(ADD)).toBe(2);
+  });
+
+  it('say what an earlier try had saved, and when there were too many', async () => {
+    await review();
+    answers[ADD] = refused(429, 'entry-limit', { nextAt: '2026-12-25T01:00:00Z' });
+    await press('Save it');
+    expect(reason()).toMatch(/You can add the next one at 12:00\spm on 25 December 2026\.$/);
+    answers[ADD] = refused(409, 'form-used', { entries: [HILL], more: false });
+    await press('Save it');
+    expect(reason()).toMatch(/an earlier try had worked with other details/);
+    expect(screen.queryByRole('button', { name: 'Save it' })).toBeNull();
+    await press('Use Invented Hill Clinic, Nowra, NSW');
+    expect(heading()).toBe('Old Practice');
+  });
+
+  it('lead back to the search when an earlier try had saved something else', async () => {
+    await review();
+    answers[ADD] = refused(409, 'form-used', { entries: [HILL], more: false });
+    await press('Save it');
+    await press('Back to the search');
+    expect(heading()).toBe('Old Practices');
+    await pass(300);
+    await press("Add a practice that isn't listed");
+    await press('Check before saving');
+    answers[ADD] = () => Response.json(HARBOUR);
+    await press('Save it');
+    const [used, next] = bodies(ADD).map(({ form }) => form);
+    expect(next).toEqual(expect.any(String));
+    expect(next).not.toBe(used);
+  });
+
+  it('keep nothing for whoever signs in after somebody', async () => {
+    await fillIn();
+    answers['GET session'] = person('STAFF', 'lee@clinic.example');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await pass(0);
+    expect(heading()).toBe('Old Practices');
+    expect(valueOf(FIELD)).toBe('');
+  });
+
+  it.each([
+    ['searching', SEARCH],
+    ['checking', CHECK],
+    ['saving', ADD],
+  ])('lead to the sign-in when the session has ended while %s', async (_, what) => {
+    await review();
+    answers['GET session'] = signedOut;
+    answers[what] = problem(404, 'not-found');
+    if (what === ADD) {
+      await press('Save it');
+    } else {
+      await press('Go back and correct it');
+      if (what === CHECK) {
+        await press('Check before saving');
+      } else {
+        await press('Back to the search');
+        await pass(300);
+      }
+    }
+    await pass(0);
+    expect(heading()).toBe('Sign in');
+  });
+});

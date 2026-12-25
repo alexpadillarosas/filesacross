@@ -97,6 +97,39 @@
         "type" : "string",
         "enum" : [ "NOT_CHECKED", "READY", "CHECKED" ]
       },
+      "CheckedOldPractice" : {
+        "required" : [ "name", "suburb", "state", "phone", "listing", "similar", "more" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "suburb" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "similar" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OldPractice"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "CodeLimitProblem" : {
         "required" : [ "type", "status", "code", "nextAt" ],
         "type" : "object",
@@ -153,6 +186,50 @@
         "type" : "string",
         "enum" : [ "NOT_SENT", "TRYING_AGAIN", "SENT", "DELIVERED", "DELAYED", "RETURNED", "NO_MAILBOX", "COMPLAINT", "FAILED" ]
       },
+      "EntryExistsProblem" : {
+        "required" : [ "type", "status", "code", "entries", "more" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OldPractice"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "EntryLimitProblem" : {
+        "required" : [ "type", "status", "code", "nextAt" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
       "FinishNewAppRequest" : {
         "required" : [ "code" ],
         "type" : "object",
@@ -174,6 +251,27 @@
           },
           "code" : {
             "type" : "string"
+          }
+        }
+      },
+      "FoundOldPractices" : {
+        "required" : [ "entries", "more", "tooShort", "tooLong" ],
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OldPractice"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          },
+          "tooShort" : {
+            "type" : "boolean"
+          },
+          "tooLong" : {
+            "type" : "boolean"
           }
         }
       },
@@ -344,6 +442,29 @@
           }
         }
       },
+      "NewOldPracticeRequest" : {
+        "required" : [ "form", "typedBy", "details", "shown" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "typedBy" : {
+            "type" : "string"
+          },
+          "details" : {
+            "$ref" : "#/components/schemas/OldPracticeDetails"
+          },
+          "shown" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          }
+        }
+      },
       "NewPasswordRequest" : {
         "required" : [ "password", "code", "newPassword" ],
         "type" : "object",
@@ -422,6 +543,70 @@
       "OfPractice" : {
         "type" : "string",
         "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE" ]
+      },
+      "OldPractice" : {
+        "type" : "object",
+        "required" : [ "id", "name", "suburb", "state", "phone", "listing", "emailState" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "suburb" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/OldPracticeEmail"
+          }
+        }
+      },
+      "OldPracticeDetails" : {
+        "type" : "object",
+        "required" : [ "name", "suburb", "phone", "listing" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "suburb" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OldPracticeEmail" : {
+        "type" : "string",
+        "enum" : [ "NOT_CONFIRMED" ]
+      },
+      "OldPracticeSearch" : {
+        "required" : [ "text" ],
+        "type" : "object",
+        "properties" : {
+          "text" : {
+            "type" : "string"
+          }
+        }
       },
       "OpenSetUpRequest" : {
         "required" : [ "token" ],
@@ -1118,6 +1303,32 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/WrongDetail"
+            }
+          }
+        }
+      },
+      "WrongEntry" : {
+        "type" : "string",
+        "enum" : [ "NAME_MISSING", "NAME_TOO_LONG", "SUBURB_MISSING", "SUBURB_TOO_LONG", "STATE_MISSING", "PHONE_WRONG", "LISTING_WRONG", "EMAIL_WRONG" ]
+      },
+      "WrongEntryProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongEntry"
             }
           }
         }
@@ -2410,6 +2621,313 @@
         "summary" : "Get Practice Details",
         "tags" : [ "Practice Details Resource" ],
         "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/entries" : {
+      "post" : {
+        "operationId" : "addOldPractice",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewOldPracticeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is in the Directory. Also when the same form was sent before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPractice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-similar, when an entry looks like it that this request does not name as shown, or form-used, with the entry that this form added before with other details. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EntryExistsProblem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "entry-wrong, with everything that must be corrected. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongEntryProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "entry-limit, and nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EntryLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Add Old Practice",
+        "tags" : [ "Directory Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/entries/check" : {
+      "post" : {
+        "operationId" : "checkOldPractice",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeDetails"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It can be saved like this. Nothing was saved yet",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CheckedOldPractice"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "entry-wrong, with everything that must be corrected. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongEntryProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Check Old Practice",
+        "tags" : [ "Directory Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/search" : {
+      "post" : {
+        "operationId" : "searchOldPractices",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeSearch"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Those that fit, at most 10",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FoundOldPractices"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Search Old Practices",
+        "tags" : [ "Directory Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }
     },
