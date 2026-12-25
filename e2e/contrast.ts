@@ -1,8 +1,22 @@
 import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { contrast, readTokens, TEXT_PAIRS } from '../ui-tokens/src/contrast';
+import { contrast, TEXT_PAIRS } from '../ui-tokens/src/contrast';
+import { readPalette } from '../ui-tokens/src/readPalettes';
 
-const TOKENS = readTokens(readFileSync('ui-tokens/src/tokens.css', 'utf8'));
+const CSS = ['tokens.css', 'palettes.css']
+  .map((file) => readFileSync(`ui-tokens/src/${file}`, 'utf8'))
+  .join('\n');
+
+/** The colour of a role as #rrggbb. */
+export const hexOf = (palette: string, role: string, mode: 'light' | 'dark'): string =>
+  readPalette(CSS, palette).get(role)?.[mode] ?? '';
+
+/** The colour of a role as a browser writes it. */
+export function paletteColour(palette: string, role: string, mode: 'light' | 'dark'): string {
+  const value = hexOf(palette, role, mode);
+  const parts = [1, 3, 5].map((start) => Number.parseInt(value.slice(start, start + 2), 16));
+  return `rgb(${parts.join(', ')})`;
+}
 
 interface Text {
   text: string;
@@ -19,12 +33,13 @@ interface Text {
  * such as the numbers of steps, is measured on the background of its element.
  */
 export async function expectReadable(page: Page) {
-  const { isDark, texts, wordless } = await page.evaluate(readScreen);
+  const { isDark, palette, texts, wordless } = await page.evaluate(readScreen);
   const mode = isDark ? 'dark' : 'light';
+  const tokens = readPalette(CSS, palette);
   const isPair = (one: Text) =>
     TEXT_PAIRS.some(
       ([ink, background]) =>
-        TOKENS.get(ink)?.[mode] === one.ink && TOKENS.get(background)?.[mode] === one.background,
+        tokens.get(ink)?.[mode] === one.ink && tokens.get(background)?.[mode] === one.background,
     );
 
   expect(texts.length).toBeGreaterThan(0);
@@ -114,5 +129,6 @@ function readScreen() {
     })
     .filter((element) => !/\p{L}{2}/u.test(element.textContent))
     .map((element) => element.outerHTML);
-  return { isDark, texts: [...texts.values()], wordless };
+  const palette = root.dataset.palette ?? 'lavender';
+  return { isDark, palette, texts: [...texts.values()], wordless };
 }

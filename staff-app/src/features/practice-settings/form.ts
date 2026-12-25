@@ -1,4 +1,6 @@
+import type { Palette } from '@filesacross/ui-tokens/palettes';
 import { asColour } from '@filesacross/ui-tokens/practiceColour';
+import { paletteOf } from '../../api/palette';
 import type { AustralianState, PracticeDetails, TimeZoneName } from '../../api/practiceDetails';
 import { groupPhone, phoneDigits } from '../../shared/phone';
 
@@ -10,9 +12,19 @@ export interface DetailsForm {
   state: AustralianState | '';
   timeZone: TimeZoneName | '';
   colour: string;
+  /** Of the screens of the team, not of any page for patients. */
+  palette: Palette | '';
 }
 
-export const FIELDS = ['name', 'phone', 'software', 'state', 'timeZone', 'colour'] as const;
+export const FIELDS = [
+  'name',
+  'phone',
+  'software',
+  'state',
+  'timeZone',
+  'colour',
+  'palette',
+] as const;
 
 export const formOf = (details: PracticeDetails): DetailsForm => ({
   name: details.name,
@@ -21,6 +33,7 @@ export const formOf = (details: PracticeDetails): DetailsForm => ({
   state: details.state ?? '',
   timeZone: details.timeZone ?? '',
   colour: details.colour ?? '',
+  palette: details.palette ? paletteOf(details.palette) : '',
 });
 
 /** What the server would make of it: a number, colour or name can be written in several ways. */

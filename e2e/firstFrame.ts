@@ -27,6 +27,38 @@ export async function cornerOf(reader: Page, picture: Buffer): Promise<string> {
   }, picture.toString('base64'));
 }
 
+/**
+ * Every colour in a picture, as #rrggbb.
+ *
+ * @param frame only the pixels so near to the edge of the picture, or all of them
+ */
+export async function coloursIn(
+  reader: Page,
+  picture: Buffer,
+  frame = Infinity,
+): Promise<string[]> {
+  return reader.evaluate(
+    async ({ data, near }) => {
+      const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const { width, height } = bitmap;
+      const context = new OffscreenCanvas(width, height).getContext('2d');
+      context?.drawImage(bitmap, 0, 0);
+      const parts = context?.getImageData(0, 0, width, height).data ?? [];
+      const found = new Set<string>();
+      for (let at = 0; at < width * height; at++) {
+        const [x, y] = [at % width, Math.floor(at / width)];
+        if (near === null || Math.min(x, y, width - 1 - x, height - 1 - y) < near) {
+          const rgb = [0, 1, 2].map((part) => (parts[at * 4 + part] ?? 0).toString(16));
+          found.add(`#${rgb.map((one) => one.padStart(2, '0')).join('')}`);
+        }
+      }
+      return [...found];
+    },
+    { data: picture.toString('base64'), near: Number.isFinite(frame) ? frame : null },
+  );
+}
+
 /** Films every frame that Chrome shows, from now until the end. */
 export async function film(
   page: Page,

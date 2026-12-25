@@ -5,6 +5,7 @@ import com.filesacross.core.email.EmailState;
 import com.filesacross.core.history.Detail.OfPractice;
 import com.filesacross.core.identity.Standing;
 import com.filesacross.core.practices.Abn;
+import com.filesacross.core.signin.Palette;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -20,14 +21,20 @@ import java.util.UUID;
 public record PracticeOverview(
     Abn abn, int version, Details details, Inbox inbox, NewInbox newInbox, Standing standing) {
 
-  /** Each one can be null, except the name. */
+  /**
+   * Each one can be null, except the name.
+   *
+   * @param colour for the pages that others see
+   * @param palette for the screens of its own people who never chose one. Never on the checklist
+   */
   public record Details(
       String name,
       String phone,
       String software,
       String colour,
       AustralianState state,
-      String timeZone) {}
+      String timeZone,
+      Palette palette) {}
 
   public record Inbox(UUID id, String address) {}
 

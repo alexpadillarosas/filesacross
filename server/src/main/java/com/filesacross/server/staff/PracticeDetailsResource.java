@@ -3,6 +3,7 @@ package com.filesacross.server.staff;
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.details.PracticeDetails;
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.signin.Palette;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
@@ -33,6 +34,9 @@ public class PracticeDetailsResource {
    *
    * @param version as the page showed it
    * @param timeZone the usual one of the state is taken when it is missing
+   * @param palette of the staff screens, for its people who never chose one. When it is missing,
+   *     the stored one stays, because an old page doesn't know of it
+   * @param noPalette the practice chooses none, or no longer
    */
   @Schema(requiredProperties = {"version", "name"})
   public record DetailsRequest(
@@ -59,7 +63,9 @@ public class PracticeDetailsResource {
                 "Indian/Christmas",
                 "Indian/Cocos"
               })
-          String timeZone) {}
+          String timeZone,
+      Palette palette,
+      Boolean noPalette) {}
 
   private final PracticeDetails details;
   private final CurrentCaller caller;
@@ -185,7 +191,9 @@ public class PracticeDetailsResource {
                 typed.software(),
                 typed.colour(),
                 typed.state(),
-                typed.timeZone())));
+                typed.timeZone(),
+                typed.palette() == null && !Boolean.TRUE.equals(typed.noPalette()),
+                typed.palette())));
   }
 
   private void onlyOwn(UUID practice) {

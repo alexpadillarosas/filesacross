@@ -1,5 +1,6 @@
 import { api } from './client';
 import { storedMode, type StoredMode } from './mode';
+import { storedPalette, type StoredPalette } from './palette';
 
 export type SignInResult = 'signed-in' | 'refused' | 'too-many-tries';
 
@@ -14,6 +15,7 @@ export interface FoundSession {
   /** Of the practice, once it has chosen one. Also there before the sign-in is complete. */
   timeZone: string | undefined;
   mode: StoredMode;
+  palette: StoredPalette;
   endsInSeconds: number;
   warnInSeconds: number;
 }
@@ -32,6 +34,7 @@ export async function findSession(signal: AbortSignal): Promise<FoundSession | u
   const { data, response } = await api.GET('/api/staff/session', { signal });
   if (data?.role) {
     const { role, state, email, practice, timeZone, mode, modeVersion } = data;
+    const { palette, ownPalette, startPalette, paletteVersion } = data;
     const { endsInSeconds, warnInSeconds } = data;
     return {
       state: STATES[state],
@@ -41,6 +44,7 @@ export async function findSession(signal: AbortSignal): Promise<FoundSession | u
       practice: practice ?? undefined,
       timeZone: timeZone ?? undefined,
       mode: storedMode(mode, modeVersion),
+      palette: storedPalette(palette, ownPalette, startPalette, paletteVersion),
       endsInSeconds,
       warnInSeconds,
     };

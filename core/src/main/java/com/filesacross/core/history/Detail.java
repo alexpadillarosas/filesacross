@@ -37,7 +37,9 @@ public final class Detail {
     SOFTWARE,
     COLOUR,
     STATE,
-    TIME_ZONE
+    TIME_ZONE,
+    /** Of the screens of its team. */
+    PALETTE
   }
 
   /** What a check of a practice found. */

@@ -9,6 +9,7 @@ import {
 } from '@playwright/test';
 import { readFirstPages, readPages } from '../config/website';
 import { WEBSITE_HEADERS } from '../config/page-headers';
+import { builtPalettes } from './builtPalettes';
 import { expectReadable } from './contrast';
 
 const SITE = process.env.FILESACROSS_WEBSITE ?? 'http://127.0.0.1:15213';
@@ -309,4 +310,11 @@ test('drafts say that they are drafts', async ({ page }) => {
     await expect(page.getByText('This is a draft.')).toBeVisible();
     await expect(page.getByText('[legal business name]').first()).toBeVisible();
   }
+});
+
+/** Story 8.1. scripts/website.sh built all of them here. That the search finds them: palette.spec.ts. */
+test('no finished file has a palette of the staff screens', () => {
+  const { files, palettes } = builtPalettes('target/website-e2e');
+  expect(files).toBeGreaterThan(PAGES.length + FILLED.length);
+  expect(palettes).toEqual([]);
 });

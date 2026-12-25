@@ -6,8 +6,9 @@ set -u
 cd "$(dirname "$0")" || exit 1
 . scripts/lib.sh
 
-# The slow ones first, so that they don't wait for a free place.
-ALL="release backup java browsers start app-tests proxy format lint types css colours modules versions size java-format api secrets libraries infra migrations website"
+# The slow ones first, so that they don't wait for a free place. Java comes last of these, because it
+# needs the most, and pages in a browser would then answer too late.
+ALL="browsers release backup start website java app-tests proxy format lint types css colours modules versions size java-format api secrets libraries infra migrations"
 CHECKS=${*:-$ALL}
 
 for check in $CHECKS; do
@@ -143,20 +144,27 @@ for need in java node docker packages pages server; do
 done
 
 say "Running: $CHECKS"
-# How many run at the same time. All at once would overload the computer.
+# How many run at the same time. All at once would overload the computer, and then pages answer so
+# late that tests with a real browser or server fail. So of those with containers, browsers or a
+# server of their own only two run together, with a few small ones beside them.
+BIG=" release backup java browsers start website "
 CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-PLACES=${FILESACROSS_CHECKS_AT_ONCE:-$((CORES > 8 ? CORES / 2 : 4))}
-wait_for_a_place() {
-  while :; do
-    unfinished=0
-    for name in $STARTED; do [ -e "$LOGS/$name.result" ] || unfinished=$((unfinished + 1)); done
-    [ "$unfinished" -lt "$PLACES" ] && return
-    sleep 0.2
+SMALL_PLACES=${FILESACROSS_CHECKS_AT_ONCE:-$((CORES > 8 ? CORES / 8 : 2))}
+BIG_PLACES=$((SMALL_PLACES > 1 ? 2 : 1))
+
+size_of() { case $BIG in *" $1 "*) echo big ;; *) echo small ;; esac; }
+# $1: big or small
+has_place() {
+  unfinished=0
+  for name in $STARTED; do
+    [ "$(size_of "$name")" = "$1" ] && [ ! -e "$LOGS/$name.result" ] && unfinished=$((unfinished + 1))
   done
+  if [ "$1" = big ]; then [ "$unfinished" -lt "$BIG_PLACES" ]; else [ "$unfinished" -lt "$SMALL_PLACES" ]; fi
 }
 
 RUNNING=""
 STARTED=""
+WAITING=""
 for check in $CHECKS; do
   for need in $(needs "$check"); do
     if [ "$(result_of "ready-$need")" != 0 ]; then
@@ -164,9 +172,20 @@ for check in $CHECKS; do
       continue 2
     fi
   done
-  wait_for_a_place
-  start_group keep_result "$LOGS/$check" run_check "$check"
-  STARTED="$STARTED $check"
+  WAITING="$WAITING $check"
+done
+while [ -n "$WAITING" ]; do
+  later=""
+  for check in $WAITING; do
+    if has_place "$(size_of "$check")"; then
+      start_group keep_result "$LOGS/$check" run_check "$check"
+      STARTED="$STARTED $check"
+    else
+      later="$later $check"
+    fi
+  done
+  WAITING=$later
+  sleep 0.2
 done
 wait
 RUNNING=""

@@ -1,5 +1,7 @@
+import { LAVENDER, PALETTES } from '@filesacross/ui-tokens/palettes';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { nameOfPalette } from '../../api/palette';
 import {
   findDetails,
   saveDetails,
@@ -9,6 +11,7 @@ import {
 import { Choice } from '../../shared/Choice';
 import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
+import { PalettePicture } from '../../shared/PalettePicture';
 import { Problem } from '../../shared/Problem';
 import { ColourChoice } from './ColourChoice';
 import { conflicts, FIELDS, formOf, merge, type DetailsForm } from './form';
@@ -56,7 +59,7 @@ export function DetailsPart({ practice, start, onSaved, onSessionChanged }: Deta
     setWrong([]);
     setProblem(undefined);
     setSaved(false);
-    const { name, phone, software, state, timeZone, colour } = typed;
+    const { name, phone, software, state, timeZone, colour, palette } = typed;
     const answer = await saveDetails(practice, {
       version: base.version,
       name,
@@ -65,6 +68,8 @@ export function DetailsPart({ practice, start, onSaved, onSessionChanged }: Deta
       colour,
       ...(state && { state }),
       ...(timeZone && { timeZone }),
+      // Without either, the server keeps the one that it has.
+      ...(palette ? { palette: nameOfPalette(palette) } : { noPalette: true }),
     }).catch(() => undefined);
     if (answer?.result === 'session-changed') {
       onSessionChanged();
@@ -124,6 +129,9 @@ export function DetailsPart({ practice, start, onSaved, onSessionChanged }: Deta
     }
     if (field === 'timeZone' && form.timeZone) {
       return t(`settings.timeZones.${form.timeZone}`);
+    }
+    if (field === 'palette' && form.palette) {
+      return t(`appearance.palette.name.${form.palette}`);
     }
     return form[field];
   }
@@ -226,6 +234,17 @@ export function DetailsPart({ practice, start, onSaved, onSessionChanged }: Deta
           change({ colour });
         }}
         {...problemOf('colour')}
+      />
+      <Choice
+        label={t('settings.field.palette')}
+        help={t('settings.paletteHelp')}
+        none={t('settings.paletteNone')}
+        value={typed.palette}
+        picture={<PalettePicture palette={typed.palette || LAVENDER} />}
+        options={PALETTES.map((value) => ({ value, label: t(`appearance.palette.name.${value}`) }))}
+        onChange={(palette) => {
+          change({ palette });
+        }}
       />
       <Problem takesFocus text={problem} />
       <News text={saved ? t('settings.saved') : undefined} />

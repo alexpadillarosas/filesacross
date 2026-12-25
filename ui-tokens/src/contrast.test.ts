@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { contrast, readTokens, TEXT_PAIRS } from './contrast';
+import { EDGE_PAIRS } from './readPalettes';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const css = read('./tokens.css');
@@ -57,6 +58,29 @@ describe('the classes of the screens', () => {
 
     expect(pairs.map(({ pair }) => pair)).toContain('on on act2');
     expect(pairs.filter(({ pair }) => !known.includes(pair))).toEqual([]);
+  });
+
+  it('give every field, list, radio button and tick an edge that can be seen', () => {
+    const edges = globSync('{staff-app,secure-app}/src/**/*.tsx')
+      .filter((file) => !file.includes('.test.'))
+      .flatMap((file) =>
+        [
+          ...readFileSync(file, 'utf8').matchAll(
+            /<(?:input|select|textarea)\s[\s\S]*?className=(?:"([^"]*)"|\{`([^`]*)`\})/g,
+          ),
+        ].flatMap(([, plain, template]) => {
+          const text = plain ?? template ?? '';
+          // What has no background of its own stands on the paper of the page.
+          const [background = 'paper'] = rolesOf('bg', text);
+          return [...rolesOf('border', text), ...rolesOf('accent', text)].map(
+            (edge) => `${edge} on ${background}`,
+          );
+        }),
+      );
+    // So no pair is checked that no screen has, and none is forgotten.
+    expect([...new Set(edges)].sort()).toEqual(
+      EDGE_PAIRS.map(([edge, background]) => `${edge} on ${background}`).sort(),
+    );
   });
 
   // A colour that lets others through has another contrast than its role.

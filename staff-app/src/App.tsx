@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { LAVENDER, showPalette } from '@filesacross/ui-tokens/palettes';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import type {
@@ -12,6 +13,7 @@ import { OwnPractice } from './features/home/OwnPractice';
 import { SignOut } from './features/home/SignOut';
 import { belongs, isReset, type Person, type Place } from './api/people';
 import { ModeChoice } from './features/appearance/ModeChoice';
+import { PaletteChoice } from './features/appearance/PaletteChoice';
 import { ChosenOldPractice } from './features/directory/ChosenOldPractice';
 import { FindOldPractice } from './features/directory/FindOldPractice';
 import { OldPracticeForm } from './features/directory/OldPracticeForm';
@@ -82,8 +84,10 @@ type ScreenName =
 function Start({ screen }: { screen: ScreenName }) {
   const found = useSession();
   const { forgetFailure } = found.mode;
+  const { forgetFailure: forgetPaletteFailure } = found.palette;
   // It has been read once somebody goes on to another page.
   useEffect(() => forgetFailure, [screen, forgetFailure]);
+  useEffect(() => forgetPaletteFailure, [screen, forgetPaletteFailure]);
   return (
     <TimeZone value={found.timeZone}>
       <Screen screen={screen} found={found} />
@@ -100,12 +104,13 @@ interface ScreenProps {
 function Screen({ screen, found }: ScreenProps) {
   const { t, i18n } = useTranslation();
   const { session, isSuperAdmin, isPracticeAdmin, practice, problem, endsAt } = found;
-  const { checkAgain, signedOut, changeTimeZone, mode } = found;
+  const { checkAgain, askNow, signedOut, changeTimeZone, mode, palette } = found;
   const time = endsAt && timeOf(endsAt, i18n.language, found.timeZone);
   const news = [
     ...(problem ? [t('status.problem')] : []),
     ...(time ? [t('session.warning', { time })] : []),
     ...(mode.hasFailed ? [t('appearance.failed')] : []),
+    ...(palette.hasFailed ? [t('appearance.palette.failed')] : []),
   ];
   const status: Status =
     news.length > 0
@@ -150,6 +155,13 @@ function Screen({ screen, found }: ScreenProps) {
         return (
           <Page key="appearance" title={t('appearance.title')} {...status}>
             <ModeChoice mode={mode.shown} onChoose={mode.choose} />
+            <hr className="border-line" />
+            <PaletteChoice
+              choice={palette.shown}
+              start={palette.start}
+              hasPractice={practice !== undefined}
+              onChoose={palette.choose}
+            />
             <Link to="/" className={LINK}>
               {t('security.toHome')}
             </Link>
@@ -163,6 +175,7 @@ function Screen({ screen, found }: ScreenProps) {
               key={practice}
               practice={practice}
               onTimeZone={changeTimeZone}
+              onSaved={askNow}
               onSessionChanged={checkAgain}
             />
             <Link to="/" className={LINK}>
@@ -667,6 +680,10 @@ function SetUp({ address, origin }: { address: string; origin: Origin }) {
   const { hash } = useLocation();
   const navigate = useNavigate();
   const [token, setToken] = useState(hash.slice(1));
+  // Whoever comes with a link may be somebody else than the last person here.
+  useLayoutEffect(() => {
+    showPalette(LAVENDER);
+  }, []);
   // Another link, opened in the same tab.
   if (hash.length > 1 && hash.slice(1) !== token) {
     setToken(hash.slice(1));

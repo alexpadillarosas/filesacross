@@ -65,8 +65,10 @@ final class EndpointRegistry {
           "mode",
           "name",
           "newPassword",
+          "noPalette",
           "numberCalled",
           "open",
+          "palette",
           "password",
           "phone",
           "practiceAdminConfirmed",
@@ -105,6 +107,7 @@ final class EndpointRegistry {
           entry("POST", "/api/staff/mode", SignIn.SIGNED_IN, NOTHING),
           entry("POST", "/api/staff/new-app/finish", SignIn.CONNECTING_APP, NOTHING),
           entry("POST", "/api/staff/new-app/open", SignIn.CONNECTING_APP, NOTHING),
+          entry("POST", "/api/staff/palette", SignIn.SIGNED_IN, NOTHING),
           entry("POST", "/api/staff/password", SignIn.SIGNED_IN, NOTHING),
           entry("GET", "/api/staff/practices", SignIn.SUPER_ADMIN, NOTHING),
           // This proves only that the role is checked: a person of a practice is refused before the

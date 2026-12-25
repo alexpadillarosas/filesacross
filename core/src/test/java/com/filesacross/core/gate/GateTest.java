@@ -154,6 +154,7 @@ class GateTest {
           entry(Action.FORGET_COMPUTERS, SIGNED_IN),
           entry(Action.CHANGE_OWN_PASSWORD, SIGNED_IN),
           entry(Action.CHOOSE_OWN_MODE, SIGNED_IN),
+          entry(Action.CHOOSE_OWN_PALETTE, SIGNED_IN),
           entry(Action.LIST_PRACTICES, SUPER_ADMIN),
           entry(Action.CREATE_PRACTICE, SUPER_ADMIN),
           entry(Action.LIST_PEOPLE_OF_PRACTICE, SUPER_ADMIN),

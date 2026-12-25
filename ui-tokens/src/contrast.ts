@@ -18,6 +18,9 @@ export const TEXT_PAIRS = [
   ['code', 'codebg'],
 ] as const;
 
+/** The least that text needs on its background (WCAG 2.2 AA, Q-27). */
+export const READABLE = 4.5;
+
 export interface Shades {
   light: string;
   dark: string;

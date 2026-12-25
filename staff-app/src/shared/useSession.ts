@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { findSession, type FoundSession } from '../api/session';
 import { isSystemRunning } from '../api/status';
 import { useMode } from './useMode';
+import { usePalette } from './usePalette';
 
 /** "new-app" and "save-codes" are steps that a sign-in still misses. */
 export type Session = 'checking' | 'signed-in' | 'new-app' | 'save-codes' | 'signed-out';
@@ -79,36 +80,65 @@ export function useSession() {
   const [problem, setProblem] = useState(false);
   const [times, setTimes] = useState<Times>();
   const [warned, setWarned] = useState(false);
+  const askNow = useRef<() => void>(undefined);
+
+  /**
+   * Goes up when this page itself knows something newer than any question on its way. The state starts
+   * the questions again, and the other one is there at once, also before the page is drawn again.
+   */
+  const changes = useRef(0);
+  const [round, setRound] = useState(0);
+  const change = useCallback((to: Session) => {
+    changes.current++;
+    setRound(changes.current);
+    setSession(to);
+  }, []);
 
   /** Something changed. Until the server has said what, nothing private is shown. */
   const checkAgain = useCallback(() => {
-    setSession('checking');
-  }, []);
+    change('checking');
+  }, [change]);
   const mode = useMode(checkAgain);
   const { found: modeFound, mark: markMode } = mode;
+  const palette = usePalette(checkAgain);
+  const { found: paletteFound, mark: markPalette, forget: forgetPalette } = palette;
 
   useEffect(() => {
     const closed = new AbortController();
     let next: ReturnType<typeof setTimeout> | undefined;
+    let questions = 0;
+    /** Of the newest question with an answer. */
+    let answered = 0;
 
     async function ask(question: Question) {
+      const number = ++questions;
       const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(LONGEST_WAIT)]);
-      const changesBefore = zoneChanges.current;
+      const changesBefore = changes.current;
+      const zonesBefore = zoneChanges.current;
       const modeAsked = markMode();
+      const paletteAsked = markPalette();
       const answer = await question(signal).catch(() => undefined);
-      if (closed.signal.aborted) {
+      // An older answer could undo what happened since, such as a sign-in. What was asked earlier can
+      // also be answered later than the next question.
+      if (closed.signal.aborted || changes.current !== changesBefore || number < answered) {
         return;
       }
       setProblem(answer === undefined);
       if (answer !== undefined) {
+        answered = number;
         setSession(answer.session);
         setSuperAdmin(answer.isSuperAdmin === true);
         setPracticeAdmin(answer.isPracticeAdmin === true);
         setEmail(answer.email);
         setPractice(answer.practice);
         modeFound(answer.found, modeAsked);
+        if (answer.found && answer.times) {
+          paletteFound(answer.found, paletteAsked, answer.times.endAt);
+        } else if (question === whoIsSignedIn) {
+          forgetPalette();
+        }
         // An answer can be older than what was saved meanwhile.
-        if (zoneChanges.current === changesBefore) {
+        if (zoneChanges.current === zonesBefore) {
           setTimeZone(answer.timeZone);
         }
         setTimes((before) => (isSame(before, answer.times) ? before : answer.times));
@@ -121,6 +151,7 @@ export function useSession() {
     const usual = session === 'signed-out' ? stillRunning : whoIsSignedIn;
     void ask(usual);
 
+    askNow.current = () => void ask(whoIsSignedIn);
     // Perhaps somebody signed in or out in another tab.
     const onReturn = () => {
       if (document.visibilityState === 'visible') {
@@ -130,7 +161,8 @@ export function useSession() {
     // The browser's Back button can bring a whole page back as it was, also after a sign-out.
     const onShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
-        setSession('checking');
+        forgetPalette();
+        checkAgain();
       }
     };
     document.addEventListener('visibilitychange', onReturn);
@@ -141,7 +173,7 @@ export function useSession() {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('pageshow', onShow);
     };
-  }, [session, modeFound, markMode]);
+  }, [session, round, checkAgain, modeFound, markMode, paletteFound, markPalette, forgetPalette]);
 
   // A short step each time, because a computer that slept would be late with a long one.
   useEffect(() => {
@@ -152,19 +184,21 @@ export function useSession() {
       const now = Date.now();
       setWarned(now >= times.warnAt);
       if (now >= times.endAt) {
+        forgetPalette();
         setTimes(undefined);
-        setSession('checking');
+        checkAgain();
       }
     }, 1000);
     return () => {
       clearInterval(clock);
     };
-  }, [times]);
+  }, [times, checkAgain, forgetPalette]);
 
   const signedOut = useCallback(() => {
+    forgetPalette();
     setTimes(undefined);
-    setSession('signed-out');
-  }, []);
+    change('signed-out');
+  }, [change, forgetPalette]);
   /** Saved on this page, so there is no need to wait for the next answer. */
   const changeTimeZone = useCallback((zone: string | undefined) => {
     zoneChanges.current++;
@@ -179,9 +213,14 @@ export function useSession() {
     practice,
     timeZone,
     mode,
+    palette,
     problem,
     endsAt,
     checkAgain,
+    /** As checkAgain, but the page stays as it is until the answer comes. */
+    askNow: useCallback(() => {
+      askNow.current?.();
+    }, []),
     signedOut,
     changeTimeZone,
   };

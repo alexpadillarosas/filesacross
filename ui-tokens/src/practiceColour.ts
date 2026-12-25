@@ -1,8 +1,6 @@
-import { contrast, readTokens, TEXT_PAIRS, type Shades } from './contrast';
+import { contrast, READABLE, readTokens, TEXT_PAIRS, type Shades } from './contrast';
 import css from './tokens.css?raw';
 
-/** What text needs on its background (WCAG 2.2 AA, Q-27). */
-const READABLE = 4.5;
 /** How much further the shade for a pointer over a button goes. */
 const FURTHER = 0.25;
 const STEPS = 100;
@@ -11,10 +9,16 @@ const STEPS = 100;
 const ENDS = { light: '#000000', dark: '#ffffff' } as const;
 type Mode = keyof typeof ENDS;
 
+/** Lavender, which is all that this file has. Patients see the colour of a practice beside it. */
 const TOKENS = readTokens(css);
 
 /** The colour of the product, which is used until a practice has its own. */
 export const OUR_COLOUR = shadeOf('act', 'light');
+
+/** Every colour of Lavender for the "style" of an element, whatever palette the page around it has. */
+export const LAVENDER_COLOURS: Record<string, string> = Object.fromEntries(
+  [...TOKENS].map(([role, { light, dark }]) => [`--${role}`, `light-dark(${light}, ${dark})`]),
+);
 
 /** The two roles that take the colour of a practice, for the "style" of an element. */
 export type PracticeColours = Record<'--act' | '--act2', string>;

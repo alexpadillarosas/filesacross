@@ -7,6 +7,7 @@ import com.filesacross.core.details.PracticeOverview;
 import com.filesacross.core.details.WrongDetail;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.history.Detail.OfPractice;
+import com.filesacross.core.signin.Palette;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
@@ -23,6 +24,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  * @param abn its 11 digits. Only the Super Admin changes it
  * @param version to send back with the details, so that nothing newer is overwritten
  * @param phone as it is dialled within Australia, without spaces
+ * @param palette of the staff screens. It is not on the checklist
  * @param replyInbox the one in use
  * @param newReplyInbox one that waits for its code
  * @param missing the checklist
@@ -56,6 +58,7 @@ public record DetailsAnswer(
               "Indian/Cocos"
             })
         String timeZone,
+    Palette palette,
     ReplyInbox replyInbox,
     NewReplyInbox newReplyInbox,
     List<OfPractice> missing,
@@ -106,6 +109,7 @@ public record DetailsAnswer(
         details.colour(),
         details.state(),
         details.timeZone(),
+        details.palette(),
         inUse == null ? null : new ReplyInbox(inUse.id(), inUse.address()),
         waiting == null
             ? null
