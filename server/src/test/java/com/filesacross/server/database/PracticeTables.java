@@ -25,6 +25,16 @@ final class PracticeTables {
   static final Set<String> SHARED =
       Set.of("core.setting", "core.sign_in_try", "transfers.directory_entry");
 
+  /**
+   * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says
+   * so:
+   *
+   * <ul>
+   *   <li>passkey, passkey_challenge: only the Super Admin has passkeys
+   * </ul>
+   */
+  static final Set<String> ONLY_PLATFORM = Set.of("core.passkey", "core.passkey_challenge");
+
   /** The practices themselves: their ID is the practice. */
   static final String PRACTICE = "core.practice";
 

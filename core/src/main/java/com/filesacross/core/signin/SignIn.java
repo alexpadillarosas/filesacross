@@ -38,6 +38,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.function.Function;
 import org.jboss.logging.Logger;
 
 /**
@@ -58,14 +59,24 @@ public class SignIn {
     USED_CODE,
     /** Also one that was used, or that belongs to an earlier set. */
     WRONG_RECOVERY_CODE,
-    LOCKED
+    LOCKED,
+    /** Also one that is unknown. */
+    WRONG_PASSKEY,
+    /** The device doesn't say whose passkey it is, so it couldn't be used for signing in. */
+    PASSKEY_WITHOUT_OWNER,
+    /** A right one, before two were used. Only the old way lets the person in. */
+    PASSKEYS_INCOMPLETE,
+    /** Its counter didn't go up, so another device may have the same key. */
+    PASSKEY_COPIED
   }
 
   /** What was shown beside the password. */
   enum Method {
     AUTHENTICATOR_CODE,
     RECOVERY_CODE,
-    REMEMBERED_COMPUTER
+    REMEMBERED_COMPUTER,
+    /** Without a password. See {@link Passkeys}. */
+    PASSKEY
   }
 
   /**
@@ -114,6 +125,16 @@ public class SignIn {
   private interface Decision<T> {
     T decide(Connection connection, Tries forAccount, Tries fromAddress, Instant now)
         throws SQLException;
+  }
+
+  /** The same without an account that can be locked. */
+  interface AddressDecision<T> {
+    T decide(Connection connection, Tries fromAddress, Instant now) throws SQLException;
+  }
+
+  /** What follows a password and a code that were right, in the same transaction. */
+  interface Confirmed<T> {
+    T then(Connection connection, Instant now) throws SQLException;
   }
 
   /**
@@ -189,6 +210,61 @@ public class SignIn {
         ByteBuffer.wrap(addressKey), () -> changePassword(typed, own, newPassword, addressKey));
   }
 
+  /**
+   * Does something for a signed-in person, after the password and a code. Wrong ones count as in a
+   * sign-in.
+   *
+   * @param own whose request this is
+   */
+  <T> T confirm(Confirmation typed, SignedIn own, T refused, T blocked, Confirmed<T> then) {
+    return whileFew(
+        typed.address(),
+        blocked,
+        addressKey -> {
+          var person = own.person();
+          var scope = typed.scope();
+          var account =
+              transactions
+                  .run(scope, connection -> Accounts.finished(connection, person))
+                  .orElseThrow(SignIn::sessionEnded); // reset at this moment
+          var email = transactions.run(scope, connection -> Accounts.emailOf(connection, person));
+          var checked = check(Optional.of(account), account, typed.password(), typed.code());
+          return decide(
+              scope,
+              addressKey,
+              email,
+              blocked,
+              (connection, forAccount, fromAddress, now) -> {
+                if (Sessions.callerNow(connection, own, now) instanceof Caller.Visitor) {
+                  throw sessionEnded();
+                }
+                var problem =
+                    problemWithCode(connection, checked, problemWithPassword(checked, forAccount));
+                if (problem.isPresent()) {
+                  refuse(
+                      connection,
+                      HistoryEvent.CONFIRMATION_REFUSED,
+                      Actor.person(person),
+                      problem.get(),
+                      person,
+                      forAccount,
+                      fromAddress);
+                  return refused;
+                }
+                forAccount.forget();
+                return then.then(connection, now);
+              });
+        });
+  }
+
+  /** Only a few at once from one address, and none while it is blocked. */
+  <T> T whileFew(InetAddress address, T blocked, Function<byte[], T> work) {
+    var addressKey = Tries.keyOf(address);
+    return running.run(
+        ByteBuffer.wrap(addressKey),
+        () -> isBlocked(addressKey) ? blocked : work.apply(addressKey));
+  }
+
   private SignInResult signIn(Attempt attempt, byte[] addressKey) {
     // From here on the History has only the start of the block, and not each try. Its entries stay
     // forever, so otherwise one address could fill it.
@@ -252,7 +328,7 @@ public class SignIn {
   }
 
   /** The try is decided and stored, so a problem with what follows doesn't change its answer. */
-  private static void afterwards(Runnable work) {
+  static void afterwards(Runnable work) {
     try {
       work.run();
     } catch (RuntimeException e) {
@@ -268,6 +344,7 @@ public class SignIn {
     var scope = typed.scope();
     var account = transactions.run(scope, connection -> Accounts.finished(connection, person));
     if (account.isEmpty()) {
+      refuseWithoutPassword(person);
       return new SignInResult.Refused(); // reset at this moment
     }
     var email = transactions.run(scope, connection -> Accounts.emailOf(connection, person));
@@ -310,6 +387,7 @@ public class SignIn {
     }
     var account = transactions.run(scope, connection -> Accounts.finished(connection, person));
     if (account.isEmpty()) {
+      refuseWithoutPassword(person);
       throw sessionEnded(); // reset at this moment
     }
     var email = transactions.run(scope, connection -> Accounts.emailOf(connection, person));
@@ -348,13 +426,19 @@ public class SignIn {
             return new NewPasswordResult.SameAsBefore();
           }
           Accounts.changePassword(connection, person, hash);
+          // Whoever knew the old one may have begun with passkeys. The person is held, so nothing
+          // else changes these at this moment.
           var ended = Sessions.endOthers(connection, own);
+          Sessions.keepWithoutPasskey(connection, own);
+          var unfinished = Passkeys.deleteUnfinished(connection, person);
           history.record(
               connection,
               HistoryEvent.PASSWORD_CHANGED,
               Actor.person(person),
               person,
               Detail.of(Detail.Name.SESSIONS, ended));
+          Passkeys.recordRemoval(
+              connection, history, person, Actor.person(person), unfinished, now);
           Outbox.tell(
               connection,
               person,
@@ -392,6 +476,14 @@ public class SignIn {
     }
   }
 
+  /** Whoever signs in with passkeys has nothing here to change. */
+  private void refuseWithoutPassword(UUID person) {
+    if (transactions.run(
+        PracticeScope.PLATFORM, connection -> Accounts.hasOnlyPasskeys(connection, person))) {
+      throw new RefusedException(com.filesacross.core.gate.Decision.NOT_ALLOWED);
+    }
+  }
+
   private static RefusedException sessionEnded() {
     return new RefusedException(com.filesacross.core.gate.Decision.NOT_SIGNED_IN);
   }
@@ -405,6 +497,20 @@ public class SignIn {
   /** Its own transaction, and nothing follows it that could undo the count (AD-6). */
   private <T> T decide(
       PracticeScope scope, byte[] addressKey, String email, T whenBlocked, Decision<T> decision) {
+    return decide(
+        scope,
+        addressKey,
+        whenBlocked,
+        (connection, fromAddress, now) ->
+            decision.decide(
+                connection,
+                Tries.hold(connection, Scope.ACCOUNT, Tries.keyOf(email), now),
+                fromAddress,
+                now));
+  }
+
+  /** The same without an account that can be locked. */
+  <T> T decide(PracticeScope scope, byte[] addressKey, T whenBlocked, AddressDecision<T> decision) {
     var decided =
         transactions.run(
             scope,
@@ -414,8 +520,7 @@ public class SignIn {
               if (fromAddress.isLocked()) {
                 return new Decided<>(whenBlocked, null);
               }
-              var forAccount = Tries.hold(connection, Scope.ACCOUNT, Tries.keyOf(email), now);
-              var result = decision.decide(connection, forAccount, fromAddress, now);
+              var result = decision.decide(connection, fromAddress, now);
               return new Decided<>(result, fromAddress.startsLock() ? fromAddress : null);
             });
     if (decided.blocked() != null) {
@@ -534,9 +639,11 @@ public class SignIn {
     Step missing = null;
     switch (method) {
       case RECOVERY_CODE -> {
-        // Whoever has the old phone must not get in, also not through a computer or session.
+        // Whoever has the old phone must not get in, also not through a computer, a session or a
+        // passkey that would count later.
         Accounts.stopApp(connection, person);
         var computersForgotten = RememberedComputers.deleteAll(connection, person);
+        var unfinished = Passkeys.deleteUnfinished(connection, person);
         var sessionsEnded = sessions.endOthers(connection, person, null);
         history.record(
             connection,
@@ -545,6 +652,7 @@ public class SignIn {
             person,
             Detail.of(Detail.Name.COMPUTERS, computersForgotten),
             Detail.of(Detail.Name.SESSIONS, sessionsEnded));
+        Passkeys.recordRemoval(connection, history, person, Actor.person(person), unfinished, now);
         missing = Step.NEW_APP;
       }
       case REMEMBERED_COMPUTER -> remembered = Optional.of(computers.use(connection, computer));

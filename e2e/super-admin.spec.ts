@@ -12,6 +12,11 @@ const ABNS = {
   'webkit dark': '41 999 999 906',
 };
 
+const passkey = (name: string) => ({
+  ...{ id: '0190c1a0-0000-7000-8000-00000000000a', name, canBeCopied: true },
+  ...{ addedAt: '2026-12-24T01:00:00Z', ofThisSession: false },
+});
+
 /**
  * The screens of the Super Admin in the browsers that aren't Chrome. They run after sign-in.spec.ts,
  * which makes the only Super Admin and ends every session of that account.
@@ -60,7 +65,45 @@ for (const mode of MODES) {
     await expectHeading(page, 'Reset the sign-in of a Practice Admin');
     await expectScreen(page, 'Reset the sign-in of a Practice Admin', mode);
 
+    // Neither browser has a device for passkeys here, so the list is an invented one, and only the
+    // screens and their words are checked. e2e/passkeys.spec.ts uses real ones in Chrome.
+    await context.route('**/api/staff/passkeys', (route) =>
+      route.fulfill({ json: { complete: false, passkeys: [passkey('Laptop')] } }),
+    );
+    await page.goto(`${STAFF}/security`);
+    await expect(page.getByText("Not used yet, so it doesn't count")).toBeVisible();
+    await expectScreen(page, 'Account security', mode);
+    await button(page, 'Add a passkey').press('Enter');
+    await expectScreen(page, 'Add a passkey', mode);
+    await button(page, 'Continue').press('Enter');
+    await expect(page.getByText('Give the device a name.')).toBeVisible();
+    await expectAccessible(page);
+    await button(page, 'Back to account security').press('Enter');
+    await button(page, 'Use it once: Laptop').press('Enter');
+    await expectScreen(page, 'Use your new passkey', mode);
+    await context.route('**/first-use/question', (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/problem+json',
+        json: { code: 'list-changed' },
+      }),
+    );
+    await button(page, 'Sign in with this passkey').press('Enter');
+    await expect(page.getByText('Your passkeys changed meanwhile')).toBeVisible();
+    await expectScreen(page, 'Account security', mode);
+    await button(page, 'Remove: Laptop').press('Enter');
+    await expectScreen(page, 'Remove a passkey', mode);
+
+    // A browser that knows no passkeys.
     await context.clearCookies();
+    await context.addInitScript(() => {
+      Reflect.deleteProperty(window, 'PublicKeyCredential');
+    });
+    await page.goto(STAFF);
+    await button(page, 'Sign in with a passkey').press('Enter');
+    await expect(page.getByText("This browser or device can't use passkeys")).toBeVisible();
+    await expectScreen(page, 'Sign in', mode);
+
     await page.goto(linkFor(SUPER_ADMIN, 'set-up'));
     await expect(page.getByRole('img', { name: /^QR code/ })).toBeVisible();
     await expectScreen(page, 'Set up your account', mode);

@@ -22,6 +22,15 @@
           }
         }
       },
+      "AddedPasskey" : {
+        "required" : [ "id" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
       "AnotherCodeRequest" : {
         "required" : [ "inbox", "codesSent" ],
         "type" : "object",
@@ -211,6 +220,14 @@
         "type" : "string",
         "enum" : [ "WORKS", "TOO_OLD", "TOO_MANY_TRIES" ]
       },
+      "ConfirmationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "passkey" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
       "DetailsRequest" : {
         "required" : [ "version", "name" ],
         "type" : "object",
@@ -369,6 +386,51 @@
             "type" : "string"
           },
           "code" : {
+            "type" : "string"
+          }
+        }
+      },
+      "FirstUseAnswer" : {
+        "required" : [ "finished" ],
+        "type" : "object",
+        "properties" : {
+          "finished" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "FirstUseQuestionRequest" : {
+        "required" : [ "passkey" ],
+        "type" : "object",
+        "properties" : {
+          "passkey" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "FirstUseRequest" : {
+        "required" : [ "passkey", "endsOldWay", "credential", "clientData", "authenticatorData", "signature" ],
+        "type" : "object",
+        "properties" : {
+          "passkey" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "endsOldWay" : {
+            "type" : "boolean"
+          },
+          "credential" : {
+            "type" : "string"
+          },
+          "clientData" : {
+            "type" : "string"
+          },
+          "authenticatorData" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "userHandle" : {
             "type" : "string"
           }
         }
@@ -690,6 +752,56 @@
           }
         }
       },
+      "NewPasskeyQuestion" : {
+        "required" : [ "challenge", "address", "owner", "email", "algorithms", "present", "seconds" ],
+        "type" : "object",
+        "properties" : {
+          "challenge" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "algorithms" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "present" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "seconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "NewPasskeyRequest" : {
+        "required" : [ "name", "clientData", "attestation" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "clientData" : {
+            "type" : "string"
+          },
+          "attestation" : {
+            "type" : "string"
+          }
+        }
+      },
       "NewPasswordRequest" : {
         "required" : [ "password", "code", "newPassword" ],
         "type" : "object",
@@ -963,7 +1075,7 @@
         }
       },
       "OpenedSetUp" : {
-        "required" : [ "email", "key" ],
+        "required" : [ "email" ],
         "type" : "object",
         "properties" : {
           "email" : {
@@ -1013,6 +1125,126 @@
       "Part" : {
         "type" : "string",
         "enum" : [ "NAME", "ABN", "PHONE", "REPLY_INBOX" ]
+      },
+      "PasskeyFirstUse" : {
+        "required" : [ "endsOldWay", "credential", "clientData", "authenticatorData", "signature" ],
+        "type" : "object",
+        "properties" : {
+          "endsOldWay" : {
+            "type" : "boolean"
+          },
+          "credential" : {
+            "type" : "string"
+          },
+          "clientData" : {
+            "type" : "string"
+          },
+          "authenticatorData" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "userHandle" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PasskeyListed" : {
+        "required" : [ "id", "name", "canBeCopied", "addedAt", "ofThisSession" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "canBeCopied" : {
+            "type" : "boolean"
+          },
+          "addedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "lastUsedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "ofThisSession" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "PasskeyProof" : {
+        "type" : "object",
+        "properties" : {
+          "password" : {
+            "type" : "string"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "use" : {
+            "$ref" : "#/components/schemas/PasskeyUse"
+          }
+        }
+      },
+      "PasskeyQuestion" : {
+        "required" : [ "challenge", "address", "allowed", "seconds" ],
+        "type" : "object",
+        "properties" : {
+          "challenge" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "allowed" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "seconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "PasskeyUse" : {
+        "required" : [ "credential", "clientData", "authenticatorData", "signature" ],
+        "type" : "object",
+        "properties" : {
+          "credential" : {
+            "type" : "string"
+          },
+          "clientData" : {
+            "type" : "string"
+          },
+          "authenticatorData" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "userHandle" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Passkeys" : {
+        "required" : [ "complete", "passkeys" ],
+        "type" : "object",
+        "properties" : {
+          "complete" : {
+            "type" : "boolean"
+          },
+          "passkeys" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PasskeyListed"
+            }
+          }
+        }
       },
       "PasswordLimitProblem" : {
         "required" : [ "type", "status", "code" ],
@@ -1777,6 +2009,27 @@
           }
         }
       },
+      "StartPasskeyRequest" : {
+        "required" : [ "name", "proof" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "proof" : {
+            "$ref" : "#/components/schemas/PasskeyProof"
+          }
+        }
+      },
+      "StartSetUpPasskeyRequest" : {
+        "required" : [ "name" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
       "State" : {
         "type" : "string",
         "enum" : [ "WAITING_FOR_SIGNATURE", "SIGNED", "ENDED" ]
@@ -2528,6 +2781,611 @@
         "summary" : "Choose Palette",
         "tags" : [ "Palette Resource" ],
         "x-sign-in" : "SIGNED_IN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/passkeys" : {
+      "get" : {
+        "operationId" : "getPasskeys",
+        "responses" : {
+          "200" : {
+            "description" : "All of them, the oldest first",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Passkeys"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Passkeys",
+        "tags" : [ "Passkeys Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      },
+      "post" : {
+        "operationId" : "addPasskey",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewPasskeyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Kept. It doesn't count before its first use",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddedPasskey"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "sign-in-refused, whatever the reason, or not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "passkeys-full",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "name-missing or name-too-long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Add Passkey",
+        "tags" : [ "Passkeys Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/passkeys/confirmation" : {
+      "post" : {
+        "operationId" : "askToConfirmPasskeyChange",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfirmationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The question for a passkey in use, before one is added or removed",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PasskeyQuestion"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "passkeys-full, passkey-needed or list-changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Ask To Confirm Passkey Change",
+        "tags" : [ "Passkeys Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/passkeys/new" : {
+      "post" : {
+        "operationId" : "startPasskey",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StartPasskeyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "What the browser needs to make a passkey",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/NewPasskeyQuestion"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "sign-in-refused, whatever the reason, or not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "passkeys-full, question-ended or list-changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "name-missing or name-too-long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries from this address",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Start Passkey",
+        "tags" : [ "Passkeys Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/passkeys/{passkey}/first-use" : {
+      "post" : {
+        "operationId" : "useFirst",
+        "parameters" : [ {
+          "name" : "passkey",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasskeyFirstUse"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Signed in with it. The new session is in the cookie, and this one has ended. With the second one, only passkeys let the person in"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "sign-in-refused, whatever the reason, or not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also when it was used before",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "question-ended, list-changed or passkey-unsuitable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries from this address",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Use First",
+        "tags" : [ "Passkeys Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/passkeys/{passkey}/first-use/question" : {
+      "post" : {
+        "operationId" : "askForFirstUse",
+        "parameters" : [ {
+          "name" : "passkey",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The question for this passkey",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PasskeyQuestion"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also when it was used before",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Ask For First Use",
+        "tags" : [ "Passkeys Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/passkeys/{passkey}/remove" : {
+      "post" : {
+        "operationId" : "removePasskey",
+        "parameters" : [ {
+          "name" : "passkey",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasskeyProof"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Removed, and every session that it opened has ended, also this one"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "sign-in-refused, whatever the reason, or not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "passkey-needed, question-ended or list-changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries from this address",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Remove Passkey",
+        "tags" : [ "Passkeys Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
         "x-roles" : [ ]
       }
     },
@@ -6796,6 +7654,121 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/session/passkey" : {
+      "post" : {
+        "operationId" : "signInWithPasskey",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasskeyUse"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Signed in. The session is in the cookie"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "sign-in-refused, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "question-ended, which says nothing about anybody",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries from this address",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Sign In With Passkey",
+        "tags" : [ "Passkey Sign In Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/session/passkey/question" : {
+      "post" : {
+        "operationId" : "askForPasskey",
+        "responses" : {
+          "200" : {
+            "description" : "The same kind of question for everybody. Only this browser can answer it, once",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PasskeyQuestion"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries from this address",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Ask For Passkey",
+        "tags" : [ "Passkey Sign In Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/set-up/finish" : {
       "post" : {
         "operationId" : "finishSetUp",
@@ -6875,7 +7848,7 @@
         },
         "responses" : {
           "200" : {
-            "description" : "A new key for the authenticator app. Any earlier one stops working",
+            "description" : "A new key for the authenticator app. Any earlier one stops working. Without a key, the link sets up two passkeys from the beginning, and only this browser can go on",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -6917,6 +7890,320 @@
         },
         "summary" : "Open Set Up",
         "tags" : [ "Set Up Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/set-up/passkeys" : {
+      "post" : {
+        "operationId" : "addSetUpPasskey",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewPasskeyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Kept. It doesn't count before its first use",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddedPasskey"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "link-refused or sign-in-refused, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "passkeys-full",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "name-missing or name-too-long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Add Set Up Passkey",
+        "tags" : [ "Passkey Set Up Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/set-up/passkeys/first-use" : {
+      "post" : {
+        "operationId" : "useFirstInSetUp",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FirstUseRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It counts now. With the second one the link can't be used any more, and a session is in the cookie",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FirstUseAnswer"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "link-refused or sign-in-refused, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also when it was used before",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "question-ended, list-changed or passkey-unsuitable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Use First In Set Up",
+        "tags" : [ "Passkey Set Up Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/set-up/passkeys/first-use/question" : {
+      "post" : {
+        "operationId" : "askForFirstSetUpUse",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FirstUseQuestionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The question for this passkey",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PasskeyQuestion"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "link-refused, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also when it was used before",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Ask For First Set Up Use",
+        "tags" : [ "Passkey Set Up Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/set-up/passkeys/new" : {
+      "post" : {
+        "operationId" : "startSetUpPasskey",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StartSetUpPasskeyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "What the browser needs to make a passkey",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/NewPasskeyQuestion"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "link-refused, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "passkeys-full",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "name-missing or name-too-long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable or database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Start Set Up Passkey",
+        "tags" : [ "Passkey Set Up Resource" ],
         "x-sign-in" : "NONE",
         "x-roles" : [ ]
       }

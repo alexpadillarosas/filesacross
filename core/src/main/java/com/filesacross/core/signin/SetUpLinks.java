@@ -31,6 +31,16 @@ public final class SetUpLinks {
     add(connection, "person_id", person, token, now, expiresAt);
   }
 
+  /** From now on it sets up two passkeys, and never a password. Only the private command can. */
+  static void onlyForPasskeys(Connection connection, UUID person) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.set_up_link SET passkeys = true WHERE person_id = ?")) {
+      change.setObject(1, person);
+      change.executeUpdate();
+    }
+  }
+
   private static void add(
       Connection connection,
       String column,

@@ -19,7 +19,11 @@ public enum TokenCookie {
    * browser forgets it when it closes. No answer removes it, because a late one could remove a
    * newer one. Its token is worth nothing once the server has ended it.
    */
-  VISITOR("__Host-visitor");
+  VISITOR("__Host-visitor"),
+  /** For one sign-in with a passkey: only this browser can answer its question. */
+  PASSKEY("__Host-passkey"),
+  /** After opening a link that sets up passkeys: only this browser can go on. */
+  SET_UP("__Host-set-up");
 
   /** Our own tokens have at most 80 characters. */
   private static final int LONGEST = 100;

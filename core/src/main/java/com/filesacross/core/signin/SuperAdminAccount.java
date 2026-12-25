@@ -42,8 +42,9 @@ public class SuperAdminAccount {
 
   /**
    * @param token for the link, shown once
+   * @param forPasskeys whether it sets up two passkeys. Otherwise a password and an app
    */
-  public record NewLink(String token, Duration length) {}
+  public record NewLink(String token, Duration length, boolean forPasskeys) {}
 
   private final Transactions transactions;
   private final Gate gate;
@@ -101,14 +102,18 @@ public class SuperAdminAccount {
           UUID person;
           if (account.isPresent()) {
             person = account.get().id();
-            // The link first, as when a set-up finishes, so that they never wait for each other.
+            // In the order of Accounts.hold, so that this and a set-up never wait for each other.
+            EndedSignIns.hold(connection, person, now);
             SetUpLinks.deleteAllOf(connection, person);
+            // Another command or an open page can have finished it meanwhile, also with passkeys.
             var waiting =
-                update(
-                    connection,
-                    "UPDATE core.person SET email = ? WHERE id = ? AND set_up_at IS NULL",
-                    email.value(),
-                    person);
+                Accounts.superAdmin(connection).orElseThrow().finished()
+                    ? 0
+                    : update(
+                        connection,
+                        "UPDATE core.person SET email = ? WHERE id = ? AND set_up_at IS NULL",
+                        email.value(),
+                        person);
             if (waiting == 0) {
               throw new IllegalStateException("The Super Admin was set up at this moment");
             }
@@ -128,11 +133,16 @@ public class SuperAdminAccount {
                 now.atOffset(ZoneOffset.UTC));
             history.record(connection, HistoryEvent.ACCOUNT_CREATED, Actor.SERVER_COMMAND, person);
           }
+          Accounts.hold(connection, person);
+          Passkeys.removeUnfinished(connection, history, person, Actor.SERVER_COMMAND, now);
           return newLink(connection, person, now);
         });
   }
 
-  /** Ends everything at once, as every reset does, and gives a new link. An email says so. */
+  /**
+   * Ends everything at once, as every reset does, and gives a new link. An email says so. Once the
+   * Super Admin has passkeys, it is a link for two new ones, and there is no other way back in.
+   */
   public NewLink reset(Caller caller) {
     check(caller, Action.RESET_SUPER_ADMIN);
     return transactions.run(
@@ -151,6 +161,7 @@ public class SuperAdminAccount {
               Actor.SERVER_COMMAND,
               person,
               Detail.of(Detail.Name.COMPUTERS, ended.computers()),
+              Detail.of(Detail.Name.PASSKEYS, ended.passkeys()),
               Detail.of(Detail.Name.SESSIONS, ended.sessions()));
           var link = newLink(connection, person, now);
           Outbox.tell(
@@ -184,8 +195,12 @@ public class SuperAdminAccount {
     var token = SetUpLinks.newToken();
     var length = SettingValues.time(connection, Setting.SET_UP_LINK);
     SetUpLinks.addForPerson(connection, person, token, now, now.plus(length));
+    var forPasskeys = Accounts.hasOnlyPasskeys(connection, person);
+    if (forPasskeys) {
+      SetUpLinks.onlyForPasskeys(connection, person);
+    }
     history.record(connection, HistoryEvent.SET_UP_LINK_MADE, Actor.SERVER_COMMAND, person);
-    return new NewLink(token, length);
+    return new NewLink(token, length, forPasskeys);
   }
 
   private static int update(Connection connection, String sql, Object... values)

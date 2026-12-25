@@ -106,6 +106,11 @@ Resources:
         CustomHeadersConfig:
           Items:
             - { Header: Cross-Origin-Opener-Policy, Value: same-origin, Override: true }
+            - {
+                Header: Permissions-Policy,
+                Value: 'publickey-credentials-create=(), publickey-credentials-get=()',
+                Override: true,
+              }
 
   # Without logs, so nobody's address is kept.
   Website:

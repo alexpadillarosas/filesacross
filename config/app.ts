@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
-import { PAGE_HEADERS } from './page-headers.ts';
+import { STAFF_HEADERS, VISITOR_HEADERS } from './page-headers.ts';
 import { portOf, readOrigin } from './origin.ts';
 import { requestLog } from './request-log.ts';
 
@@ -15,6 +15,11 @@ import { requestLog } from './request-log.ts';
 export function appConfig(originSetting: string, ...plugins: Plugin[]) {
   return defineConfig(({ command, mode, isPreview }): UserConfig => {
     const production = command === 'build' && mode === 'production';
+    // As the production web proxy sends them with a page, which no browser may keep (Q-51).
+    const headers = {
+      ...(originSetting === 'FILESACROSS_STAFF_ORIGIN' ? STAFF_HEADERS : VISITOR_HEADERS),
+      'Cache-Control': 'no-store',
+    };
     const origin = readOrigin(originSetting, process.env, production);
     // Only this computer can connect. The proxy keeps the browser's Host, which the server checks.
     const local = {
@@ -40,13 +45,10 @@ export function appConfig(originSetting: string, ...plugins: Plugin[]) {
         assetsInlineLimit: 0,
       },
       ...(command === 'serve' && !isPreview ? { server: local } : {}),
-      ...(isPreview ? { preview: { ...local, ...certificate(), headers: PREVIEW_HEADERS } } : {}),
+      ...(isPreview ? { preview: { ...local, ...certificate(), headers } } : {}),
     };
   });
 }
-
-/** As the production web proxy sends them with a page, which no browser may keep (Q-51). */
-const PREVIEW_HEADERS = { ...PAGE_HEADERS, 'Cache-Control': 'no-store' };
 
 /** For the browser tests: Safari keeps our cookies only from an https address, even on localhost. */
 function certificate() {

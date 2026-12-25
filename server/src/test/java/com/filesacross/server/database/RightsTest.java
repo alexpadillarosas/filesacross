@@ -125,6 +125,10 @@ class RightsTest {
         "INSERT INTO core.practice_setting (key, value) VALUES ('signing-code.length', 30)",
         "DELETE FROM core.practice",
         "UPDATE core.practice_product SET switched_on = true",
+        "UPDATE core.session SET passkey_id = gen_random_uuid()",
+        "UPDATE core.passkey SET public_key = 'a'",
+        "UPDATE core.passkey SET person_id = gen_random_uuid()",
+        "UPDATE core.set_up_link SET passkeys = false",
         "UPDATE core.session SET practice_id = NULL",
         "UPDATE transfers.directory_entry SET name = 'A'",
         "UPDATE transfers.directory_entry SET needs_approval = false",
@@ -259,6 +263,8 @@ class RightsTest {
             "core.history INSERT SELECT",
             "core.invitation INSERT SELECT",
             "core.job INSERT SELECT",
+            "core.passkey DELETE INSERT SELECT",
+            "core.passkey_challenge DELETE INSERT SELECT",
             "core.person SELECT",
             "core.practice INSERT SELECT",
             "core.practice_check INSERT SELECT",
@@ -291,8 +297,10 @@ class RightsTest {
             "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
+            "core.passkey counter first_used_at last_used_at",
+            "core.passkey_challenge address_hash challenge expires_at passkey_id purpose",
             "core.person authenticator_last_step authenticator_secret mode mode_version palette palette_version"
-                + " password_hash removed_at reset_at reset_links role set_up_at",
+                + " passkeys_only password_hash removed_at reset_at reset_links role set_up_at",
             "core.practice colour details_version identity_version name palette phone software state time_zone",
             "core.practice_check admin_email admin_name checked_at checked_by listing"
                 + " practice_admin_id register_name times_recorded",
@@ -301,7 +309,7 @@ class RightsTest {
             "core.reply_inbox codes_sent confirmed_at state",
             "core.reset_call called_at called_by expires_at phone used_at",
             "core.session new_authenticator_secret",
-            "core.set_up_link authenticator_secret used_at",
+            "core.set_up_link authenticator_secret browser_hash used_at",
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
             "core.visitor_session ends_at",
             "transfers.request closed_reason status status_since",
@@ -409,6 +417,22 @@ class RightsTest {
             + " closed_link, valid_until, due_at) SELECT gen_random_uuid(), 'SIGN_IN_RESET', id, id,"
             + " 'a@b.example', 'a', 'b', 'c', now(), now() FROM core.person",
         "UPDATE core.person SET reset_at = now()",
+        // Somebody with a password isn't let in only by passkeys.
+        "UPDATE core.person SET passkeys_only = true, set_up_at = now(), password_hash ="
+            + " '$argon2id$a', authenticator_secret = 'a'",
+        // And a password never comes back.
+        "UPDATE core.person SET passkeys_only = true; UPDATE core.person SET passkeys_only = false",
+        // Nobody of a practice has a passkey.
+        "INSERT INTO core.passkey (id, person_id, practice_id, name, credential_id, public_key, counter,"
+            + " can_be_copied, added_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " gen_random_uuid(), 'A', 'a', 'a', 0, false, now())",
+        "INSERT INTO core.passkey (id, person_id, name, credential_id, public_key, counter,"
+            + " can_be_copied, added_at, first_used_at) SELECT gen_random_uuid(), id, 'A', 'a', 'a', 0,"
+            + " false, now(), now() FROM core.person",
+        "INSERT INTO core.passkey_challenge (holder_hash, purpose, challenge, expires_at)"
+            + " VALUES (sha256('a'), 'SIGN_IN', sha256('a'), now())",
+        "UPDATE core.set_up_link SET browser_hash = sha256('a')",
+        "UPDATE core.set_up_link SET passkeys = true, authenticator_secret = 'a'",
         "UPDATE core.person SET mode = 'BLUE'",
         "UPDATE core.person SET mode_version = -1",
         "UPDATE core.person SET palette = 'OTHER'",

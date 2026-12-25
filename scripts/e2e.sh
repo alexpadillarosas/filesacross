@@ -61,12 +61,14 @@ wait_for "$FILESACROSS_STAFF_ORIGIN/api/staff/status" 60
 wait_for "$FILESACROSS_VISITOR_ORIGIN/api/visitor/status" 60
 
 # Several runs, each also when an earlier one failed. The first one makes the only Super Admin, whom
-# the second one needs, and the last one stops the database. Together they may take less time than the
-# job on GitHub, which otherwise ends before the traces of a failure are kept.
+# the second one needs. The third one ends that password, and the last one stops the database.
+# Their limits are 47 minutes together. The job on GitHub has more, or it would end before the traces
+# of a failure are kept.
 result=0
 npx playwright test --project running --project firefox --project webkit --global-timeout 1500000 || result=1
 npx playwright test --project 'firefox afterwards' --project 'webkit afterwards' \
   --global-timeout 900000 || result=1
+npx playwright test --project passkeys --global-timeout 300000 || result=1
 npx playwright test --project outage --global-timeout 120000 || result=1
 node scripts/check-screens.mjs "$FILESACROSS_SCREENS" || result=1
 # None of the secrets may be in the logs (Q-15).

@@ -65,8 +65,8 @@ public final class AccountCommand {
     }
     if (state == State.FINISHED) {
       out.println(
-          "The Super Admin is already set up, and nothing was changed. To stop the old password,"
-              + " authenticator app and sessions, and set them up again, add "
+          "The Super Admin is already set up, and nothing was changed. To stop everything that signs"
+              + " in now, the passkeys too, and set it up again, add "
               + RESET);
       return false;
     }
@@ -90,5 +90,10 @@ public final class AccountCommand {
         "%nOpen this link in a browser. It works once, for %d minutes. Give it to nobody:%n%n"
             + "  %s/set-up#%s%n%n",
         link.length().toMinutes(), staffOrigin, link.token());
+    if (link.forPasskeys()) {
+      out.println(
+          "It sets up two new passkeys, so have two devices ready. Both must be finished in that"
+              + " time, in the same browser.");
+    }
   }
 }

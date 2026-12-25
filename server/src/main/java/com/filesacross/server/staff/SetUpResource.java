@@ -32,9 +32,10 @@ public class SetUpResource {
   public record OpenSetUpRequest(String token) {}
 
   /**
-   * @param key the secret for the authenticator app, which is never sent again
+   * @param key the secret for the authenticator app, which is never sent again. Not there when the
+   *     link sets up passkeys
    */
-  @Schema(requiredProperties = {"email", "key"})
+  @Schema(requiredProperties = "email")
   public record OpenedSetUp(String email, String key) {}
 
   @Schema(requiredProperties = {"token", "password", "code"})
@@ -53,7 +54,8 @@ public class SetUpResource {
   @Access(action = Action.SET_UP_OWN_ACCOUNT, signIn = SignIn.NONE)
   @APIResponse(
       responseCode = "200",
-      description = "A new key for the authenticator app. Any earlier one stops working",
+      description =
+          "A new key for the authenticator app. Any earlier one stops working. Without a key, the link sets up two passkeys from the beginning, and only this browser can go on",
       content = @Content(schema = @Schema(implementation = OpenedSetUp.class)))
   @APIResponse(
       responseCode = "400",
@@ -76,11 +78,16 @@ public class SetUpResource {
           @Content(
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
-  public OpenedSetUp openSetUp(OpenSetUpRequest request) {
-    return setUp
-        .open(ProblemException.unlessPresent(request).token())
-        .map(opened -> new OpenedSetUp(opened.email(), opened.key()))
-        .orElseThrow(() -> new ProblemException(ProblemCode.LINK_REFUSED));
+  public Response openSetUp(OpenSetUpRequest request) {
+    var opened =
+        setUp
+            .open(ProblemException.unlessPresent(request).token())
+            .orElseThrow(() -> new ProblemException(ProblemCode.LINK_REFUSED));
+    var answer = Response.ok(new OpenedSetUp(opened.email(), opened.key()));
+    if (opened.browserToken() != null) {
+      answer.header(HttpHeaders.SET_COOKIE, TokenCookie.SET_UP.holding(opened.browserToken()));
+    }
+    return answer.build();
   }
 
   @POST

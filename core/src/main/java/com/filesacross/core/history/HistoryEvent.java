@@ -108,5 +108,20 @@ public enum HistoryEvent {
   /**
    * Unsigned, after somebody opened it. The reason is a detail, and how many answers were wrong.
    */
-  SIGNING_ENDED
+  SIGNING_ENDED,
+  /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
+  PASSKEY_ADDED,
+  /** The first sign-in with it. From now on it counts. */
+  PASSKEY_FIRST_USED,
+  /**
+   * Two passkeys were used, so the password, the authenticator app, the recovery codes and the
+   * remembered computers were removed. How many sessions ended is a detail.
+   */
+  PASSKEYS_COMPLETE,
+  /**
+   * By the person, or by the private command. Before two are in use, a new password and a recovery
+   * code remove them too. How many, and how many sessions ended with them, are details. A reset has
+   * its own entry.
+   */
+  PASSKEY_REMOVED
 }

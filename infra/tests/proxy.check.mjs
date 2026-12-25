@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { parse } from 'yaml';
-import { PAGE_HEADERS } from '../../config/page-headers.ts';
+import { STAFF_HEADERS, VISITOR_HEADERS } from '../../config/page-headers.ts';
 
 // Caddy makes its own certificates for these names, and asks nobody for one.
 const STAFF = 'app.localhost';
@@ -108,9 +108,13 @@ function statusOf(headers, body) {
   });
 }
 
-/** @param {import('node:http').IncomingHttpHeaders} headers */
-function assertPageHeaders(headers) {
-  for (const [name, value] of Object.entries(PAGE_HEADERS)) {
+/**
+ * @param {import('node:http').IncomingHttpHeaders} headers
+ * @param {string | undefined} [host]
+ */
+function assertPageHeaders(headers, host = STAFF) {
+  const expected = host === STAFF ? STAFF_HEADERS : VISITOR_HEADERS;
+  for (const [name, value] of Object.entries(expected)) {
     assert.equal(headers[name.toLowerCase()], value, name);
   }
 }
@@ -174,7 +178,7 @@ describe('pages', () => {
         assert.equal(status, 200);
         assert.equal(body, page(app ?? ''));
         assert.equal(headers['cache-control'], 'no-store');
-        assertPageHeaders(headers);
+        assertPageHeaders(headers, host);
       }
     }
   });
@@ -286,7 +290,7 @@ describe('the logs', () => {
     docker('stop', '--time', '1', SERVER);
     const down = await get(VISITOR, `/api/visitor/links/${TOKEN}`, { headers });
     assert.equal(down.status, 502);
-    assertPageHeaders(down.headers);
+    assertPageHeaders(down.headers, VISITOR);
     await get(VISITOR, `/${TOKEN}`, { plain: true, headers });
 
     const { stdout, stderr } = spawnSync('docker', ['logs', PROXY], { encoding: 'utf8' });

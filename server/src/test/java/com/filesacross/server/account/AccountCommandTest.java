@@ -4,6 +4,7 @@ import static com.filesacross.server.testing.SignInHelper.EMAIL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.server.testing.KnownSecrets;
+import com.filesacross.server.testing.PasskeyHelper;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.Sites;
@@ -28,6 +29,7 @@ class AccountCommandTest {
       Pattern.compile("  " + Sites.STAFF_ORIGIN + "/set-up#([\\w-]{43})\n");
 
   @Inject SignInHelper helper;
+  @Inject PasskeyHelper passkeys;
   @Inject TestClock clock;
 
   private String shown;
@@ -105,6 +107,19 @@ class AccountCommandTest {
     helper.account();
     assertThat(run(true, "")).isTrue();
     helper.finishSetUp(token());
+  }
+
+  /** Both devices with a passkey are lost (Story 6.8). */
+  @Test
+  void aResetOfSomebodyWithPasskeysShowsALinkForTwoNewOnes() throws IOException {
+    passkeys.complete();
+    assertThat(run(false, EMAIL + "\n")).isFalse();
+    assertThat(shown).contains("already set up");
+
+    assertThat(run(true, "")).isTrue();
+
+    assertThat(shown).contains("two new passkeys").doesNotContain("password");
+    passkeys.open(token());
   }
 
   @Test

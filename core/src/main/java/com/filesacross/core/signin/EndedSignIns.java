@@ -11,12 +11,14 @@ import java.util.UUID;
  * The one place that decides what ends when a sign-in is reset, by whomever, or when somebody is
  * removed: the lock after wrong tries, every link and the email with it, the password, the
  * authenticator app, also one that is only half connected, the remembered computers, the recovery
- * codes and the sessions.
+ * codes, the passkeys and the sessions.
  */
 public final class EndedSignIns {
 
-  /** How many computers were forgotten, and how many sessions ended. */
-  public record Ended(int computers, int sessions) {}
+  /**
+   * How many computers were forgotten, how many passkeys were removed, and how many sessions ended.
+   */
+  public record Ended(int computers, int passkeys, int sessions) {}
 
   private EndedSignIns() {}
 
@@ -36,6 +38,16 @@ public final class EndedSignIns {
 
   /** In the order of {@link Accounts#hold}. Whoever signs in at this moment is refused then. */
   public static Ended end(Connection connection, UUID person, Instant now) throws SQLException {
+    return end(connection, person, false, now);
+  }
+
+  /** Two passkeys take the place of everything else. */
+  static Ended endOldWay(Connection connection, UUID person, Instant now) throws SQLException {
+    return end(connection, person, true, now);
+  }
+
+  private static Ended end(Connection connection, UUID person, boolean keepsPasskeys, Instant now)
+      throws SQLException {
     holdTries(connection, person, now).forget();
     SetUpLinks.deleteAllOf(connection, person);
     Outbox.remove(connection, Outbox.Subject.invitation(person));
@@ -44,7 +56,8 @@ public final class EndedSignIns {
     Accounts.clear(connection, person);
     var computers = RememberedComputers.deleteAll(connection, person);
     RecoveryCodes.deleteAll(connection, person);
-    return new Ended(computers, Sessions.endAll(connection, person));
+    var passkeys = keepsPasskeys ? 0 : PasskeyTable.deleteAll(connection, person);
+    return new Ended(computers, passkeys, Sessions.endAll(connection, person));
   }
 
   /**

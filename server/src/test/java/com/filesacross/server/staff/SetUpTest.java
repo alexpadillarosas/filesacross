@@ -13,6 +13,7 @@ import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.History;
 import com.filesacross.core.signin.EmailAddress;
+import com.filesacross.core.signin.Passkeys;
 import com.filesacross.core.signin.Passwords;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SetUp;
@@ -47,6 +48,7 @@ class SetUpTest {
   @Inject SecretBox secretBox;
   @Inject Passwords passwords;
   @Inject Sessions sessions;
+  @Inject Passkeys passkeys;
   @Inject History history;
   @Inject SetUp setUp;
 
@@ -347,7 +349,7 @@ class SetUpTest {
   }
 
   private SetUp setUpWith(SecretBox box) {
-    return new SetUp(transactions, box, passwords, sessions, history, clock);
+    return new SetUp(transactions, box, passwords, sessions, passkeys, history, clock);
   }
 
   @Test

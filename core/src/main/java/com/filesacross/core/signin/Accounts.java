@@ -15,7 +15,11 @@ final class Accounts {
   /** What signing in needs. The authenticator secret is still encrypted. */
   record Finished(UUID id, Role role, String passwordHash, byte[] closedSecret) {}
 
-  record SuperAdmin(UUID id, String email, boolean finished) {}
+  /**
+   * @param onlyPasskeys whether the old way was removed for good
+   * @param finished whether the account can be signed in to, by whatever way
+   */
+  record SuperAdmin(UUID id, String email, boolean onlyPasskeys, boolean finished) {}
 
   /** Later than every step, so that no code of the authenticator app can be used any more. */
   private static final long NO_STEP_LEFT = Long.MAX_VALUE;
@@ -69,8 +73,9 @@ final class Accounts {
   /**
    * Holds a person until the transaction ends. Everything that changes how somebody signs in takes
    * its locks in this order, so that two never wait for each other: tries, set-up link, invitation,
-   * email, person, remembered computers, recovery codes, sessions. An email that only tells
-   * somebody what happened comes last.
+   * email, person, remembered computers, recovery codes, passkeys, sessions. An email that only
+   * tells somebody what happened comes last. The second passkey is counted before the links and
+   * emails go, for somebody who is held: nothing else changes those without the tries, held first.
    */
   static void hold(Connection connection, UUID id) throws SQLException {
     try (var question =
@@ -100,7 +105,12 @@ final class Accounts {
   static Optional<SuperAdmin> superAdmin(Connection connection) throws SQLException {
     try (var question =
             connection.prepareStatement(
-                "SELECT id, email, set_up_at IS NOT NULL FROM core.person WHERE role = 'SUPER_ADMIN'");
+                """
+                SELECT id, email, passkeys_only, set_up_at IS NOT NULL OR passkeys_only AND (
+                    SELECT count(*) FROM core.passkey k
+                    WHERE k.person_id = p.id AND k.first_used_at IS NOT NULL) >= 2
+                FROM core.person p WHERE role = 'SUPER_ADMIN'\
+                """);
         var answer = question.executeQuery()) {
       return answer.next() ? Optional.of(superAdminIn(answer)) : Optional.empty();
     }
@@ -108,7 +118,30 @@ final class Accounts {
 
   private static SuperAdmin superAdminIn(ResultSet answer) throws SQLException {
     return new SuperAdmin(
-        answer.getObject(1, UUID.class), answer.getString(2), answer.getBoolean(3));
+        answer.getObject(1, UUID.class),
+        answer.getString(2),
+        answer.getBoolean(3),
+        answer.getBoolean(4));
+  }
+
+  /** Whether the old way was removed for good. Only two passkeys that were used let them in. */
+  static boolean hasOnlyPasskeys(Connection connection, UUID id) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT 1 FROM core.person WHERE id = ? AND passkeys_only")) {
+      question.setObject(1, id);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /** For somebody who is {@link #clear}. It is never taken back. */
+  static void useOnlyPasskeys(Connection connection, UUID id) throws SQLException {
+    try (var change =
+        connection.prepareStatement("UPDATE core.person SET passkeys_only = true WHERE id = ?")) {
+      change.setObject(1, id);
+      change.executeUpdate();
+    }
   }
 
   /**

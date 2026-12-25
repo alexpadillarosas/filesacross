@@ -26,6 +26,8 @@
     <assertj.version>3.27.7</assertj.version>
     <jacoco.version>0.8.16</jacoco.version>
     <google-java-format.version>2.0.0</google-java-format.version>
+    <!-- The release that this Quarkus locks for its own passkeys, so they are tested together. -->
+    <webauthn4j.version>0.31.11.RELEASE</webauthn4j.version>
 
     <antrun-plugin.version>3.2.0</antrun-plugin.version>
     <clean-plugin.version>3.5.0</clean-plugin.version>
@@ -69,6 +71,11 @@
         <groupId>org.assertj</groupId>
         <artifactId>assertj-core</artifactId>
         <version>${assertj.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.webauthn4j</groupId>
+        <artifactId>webauthn4j-core</artifactId>
+        <version>${webauthn4j.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

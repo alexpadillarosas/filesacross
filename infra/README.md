@@ -360,6 +360,16 @@ It asks for the email address and shows a link that works once, for 30 minutes. 
 - **The link is a secret until it is used.** The log `/filesacross/administration` keeps everything that the terminal shows, so it keeps the link and the email address too. Whoever can read that log could use the link before you. Use it at once. If it says that it can't be used although you never opened it, run the command with `--reset` immediately.
 - After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details.
 
+**Passkeys take the place of all this.** On **Account security**, add two passkeys on two separate devices, and use each one once. With the second first use, the password, the authenticator app, the recovery codes and the remembered computers are removed, and only the passkeys let you in. Until then the old way works as before.
+
+- **When one device is lost:** sign in with the other one, add a new passkey, use it, then remove the lost one. Every session that it opened ends at once. Until then the lost one still works for whoever can unlock it. So if somebody else may have it and know its PIN, don't wait for a new device: run `sudo filesacross-account --reset` at once.
+- **When both devices are lost:** `sudo filesacross-account --reset`. It removes both passkeys, ends every session, and shows a link that sets up two new ones, in one browser and within its 30 minutes. There is no other way back in. So the way into AWS must never depend on the same two devices.
+- **After restoring any backup** from before the last change of the passkeys, or before the last `--reset`, run the command with `--reset` at once. Otherwise what you removed works again: a lost or stolen passkey, or the old password.
+- **Never go back to a version from before the passkeys** once both have been used. It knows only the password, which is gone, so it lets the Super Admin in no more. Go on to a newer version instead.
+- **When the page says that there were too many tries,** this internet connection is blocked for 15 minutes, for example because somebody else on it tried. Try another network, such as the one of your phone.
+- A passkey works only at the exact address of the staff app. If that address ever changes, no passkey works any more, and the command is the only way.
+- Signing in with a passkey doesn't need AWS KMS.
+
 The secret of the authenticator app is encrypted with its own key in AWS KMS. The Java server has no way to AWS, so it asks a small program on the same server, which can only do that: `filesacross-kms.socket`. The link in an email that still waits is encrypted with the same key. If AWS KMS can't be reached, nobody can sign in, but whoever is signed in stays so. `journalctl -t kms-one` shows why.
 
 ### When an email comes back

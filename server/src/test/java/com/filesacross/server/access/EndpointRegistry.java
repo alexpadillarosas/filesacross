@@ -57,13 +57,18 @@ final class EndpointRegistry {
           "abn",
           "address",
           "appointment",
+          "attestation",
+          "authenticatorData",
+          "clientData",
           "code",
           "codesSent",
           "colour",
           "confirmed",
+          "credential",
           "dateOfBirth",
           "day",
           "email",
+          "endsOldWay",
           "list",
           "listing",
           "mode",
@@ -84,6 +89,7 @@ final class EndpointRegistry {
           "remember",
           "replyInboxConfirmed",
           "role",
+          "signature",
           "since",
           "software",
           "someoneElseSigns",
@@ -95,6 +101,7 @@ final class EndpointRegistry {
           "timesSent",
           "token",
           "typedBy",
+          "userHandle",
           "version");
 
   private static final Separation NOTHING = new NamesNothing();
@@ -272,12 +279,44 @@ final class EndpointRegistry {
           openForm("POST", "/active", SignIn.SIGNER),
           openForm("POST", "/date-of-birth", SignIn.SIGNER),
           openForm("POST", "/return", SignIn.CONFIRMED_SIGNER),
-          entry("GET", "/api/visitor/status", SignIn.NONE, NOTHING));
+          entry("GET", "/api/visitor/status", SignIn.NONE, NOTHING),
+          entry("GET", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
+          entry("POST", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
+          entry("POST", "/api/staff/passkeys/new", SignIn.SUPER_ADMIN, NOTHING),
+          // Nobody of a practice has a passkey, so only the role is proved here. What the IDs do is
+          // in PasskeysTest.
+          passkeyOfSuperAdmin("/confirmation"),
+          passkeyOfSuperAdmin("/{passkey}/first-use/question"),
+          passkeyOfSuperAdmin("/{passkey}/first-use"),
+          passkeyOfSuperAdmin("/{passkey}/remove"),
+          entry("POST", "/api/staff/session/passkey/question", SignIn.NONE, NOTHING),
+          entry("POST", "/api/staff/session/passkey", SignIn.NONE, NOTHING),
+          entry("POST", "/api/staff/set-up/passkeys/new", SignIn.NONE, NOTHING),
+          entry("POST", "/api/staff/set-up/passkeys", SignIn.NONE, NOTHING),
+          // Without the link of the private command, everything gets its one answer.
+          passkeyWithLink("/question"),
+          passkeyWithLink(""));
 
   private EndpointRegistry() {}
 
   private static Entry entry(String method, String path, SignIn signIn, Separation separation) {
     return new Entry(method, path, signIn, List.of(), Work.NOT_OF_A_PRACTICE, separation);
+  }
+
+  private static Entry passkeyOfSuperAdmin(String path) {
+    return entry(
+        "POST",
+        "/api/staff/passkeys" + path,
+        SignIn.SUPER_ADMIN,
+        new Names(List.of(new Id("passkey", Practice::id)), 403));
+  }
+
+  private static Entry passkeyWithLink(String path) {
+    return entry(
+        "POST",
+        "/api/staff/set-up/passkeys/first-use" + path,
+        SignIn.NONE,
+        new Names(List.of(new Id("passkey", Practice::id)), 403));
   }
 
   private static Entry checkOfPractice(String path, Id... more) {

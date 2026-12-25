@@ -61,6 +61,8 @@ export default defineConfig({
         use: OTHERS[name],
       },
     ]),
+    // Ends every other way in of the only Super Admin, so it runs alone and late.
+    { name: 'passkeys', testMatch: 'passkeys.spec.ts', outputDir: 'test-results/passkeys' },
     { name: 'outage', testMatch: 'outage.spec.ts', outputDir: 'test-results/outage', workers: 1 },
     // scripts/website.sh. It needs no server.
     ...(['chromium', 'firefox', 'webkit'] as const).map((name) => ({

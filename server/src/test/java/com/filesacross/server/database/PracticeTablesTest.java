@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.filesacross.core.database.DatabaseException;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.server.testing.PasskeyHelper;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
@@ -40,6 +41,7 @@ class PracticeTablesTest {
   @Inject Transactions transactions;
   @Inject DataSource dataSource;
   @Inject SignInHelper helper;
+  @Inject PasskeyHelper passkeys;
   @Inject TwoPractices practices;
   @Inject TestClock clock;
 
@@ -48,7 +50,8 @@ class PracticeTablesTest {
   @BeforeEach
   void twoPracticesAndTheSuperAdmin() {
     helper.startEmpty();
-    helper.signedIn(helper.account());
+    passkeys.complete();
+    passkeys.ask();
     both = practices.add();
   }
 
@@ -146,6 +149,17 @@ class PracticeTablesTest {
   @Test
   void aTransactionReadsOnlyItsOwnPractice() throws SQLException {
     for (var role : List.of(transactions, new Transactions(helper.ownerDatabase()))) {
+      for (var table : PracticeTables.ONLY_PLATFORM) {
+        for (var practice : List.of(both.one(), both.other())) {
+          assertThat(readAs(role, PracticeScope.of(practice.id()), table, "practice_id"))
+              .as(table)
+              .isEmpty();
+        }
+        assertThat(readAs(role, PracticeScope.NONE, table, "practice_id")).as(table).isEmpty();
+        assertThat(readAs(role, PracticeScope.PLATFORM, table, "practice_id"))
+            .as(table)
+            .containsExactly("none");
+      }
       for (var table : tables()) {
         var column = table.equals(PracticeTables.PRACTICE) ? "id" : "practice_id";
         for (var practice : List.of(both.one(), both.other())) {
@@ -215,6 +229,50 @@ class PracticeTablesTest {
         }
       }
     }
+  }
+
+  /** Neither to another practice, nor to the own one, nor to the platform. */
+  @Test
+  void aPracticeAddsNothingToATableOfThePlatform() {
+    var owner = new Transactions(helper.ownerDatabase());
+    for (var table : PracticeTables.ONLY_PLATFORM) {
+      var id =
+          "SELECT column_name FROM information_schema.key_column_usage WHERE constraint_name ="
+              + " '%s_pkey'".formatted(table.substring("core.".length()));
+      var key = helper.asAdministrator(id).getFirst();
+      for (var role : List.of(owner, transactions)) {
+        var own = both.one().id();
+        for (var whose : List.of("'" + both.other().id() + "'", "NULL")) {
+          assertRefusedByAPolicy(
+              table, () -> execute(role, PracticeScope.of(own), copyOf(table, key, whose)));
+        }
+        assertThatThrownBy(
+                () -> execute(role, PracticeScope.of(own), copyOf(table, key, "'" + own + "'")))
+            .cause()
+            .hasMessageContaining("_only_super_admin");
+      }
+    }
+  }
+
+  /** One row of the platform, as text, that says it belongs to somebody else. */
+  private String copyOf(String table, String key, String practice) {
+    var columns =
+        helper
+            .asAdministrator(
+                """
+                SELECT string_agg(quote_ident(attname), ', ') FROM pg_attribute
+                WHERE attrelid = '%s'::regclass AND attnum > 0 AND NOT attisdropped
+                  AND attgenerated = '' AND attname <> 'practice_id'\
+                """
+                    .formatted(table))
+            .getFirst();
+    var row =
+        helper
+            .asAdministrator(
+                "SELECT to_jsonb(t) FROM %s t ORDER BY %s LIMIT 1".formatted(table, key))
+            .getFirst();
+    return "INSERT INTO %s (practice_id, %s) SELECT %s, %s FROM jsonb_populate_record(NULL::%s, '%s')"
+        .formatted(table, columns, practice, columns, table, row.replace("'", "''"));
   }
 
   @Test
@@ -369,6 +427,7 @@ class PracticeTablesTest {
             "core.current_checks(uuid)",
             "core.current_practice()",
             "core.is_platform()",
+            "core.keep_passkeys_only()",
             "core.last_checked_identity(uuid)",
             "core.refuse_link_for_super_admin()",
             "transfers.allows_status(text,text,text)",
@@ -578,6 +637,7 @@ class PracticeTablesTest {
   private List<String> tables() throws SQLException {
     try (var connection = helper.administratorDatabase().getConnection()) {
       var tables = new ArrayList<>(PracticeTables.owned(connection));
+      tables.removeAll(PracticeTables.ONLY_PLATFORM);
       tables.add(PracticeTables.PRACTICE);
       return tables;
     }
