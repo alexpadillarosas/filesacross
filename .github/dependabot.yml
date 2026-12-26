@@ -1,0 +1,38 @@
+# Updates arrive as pull requests that must pass every check (Q-43).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    versioning-strategy: increase
+    cooldown: { default-days: 7 }
+    groups:
+      small-npm-updates: { update-types: [minor, patch] }
+    ignore:
+      # Held back on purpose. See the stack in the architecture document.
+      - { dependency-name: typescript, versions: ['>=6.1'] }
+      - { dependency-name: primereact, versions: ['>=11'] }
+  - package-ecosystem: maven
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      small-maven-updates: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: docker-compose
+    directories: [/, /scripts/scanners, /infra/tests]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    ignore:
+      - { dependency-name: postgres, versions: ['>=19'] }
+  - package-ecosystem: docker
+    directories: [/infra/tests/cfn-lint, /infra/tests/server]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: pip
+    directory: /infra/tests/cfn-lint
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

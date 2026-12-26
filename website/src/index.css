@@ -1,0 +1,358 @@
+@import "tailwindcss" source("..");
+@import "@filesacross/ui-tokens/theme.css";
+
+/* The pages are plain HTML, so their few parts have names here instead of long lists of classes. */
+@layer components {
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font:
+      1.0625rem/1.6 "Avenir Next",
+      Avenir,
+      "Segoe UI",
+      system-ui,
+      sans-serif;
+    /* Long addresses, and large text on a phone. */
+    overflow-wrap: break-word;
+  }
+
+  /* Everything keeps the same margins: small on a phone, and centred on a wide screen. */
+  .top,
+  footer,
+  .hero,
+  .intro,
+  main > section {
+    padding-inline: max(1.25rem, (100% - 64rem) / 2);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--act);
+    outline-offset: 3px;
+  }
+
+  main:focus {
+    outline: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  h1 {
+    max-width: 22ch;
+    font-size: clamp(1.875rem, 1.2rem + 3vw, 3rem);
+    letter-spacing: -0.02em;
+  }
+
+  h2 {
+    font-size: 1.375rem;
+  }
+
+  h3 {
+    font-size: 1.125rem;
+  }
+
+  p,
+  ul {
+    max-width: 62ch;
+  }
+
+  main a:not([class]) {
+    color: var(--act);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  main a:not([class]):hover {
+    color: var(--act2);
+  }
+
+  /* On the lavender ground a link has the colour of the text. */
+  footer a,
+  .intro a:not([class]) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .intro a:not([class]):hover {
+    color: var(--ink);
+    text-decoration-thickness: 2px;
+  }
+
+  .shapes {
+    position: absolute;
+    width: 0;
+    height: 0;
+  }
+
+  .sail,
+  .fold {
+    fill: var(--paper);
+    stroke: var(--ink);
+    stroke-width: 2.2;
+    stroke-linejoin: round;
+  }
+
+  .fold {
+    fill: var(--land2);
+  }
+
+  .far {
+    fill: var(--land2);
+  }
+
+  .near {
+    fill: var(--line);
+  }
+
+  .skip {
+    position: absolute;
+    left: 1rem;
+    top: -6rem;
+    z-index: 1;
+    border-radius: 0.75rem;
+    background: var(--act);
+    padding: 0.75rem 1.25rem;
+    color: var(--on);
+    font-weight: 600;
+  }
+
+  .skip:focus {
+    top: 1rem;
+  }
+
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 2rem;
+    background: var(--sea);
+    padding-block: 0.75rem;
+  }
+
+  .top nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.5rem;
+  }
+
+  .top nav a {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    text-underline-offset: 0.5em;
+  }
+
+  .top nav a:hover {
+    text-decoration: underline;
+  }
+
+  .top nav a[aria-current] {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+  }
+
+  .logo {
+    display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.75rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+
+  .logo svg {
+    width: 2.4rem;
+  }
+
+  .hero,
+  .intro {
+    background: var(--sea);
+  }
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem 3rem;
+    padding-top: 2.5rem;
+  }
+
+  .hero p,
+  .intro h1 ~ p:not(.draft) {
+    margin-top: 1.25rem;
+    font-size: 1.1875rem;
+  }
+
+  /* The date of the last change. */
+  .intro h1 ~ p:not(.draft) ~ p {
+    margin-top: 0.5rem;
+    font-size: 1rem;
+  }
+
+  .hero svg {
+    display: block;
+    width: 100%;
+    max-width: 22rem;
+  }
+
+  .intro {
+    padding-block: 2.5rem 3rem;
+  }
+
+  .intro .logo + h1 {
+    margin-top: 1.5rem;
+  }
+
+  main > section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem 3rem;
+    padding-block: 2.5rem;
+  }
+
+  section p + p,
+  section ul + p,
+  section p + ul {
+    margin-top: 1rem;
+  }
+
+  section ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+
+  section li + li {
+    margin-top: 0.5rem;
+  }
+
+  section ol {
+    counter-reset: step;
+  }
+
+  section ol > li {
+    position: relative;
+    counter-increment: step;
+    border-top: 1px solid var(--line);
+    padding: 1rem 0 1rem 2.75rem;
+  }
+
+  section ol > li + li {
+    margin-top: 0;
+  }
+
+  section ol > li::before {
+    position: absolute;
+    left: 0;
+    content: counter(step);
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1.35rem;
+  }
+
+  section ol h3 + p {
+    margin-top: 0.35rem;
+  }
+
+  .reference {
+    max-width: 34rem;
+    border-radius: 1.25rem;
+    background: var(--sea);
+    padding: 1.5rem;
+  }
+
+  p + .reference {
+    margin-top: 1.25rem;
+  }
+
+  .reference label {
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+
+  .reference label + p {
+    margin-top: 0;
+  }
+
+  .reference input {
+    display: block;
+    width: 100%;
+    margin-block: 0.75rem 1rem;
+    border: 1.5px solid var(--soft);
+    border-radius: 0.875rem;
+    background: var(--paper);
+    padding: 0.75rem 1rem;
+    font-size: 1.25rem;
+  }
+
+  .reference button + p {
+    margin-top: 1rem;
+  }
+
+  .button {
+    display: inline-block;
+    max-width: 100%;
+    border-radius: 0.875rem;
+    background: var(--act);
+    padding: 0.75rem 1.5rem;
+    color: var(--on);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .button:hover {
+    background: var(--act2);
+  }
+
+  .problem,
+  .draft {
+    border-radius: 0.75rem;
+    background: var(--needbg);
+    padding: 0.6rem 1rem;
+    color: var(--need);
+    font-weight: 600;
+  }
+
+  .problem {
+    margin-top: 0.75rem;
+  }
+
+  .problem:empty {
+    display: none;
+  }
+
+  .draft {
+    margin-top: 1rem;
+  }
+
+  footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    background: var(--sea2);
+    padding-block: 2rem;
+  }
+
+  @media (min-width: 56rem) {
+    .hero {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      align-items: end;
+    }
+
+    .hero > div {
+      padding-bottom: 3rem;
+    }
+
+    main > section {
+      grid-template-columns: 15rem minmax(0, 1fr);
+    }
+  }
+}

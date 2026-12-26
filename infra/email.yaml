@@ -1,0 +1,156 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FilesAcross, step 9. Sends emails from our own domain, and collects what happened to them.
+
+Rules:
+  OnlySydney:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-southeast-2]
+        AssertDescription: Everything must be in Sydney (ap-southeast-2).
+
+Resources:
+  # AWS signs every email for this domain, after the three DNS records below exist.
+  Domain:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: filesacross.com
+      DkimSigningAttributes: { NextSigningKeyLength: RSA_2048_BIT }
+
+  # What happens to each email. Nothing records whether somebody opened it or used its link.
+  Sending:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: filesacross
+  SendingEvents:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    Properties:
+      ConfigurationSetName: !Ref Sending
+      EventDestination:
+        Name: filesacross
+        Enabled: true
+        MatchingEventTypes: [bounce, complaint, reject, deliveryDelay, delivery]
+        EventBridgeDestination:
+          EventBusArn: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default
+
+  # The events hold the address and the subject. Only the kind, the message ID and the reason why an
+  # email came back go on to the queue.
+  ReportsRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: What happened to the emails of FilesAcross
+      EventPattern:
+        source: [aws.ses]
+        detail:
+          mail:
+            tags:
+              ses:configuration-set: [!Ref Sending]
+          eventType: [Reject, DeliveryDelay, Delivery, Complaint]
+      Targets:
+        - Id: reports
+          Arn: !GetAtt Reports.Arn
+          InputTransformer:
+            InputPathsMap:
+              kind: $.detail.eventType
+              message: $.detail.mail.messageId
+            InputTemplate: '"<kind> <message>"'
+  # Its own rule, because only these have a reason. It holds nothing about the person.
+  ReturnedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Why emails of FilesAcross came back
+      EventPattern:
+        source: [aws.ses]
+        detail:
+          mail:
+            tags:
+              ses:configuration-set: [!Ref Sending]
+          eventType: [Bounce]
+          bounce:
+            # An automatic answer, such as "out of the office", is also a bounce for AWS. That email
+            # did arrive.
+            bounceSubType: [{ anything-but: [AutoReply] }]
+      Targets:
+        - Id: reports
+          Arn: !GetAtt Reports.Arn
+          InputTransformer:
+            InputPathsMap:
+              kind: $.detail.eventType
+              type: $.detail.bounce.bounceType
+              reason: $.detail.bounce.bounceSubType
+              message: $.detail.mail.messageId
+            InputTemplate: '"<kind>/<type>/<reason> <message>"'
+  Reports:
+    Type: AWS::SQS::Queue
+    # Only copies of what the database gets, so nothing here is worth keeping.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      # infra/server.yaml tells the server this name.
+      QueueName: filesacross-email-reports
+      # The longest that AWS offers, for a server that is switched off for some days.
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+  ReportsPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Reports]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyFromOurRules
+            Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt Reports.Arn
+            Condition:
+              ArnEquals: { aws:SourceArn: [!GetAtt ReportsRule.Arn, !GetAtt ReturnedRule.Arn] }
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: sqs:*
+            Resource: !GetAtt Reports.Arn
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+
+  # Added to the server's rights from infra/server.yaml.
+  EmailRights:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Lets the FilesAcross server send from our domain, and read and remove reports about its emails.
+      Roles: [!ImportValue filesacross-server-role]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # Not only the one address: this stack would then have to change together with the server's,
+          # and until both had, no email could be sent. email-one always sends from that one.
+          - Sid: SendFromOurDomain
+            Effect: Allow
+            Action: ses:SendEmail
+            Resource:
+              - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${Domain}
+              - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/${Sending}
+            Condition:
+              StringLike: { 'ses:FromAddress': '*@filesacross.com' }
+          - Sid: ReadReports
+            Effect: Allow
+            Action: [sqs:ReceiveMessage, sqs:DeleteMessage]
+            Resource: !GetAtt Reports.Arn
+
+Outputs:
+  DnsName1:
+    Description: The first CNAME record in Cloudflare. DNS only, grey cloud.
+    Value: !GetAtt Domain.DkimDNSTokenName1
+  DnsTarget1:
+    Description: Where the first record points.
+    Value: !GetAtt Domain.DkimDNSTokenValue1
+  DnsName2:
+    Description: The second CNAME record.
+    Value: !GetAtt Domain.DkimDNSTokenName2
+  DnsTarget2:
+    Description: Where the second record points.
+    Value: !GetAtt Domain.DkimDNSTokenValue2
+  DnsName3:
+    Description: The third CNAME record.
+    Value: !GetAtt Domain.DkimDNSTokenName3
+  DnsTarget3:
+    Description: Where the third record points.
+    Value: !GetAtt Domain.DkimDNSTokenValue3

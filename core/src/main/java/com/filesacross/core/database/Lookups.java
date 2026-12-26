@@ -1,0 +1,142 @@
+package com.filesacross.core.database;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Finds out to which practice something belongs, before that practice is known. Only these database
+ * functions can (AD-3). They give IDs and nothing else.
+ */
+public final class Lookups {
+
+  private Lookups() {}
+
+  public static Optional<PracticeScope> session(Connection connection, byte[] tokenHash)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_session(?)", tokenHash);
+  }
+
+  /** Of a code that a visitor scanned, whatever became of it. */
+  public static Optional<PracticeScope> accessGrant(Connection connection, byte[] tokenHash)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_access_grant(?)", tokenHash);
+  }
+
+  /** Of a visitor who opened something with such a code. */
+  public static Optional<PracticeScope> visitorSession(Connection connection, byte[] tokenHash)
+      throws SQLException {
+    return find(
+        connection, "SELECT found_practice_id FROM core.find_visitor_session(?)", tokenHash);
+  }
+
+  /** Whether this is a complete session of the Super Admin, whose time isn't over. */
+  public static boolean isSuperAdmin(
+      Connection connection, byte[] tokenHash, UUID person, Instant now) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT found_id FROM core.find_super_admin(?, ?, ?)")) {
+      question.setBytes(1, tokenHash);
+      question.setObject(2, person);
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  public static Optional<PracticeScope> setUpLink(Connection connection, byte[] tokenHash)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_set_up_link(?)", tokenHash);
+  }
+
+  /**
+   * @param id can be null, and then nothing is found
+   */
+  public static Optional<PracticeScope> rememberedComputer(Connection connection, UUID id)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_remembered_computer(?)", id);
+  }
+
+  public static Optional<PracticeScope> person(Connection connection, String email)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_person(?)", email);
+  }
+
+  /**
+   * @param id can be null, and then nothing is found
+   */
+  public static Optional<PracticeScope> practice(Connection connection, UUID id)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_practice(?)", id);
+  }
+
+  /**
+   * @param id can be null, and then nothing is found
+   */
+  public static Optional<PracticeScope> invitation(Connection connection, UUID id)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_invitation(?)", id);
+  }
+
+  /**
+   * @param messageId of the provider
+   */
+  public static Optional<PracticeScope> sentEmail(Connection connection, String messageId)
+      throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_sent_email(?)", messageId);
+  }
+
+  /** Something in a practice that waits for a worker. */
+  public record Due(UUID id, PracticeScope scope) {}
+
+  public static List<Due> dueEmails(Connection connection, Instant now) throws SQLException {
+    return due(connection, "SELECT found_id, found_practice_id FROM core.find_due_emails(?)", now);
+  }
+
+  /** The practices whose expired rows should be removed. The ID is the one of the practice. */
+  public static List<Due> dueCleanUps(Connection connection, Instant now) throws SQLException {
+    return due(
+        connection,
+        "SELECT found_practice_id, found_practice_id FROM core.find_due_clean_ups(?)",
+        now);
+  }
+
+  private static List<Due> due(Connection connection, String sql, Instant now) throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<Due>();
+        while (answer.next()) {
+          found.add(
+              new Due(
+                  answer.getObject(1, UUID.class),
+                  PracticeScope.of(answer.getObject(2, UUID.class))));
+        }
+        return found;
+      }
+    }
+  }
+
+  private static Optional<PracticeScope> find(Connection connection, String sql, Object wanted)
+      throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
+      if (wanted instanceof byte[] hash) {
+        question.setBytes(1, hash);
+      } else if (wanted instanceof String text) {
+        question.setString(1, text);
+      } else {
+        question.setObject(1, wanted, java.sql.Types.OTHER);
+      }
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(PracticeScope.of(answer.getObject(1, UUID.class)))
+            : Optional.empty();
+      }
+    }
+  }
+}

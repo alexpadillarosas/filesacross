@@ -1,0 +1,45 @@
+[Unit]
+Description=Web proxy
+Wants=network-online.target
+After=network-online.target data.mount
+ConditionPathExists=/opt/filesacross/current/Caddyfile
+# No visitors after a restore: see filesacross.service.
+ConditionPathExists=!/data/filesacross/restored
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=caddy
+EnvironmentFile=/etc/filesacross/settings
+Environment=HOME=/var/lib/caddy XDG_DATA_HOME=/var/lib/caddy XDG_CONFIG_HOME=/var/lib/caddy
+ExecStart=/usr/local/bin/caddy run --adapter caddyfile --config /opt/filesacross/current/Caddyfile
+ExecReload=/usr/local/bin/caddy reload --force --adapter caddyfile --config /opt/filesacross/current/Caddyfile
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+StateDirectory=caddy
+StateDirectoryMode=0700
+RuntimeDirectory=caddy
+RuntimeDirectoryMode=0700
+StandardOutput=append:/var/log/filesacross/web.log
+StandardError=inherit
+
+MemoryMax=192M
+LimitNOFILE=65536
+LimitCORE=0
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# The address that gives out the server's AWS access.
+IPAddressDeny=169.254.169.254 fd00:ec2::254
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

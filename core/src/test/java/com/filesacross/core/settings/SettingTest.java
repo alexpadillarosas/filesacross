@@ -1,0 +1,122 @@
+package com.filesacross.core.settings;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Arrays;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+class SettingTest {
+
+  @Test
+  void theNumbersOfTheProductRequirements() {
+    assertRange(Setting.WRONG_SIGN_IN_TRIES, 5, 3, 10);
+    assertRange(Setting.SIGN_IN_LOCK, 15, 5, 60);
+    assertRange(Setting.SESSION_LENGTH, 8, 1, 12);
+    assertRange(Setting.SESSION_WARNING, 10, 2, 30);
+    assertRange(Setting.REMEMBERED_COMPUTER, 30, 0, 30);
+    assertRange(Setting.REMEMBERED_COMPUTER_OF_SUPER_ADMIN, 7, 0, 30);
+    assertRange(Setting.RECOVERY_CODES, 10, 10, 10);
+    assertRange(Setting.INVITATION, 7, 1, 30);
+    assertRange(Setting.INVITATION_EMAILS_PER_DAY, 30, 10, 200);
+    assertRange(Setting.RESET_LINK, 24, 1, 72);
+    assertRange(Setting.RESET_CALL, 60, 15, 240);
+    assertRange(Setting.RESET_LINKS_PER_PERSON, 5, 2, 20);
+    assertRange(Setting.RESET_LINKS_PER_PRACTICE, 30, 10, 200);
+    assertRange(Setting.PASSWORD_CHANGES_PER_DAY, 5, 3, 20);
+    assertRange(Setting.EMAILED_CODE, 20, 5, 30);
+    assertRange(Setting.EMAILED_CODES_PER_HOUR, 3, 1, 5);
+    assertRange(Setting.WRONG_EMAILED_CODE_TRIES, 5, 3, 5);
+    assertRange(Setting.SHARED_ENTRIES_PER_DAY, 30, 5, 200);
+    assertRange(Setting.RECIPIENTS_PER_FORM, 10, 1, 20);
+    assertRange(Setting.NEW_REQUESTS_PER_DAY, 500, 100, 5000);
+    assertRange(Setting.PASSKEY_CHALLENGE, 5, 2, 10);
+    assertRange(Setting.REQUEST_OPENINGS_PER_DAY, 1000, 200, 10_000);
+    assertRange(Setting.SIGNING_CODE, 10, 2, 30);
+    assertRange(Setting.SIGNING_CODES_PER_DAY, 50, 20, 200);
+    assertRange(Setting.WRONG_SIGNING_ANSWERS, 5, 3, 5);
+    assertRange(Setting.TABLET_IDLE, 5, 2, 15);
+    assertRange(Setting.PHONE_IDLE, 30, 10, 60);
+    assertRange(Setting.SIGNING_LONGEST, 60, 15, 240);
+    assertRange(Setting.SIGNING_WARNING, 1, 1, 5);
+    assertRange(Setting.UNFINISHED_FILES, 20, 5, 100);
+    assertRange(Setting.REQUEST_TO_SIGN, 14, 1, 60);
+    assertRange(Setting.REQUEST_TO_SEND, 6, 1, 12);
+    assertRange(Setting.REQUEST_WARNING, 7, 1, 30);
+    assertRange(Setting.UNSIGNED_REQUEST_KEPT, 30, 7, 90);
+    assertThat(Setting.REQUEST_TO_SIGN.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.REQUEST_TO_SEND.type()).isEqualTo(Setting.Type.MONTHS);
+    assertThat(Setting.REQUEST_WARNING.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.UNSIGNED_REQUEST_KEPT.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.SIGNING_LONGEST.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.SIGNING_CODE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.TABLET_IDLE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.PHONE_IDLE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.PHONE_IDLE.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
+    assertThat(Setting.SIGNING_WARNING.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.EMAILED_CODE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.PASSKEY_CHALLENGE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.INVITATION.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.REMEMBERED_COMPUTER.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.SIGN_IN_LOCK.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.SESSION_LENGTH.type()).isEqualTo(Setting.Type.HOURS);
+    assertThat(Setting.RESET_LINK.type()).isEqualTo(Setting.Type.HOURS);
+    assertThat(Setting.RESET_CALL.type()).isEqualTo(Setting.Type.MINUTES);
+  }
+
+  private static void assertRange(Setting setting, int start, int lowest, int highest) {
+    assertThat(setting.startingValue()).isEqualTo(start);
+    assertThat(setting.lowest()).isEqualTo(lowest);
+    assertThat(setting.highest()).isEqualTo(highest);
+  }
+
+  /** Q-18: no value of any setting means "off". */
+  @ParameterizedTest
+  @EnumSource(
+      value = Setting.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN"})
+  void noneCanSwitchAProtectionOff(Setting setting) {
+    assertThat(setting.lowest()).isPositive();
+    assertThat(setting.allows(0)).isFalse();
+    assertThat(setting.allows(-1)).isFalse();
+    assertThat(setting.allows(Integer.MAX_VALUE)).isFalse();
+  }
+
+  /**
+   * Remembering a computer is no protection: 0 means that no more computers are remembered. The
+   * ones that are remembered already keep their end.
+   */
+  @ParameterizedTest
+  @EnumSource(names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN"})
+  void aRememberedComputerCanBeSwitchedOffButNeverLastsLonger(Setting setting) {
+    assertThat(setting.allows(0)).isTrue();
+    assertThat(setting.allows(-1)).isFalse();
+    assertThat(setting.allows(31)).isFalse();
+  }
+
+  @ParameterizedTest
+  @EnumSource(Setting.class)
+  void isDeclaredCompletely(Setting setting) {
+    assertThat(setting.allows(setting.startingValue())).isTrue();
+    assertThat(setting.allows(setting.lowest() - 1)).isFalse();
+    assertThat(setting.allows(setting.highest() + 1)).isFalse();
+    assertThat(setting.key()).matches("[a-z][a-z.-]{2,59}");
+    assertThat(setting.changedBy()).isNotNull();
+    assertThat(setting.behaviour()).isNotNull();
+  }
+
+  /** The table of the product requirements says which ones. A practice never owns another one. */
+  @Test
+  void aPracticeOwnsExactlyThese() {
+    assertThat(Setting.values())
+        .filteredOn(setting -> setting.changedBy() == Setting.ChangedBy.PRACTICE_ADMIN)
+        .containsExactlyInAnyOrder(Setting.SIGNING_CODE, Setting.REQUEST_TO_SIGN);
+  }
+
+  @Test
+  void everyKeyIsDifferent() {
+    assertThat(Arrays.stream(Setting.values()).map(Setting::key)).doesNotHaveDuplicates();
+  }
+}

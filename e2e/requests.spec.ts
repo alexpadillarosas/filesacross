@@ -1,0 +1,349 @@
+import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { expectAccessible } from './apps';
+import { newPerson, newPractice, signInAs } from './people';
+import { button, expectScreen, field, link, MODES, open } from './screens';
+import { expectHeading, inDatabase, secret, STAFF } from './steps';
+
+/** All browsers use the same Directory at the same time, so each has names of its own. */
+const INVENTED = {
+  running: { light: 'Kestrel', dark: 'Lorikeet' },
+  firefox: { light: 'Bilby', dark: 'Pademelon' },
+  webkit: { light: 'Dugong', dark: 'Cassowary' },
+};
+
+function newOldPractice(name: string, digits: string): string {
+  inDatabase(
+    'INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)' +
+      ` VALUES ('${randomUUID()}', '${name}', 'Dubbo', 'NSW', '02555077${digits}',` +
+      " 'https://listing.example/request', false)",
+  );
+  return name;
+}
+
+async function choose(page: Page, press: string, name: string) {
+  await button(page, press).press('Enter');
+  await expectHeading(page, 'Old Practices');
+  await field(page, 'Name, suburb or phone number').fill(secret(name));
+  await button(page, `${name}, Dubbo, NSW`).press('Enter');
+  await expectHeading(page, 'Prepare a Request');
+  await expect(page.getByRole('status')).toHaveText(`${name}, Dubbo, NSW is on the form.`);
+}
+
+/** WRONG, PREPARE, CHANGE_WAITING, SAME_AGAIN, SIGNED, APPOINTMENT and OTHER_PRACTICE. */
+for (const mode of MODES) {
+  test(`a Request is prepared, changed and signed in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(180_000);
+    const label = `${project.name} ${mode}`;
+    const browserName = project.name as keyof typeof INVENTED;
+    const invented = INVENTED[browserName][mode];
+    const digit = String(Object.keys(INVENTED).indexOf(browserName) * 2 + MODES.indexOf(mode));
+    const north = newOldPractice(`${invented} North`, `${digit}1`);
+    const south = newOldPractice(`${invented} South`, `${digit}2`);
+    const patient = secret(`Zoë ${invented}-Invented`);
+    const born = secret('23/4/1961');
+    const email = secret(`zoe.${invented.toLowerCase()}@patient.example`);
+    const { context, page, mistakes } = await open(browser, mode);
+    const practice = newPractice(`Requests ${label} Clinic`);
+    await signInAs(context, newPerson(practice, `Ida ${label}`, 'STAFF'));
+
+    await page.goto(STAFF);
+    await expectHeading(page, 'Home');
+    await link(page, 'Request records').press('Enter');
+    await expectScreen(page, 'Prepare a Request', mode);
+    await button(page, 'Prepare the Request').press('Enter');
+    await expect(field(page, 'Full name')).toBeFocused();
+    await expect(page.getByText('Fill in the date of birth.')).toBeVisible();
+    await expect(page.getByText('Choose at least one Old Practice.')).toBeVisible();
+    await expectAccessible(page);
+
+    // Nothing is lost while the Old Practices are chosen.
+    await field(page, 'Full name').fill(patient);
+    await field(page, 'Date of birth').fill(born);
+    await field(page, 'Email address').fill(email);
+    await choose(page, 'Choose an Old Practice', north);
+    await choose(page, 'Choose another Old Practice', south);
+    await expect(field(page, 'Full name')).toHaveValue(patient);
+    await expect(page.getByRole('listitem')).toHaveCount(2);
+    await expectScreen(page, 'Prepare a Request', mode);
+    await button(page, 'Prepare the Request').press('Enter');
+    await expect(page.getByRole('status')).toContainText('The Request is prepared.');
+    await expect(page.getByText(/^Reference: .{3}-.{3}$/)).toHaveCount(2);
+    await expectScreen(page, 'Request details', mode);
+    const address = page.url();
+    const pack = /\/prepare\/([0-9a-f-]{36})$/.exec(address)?.[1] ?? '';
+    expect(pack).not.toBe('');
+
+    await button(page, `Remove ${south}, Dubbo, NSW`).press('Enter');
+    await expect(page.getByText(`${south}, Dubbo, NSW is removed from the form.`)).toBeFocused();
+    await field(page, 'Phone number').fill(secret('0491 570 006'));
+    await button(page, 'Save the changes').press('Enter');
+    await expect(page.getByText('The changes are saved.')).toBeVisible();
+    await expect(page.getByRole('listitem')).toHaveCount(1);
+    await page.reload();
+    await expect(field(page, 'Phone number')).toHaveValue('0491 570 006');
+    await expect(page.getByRole('listitem')).toHaveCount(1);
+
+    // The same patient again.
+    await page.goto(`${STAFF}/prepare`);
+    await field(page, 'Full name').fill(secret(patient.toUpperCase()));
+    await field(page, 'Date of birth').fill(born);
+    await field(page, 'Email address').fill(email);
+    await choose(page, 'Choose an Old Practice', north);
+    await button(page, 'Prepare the Request').press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'already has an open' })).toBeFocused();
+    const first = page.getByRole('link', { name: new RegExp(`${north}, prepared on`) });
+    await expect(first).toHaveAttribute('href', /^\/requests\/[0-9a-f-]{36}$/);
+    await expectAccessible(page);
+    await button(page, 'Prepare it anyway').press('Enter');
+    await expect(page.getByRole('status')).toContainText('The Request is prepared.');
+    expect(page.url()).not.toBe(address);
+
+    // As the signature will do.
+    inDatabase(
+      "UPDATE transfers.request SET status = 'READY_TO_SEND'" +
+        ` WHERE pack_id = '${pack}' AND status = 'WAITING_FOR_SIGNATURE'`,
+    );
+    inDatabase(`UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack}'`);
+    await page.goto(address);
+    await expect(page.getByText('The form is signed, so these')).toBeVisible();
+    await expect(page.getByText('Ready to send')).toBeVisible();
+    await expect(page.getByText('Closed by your practice', { exact: true })).toBeVisible();
+    await expect(field(page, 'Full name')).toHaveCount(0);
+    await field(page, 'Date of the appointment (optional)').fill(secret('3/2/2027'));
+    await button(page, 'Save the appointment').press('Enter');
+    await expect(page.getByText('The changes are saved.')).toBeVisible();
+    await expectScreen(page, 'Request details', mode);
+    await button(page, 'Prepare a new Request with these details').press('Enter');
+    await expectHeading(page, 'Prepare a Request');
+    await expect(field(page, 'Full name')).toHaveValue(patient);
+
+    // Somebody of another practice, with the same address.
+    await context.clearCookies();
+    const other = newPractice(`Elsewhere ${label} Clinic`);
+    await signInAs(context, newPerson(other, `Ned ${label}`, 'STAFF'));
+    await page.goto(address);
+    await expect(page.getByText("This Request wasn't found in your practice.")).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText(invented);
+    await expectAccessible(page);
+
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+}
+
+interface Invented {
+  practice: string;
+  oldPractice: string;
+  /** The one who prepared it. */
+  email: string;
+  patient: string;
+  /** Its place among all Requests of all browsers. */
+  number: number;
+  status?: string;
+  /** In SQL. */
+  appointment?: string;
+  daysAgo?: number;
+}
+
+/** One Request with its History, as if somebody had prepared it. Gives its ID. */
+function newRequest(one: Invented): string {
+  const [pack, request] = [randomUUID(), randomUUID()];
+  const { status = 'WAITING_FOR_SIGNATURE', appointment = 'NULL', daysAgo = 0 } = one;
+  const at = `now() - interval '${daysAgo} days'`;
+  // Digits that a Reference can have.
+  const reference = String(one.number).padStart(6, '2').replace(/0/g, 'C').replace(/1/g, 'D');
+  const person = `(SELECT id FROM core.person WHERE email = '${one.email}')`;
+  inDatabase(
+    'INSERT INTO transfers.signing_pack (id, practice_id, patient_name, date_of_birth,' +
+      ' patient_email, someone_else_signs, form_id, prepared_by, prepared_at, appointment_date)' +
+      ` VALUES ('${pack}', '${one.practice}', '${secret(one.patient)}', '1961-04-23',` +
+      ` '${secret(`patient.${pack}@patient.example`)}', false, '${randomUUID()}', ${person}, ${at},` +
+      ` ${appointment});` +
+      ' INSERT INTO transfers.request (id, practice_id, pack_id, entry_id, reference, status,' +
+      ` status_since, created_at) SELECT '${request}', '${one.practice}', '${pack}', id,` +
+      ` '${reference.slice(0, 3)}-${reference.slice(3)}', 'WAITING_FOR_SIGNATURE', ${at}, ${at}` +
+      ` FROM transfers.directory_entry WHERE name = '${one.oldPractice}';` +
+      ' INSERT INTO core.history (id, type, happened_at, actor_kind, actor_id, details, subject_id,' +
+      " practice_id) SELECT gen_random_uuid(), 'REQUEST_STATUS_CHANGED', " +
+      `${at}, 'PERSON', ${person}, '{"STATUS": {"NEW": "WAITING_FOR_SIGNATURE"}}', '${request}',` +
+      ` '${one.practice}'`,
+  );
+  if (status !== 'WAITING_FOR_SIGNATURE') {
+    inDatabase(`UPDATE transfers.request SET status = '${status}' WHERE id = '${request}'`);
+  }
+  return request;
+}
+
+/** At the width of a phone, which a zoom of 200% also gives, every fact can still be read. */
+async function expectReadableOnPhone(page: Page, facts: string[]) {
+  const size = page.viewportSize();
+  // 1280 pixels at 200%, a phone, and the smallest that WCAG asks for (1.4.10).
+  for (const width of [640, 375, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    for (const fact of facts) {
+      const box = await page.getByText(fact, { exact: true }).first().boundingBox();
+      expect(box, fact).not.toBeNull();
+      expect(box?.x, fact).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0), fact).toBeLessThanOrEqual(width);
+    }
+    const [inner, whole] = await page.evaluate(() => [
+      window.innerWidth,
+      document.documentElement.scrollWidth,
+    ]);
+    expect(whole).toBeLessThanOrEqual(inner);
+    await expectAccessible(page);
+  }
+  if (size) {
+    await page.setViewportSize(size);
+  }
+}
+
+const patientsOn = (page: Page) => page.getByRole('listitem').getByRole('link').allInnerTexts();
+
+/** ORDER, FINISHED, OPEN_ONE, VIEWED_BY, EMPTY, MANY and OTHER_PRACTICE. */
+for (const mode of MODES) {
+  test(`the Requests are listed and opened in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const browserName = project.name as keyof typeof INVENTED;
+    const place = Object.keys(INVENTED).indexOf(browserName) * 2 + MODES.indexOf(mode);
+    // It looks like no name that directory.spec.ts searches for at the same time.
+    const oldPractice = newOldPractice(`Skink ${label}`, `${String(place)}3`);
+    const { context, page, mistakes } = await open(browser, mode);
+    const practice = newPractice(`Lists ${label} Clinic`);
+    const staff = newPerson(practice, `Una ${label}`, 'STAFF');
+    const admin = newPerson(practice, `Ada ${label}`, 'PRACTICE_ADMIN');
+    let number = 1000 * (place + 2);
+    const add = (name: string, more: Partial<Invented> = {}) =>
+      newRequest({
+        ...{ practice: practice.id, oldPractice, email: staff.email },
+        ...{ patient: `${name} ${label}`, number: number++, ...more },
+      });
+
+    // Nothing yet, and from there to the first one.
+    await signInAs(context, staff);
+    await page.goto(STAFF);
+    await expectHeading(page, 'Home');
+    await link(page, 'All requests').press('Enter');
+    await expect(page.getByText('There is no open Request.')).toBeVisible();
+    await expectScreen(page, 'All requests', mode);
+    await link(page, 'Request records').press('Enter');
+    await expectHeading(page, 'Prepare a Request');
+    await link(page, 'All requests').press('Enter');
+    await expectHeading(page, 'All requests');
+
+    add('Oldest', { daysAgo: 9 });
+    add('Past', { daysAgo: 8, appointment: "(now() - interval '3 days')::date" });
+    add('Later', { daysAgo: 1, appointment: "(now() + interval '20 days')::date" });
+    const soon = add('Soon', { daysAgo: 1, appointment: "(now() + interval '7 days')::date" });
+    add('Done', { daysAgo: 5, status: 'COMPLETE' });
+    await page.reload();
+    await expect(page.getByRole('listitem')).toHaveCount(4);
+    expect(await patientsOn(page)).toEqual(
+      ['Soon', 'Later', 'Oldest', 'Past'].map((name) => `${name} ${label}`),
+    );
+    await expectScreen(page, 'All requests', mode);
+    await expectReadableOnPhone(page, [
+      ...[`Oldest ${label}`, `${oldPractice}, Dubbo, NSW`, 'Waiting for signature', '9 days'],
+      ...['Appointment', 'Reference'],
+    ]);
+    await link(page, 'Finished requests').press('Enter');
+    await expect(page.getByRole('listitem')).toHaveCount(1);
+    await expect(page.getByRole('listitem')).toContainText('Complete');
+    await expectScreen(page, 'Finished requests', mode);
+    await link(page, `Done ${label}`).press('Enter');
+    await expect(page.getByText('Ended on')).toBeVisible();
+    await expectScreen(page, 'Request', mode);
+
+    // One of them. A reload is no other opening, and coming back is one.
+    await link(page, 'All requests').press('Enter');
+    await link(page, `Soon ${label}`).press('Enter');
+    await expect(page.getByText('The status is now: Waiting for signature.')).toBeVisible();
+    await expect(page.getByRole('listitem')).toContainText(staff.name);
+    await expectScreen(page, 'Request', mode);
+    expect(page.url()).toBe(`${STAFF}/requests/${soon}`);
+    expect(await page.title()).toBe('Request - FilesAcross');
+    await expect(page.getByText(/viewed by/i)).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(`Soon ${label}`)).toBeVisible();
+    await expectReadableOnPhone(page, [
+      ...[`Soon ${label}`, '23 April 1961', `${oldPractice}, Dubbo, NSW`, '1 day'],
+      ...['Appointment', 'Reference', 'The status is now: Waiting for signature.'],
+    ]);
+    await link(page, 'Open the form of this Request').press('Enter');
+    await expectHeading(page, 'Request details');
+    await page.goBack();
+    await expectHeading(page, 'Request');
+    await expect(page.getByText(`Soon ${label}`)).toBeVisible();
+
+    // A Practice Admin sees who it was: the form shows the same, so it counts as well.
+    await context.clearCookies();
+    await signInAs(context, admin);
+    await page.goto(`${STAFF}/requests/${soon}`);
+    await expect(page.getByRole('heading', { name: 'Viewed by' })).toBeVisible();
+    await expectScreen(page, 'Request', mode);
+    await button(page, 'Show who opened this Request').press('Enter');
+    const openings = page
+      .locator('section section')
+      .filter({ has: page.getByRole('heading', { name: 'Viewed by' }) });
+    await expect(openings.getByRole('listitem')).toHaveCount(4);
+    await expect(openings.getByRole('listitem').first()).toContainText(admin.name);
+    await expect(openings.getByRole('listitem').last()).toContainText(staff.name);
+    await expectAccessible(page);
+
+    // A practice that has chosen no time zone, seen on a computer in another one.
+    inDatabase(
+      'INSERT INTO core.history (id, type, happened_at, actor_kind, details, subject_id,' +
+        " practice_id) VALUES (gen_random_uuid(), 'INVENTED_LATER', '2026-01-15T13:30:00Z'," +
+        ` 'SERVER_COMMAND', '{}', '${soon}', '${practice.id}')`,
+    );
+    const elsewhere = await browser.newContext({ timezoneId: 'Pacific/Honolulu' });
+    await signInAs(elsewhere, admin);
+    const there = await elsewhere.newPage();
+    await there.goto(`${STAFF}/requests/${soon}`);
+    await expect(
+      there.getByRole('listitem').filter({ hasText: 'Something changed.' }),
+    ).toContainText(/16 January 2026, 12:30\sam/);
+    await elsewhere.close();
+
+    // More than one part.
+    for (let count = 0; count < 48; count++) {
+      add(`Many ${String(count)}`, { daysAgo: 4 });
+    }
+    await link(page, 'All requests').press('Enter');
+    await expect(page.getByRole('listitem')).toHaveCount(50);
+    await button(page, 'Show more Requests').press('Enter');
+    await expect(page.getByRole('listitem')).toHaveCount(52);
+    const patients = await patientsOn(page);
+    expect(new Set(patients).size).toBe(52);
+    await expect(link(page, patients[50] ?? '')).toBeFocused();
+    await expectAccessible(page);
+
+    // Coming back from one of them, by either way, it is as it was.
+    for (const isBack of [true, false]) {
+      await link(page, patients[50] ?? '').press('Enter');
+      await expectHeading(page, 'Request');
+      if (isBack) {
+        await page.goBack();
+      } else {
+        await link(page, 'All requests').press('Enter');
+      }
+      await expect(page.getByRole('listitem')).toHaveCount(52);
+      await expect(link(page, patients[50] ?? '')).toBeFocused();
+      await expect(link(page, patients[50] ?? '')).toBeInViewport();
+    }
+
+    // Somebody of another practice, with the same address.
+    await context.clearCookies();
+    const other = newPractice(`Beyond ${label} Clinic`);
+    await signInAs(context, newPerson(other, `Olga ${label}`, 'PRACTICE_ADMIN'));
+    await page.goto(`${STAFF}/requests/${soon}`);
+    await expect(page.getByText("This Request wasn't found in your practice.")).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText(label);
+    await expectAccessible(page);
+
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+}

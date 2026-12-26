@@ -1,0 +1,64 @@
+{
+  "name": "filesacross",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "ui-tokens",
+    "staff-app",
+    "secure-app",
+    "website"
+  ],
+  "engines": {
+    "node": ">=26.13 <27"
+  },
+  "scripts": {
+    "api": "node scripts/api-types.mjs",
+    "api:check": "node scripts/api-types.mjs --check",
+    "build": "npm run build --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint --max-warnings 0 .",
+    "lint:css": "stylelint \"**/*.css\"",
+    "modules": "depcruise --config .dependency-cruiser.mjs staff-app/src secure-app/src ui-tokens/src website/src",
+    "size": "size-limit",
+    "test": "vitest run",
+    "types": "tsc --noEmit && tsc --noEmit --project secure-app",
+    "versions": "node scripts/check-versions.mjs",
+    "website": "vite build website --mode publish",
+    "website:first": "vite build website/first --config website/vite.config.ts --mode publish-first"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@size-limit/file": "14.3.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@typescript-eslint/utils": "8.77.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "jsdom": "31.3.0",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
+    "size-limit": "14.3.0",
+    "stylelint": "18.3.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
+  }
+}

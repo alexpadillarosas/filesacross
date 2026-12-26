@@ -1,0 +1,6 @@
+// On its own, because each app has its own words, and TypeScript knows only one list of them at a time.
+{
+  "extends": "../tsconfig.json",
+  "include": ["src", "*.ts"],
+  "exclude": ["dist"]
+}

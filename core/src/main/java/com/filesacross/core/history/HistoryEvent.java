@@ -1,0 +1,153 @@
+package com.filesacross.core.history;
+
+/** What the History can record. A name never changes its meaning, because entries stay forever. */
+public enum HistoryEvent {
+  ACCOUNT_CREATED,
+  /**
+   * Before the set-up was finished, or in an invitation. The addresses themselves are not in the
+   * History.
+   */
+  EMAIL_CHANGED,
+  SET_UP_LINK_MADE,
+  SET_UP_FINISHED,
+  /** Everything that the person could sign in with ended, and a link was made. */
+  SIGN_IN_RESET,
+  /** Another link for the same reset. The one before stopped working. */
+  RESET_LINK_SENT_AGAIN,
+  /**
+   * The Super Admin called the checked number of the practice, which is a detail, before resetting
+   * the person that it is about.
+   */
+  RESET_CALL_RECORDED,
+  /** By the person, with the password before and a code. The other sessions ended with it. */
+  PASSWORD_CHANGED,
+  SIGNED_IN,
+  SIGN_IN_REFUSED,
+  /** Too many wrong tries for one account. Later tries are refused until the lock ends. */
+  SIGN_IN_LOCKED,
+  /** Too many wrong tries from one address, whatever the accounts were. */
+  ADDRESS_BLOCKED,
+  SIGNED_OUT,
+  /** Its time was over. Recorded when somebody notices: by using it, or at the next sign-in. */
+  SESSION_ENDED,
+  /** Shown to the person. They don't work yet, and the earlier ones still do. */
+  RECOVERY_CODES_MADE,
+  /** From now on only these work. */
+  RECOVERY_CODES_SAVED,
+  /** The old authenticator app, the other sessions and the remembered computers stopped with it. */
+  RECOVERY_CODE_USED,
+  /** A new authenticator app, after a recovery code. */
+  AUTHENTICATOR_CONNECTED,
+  /** A signed-in person asked for something that needs the password and a code again. */
+  CONFIRMATION_REFUSED,
+  COMPUTER_REMEMBERED,
+  /** One computer, because its token didn't fit. The reason is a detail. */
+  COMPUTER_FORGOTTEN,
+  /** All of them, with the other sessions, because the person asked for it. */
+  ALL_COMPUTERS_FORGOTTEN,
+  /** By the Super Admin. It is the first entry of that practice. */
+  PRACTICE_CREATED,
+  /** With the role. Its subject is the ID that the person gets with joining. */
+  INVITATION_SENT,
+  /** With a new link. The one before stopped working. */
+  INVITATION_SENT_AGAIN,
+  /**
+   * Somebody has the address already. Its subject is the invitation that was sent again, or nothing
+   * for a new one. It says neither the address nor who has it.
+   */
+  INVITATION_REFUSED,
+  /** By a person, or together with the end of the role of whoever sent it. */
+  INVITATION_CANCELLED,
+  /** The person finished the set-up, and belongs to the practice from then on. */
+  INVITATION_ACCEPTED,
+  /** With the old and the new one. Its subject is the person, as in the next one. */
+  ROLE_CHANGED,
+  /** The person can't sign in any more. The name stays with the ID. */
+  PERSON_REMOVED,
+  /** With the old and the new value of each one. Its subject is the practice. */
+  PRACTICE_DETAILS_CHANGED,
+  /** A new address waits for its code, or the one in use is kept after all. */
+  REPLY_INBOX_CHANGED,
+  /** An address that waited for its code isn't wanted any more. */
+  REPLY_INBOX_WITHDRAWN,
+  /** Another code, for the same address. */
+  CODE_SENT_AGAIN,
+  /** An emailed code didn't work. The reason is a detail. */
+  CODE_REFUSED,
+  /** With its code. From now on it is the one in use, and the one before isn't any more. */
+  REPLY_INBOX_CONFIRMED,
+  /**
+   * By the Super Admin, for the first time or corrected. Which one is a detail, with the old and
+   * the new value of what was found. Its subject is the practice, as in the two below.
+   */
+  PRACTICE_CHECK_RECORDED,
+  /** With the last of the three checks. From now on the practice may send. */
+  PRACTICE_CHECKED,
+  /** Somebody of the practice changed a detail that the checks were about, so none counts now. */
+  PRACTICE_CHECKS_ENDED,
+  /**
+   * To a list that all practices share. Its subject is the entry. Only the History of the practice
+   * that added it has this, so no other one learns who did.
+   */
+  SHARED_ENTRY_ADDED,
+  /** What one signature is for, with its Requests. Its subject is the pack, as in the next one. */
+  SIGNING_PACK_PREPARED,
+  /** Which parts changed is a detail. What they say isn't in the History. */
+  SIGNING_PACK_CHANGED,
+  /** With the old status, unless it is new, and the new one. Its subject is the Request. */
+  REQUEST_STATUS_CHANGED,
+  /**
+   * With which another device can open what is to be signed. Its subject is the pack, as in those
+   * below. The one before stopped working. Which device is a detail, up to SIGNING_FINISHED. An
+   * entry without it is about the tablet of the practice, because there was no other one yet.
+   */
+  SIGNING_CODE_SHOWN,
+  /** By somebody who had the code and gave the right answer. They saw it from then on. */
+  SIGNING_OPENED,
+  /** Unsigned, because something in it is wrong. What it is about is the reason. */
+  SIGNING_RETURNED,
+  /**
+   * Unsigned, after somebody opened it. The reason is a detail, and how many answers were wrong.
+   */
+  SIGNING_ENDED,
+  /**
+   * By the visitor, and kept as a file. How is a detail, and whether the person signed whom it is
+   * about, or somebody else. An entry without that is from before anybody else could. What became
+   * of its Requests has entries of its own.
+   */
+  SIGNING_FINISHED,
+  /**
+   * One that was never signed, some time after it was closed, with everything about it and its own
+   * History. This says only that there was one: it has no subject.
+   */
+  REQUEST_DELETED,
+  /** The file, by a person of the practice, who got it. */
+  SIGNED_FORM_OPENED,
+  /**
+   * The file isn't what was signed any more, or isn't there. The person who wanted to open it
+   * didn't get it. Recorded once.
+   */
+  SIGNED_FORM_CHANGED,
+  /**
+   * By a person of the practice, who saw what shows that whoever signed for somebody else is that
+   * person and may sign. What it was isn't in the History, because that is about a private person.
+   */
+  SIGNER_CHECKED,
+  /** What was seen is described in other words now. As above. */
+  SIGNER_CHECK_CORRECTED,
+  /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
+  PASSKEY_ADDED,
+  /** The first sign-in with it. From now on it counts. */
+  PASSKEY_FIRST_USED,
+  /**
+   * Two passkeys were used, so the password, the authenticator app, the recovery codes and the
+   * remembered computers were removed. How many sessions ended is a detail.
+   */
+  PASSKEYS_COMPLETE,
+  /**
+   * By the person, or by the private command. Before two are in use, a new password and a recovery
+   * code remove them too. How many, and how many sessions ended with them, are details. A reset has
+   * its own entry.
+   */
+  PASSKEY_REMOVED
+}

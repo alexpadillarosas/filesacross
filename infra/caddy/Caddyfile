@@ -1,0 +1,118 @@
+# The web proxy. It is part of each release, so a release that fails takes its changes back with it.
+# STAFF_HOST and VISITOR_HOST come from /etc/filesacross/settings.
+{
+	# Not on a port, where every program on the server could change these settings.
+	admin unix//run/caddy/admin.sock
+
+	servers {
+		# Only TCP: the network has no other open port.
+		protocols h1 h2
+		# A slow visitor can't hold a connection for long.
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 60s
+			idle 2m
+		}
+	}
+
+	# One format for every log, also for errors, which would otherwise repeat the whole address.
+	# Links can hold a token, so of an address only its known first part is kept (AD-16).
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "^(/api/staff/|/api/visitor/|/assets/)?.*$" "${1}-"
+				request>headers delete
+				request>remote_port delete
+				request>remote_ip ip_mask 24 48
+				request>client_ip ip_mask 24 48
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+# The same as in config/page-headers.ts. infra/tests/proxy.check.mjs compares them.
+# {args[0]}: where passkeys can be made and used: (self) or ()
+(page_headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Cross-Origin-Opener-Policy same-origin
+		Permissions-Policy "publickey-credentials-create={args[0]}, publickey-credentials-get={args[0]}"
+		Referrer-Policy no-referrer
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+}
+
+# {args[0]}: the folder of the app. {args[1]}: whether it has passkeys, as in page_headers
+(site) {
+	log
+
+	# Files never come this way: browsers send them straight to S3.
+	request_body {
+		max_size 2MB
+	}
+
+	# Never compressed, because the size of an answer could then betray a secret in it.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:18080 {
+			# The visitor's address comes only from the connection (Q-47): Caddy itself replaces
+			# X-Forwarded-For, because no "trusted_proxies" are set. The others are removed.
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up -X-Client-IP
+			header_up -True-Client-IP
+			header_up -CF-Connecting-IP
+			header_down -Via
+			# Only for the release command, on the server itself.
+			header_down -FilesAcross-Version
+			transport http {
+				dial_timeout 2s
+				# Longer than the server itself waits for the database.
+				response_header_timeout 35s
+			}
+		}
+	}
+
+	handle /assets/* {
+		import page_headers {args[1]}
+		# The names change with the content.
+		header Cache-Control "public, max-age=31536000, immutable"
+		encode zstd gzip
+		root /opt/filesacross/current/{args[0]}
+		file_server
+	}
+
+	handle {
+		import page_headers {args[1]}
+		header Cache-Control no-store
+		encode zstd gzip
+		root /opt/filesacross/current/{args[0]}
+		try_files {path} /index.html
+		file_server
+	}
+
+	handle_errors {
+		import page_headers {args[1]}
+		header Cache-Control no-store
+		respond {err.status_code}
+	}
+}
+
+{$STAFF_HOST} {
+	import site staff-app "(self)"
+}
+
+{$VISITOR_HOST} {
+	import site secure-app "()"
+}
+
+# Any other name.
+http://, https:// {
+	respond 404
+}

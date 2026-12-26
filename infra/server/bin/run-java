@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Starts a release's Java package. Used only by the service units and filesacross-account.
+#   run-java server              the installed release
+#   run-java migrate <version>   updates the database structure, and stops
+#   run-java dispose             deletes what was never signed, some time after it was closed, and stops
+#   run-java account [--reset]   creates or resets the Super Admin: see filesacross-account
+set -euo pipefail
+
+case $1 in
+  # The real folder, not the link: a running server must never load parts of the next release.
+  server) release=$(readlink -e /opt/filesacross/current) command=() ;;
+  migrate) release=/opt/filesacross/releases/$2 command=(migrate) ;;
+  account) release=$(readlink -e /opt/filesacross/current) command=("$@") ;;
+  dispose)
+    # Kept until Java ends. The unit looks for a restored database before this.
+    exec 9</run/filesacross-release.lock
+    flock --nonblock 9 || {
+      echo "FAILED: nothing was deleted, because a release, a restore or the weekly update is running. The next day tries again"
+      exit 1
+    }
+    release=$(readlink -e /opt/filesacross/current) command=(dispose)
+    ;;
+  *) exit 2 ;;
+esac
+
+# Always production, whatever the settings file says.
+export QUARKUS_PROFILE=prod
+FILESACROSS_VERSION=$(<"$release/VERSION")
+export FILESACROSS_VERSION
+export FILESACROSS_HTTP_PORT=18080
+export FILESACROSS_STAFF_ORIGIN="https://$STAFF_HOST"
+export FILESACROSS_VISITOR_ORIGIN="https://$VISITOR_HOST"
+export FILESACROSS_DB_URL=jdbc:postgresql://127.0.0.1:5432/filesacross
+export FILESACROSS_DB_USER=filesacross_app
+export FILESACROSS_MIGRATION_DB_USER=filesacross_migrator
+export FILESACROSS_DISPOSAL_DB_USER=filesacross_disposal
+# Secrets of authenticator apps are encrypted by AWS KMS: see filesacross-kms.socket.
+export FILESACROSS_AUTHENTICATOR_KEY=aws-kms
+# Emails go out with Amazon SES: see filesacross-email.socket, which has the same address.
+export FILESACROSS_EMAIL=aws-ses
+export FILESACROSS_SENDING_ADDRESS="$SENDING_ADDRESS"
+# Files go to Amazon S3: see filesacross-files.socket.
+export FILESACROSS_FILES=aws-s3
+
+# A folder without settings files. The limits together stay below MemoryMax of the unit.
+cd "$release/server"
+exec java -Xmx384m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m \
+  -XX:MaxDirectMemorySize=64m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -XX:-CreateCoredumpOnCrash \
+  -jar "$release/server/quarkus-run.jar" "${command[@]}"

@@ -1,0 +1,50 @@
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+
+interface PageProps {
+  title: string;
+  /** For a screen with several steps under one title. */
+  step?: string;
+  /** What everybody must know at once. Its place is always there, so screen readers notice it. */
+  status?: string | undefined;
+  statusKind?: 'neutral' | 'problem';
+  /** For lists with many facts. Everything else is easier to read in a narrow one. */
+  isWide?: boolean;
+  children?: ReactNode;
+}
+
+/** One card in the middle of the page, under the product name. */
+export function Page(props: PageProps) {
+  const { title, step, status = '', statusKind = 'neutral', isWide = false, children } = props;
+  const { t } = useTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // A new screen: the keyboard and a screen reader continue at its beginning.
+  // In the same moment as it appears (here and in the shared parts), because a late change would take
+  // the focus away from somebody who has already pressed Tab.
+  useLayoutEffect(() => {
+    document.title = t('pageTitle', { page: title });
+    heading.current?.focus();
+  }, [t, title, step]);
+
+  const colours = statusKind === 'problem' ? 'bg-needbg text-need' : 'bg-sea text-ink';
+  return (
+    <main className="grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink">
+      <p className="text-lg font-bold">{t('product')}</p>
+      <section
+        className={`grid w-full ${isWide ? 'max-w-5xl' : 'max-w-md'} gap-5 rounded-3xl border border-line bg-paper p-6 sm:p-8`}
+      >
+        <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
+          {title}
+        </h1>
+        <p
+          role="status"
+          className={status && `rounded-xl px-4 py-3 font-semibold ${colours} print:hidden`}
+        >
+          {status}
+        </p>
+        {children}
+      </section>
+    </main>
+  );
+}

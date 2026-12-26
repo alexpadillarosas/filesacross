@@ -1,0 +1,176 @@
+package com.filesacross.core.gate;
+
+/** Everything that can be done, who may do it, and what kind of work it is for a practice. */
+public enum Action implements Gate.Rule {
+  SEE_SYSTEM_STATUS(Who.ANYONE),
+  /** With the link of the private command, an invitation or a reset, which is checked too. */
+  SET_UP_OWN_ACCOUNT(Who.ANYONE),
+  SIGN_IN(Who.ANYONE),
+  /** Whether this browser holds a token that makes the code needless. */
+  SEE_WHETHER_REMEMBERED(Who.ANYONE),
+  SEE_OWN_SESSION(Who.ANY_SESSION),
+  SIGN_OUT(Who.ANY_SESSION),
+  CONNECT_NEW_APP(Who.CONNECTING_APP),
+  MAKE_FIRST_RECOVERY_CODES(Who.SAVING_CODES),
+  MAKE_NEW_RECOVERY_CODES(Who.SIGNED_IN),
+  CONFIRM_RECOVERY_CODES(Who.SAVING_CODES_OR_SIGNED_IN),
+  FORGET_COMPUTERS(Who.SIGNED_IN),
+  /** With the password so far and a code. */
+  CHANGE_OWN_PASSWORD(Who.SIGNED_IN),
+  /** Light, dark, or as the computer has it. */
+  CHOOSE_OWN_MODE(Who.SIGNED_IN),
+  /** Of the own screens. The one of the practice is one of its details. */
+  CHOOSE_OWN_PALETTE(Who.SIGNED_IN),
+  LIST_PRACTICES(Who.SUPER_ADMIN),
+  CREATE_PRACTICE(Who.SUPER_ADMIN),
+  LIST_PEOPLE_OF_PRACTICE(Who.SUPER_ADMIN),
+  /** Whether a practice is genuine, and what it says about itself. */
+  SEE_PRACTICE_CHECKS(Who.SUPER_ADMIN),
+  /** For the first time, or corrected. Whatever the condition of the practice. */
+  RECORD_PRACTICE_CHECK(Who.SUPER_ADMIN),
+  INVITE_PRACTICE_ADMIN(Who.SUPER_ADMIN),
+  /** To the same address, or to a corrected one. */
+  SEND_INVITATION_AGAIN(Who.SUPER_ADMIN),
+  CANCEL_INVITATION(Who.SUPER_ADMIN),
+  /** Whether a Practice Admin can be reset now, and which number to call before. */
+  SEE_RESET_OF_PRACTICE_ADMIN(Who.SUPER_ADMIN),
+  /** A call to the checked number of the practice, which confirmed that a reset is wanted. */
+  RECORD_RESET_CALL(Who.SUPER_ADMIN),
+  /** Only after such a call. Another Practice Admin can never do it. */
+  RESET_PRACTICE_ADMIN(Who.SUPER_ADMIN),
+  SEE_OWN_PRACTICE(Who.PERSON_OF_PRACTICE),
+  SEE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN),
+  /** Not while the practice is suspended, which freezes everything (FR-1). */
+  CHANGE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** A new address, another code for it, or giving it up. */
+  CHANGE_REPLY_INBOX(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** With the code from that email. */
+  CONFIRM_REPLY_INBOX(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** Everybody of the own practice, and who is invited. */
+  LIST_OWN_PEOPLE(Who.PRACTICE_ADMIN),
+  INVITE_TO_OWN_PRACTICE(Who.PRACTICE_ADMIN, Work.OPEN),
+  SEND_OWN_INVITATION_AGAIN(Who.PRACTICE_ADMIN, Work.OPEN),
+  CANCEL_OWN_INVITATION(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** Of somebody in the own practice, also the own one. */
+  CHANGE_ROLE(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** From the own practice, also oneself. */
+  REMOVE_PERSON(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** Of the own practice. */
+  RESET_STAFF(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** In a list that all practices share, whichever product has one. */
+  FIND_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** For everybody, although only the own practice and the Super Admin may know who did it. */
+  ADD_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** Also for a practice that nobody has checked yet (FR-1). */
+  PREPARE_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** One that is there. While the practice is suspended, nobody sees whom it is about. */
+  SEE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** Which people of the practice opened one, and when. */
+  SEE_WHO_OPENED_REQUEST(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** What it says. Adding another recipient is preparing one, too. */
+  CHANGE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** Of whoever signed something for somebody else: that Staff saw who it is, and why they may. */
+  CHECK_SIGNER(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** The code with which another device opens the form. The last one, and its form, end. */
+  SHOW_SIGNING_CODE(Who.PERSON_OF_PRACTICE, Work.SHOWN_TO_VISITORS),
+  /** With the code, which is checked too. What it opens is asked about once it is found. */
+  USE_SIGNING_CODE(Who.ANYONE),
+  /** Whoever had something open, if anybody. Nobody has to have a session to be rid of it. */
+  LEAVE_SIGNING(Who.ANYONE),
+  /** Being there, and answering the question that comes first. It shows nothing private. */
+  GO_ON_SIGNING(Who.SIGNER, Work.SHOWN_TO_VISITORS),
+  SEE_WHAT_IS_SIGNED(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
+  /** Because something in it is wrong. */
+  RETURN_UNSIGNED(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
+  SIGN(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
+  /** Only the browser that did it hears that it did, and nothing else. It has nothing open then. */
+  SEE_WHETHER_SIGNED(Who.ANYONE),
+  /**
+   * Because whoever it is about doesn't want it any more. Nobody can open it again. As the next
+   * one, it needs no practice that was checked, because it only ends something.
+   */
+  WITHDRAW_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** For a reason of the practice. */
+  CLOSE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
+  SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
+  /** By the platform to somebody of a practice, whatever its condition. */
+  EMAIL_INVITATION(Who.WORKER),
+  /** For the practice itself, so nothing leaves while it is suspended. */
+  EMAIL_REPLY_INBOX_CODE(Who.WORKER, Work.OPEN),
+  /** To the Super Admin, whatever the condition of the practice. */
+  EMAIL_PRACTICE_CHANGED(Who.WORKER),
+  /** As above. A stored file isn't what it was. */
+  EMAIL_FILE_CHANGED(Who.WORKER),
+  /** For the practice itself, so nothing leaves while it is suspended. */
+  EMAIL_REQUEST_ENDS_SOON(Who.WORKER, Work.OPEN),
+  /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */
+  EMAIL_ABOUT_SIGN_IN(Who.WORKER),
+  /** Also codes, and what visitors opened with them. */
+  REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
+  /** That nothing belongs to, because what they were made for didn't succeed. */
+  REMOVE_UNFINISHED_FILES(Who.WORKER, Work.CLEAN_UP),
+  /**
+   * Whose time to be signed or sent is over, and the warning before. Not while the practice is
+   * suspended, because then nobody of it can do anything about it.
+   */
+  END_OVERDUE_REQUESTS(Who.WORKER, Work.OPEN),
+  /** For good, some time after they were closed, whatever the condition of the practice. */
+  DELETE_UNSIGNED_REQUESTS(Who.SERVER_COMMAND),
+  CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
+  RESET_SUPER_ADMIN(Who.SERVER_COMMAND),
+  /** Nobody else has any. */
+  SEE_OWN_PASSKEYS(Who.SUPER_ADMIN),
+  /** With a passkey in use, or before there are two with the password and a code. */
+  CHANGE_OWN_PASSKEYS(Who.SUPER_ADMIN);
+
+  public enum Who {
+    /** Visitors, with a grant or without, and signed-in people. */
+    ANYONE,
+    /** Everybody with a session, also while a step of the sign-in is missing. */
+    ANY_SESSION,
+    /** Only who used a recovery code and has no authenticator app yet. */
+    CONNECTING_APP,
+    /** Only who must still save recovery codes to finish the sign-in. */
+    SAVING_CODES,
+    SAVING_CODES_OR_SIGNED_IN,
+    /** Everybody who is signed in completely. */
+    SIGNED_IN,
+    /** Signed in completely, and not the Super Admin. */
+    PERSON_OF_PRACTICE,
+    /** Signed in completely, for the own practice. */
+    PRACTICE_ADMIN,
+    /** Signed in completely. */
+    SUPER_ADMIN,
+    /** A visitor who opened a form to sign with its code, and nothing else. */
+    SIGNER,
+    /** That one, after the right answer to the question that comes first. */
+    CONFIRMED_SIGNER,
+    SERVER_COMMAND,
+    /** What the server does by itself for a practice. */
+    WORKER
+  }
+
+  private final Who who;
+  private final Work work;
+
+  /** About a person's own account, or work of the platform. */
+  Action(Who who) {
+    this(who, Work.NOT_OF_A_PRACTICE);
+  }
+
+  Action(Who who, Work work) {
+    this.who = who;
+    this.work = work;
+  }
+
+  @Override
+  public Who who() {
+    return who;
+  }
+
+  @Override
+  public Work work() {
+    return work;
+  }
+}

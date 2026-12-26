@@ -1,0 +1,836 @@
+#!/usr/bin/env bash
+# Prepares a throwaway server with infra/server/setup.sh, and tries the release command on it: real
+# systemd, PostgreSQL, Caddy and our own package. Nothing in it can reach a network.
+#   infra/tests/check-release.sh <built server>
+set -u
+cd "$(dirname "$0")/../.." || exit 1
+. scripts/lib.sh
+. infra/tests/server/lib.sh
+
+SERVER=${1:-server/target/quarkus-app}
+NAME="filesacross-server-check-$$"
+work=$(mktemp -d "${TMPDIR:-/tmp}/filesacross-release.XXXXXX") || exit 1
+result=0
+
+clean_up() {
+  trap '' INT TERM
+  trap - EXIT
+  # shellcheck disable=SC2046
+  kill $(jobs -p) 2>/dev/null
+  docker rm --force --volumes "$NAME-1" "$NAME-2" "$NAME-3" "$NAME-4" >/dev/null 2>&1
+  rm -rf "$work"
+}
+trap clean_up EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# $1: what is tried, $2: what the command must say, then its arguments
+refuses_input() {
+  local name=$1 words=$2
+  shift 2
+  if box filesacross-release "$@" >"$answer" 2>&1; then problem "$name: it was accepted"
+  else says "$name" "$words"; fi
+}
+# $1: what is tried, $2: what the command must say, $3: version
+refuses() {
+  if install_release "$3"; then problem "$1: it was accepted"; else says "$1" "$2"; fi
+}
+accepts() { check "$1" install_release "$2"; }
+# The mark of a release in the settings that Caddy uses at this moment.
+proxy_uses() {
+  box curl -s --unix-socket /run/caddy/admin.sock http://localhost/config/ | grep -q "settings-of-$1"
+}
+# $1: what is tried, $2: the version that must be there, in every part
+runs() {
+  if [ "$(current)" = "releases/$2" ] && [ "$(version_of app.filesacross.com staff)" = "$2" ] &&
+    [ "$(version_of secure.filesacross.com visitor)" = "$2" ] && proxy_uses "$2" &&
+    ! box test -e /opt/filesacross/unconfirmed; then
+    passed "$1"
+  else
+    problem "$1: $(current) is installed, and the server says: $(version_of app.filesacross.com staff)"
+  fi
+}
+# $1: seconds for a new release, $2: seconds for a return
+limits() {
+  box sed -i "s/^HEALTH_SECONDS=.*/HEALTH_SECONDS=$1/; s/^RETURN_SECONDS=.*/RETURN_SECONDS=$2/" \
+    /etc/filesacross/settings
+}
+is_current() { [ "$(current)" = "releases/$1" ]; }
+# Starts a release in its own process group, and waits until it has switched.
+start_release() {
+  box setsid --wait sh -c 'echo $$ >/tmp/release.pid; exec filesacross-release "$@"' - \
+    "$1" "$(sum_of "$1")" >"$first_answer" 2>&1 &
+  first=$!
+  wait_until is_current "$1" || problem "$1 was never switched to"
+}
+signal_group() { box sh -c 'kill "-$1" -- "-$(cat /tmp/release.pid)"' - "$1"; }
+
+version() { printf '1.0.%s-%040d' "$1" "$1"; }
+CRASH=$(version 1) A=$(version 2) SILENT=$(version 3) MIGRATION=$(version 4) PROXY=$(version 5)
+OTHER=$(version 6) WRONG=$(version 7) STAFF=$(version 8) B=$(version 9) C=$(version 10)
+OLDER=$(version 0)
+# Used after B and after C, because the server refuses what is older.
+SILENT_B=$(version 11) MIGRATION_C=$(version 12) SILENT_C=$(version 13)
+
+say "Building the packages and the server"
+mkdir -p "$work/aws/releases" "$work/aws/parameters" "$work/broken" "$work/package"
+scripts/package-release.sh "$A" "$SERVER" "$work/first-package" || fail "The package was not built."
+scripts/package-release.sh "$A" "$SERVER" "$work/second-package" || fail "The package was not built."
+javac -d "$work/broken" infra/tests/server/Broken.java &&
+  jar --create --file "$work/broken/quarkus-run.jar" --main-class Broken -C "$work/broken" Broken.class ||
+  fail "The broken server was not built."
+tar -xzf "$work/first-package/$A.tar.gz" -C "$work/package" || fail "The package can't be unpacked."
+
+# $1: version, $2: what is wrong with it, or nothing
+variant() {
+  local folder="$work/variant-$1"
+  cp -R "$work/package" "$folder" && echo "$1" >"$folder/VERSION" || return 1
+  # Each release has its own mark in the settings of Caddy and in its pages.
+  printf '\nhttp://settings-of-%s.localhost {\n\trespond 404\n}\n' "$1" >>"$folder/Caddyfile"
+  for app in staff-app secure-app; do echo "<!-- $1 -->" >>"$folder/$app/index.html"; done
+  case $2 in
+    "") ;;
+    proxy) printf '\nother.localhost {\n\tnot_a_setting\n}\n' >>"$folder/Caddyfile" ;;
+    *)
+      rm -rf "$folder/server" && mkdir "$folder/server" &&
+        cp "$work/broken/quarkus-run.jar" "$folder/server/" && echo "$2" >"$folder/server/BROKEN"
+      ;;
+  esac && COPYFILE_DISABLE=1 tar --no-xattrs -czf "$work/aws/releases/$1.tar.gz" -C "$folder" .
+}
+builds=""
+while read -r one how; do
+  variant "$one" "$how" &
+  builds="$builds $!"
+done <<END
+$A
+$B
+$C
+$OLDER
+$SILENT silent
+$SILENT_B silent
+$SILENT_C silent
+$CRASH crash
+$MIGRATION migration
+$MIGRATION_C migration
+$WRONG wrong-version
+$STAFF staff-only
+$PROXY proxy
+END
+for build in $builds; do wait "$build" || fail "The packages were not built."; done
+# The name of one version, with another one inside.
+cp "$work/aws/releases/$A.tar.gz" "$work/aws/releases/$OTHER.tar.gz"
+
+SUM=$(sum_of "$A")
+
+app_password=$(random) migration_password=$(random) disposal_password=$(random)
+new_app_password=$(random) new_migration_password=$(random) new_disposal_password=$(random)
+# QUARKUS_PROFILE is a mistake that must have no effect.
+printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
+  RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
+  AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
+  EVIDENCE_BUCKET=invented-evidence QUARKUS_PROFILE=dev >"$work/settings"
+# Certificates that only the throwaway server trusts.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
+  -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
+  -keyout "$work/aws/site.key" -out "$work/aws/site.crt" 2>/dev/null || fail "No certificate was made."
+chmod -R go+rX "$work"
+
+build_server_image
+
+# Whoever can read it can hold it, and nothing could be released or restored meanwhile.
+lock_is_closed() {
+  box sh -c 'lock=/run/filesacross-release.lock
+    [ "$(stat -c "%F %a %U %G" $lock)" = "regular empty file 640 root filesacross-dispose" ] &&
+      runuser -u filesacross-dispose -- flock --nonblock $lock true || exit 1
+    for user in filesacross filesacross-migrate caddy postgres nobody; do
+      ! runuser -u "$user" -- flock --nonblock $lock true 2>/dev/null || exit 1
+    done'
+}
+
+part_1() {
+  answer="$work/answer"
+  say "" "The package"
+  for app in staff-app secure-app; do
+    check "it holds exactly the finished pages of $app" diff -r "$app/dist" "$work/package/$app"
+  done
+  check "the same content gives the same package" \
+    cmp "$work/first-package/$A.tar.gz" "$work/second-package/$A.tar.gz"
+
+  say "" "Setting up"
+  start_server 1
+  box sed -i "/filesacross\/postgresql.conf/d" /data/postgresql/postgresql.conf
+  check "setup.sh can run again, after it was cut off" box /setup/setup.sh configure
+  check "the database reads our settings, once" box sh -c \
+    '[ "$(grep -c filesacross/postgresql.conf /data/postgresql/postgresql.conf)" = 1 ]'
+  check "the units have no mistakes" box systemd-analyze verify /etc/systemd/system/filesacross.service \
+    /etc/systemd/system/filesacross-migrate@1.service /etc/systemd/system/caddy.service \
+    /etc/systemd/system/filesacross-secret@server.service \
+    /etc/systemd/system/filesacross-return.service /etc/systemd/system/filesacross-updates.timer \
+    /etc/systemd/system/filesacross-dispose.timer /etc/systemd/system/filesacross-dispose.service \
+    /etc/systemd/system/filesacross-kms.socket /etc/systemd/system/filesacross-kms@1.service \
+    /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
+    /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service
+  check "only root and the deletion can hold the lock of the releases" lock_is_closed
+  check "the size of the logs is looked at every hour" box sh -c \
+    'systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* *:00:00" &&
+      ! systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* 00:00:00"'
+  check "an empty disk is formatted" box sh -c 'truncate -s 400M /tmp/disk &&
+    /setup/setup.sh format-if-empty /tmp/disk && blkid /tmp/disk | tee /tmp/first | grep xfs'
+  check "a disk with data is never formatted" box sh -c '/setup/setup.sh format-if-empty /tmp/disk &&
+    blkid /tmp/disk | cmp - /tmp/first'
+  check_not "a disk that can't be read is not formatted" box /setup/setup.sh format-if-empty /tmp/none
+
+  say "" "Refused input"
+  before=$(box sh -c 'ls -A /opt/filesacross /opt/filesacross/releases')
+  for bad in "" " " "1.0.0" "1.0.0 $A" "$A; touch /tmp/taken" "$A;reboot" "../$A" "$A/.." \
+    "\$(touch /tmp/taken)" "$A
+$B" "--help" "1.0.1-$(printf '%040d' 1 | tr 0 A)"; do
+    refuses_input "not a version: $(printf '%q' "$bad")" "this is not a version" "$bad" "$SUM"
+  done
+  refuses_input "no version" "this is not a version"
+  refuses_input "too many values" "this is not a version" "$A" "$SUM" "$SUM"
+  refuses_input "two versions" "this is not a SHA-256" "$A" "$B"
+  refuses_input "a checksum with a command" "this is not a SHA-256" "$A" "$SUM;touch /tmp/taken"
+  refuses_input "a new version without its checksum" "SHA-256 of .* is needed" "$A"
+  refuses_input "an unknown version" "is unknown" "$(version 99)" "$SUM"
+  refuses_input "a package that isn't the approved one" "not the approved one" "$B" "$SUM"
+  refuses "a package of another version" "not the one of" "$OTHER"
+  if [ "$before" = "$(box sh -c 'ls -A /opt/filesacross /opt/filesacross/releases')" ] &&
+    ! box test -e /tmp/taken; then
+    passed "nothing changed"
+  else
+    problem "something changed"
+  fi
+
+  say "" "First release"
+  limits 6 60
+  refuses "the first release crashes" "nothing to return to" "$CRASH"
+  [ -z "$(current)" ] || problem "the crashed release is still installed"
+  limits 60 60
+  accepts "a good release, before there is a certificate" "$A"
+  runs "it serves" "$A"
+  check "no password is left in /run" box sh -c '[ -d /run/filesacross ] && [ -z "$(ls -A /run/filesacross)" ]'
+
+  add_certificates
+  check "the same release again, now over HTTPS" install_release "$A"
+  check "HTTPS really answers" box curl -sf --resolve app.filesacross.com:443:127.0.0.1 \
+    https://app.filesacross.com/
+
+  say "" "Releases that must not stay"
+  limits 8 60
+  box mkdir /opt/filesacross/releases/.new.left
+  start_release "$SILENT"
+  check "Caddy's settings follow the switch" wait_until proxy_uses "$SILENT"
+  refuses "a second release at the same time" "another release" "$B"
+  if wait "$first"; then problem "a silent release was accepted"; else passed "a silent release fails"; fi
+  cp "$first_answer" "$answer"
+  says "the message names both versions" "$SILENT.*$A is running again"
+  runs "the previous release serves again by itself, also in Caddy" "$A"
+  check_not "what an earlier release left is removed" box test -e /opt/filesacross/releases/.new.left
+  refuses "one that answers with another version" "did not pass its health check" "$WRONG"
+  refuses "one that answers only on the staff site" "did not pass its health check" "$STAFF"
+  refuses "wrong settings for the web proxy" "refuses the settings" "$PROXY"
+  refuses "a failed database update" "Nothing was switched" "$MIGRATION"
+  runs "the previous release still serves" "$A"
+
+  show_logs
+}
+
+part_2() {
+  say "" "Interrupted and broken"
+  start_server 2
+  accepts "a good release" "$A"
+  add_certificates
+  limits 8 60
+  for signal in TERM HUP; do
+    start_release "$SILENT"
+    signal_group "$signal"
+    if wait "$first"; then problem "an interrupted release was accepted"; fi
+    box tail -n 4 /var/log/filesacross/release.log >"$answer"
+    says "$signal for everything at once is noticed" "was interrupted. Returning"
+    runs "$signal for everything at once returns too" "$A"
+  done
+
+  start_release "$SILENT"
+  signal_group KILL
+  wait "$first"
+  limits 60 60
+  accepts "the next release after one that was killed" "$B"
+  says "it returned first" "cut off before its health check"
+  runs "it serves" "$B"
+
+  limits 6 6
+  box sh -c 'mkdir -p /run/systemd/system/caddy.service.d &&
+    printf "[Service]\nExecStartPre=/bin/false\n" >/run/systemd/system/caddy.service.d/off.conf &&
+    systemctl daemon-reload && systemctl stop caddy'
+  refuses "any release while Caddy is down" "doesn't answer either. A person must look" "$C"
+  box sh -c 'rm -r /run/systemd/system/caddy.service.d && systemctl daemon-reload &&
+    systemctl start caddy && systemctl stop filesacross && mv /opt/filesacross/current/server /tmp/server'
+  refuses "a bad release when the previous one is broken too" "doesn't answer either. A person must look" \
+    "$SILENT_B"
+  box sh -c 'mv /tmp/server /opt/filesacross/current/server && systemctl restart filesacross'
+  limits 60 60
+  accepts "a repaired release" "$B"
+  runs "it serves" "$B"
+
+  show_logs
+}
+
+part_3() {
+  say "" "Older releases"
+  start_server 3
+  accepts "the first release" "$A"
+  add_certificates
+  accepts "the second" "$B"
+  accepts "a newer release" "$C"
+  accepts "back to the one before" "$B"
+  refuses "one from before that" "is too old" "$A"
+  refuses "an older one that was never here" "is too old" "$OLDER"
+  refuses_input "another package of a known version" "not the package of" "$C" "$SUM"
+  check "an older one on purpose, with the checksum that the server remembers" \
+    box filesacross-release --older "$A"
+  check "and to the newest again" box filesacross-release "$C"
+  runs "it serves" "$C"
+  folders=$(box ls -A /opt/filesacross/releases | sort | xargs)
+  if [ "$folders" = "$(printf '%s\n' "$A" "$C" | sort | xargs)" ]; then
+    passed "only the last two stay on the server"
+  else
+    problem "releases on the server: $folders"
+  fi
+
+  say "" "Replaced passwords"
+  signs_in() {
+    box env PGPASSWORD="$2" psql -h 127.0.0.1 -U "$1" -d filesacross -XAtc 'SELECT 1'
+}
+printf '%s\n' "$new_app_password" >"$parameters/db-password"
+box systemctl restart filesacross
+wait_until signs_in filesacross_app "$new_app_password" >/dev/null 2>&1
+check "a restart alone is enough" signs_in filesacross_app "$new_app_password"
+printf '%s\n' "$app_password" >"$parameters/db-password"
+refuses "a failed database update after a replacement" "Nothing was switched" "$MIGRATION_C"
+runs "the running release has the new password" "$C"
+refuses "the release before, now that later changes may have run" "is too old" "$B"
+printf '%s\n' "$new_app_password" >"$parameters/db-password"
+printf '%s\n' "$new_migration_password" >"$parameters/migration-db-password"
+printf '%s\n' "$new_disposal_password" >"$parameters/disposal-db-password"
+accepts "the same release takes all" "$C"
+check "the new one works" signs_in filesacross_app "$new_app_password"
+check "also for database changes" signs_in filesacross_migrator "$new_migration_password"
+check "and for the deletion" signs_in filesacross_disposal "$new_disposal_password"
+check_not "the old one doesn't" signs_in filesacross_app "$app_password"
+check_not "also for database changes" signs_in filesacross_migrator "$migration_password"
+check_not "and for the deletion" signs_in filesacross_disposal "$disposal_password"
+
+say "" "The running server"
+main_pid=$(box systemctl show --property MainPID --value filesacross.service)
+environment=$(box sh -c "tr '\\0' '\\n' </proc/$main_pid/environ")
+if grep -qx QUARKUS_PROFILE=prod <<<"$environment" && ! grep -q QUARKUS_PROFILE=dev <<<"$environment"; then
+  passed "it uses the production profile, whatever the settings say"
+else
+  problem "it doesn't use the production profile"
+fi
+if grep -q "$new_app_password" <<<"$environment" && ! grep -qE "$new_migration_password|$new_disposal_password" <<<"$environment"; then
+  passed "it has its own password, and not the ones for database changes and for the deletion"
+else
+  problem "it has the wrong passwords"
+fi
+
+say "" "The daily deletion of what was never signed"
+check "it is planned for every night, before the backup" box sh -c \
+  '[ "$(systemctl is-enabled filesacross-dispose.timer) $(systemctl is-active filesacross-dispose.timer)" = "enabled active" ] &&
+    systemctl show -p TimersCalendar filesacross-dispose.timer | grep -F "OnCalendar=*-*-* 01:00:00 Australia/Sydney" &&
+    systemctl show -p After --value filesacross-backup.service | grep -w filesacross-dispose.service'
+check "it waits until an interrupted release is taken back" box sh -c \
+  'systemctl show -p After --value filesacross-dispose.service | grep -w filesacross-return.service'
+deletions() { box grep -c "^Deleted unsigned requests: 0\." /var/log/filesacross/release.log; }
+check "it runs with its own role, and finds nothing to delete" box systemctl start filesacross-dispose
+[ "$(deletions)" = 1 ] || problem "it didn't say what it did"
+check_not "its password is gone afterwards" box test -e /run/filesacross/dispose
+check_not "not during a release or a restore" box flock /run/filesacross-release.lock systemctl start filesacross-dispose
+check "and it says why" box grep -q "nothing was deleted, because a release" /var/log/filesacross/release.log
+mv "$parameters/disposal-db-password" "$work/disposal-db-password"
+check_not "not without its password" box systemctl start filesacross-dispose
+check_not "nor are the roles changed" box /usr/local/lib/filesacross/secret roles /opt/filesacross/current
+says "and it names the parameter that is missing" "The parameter disposal-db-password can't be read"
+mv "$work/disposal-db-password" "$parameters/disposal-db-password"
+check "with it, it runs again" box systemctl start filesacross-dispose
+check "after releases and deletions, the lock is as before" lock_is_closed
+box touch /data/filesacross/restored
+box systemctl start filesacross-dispose
+[ "$(deletions)" = 2 ] && passed "it leaves a restored database alone" || problem "it ran in a restored database"
+box rm /data/filesacross/restored
+passwords="$app_password|$migration_password|$new_app_password|$new_migration_password"
+passwords="$passwords|$disposal_password|$new_disposal_password"
+check_not "its user can't read the folder of the passwords" \
+  box runuser -u filesacross -- ls /run/filesacross
+check_not "the passwords are not in the settings of the services" sh -c \
+  "docker exec '$BOX' systemctl show filesacross.service caddy.service filesacross-secret@server.service filesacross-dispose.service | grep -E '$passwords'"
+check_not "the passwords are on no disk and in no log" sh -c \
+  "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$passwords' ||
+    grep -rlE '$passwords' /etc /opt /var /data /root /home /usr/local /tmp\""
+
+# From inside the group of a service, where its network rules hold for every program.
+asks_from() {
+  box sh -c 'echo $$ >"/sys/fs/cgroup/system.slice/$1/cgroup.procs" &&
+    exec curl -s --max-time 2 "$2"' - "$1" "$2"
+}
+AWS_ACCESS=http://169.254.169.254:8000/
+check "the server itself reaches the address of its AWS access" box curl -sf --max-time 2 "$AWS_ACCESS"
+for service in filesacross.service caddy.service postgresql.service; do
+  check "$service reaches the server's own programs" asks_from "$service" http://127.0.0.1:18080/
+  check_not "but not that address" asks_from "$service" "$AWS_ACCESS"
+done
+check "the limits are in force" box sh -c '
+  [ "$(systemctl show -p MemoryMax --value filesacross.service)" = 805306368 ] &&
+  [ "$(systemctl show -p MemoryMax --value postgresql.service)" = 469762048 ] &&
+  [ "$(systemctl show -p MemoryMax --value caddy.service)" = 201326592 ]'
+box runuser -u postgres -- psql -d filesacross -c "SELECT 'invented-patient'::date" >/dev/null 2>&1
+check_not "the database's log doesn't repeat a failing statement" sh -c \
+  "docker exec '$BOX' journalctl --no-pager | grep invented-patient"
+# Every listening port that isn't only for the server itself, or the stand-in for AWS.
+ports=$(box ss -Hltun | awk '{ print $5 }' | grep -vE '^(127\.|\[::1\]|\[::ffff:127\.|169\.254\.)' | sed 's/.*://' | sort -un | xargs)
+if [ "$ports" = "80 443" ]; then passed "only 80 and 443 are open"; else problem "open ports: $ports"; fi
+
+say "" "The weekly update"
+# $1: what dnf does. The other commands are stand-ins too, so nothing restarts.
+update() {
+  box sh -c 'mkdir -p /root/fake && cd /root/fake && rm -f restarted packages && echo old >packages
+    printf "#!/bin/sh\ncat /root/fake/packages\n" >rpm
+    printf "#!/bin/sh\n%s\n" "$1" >dnf
+    printf "#!/bin/sh\nflock --nonblock /run/filesacross-release.lock true || touch /root/fake/restarted\n" >systemctl
+    chmod +x rpm dnf systemctl
+    PATH=/root/fake:$PATH REBOOT_SECONDS=0 /usr/local/lib/filesacross/weekly-updates' - "$1"
+}
+check "without updates it works" update true
+check_not "and nothing restarts" box test -e /root/fake/restarted
+check "with updates it works" update 'echo new >/root/fake/packages'
+check "and the server restarts, while no release can start" box test -e /root/fake/restarted
+check_not "an error is reported" update 'echo half >/root/fake/packages; exit 1'
+check "but the server restarts for what was replaced" box test -e /root/fake/restarted
+
+say "" "Restarts"
+answers_with() { [ "$(version_of app.filesacross.com staff)" = "$1" ]; }
+docker restart "$BOX" >/dev/null && wait_until systemd_runs && wait_until answers_with "$C"
+wait_until proxy_uses "$C"
+runs "after a restart the same release serves" "$C"
+check "after a restart, the lock is there again, and as before" lock_is_closed
+start_release "$SILENT_C"
+docker kill "$BOX" >/dev/null
+wait "$first"
+docker start "$BOX" >/dev/null && wait_until systemd_runs && wait_until answers_with "$C"
+wait_until proxy_uses "$C"
+runs "after a power failure during a release the previous one serves" "$C"
+
+show_logs
+}
+
+part_4() {
+  say "" "The Super Admin"
+  start_server 4
+  check_not "there is no account without a release" box filesacross-account
+  says "and it says why" "no release is installed"
+  accepts "a good release" "$A"
+
+  local email=robin@clinic.example password="an invented password" link key code session
+  local tokens="" recovery=""
+  # $1: method, $2: the part after /api/staff/, $3: what is sent, then other options of curl
+  asks() {
+    local method=$1 path=$2 content=$3
+    shift 3
+    docker exec -i "$BOX" curl -s -w '\n%{http_code}\n' -X "$method" "$@" -H 'Host: app.filesacross.com' \
+      -H 'Origin: https://app.filesacross.com' -H 'Content-Type: application/json' \
+      --data-binary @- "http://127.0.0.1:18080/api/staff/$path" <<<"$content"
+  }
+  # $1: the answer that is expected, then as above
+  answers() {
+    local status=$1
+    shift
+    asks "$@" >"$answer" 2>&1
+    [ "$(tail -n 1 "$answer")" = "$status" ]
+  }
+  code() { node infra/tests/server/authenticator.mjs "$key" "$1"; }
+  # The code from before is too old once the next 30 seconds begin, so it needs some of them left.
+  until_code_lasts() {
+    local left=$((30 - $(date +%s) % 30))
+    [ "$left" -gt 10 ] || sleep "$left"
+  }
+  # Reads the link from the last answer.
+  new_link() {
+    link=$(sed -n 's|^  https://app.filesacross.com/set-up#\([A-Za-z0-9_-]\{43\}\)$|\1|p' "$answer")
+    [ -n "$link" ]
+  }
+  sets_up() {
+    answers 200 POST set-up/open "{\"token\":\"$link\"}" || return 1
+    key=$(sed -n 's/.*"key":"\([A-Z2-7]*\)".*/\1/p' "$answer")
+    # The code from before, so that the one of now is still unused for the sign-in.
+    until_code_lasts
+    code=$(code 1)
+    answers 204 POST set-up/finish "{\"token\":\"$link\",\"password\":\"$password\",\"code\":\"$code\"}" -i &&
+      keep_cookie session
+  }
+  # $1: session or computer. Keeps the cookie of the last answer.
+  keep_cookie() {
+    local value
+    value=$(sed -n "s/^[Ss]et-[Cc]ookie: __Host-$1=\([A-Za-z0-9._-]*\);.*/\1/p" "$answer")
+    [ -n "$value" ] || return 1
+    tokens="$tokens|$value"
+    printf -v "$1" '%s' "__Host-$1=$value"
+  }
+  state_is() {
+    answers 200 GET session "" -H "Cookie: $session" && grep -q "\"state\":\"$1\"" "$answer"
+  }
+  # Makes the first recovery codes, and says that they are saved.
+  saves_codes() {
+    local set new
+    answers 200 POST recovery-codes/first "" -H "Cookie: $session" || return 1
+    set=$(sed -n 's/.*"set":"\([0-9a-f-]*\)".*/\1/p' "$answer")
+    new=$(grep -oE '([A-Z2-7]{4}-){5}[A-Z2-7]{4}' "$answer")
+    [ "$(wc -l <<<"$new")" -eq 10 ] || return 1
+    # As they are shown, and as the server reads them.
+    recovery="$recovery|$(xargs <<<"$new" | tr ' ' '|')|$(tr -d - <<<"$new" | xargs | tr ' ' '|')"
+    recovery_code=$(head -n 1 <<<"$new")
+    answers 204 POST recovery-codes/saved "{\"set\":\"$set\"}" -H "Cookie: $session" -i &&
+      keep_cookie session
+  }
+  # $1: what is sent with the email address and the password, then what must work with the answer
+  enters_with() {
+    local proof=$1
+    shift
+    answers 204 POST session "{\"email\":\"$email\",\"password\":\"$password\",$proof}" -i \
+      -H "Cookie: ${computer:-none=}" && keep_cookie session && "$@"
+  }
+  connects_new_app() {
+    answers 200 POST new-app/open "" -H "Cookie: $session" || return 1
+    key=$(sed -n 's/.*"key":"\([A-Z2-7]*\)".*/\1/p' "$answer")
+    until_code_lasts
+    code=$(code 1)
+    answers 204 POST new-app/finish "{\"code\":\"$code\"}" -H "Cookie: $session" -i && keep_cookie session
+  }
+  signs_in_with() {
+    answers "$1" POST session "{\"email\":\"$email\",\"password\":\"$password\",\"code\":\"$2\"}" -i
+  }
+
+  check_not "a wrong option is refused" box filesacross-account --all
+  box sh -c 'mkdir -p /data/filesacross && touch /data/filesacross/restored'
+  check_not "there is no account in a restored database that is still closed" box filesacross-account
+  says "and it says why" "is still closed"
+  box rm /data/filesacross/restored
+  check_not "nor during a release" box flock /run/filesacross-release.lock filesacross-account
+  says "and it says why" "a release, a restore or the weekly update is running"
+  check_not "there is nothing to reset" box filesacross-account --reset
+  says "and it says why" "no Super Admin yet"
+  docker exec -i "$BOX" filesacross-account <<<"$email" >"$answer" 2>&1
+  check_link "the private command shows a link"
+  local links=$link
+  check "the link sets up the account" sets_up
+  local keys=$key codes=$code recovery_code computer=""
+  check "and the session waits for the recovery codes" state_is SAVE_CODES
+  check "ten recovery codes are made and saved" saves_codes
+  check "then nothing is missing" state_is SIGNED_IN
+  code=$(code 0)
+  check "the Super Admin signs in, and this computer is remembered" enters_with \
+    "\"code\":\"$code\",\"remember\":true" keep_cookie computer
+  codes="$codes|$code"
+  check "with nothing missing" state_is SIGNED_IN
+  check "so there the password is enough, and the computer gets a new token" enters_with \
+    '"remember":false' keep_cookie computer
+  check "a recovery code signs in without the app" enters_with "\"recoveryCode\":\"$recovery_code\"" true
+  check "which waits for a new app" state_is NEW_APP
+  check "a new app is connected" connects_new_app
+  keys="$keys|$key" codes="$codes|$code"
+  check "with new recovery codes" saves_codes
+  check "then nothing is missing" state_is SIGNED_IN
+  check_not "a second account is refused" box filesacross-account
+  says "and it says why" "already set up"
+
+  box filesacross-account --reset >"$answer" 2>&1
+  check_link "a reset shows a new link"
+  check "and ends the session" answers 401 GET session "" -H "Cookie: $session"
+  check "and the old password" signs_in_with 403 "$(code 0)"
+  check "the new link sets it up again" sets_up
+  links="$links|$link" keys="$keys|$key" codes="$codes|$code"
+
+  say "" "What it may not do"
+  check "only the server can ask for encryption" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-kms.sock)" = "filesacross 600" ]'
+  # The program behind it, with questions that the server never asks.
+  local one=0190c1a0-0000-7000-8000-00000000000a
+  while IFS= read -r question; do
+    check "it refuses: $question" sh -c "echo '$question' | docker exec -i --env AWS_REGION=invented \
+      --env AUTHENTICATOR_KEY=invented-key '$BOX' /usr/local/lib/filesacross/kms-one | grep -qx failed"
+  done <<END
+
+describe-key $one c2VjcmV0
+encrypt $one c2VjcmV0 --debug
+encrypt $one,purpose=other c2VjcmV0
+encrypt $one
+decrypt $one c2VjcmV0
+END
+  # $1: the question. Gives the answer.
+  kms_one() {
+    docker exec -i --env AWS_REGION=invented --env AUTHENTICATOR_KEY=invented-key "$BOX" \
+      /usr/local/lib/filesacross/kms-one <<<"$1"
+  }
+  local other=0190c1a0-0000-7000-8000-00000000000b closed
+  closed=$(kms_one "encrypt $one c2VjcmV0" | sed -n 's/^ok //p')
+  check "it decrypts the secret of a person" test "$(kms_one "decrypt $one $closed")" = "ok c2VjcmV0"
+  check "but not for another person" test "$(kms_one "decrypt $other $closed")" = failed
+  box touch /run/invented/real-kms
+  check "the real AWS command decrypts it too" test "$(kms_one "decrypt $one $closed")" = "ok c2VjcmV0"
+  check "and gives the same when it encrypts" test "$(kms_one "encrypt $one c2VjcmV0")" = "ok $closed"
+  check "but not for another person" test "$(kms_one "decrypt $other $closed")" = failed
+  code=$(code 0)
+  check "a sign-in works with it" enters_with "\"code\":\"$code\",\"remember\":false" true
+  codes="$codes|$code"
+  check_not "no secret was ever in an argument" box grep -E "c2VjcmV0|$closed" /run/invented/arguments
+  box rm /run/invented/real-kms
+  say "" "Emails"
+  check "only the server can ask for emails" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-email.sock)" = "filesacross 600" ]'
+  check "the Super Admin saves the new codes" saves_codes
+  check "and creates a practice" answers 201 POST practices \
+    '{"form":"0190c1a0-0000-7000-8000-00000000000c","name":"Invented Practice","abn":"51824753556","sharesAbnWith":[]}' \
+    -H "Cookie: $session"
+  local practice invited=sam@practice.example joining
+  practice=$(sed -n 's/.*"id":"\([0-9a-f-]*\)".*/\1/p' "$answer")
+  check "and invites a person" answers 200 POST "practices/$practice/invitations" \
+    "{\"form\":\"0190c1a0-0000-7000-8000-00000000000d\",\"name\":\"Sam Invented\",\"email\":\"$invited\"}" \
+    -H "Cookie: $session"
+  # $1: what happened to the email
+  email_is() {
+    answers 200 GET "practices/$practice/people" "" -H "Cookie: $session" &&
+      grep -q "\"emailState\":\"$1\"" "$answer"
+  }
+  has_email() { box grep -q "$invited" /run/invented/email; }
+  check "the server sends the email, through the narrow way and the real AWS command" wait_until has_email
+  # What SES called the last email.
+  last_id() { box tail -n 1 /run/invented/emails; }
+  local invitation
+  invitation=$(last_id)
+  joining=$(box cat /run/invented/email |
+    sed -n 's|.*https://app.filesacross.com/join#\([A-Za-z0-9_-]\{43\}\).*|\1|p')
+  check "the link in it works" answers 200 POST set-up/open "{\"token\":\"$joining\"}"
+  check "the email is shown as sent" wait_until email_is SENT
+  box env ID="$invitation" sh -c 'printf "\"Bounce/Permanent/NoEmail $ID\"\tcmVjZWlwdA==\n\"Something else\"\tb3RoZXI=\n" >/run/invented/queue
+    systemctl restart filesacross'
+  check "a returned email is shown beside the name" wait_until email_is NO_MAILBOX
+  check "and nothing stays in the queue" wait_until box sh -c '[ ! -s /run/invented/queue ]'
+
+  # The program behind it, with questions that the server never asks.
+  local complaint="$work/complaint"
+  email_one() {
+    docker exec -i --env AWS_REGION=invented --env SENDING_ADDRESS=no-reply@filesacross.com \
+      --env EMAIL_REPORTS=invented-queue "$BOX" /usr/local/lib/filesacross/email-one <<<"$1" 2>"$complaint"
+  }
+  in_base64() { printf %b "$1" | base64 | tr -d '\n'; }
+  # $1: address, $2: subject, $3: text. "\n" is a line break.
+  sending() { echo "send $(in_base64 "$1") $(in_base64 "$2") $(in_base64 "$3")"; }
+  local good before asked
+  good=$(sending "$invited" Invented Invented)
+  before=$(box wc -l /run/invented/emails)
+  while IFS= read -r question; do
+    asked=$(email_one "$question")
+    check "it refuses: ${question:0:60}" test "$asked" = failed
+  done <<END
+
+next --debug
+done
+done --debug
+done cmVjZWlwdA== other
+purge-queue
+END
+  while IFS= read -r question; do
+    asked=$(email_one "$question")
+    check "it never sends: ${question:0:60}" test "$asked" = refused
+  done <<END
+send
+send not-base64
+send c2VjcmV0
+$good $(in_base64 '{"ReplyToAddresses":["other@clinic.example"]}')
+$good --reply-to-addresses other@clinic.example
+send $(in_base64 '{"Destination":{"ToAddresses":["kim@clinic.example"]},"Content":{"Raw":{"Data":""}}}')
+$(sending "$invited,other@clinic.example" Invented Invented)
+$(sending "$invited other@clinic.example" Invented Invented)
+$(sending "$invited\nBcc: other@clinic.example" Invented Invented)
+$(sending "$invited\n" Invented Invented)
+$(sending "Kim <$invited>" Invented Invented)
+$(sending "$invited" 'Invented\nBcc: other@clinic.example' Invented)
+$(sending "$invited" 'Invented\rBcc: other@clinic.example' Invented)
+END
+  check "and AWS was never asked" test "$(box wc -l /run/invented/emails)" = "$before"
+
+  # Every kind of character, and texts that look like a part of the request.
+  # shellcheck disable=SC2016
+  local subject='A "quoted" {subject}, \\ Zoë 你好 👋 $(id) `id` %s'
+  local text='First "line"\n\n","Html":{"Data":"x"},"\tTab \\ \x01 é 👋\n--reply-to-addresses other@clinic.example\n'
+  check "an email with every kind of character is sent" \
+    test "$(email_one "$(sending "$invited" "$subject" "$text")")" = "ok $(last_id)"
+  box cat /run/invented/email >"$work/email"
+  check "and SES gets exactly that, and nothing else" node -e '
+    const [, file, address, subject, text] = process.argv;
+    const words = (data) => ({ Data: Buffer.from(data, "base64").toString(), Charset: "UTF-8" });
+    require("node:assert").deepStrictEqual(JSON.parse(require("node:fs").readFileSync(file, "utf8")), {
+      FromEmailAddress: "no-reply@filesacross.com",
+      ConfigurationSetName: "filesacross",
+      Destination: { ToAddresses: [address] },
+      Content: { Simple: { Subject: words(subject), Body: { Text: words(text) } } },
+    });' "$work/email" "$invited" "$(in_base64 "$subject")" "$(in_base64 "$text")"
+
+  box touch /run/invented/warns
+  check "a warning beside a good answer changes nothing" test "$(email_one "$good")" = "ok $(last_id)"
+  box sh -c 'printf "\"Delivery one\"\tb25l\n\"Complaint two\"\tdHdv\n" >/run/invented/queue'
+  check "nor beside reports" test "$(email_one next | xargs)" = "Delivery one b25l Complaint two dHdv ok"
+  check "nor when one is removed" test "$(email_one "done b25l")" = ok
+  check "which leaves the other one" test "$(email_one next | xargs)" = "Complaint two dHdv ok"
+  box sh -c 'rm /run/invented/warns && : >/run/invented/queue'
+  check "an empty queue has no reports" test "$(email_one next)" = ok
+
+  # $1: status and name of the problem, $2: message, $3: the answer, $4: what the log gets
+  says_no() {
+    printf '%s\n%s' "$1" "$2" | docker exec -i "$BOX" sh -c 'cat >/run/invented/problem'
+    asked=$(email_one "$good")
+    check "SES says ${1#* }: $3" test "$asked" = "$3"
+    check "and the log gets only the name of the problem" test "$(cat "$complaint")" = "$4"
+  }
+  says_no "400 MessageRejected" "Invented: {}" refused "Amazon SES refused an email (MessageRejected)"
+  says_no "400 BadRequestException" "Illegal address: {}" refused "Amazon SES refused an email (BadRequestException)"
+  # What a set-up of ours that isn't complete gives. The email itself is good.
+  says_no "400 MessageRejected" "Email address is not verified. The following identities failed: {}" failed \
+    "Amazon SES could not send (MessageRejected) not verified"
+  says_no "403 AccessDeniedException" "Not authorized to send to {}" failed "Amazon SES could not send (AccessDeniedException)"
+  says_no "404 NotFoundException" "Configuration set doesn't exist" failed "Amazon SES could not send (NotFoundException)"
+  says_no "429 TooManyRequestsException" "" failed "Amazon SES could not send (TooManyRequestsException)"
+  box rm /run/invented/problem
+  check_not "no address, text or link was ever in an argument" \
+    box grep -E "$invited|example|join#|Invented" /run/invented/arguments
+  box sh -c 'mkdir -p /run/systemd/system/filesacross-email@.service.d &&
+    printf "[Service]\nExecStart=\nExecStart=/bin/sleep 60\n" \
+      >/run/systemd/system/filesacross-email@.service.d/slow.conf && systemctl daemon-reload'
+  check "a question that takes too long is ended after 16 seconds" box sh -c '
+    began=$(date +%s%N)
+    runuser -u filesacross -- curl -s --max-time 30 --unix-socket /run/filesacross-email.sock http://localhost/
+    took=$((($(date +%s%N) - began) / 1000000))
+    echo "$took ms" && [ "$took" -ge 15000 ] && [ "$took" -lt 18000 ]'
+  box sh -c 'rm -r /run/systemd/system/filesacross-email@.service.d && systemctl daemon-reload'
+
+  say "" "Files"
+  check "only the server can ask for files" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-files.sock)" = "filesacross 600" ]'
+  # As the server asks: one question on the socket, and then whatever comes back.
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-files.py' <<'END'
+import socket, sys
+with socket.socket(socket.AF_UNIX) as files:
+    files.connect("/run/filesacross-files.sock")
+    files.sendall(sys.stdin.buffer.read())
+    while part := files.recv(65536):
+        sys.stdout.buffer.write(part)
+END
+  files_one() {
+    docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-files.py
+  }
+  local form=0190c1a0-0000-7000-8000-0000000000f1 size
+  # Every kind of byte, also line breaks and zeros, and what looks like another question.
+  printf 'Invented \000\001\377\r\n\nremove evidence %s\n' "$form" >"$work/form"
+  head -c 60000 /dev/urandom >>"$work/form"
+  size=$(wc -c <"$work/form" | tr -d ' ')
+  adding() { { echo "add evidence $form $size"; cat "$work/form"; } | files_one; }
+  check "a file goes to the store, through the narrow way and the real AWS command" test "$(adding)" = ok
+  check "exactly as it was" sh -c "docker exec '$BOX' cat /run/invented/files/$form | cmp - '$work/form'"
+  echo "read evidence $form 100000" | files_one >"$work/came-back"
+  check "it comes back in the same way" sh -c \
+    "head -n 1 '$work/came-back' | grep -aqx 'ok $size' && tail -c +$((${#size} + 5)) '$work/came-back' | cmp - '$work/form'"
+  echo "read evidence $form 9" | files_one >"$answer"
+  check "and no more of it than was asked for, and one byte" test "$(tr -d '\0' <"$answer")" = "ok 10
+Invented "
+  check "nothing takes the place of a file" test "$(adding)" = failed
+  box truncate -s 0 "/run/invented/files/$form"
+  check "an empty one is said to be empty" test "$(echo "read evidence $form 9" | files_one)" = "ok 0"
+  check "one is removed" test "$(echo "remove evidence $form" | files_one)" = ok
+  check "then it is missing" test "$(echo "read evidence $form 9" | files_one)" = missing
+  check "a file that didn't arrive whole is not stored" test \
+    "$(printf 'add evidence %s 20\nInvented' "$form" | docker exec -i --env AWS_REGION=invented \
+      --env EVIDENCE_BUCKET=invented-evidence --env RUNTIME_DIRECTORY=/tmp "$BOX" \
+      /usr/local/lib/filesacross/file-one 2>/dev/null)" = failed
+  while IFS= read -r question; do
+    check "it refuses: $question" test "$(echo "$question" | files_one)" = failed
+  done <<END
+
+list evidence $form 1
+read other $form 1
+read evidence ../$form 1
+read evidence $form
+read evidence $form 0
+read evidence $form 99999999
+read evidence $form 1 --debug
+remove evidence $form --version-id=1
+add evidence $form -1
+END
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never a missing file" test "$(echo "read evidence $form 9" | files_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t file-one | grep -q "Amazon S3 could not read a file (AccessDenied)"'
+  box rm /run/invented/files-problem
+  check_not "the log never says the name of the store" box sh -c \
+    'journalctl --no-pager -t file-one | grep invented-evidence'
+  check "nothing of a file is left" box sh -c '! ls -d /run/filesacross-file-* /run/private/filesacross-file-* 2>/dev/null'
+
+  check "no password is left in /run" box sh -c '[ -z "$(ls -A /run/filesacross)" ]'
+  local known="$email|$password|$invited|$joining|$links|$keys$recovery$tokens|$app_password|$migration_password"
+  check_not "the emails, password, links, keys, recovery codes, tokens and passwords are on no disk and in no log" sh -c \
+    "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$known' ||
+      grep -rlE '$known' /etc /opt /var /root /home /usr/local /tmp\""
+  check_not "nor are the codes in a log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } | grep -wE '$codes'\""
+
+  say "" "Many at once"
+  # Each from another visitor address, as the web proxy tells it.
+  box sh -c 'seq 400 | xargs -P 100 -I{} curl -s -o /dev/null -w "%{http_code}\n" --max-time 60 \
+    -H "Host: app.filesacross.com" -H "Origin: https://app.filesacross.com" \
+    -H "Content-Type: application/json" -H "X-Forwarded-For: 2001:db8:0:{}::1" \
+    --data "{\"email\":\"visitor{}@clinic.example\",\"password\":\"invented\",\"code\":\"1\"}" \
+    http://127.0.0.1:18080/api/staff/session' | sort | uniq -c >"$answer"
+  check_not "400 sign-ins get only the normal answers" grep -vE '^ *[0-9]+ (403|503)$' "$answer"
+  check_not "and none of their questions was dropped" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -u filesacross-kms.socket | grep -i 'too many'"
+  check "the way to AWS KMS stays open" box systemctl is-active filesacross-kms.socket
+  check "and another visitor gets the normal answer" signs_in_with 403 000000
+  box sh -c 'seq 400 | xargs -P 100 -I{} runuser -u filesacross -- curl -s --max-time 20 \
+    --unix-socket /run/filesacross-kms.sock http://localhost/' >/dev/null 2>&1
+  check "the log would show dropped questions" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -u filesacross-kms.socket | grep -i 'too many'"
+  check "nor do 400 connections close it" box systemctl is-active filesacross-kms.socket
+  check "and the next visitor gets the normal answer" wait_until signs_in_with 403 000000
+
+  # Before the server gives up after 8 seconds, so that its places and the connections always match.
+  box sh -c 'mkdir /run/systemd/system/filesacross-kms@.service.d &&
+    printf "[Service]\nExecStart=\nExecStart=/bin/sleep 60\n" \
+      >/run/systemd/system/filesacross-kms@.service.d/slow.conf && systemctl daemon-reload'
+  check "a question that takes too long is ended after 7 seconds" box sh -c '
+    began=$(date +%s%N)
+    runuser -u filesacross -- curl -s --max-time 20 --unix-socket /run/filesacross-kms.sock http://localhost/
+    took=$((($(date +%s%N) - began) / 1000000))
+    echo "$took ms" && [ "$took" -ge 6000 ] && [ "$took" -lt 8000 ]'
+  box sh -c 'rm -r /run/systemd/system/filesacross-kms@.service.d && systemctl daemon-reload'
+
+  box systemctl stop filesacross-kms.socket
+  check "without AWS KMS nobody gets in, and it says so" signs_in_with 503 "$(code 0)"
+  box systemctl start filesacross-kms.socket
+
+  show_logs
+}
+# After the private command: reads its link.
+check_link() { if new_link; then passed "$1"; else problem "$1"; fi; }
+
+# Four servers at the same time, because each start of the real server takes some seconds.
+parts=""
+for part in 1 2 3 4; do
+  "part_$part" >"$work/part-$part" 2>&1 &
+  parts="$parts $!"
+done
+part=0
+for one in $parts; do
+  part=$((part + 1))
+  wait "$one" || result=1
+  cat "$work/part-$part"
+done
+exit "$result"

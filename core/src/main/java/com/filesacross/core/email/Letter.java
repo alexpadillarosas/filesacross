@@ -1,0 +1,160 @@
+package com.filesacross.core.email;
+
+import com.filesacross.core.gate.Role;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.regex.Pattern;
+
+/**
+ * An email with everything filled in except its link or code, which is only added when it is sent.
+ *
+ * @param body plain text, with the name of the secret field, such as "{LINK}", in its place, when
+ *     the template has one
+ */
+public record Letter(Template template, String subject, String body) {
+
+  private static final Properties WORDS = read();
+  private static final DateTimeFormatter DATE =
+      DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("en-AU"));
+  private static final Pattern PLACE = Pattern.compile("\\{([A-Z_]+)}");
+
+  /** Also as a wide or small character, which a mail program could read as the same. */
+  private static final Pattern LINK_START = Pattern.compile("[:\uFE13\uFE55\uFF1A][/\uFF0F]{2}");
+
+  /**
+   * @param values exactly the fields of the template, without the secret one
+   */
+  public static Letter of(Template template, Map<Field, String> values) {
+    var wanted = EnumSet.noneOf(Field.class);
+    wanted.addAll(template.fields());
+    if (template.secret() != null) {
+      wanted.remove(template.secret());
+    }
+    if (!wanted.equals(values.keySet())) {
+      throw new IllegalArgumentException(template + " needs " + wanted);
+    }
+    var harmless = new EnumMap<Field, String>(Field.class);
+    values.forEach((field, value) -> harmless.put(field, withoutLinks(value)));
+    if (template.secret() != null) {
+      harmless.put(template.secret(), placeOf(template.secret()));
+    }
+    return new Letter(
+        template,
+        fill(words(template, "subject"), harmless),
+        fill(words(template, "body"), harmless));
+  }
+
+  /**
+   * Somebody typed it, and every link in our emails must be one of ours. Mail programs make a link
+   * of "word.word" by themselves, also without "http", so a space follows each dot.
+   */
+  private static String withoutLinks(String value) {
+    var typed = LINK_START.matcher(value.replaceAll("[{}]", "")).replaceAll(" ").codePoints();
+    var harmless = new StringBuilder();
+    var afterDot = false;
+    for (var character : typed.toArray()) {
+      if (afterDot && !Character.isSpaceChar(character)) {
+        harmless.append(' ');
+      }
+      harmless.appendCodePoint(character);
+      afterDot = isLikeADot(character);
+    }
+    return harmless.toString();
+  }
+
+  /** Every character that stands for a dot, or holds one, such as those of other languages. */
+  private static boolean isLikeADot(int character) {
+    var plain = Normalizer.normalize(Character.toString(character), Normalizer.Form.NFKC);
+    return plain.contains(".") || plain.contains("\u3002");
+  }
+
+  static String withSecret(Template template, String body, String secret) {
+    return body.replace(placeOf(template.secret()), secret);
+  }
+
+  private static String placeOf(Field field) {
+    return "{" + field + "}";
+  }
+
+  /** "a Practice Admin" or "Staff". */
+  public static String role(Role role) {
+    return words("ROLE." + role);
+  }
+
+  /** Who reset somebody. */
+  public static String resetBy(Role role) {
+    return words("RESET_BY." + role);
+  }
+
+  /** What somebody with this role does to have the own sign-in reset. */
+  public static String help(Role role) {
+    return words("HELP." + role);
+  }
+
+  /** "1 day" or "7 days". */
+  public static String days(long number) {
+    return number + (number == 1 ? " day" : " days");
+  }
+
+  /** "1 hour" or "24 hours". */
+  public static String hours(long number) {
+    return number + (number == 1 ? " hour" : " hours");
+  }
+
+  /** "20 minutes". The range of every such setting begins with more than one. */
+  public static String minutes(long number) {
+    return number + " minutes";
+  }
+
+  /** "28 February 2027". */
+  public static String date(LocalDate date) {
+    return DATE.format(date);
+  }
+
+  static String words(Template template, String part) {
+    return words(template + "." + part);
+  }
+
+  private static String words(String name) {
+    var words = WORDS.getProperty(name);
+    if (words == null) {
+      throw new IllegalStateException("There are no words for " + name);
+    }
+    return words;
+  }
+
+  private static String fill(String words, Map<Field, String> values) {
+    // One pass, so that nothing in a value is taken for a field.
+    return PLACE
+        .matcher(words)
+        .replaceAll(place -> {
+          var value = values.get(Field.valueOf(place.group(1)));
+          if (value == null) {
+            throw new IllegalStateException(place.group() + " is not declared");
+          }
+          return java.util.regex.Matcher.quoteReplacement(value);
+        });
+  }
+
+  private static Properties read() {
+    var words = new Properties();
+    try (var file =
+        new InputStreamReader(
+            Letter.class.getResourceAsStream("en-AU.properties"), StandardCharsets.UTF_8)) {
+      words.load(file);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return words;
+  }
+}

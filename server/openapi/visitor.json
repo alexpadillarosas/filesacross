@@ -1,0 +1,1148 @@
+{
+  "openapi" : "3.1.0",
+  "components" : {
+    "schemas" : {
+      "Authority" : {
+        "type" : "string",
+        "enum" : [ "PARENT", "GUARDIAN", "ATTORNEY", "OTHER" ]
+      },
+      "DateOfBirthRequest" : {
+        "required" : [ "dateOfBirth" ],
+        "type" : "object",
+        "properties" : {
+          "dateOfBirth" : {
+            "type" : "string"
+          }
+        }
+      },
+      "FormDetail" : {
+        "required" : [ "label", "value" ],
+        "type" : "object",
+        "properties" : {
+          "label" : {
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "string"
+          }
+        }
+      },
+      "FormNow" : {
+        "required" : [ "secondsLeft", "secondsUntilWarning", "canStay" ],
+        "type" : "object",
+        "properties" : {
+          "secondsLeft" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "secondsUntilWarning" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "canStay" : {
+            "type" : "boolean"
+          },
+          "basis" : {
+            "type" : "string"
+          },
+          "says" : {
+            "$ref" : "#/components/schemas/SignerForm"
+          },
+          "signsFor" : {
+            "$ref" : "#/components/schemas/SignsFor"
+          }
+        }
+      },
+      "FormProblem" : {
+        "type" : "string",
+        "enum" : [ "NAME", "DATE_OF_BIRTH", "OLD_PRACTICE", "SOMETHING_ELSE" ]
+      },
+      "FormWho" : {
+        "type" : "object",
+        "required" : [ "heading", "details", "text" ],
+        "properties" : {
+          "heading" : {
+            "type" : "string"
+          },
+          "details" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FormDetail"
+            }
+          },
+          "text" : {
+            "type" : "string"
+          }
+        }
+      },
+      "LeaveFormRequest" : {
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "OpenFormRequest" : {
+        "required" : [ "code" ],
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OpenedForm" : {
+        "required" : [ "form", "device", "secondsLeft", "secondsUntilWarning", "canStay" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "device" : {
+            "$ref" : "#/components/schemas/SigningDevice"
+          },
+          "secondsLeft" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "secondsUntilWarning" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "canStay" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "Problem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ReturnedFormRequest" : {
+        "required" : [ "version", "problem" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "problem" : {
+            "$ref" : "#/components/schemas/FormProblem"
+          }
+        }
+      },
+      "SignFormRequest" : {
+        "required" : [ "fingerprint", "confirmed", "method" ],
+        "type" : "object",
+        "properties" : {
+          "fingerprint" : {
+            "type" : "string"
+          },
+          "helper" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "$ref" : "#/components/schemas/TypedSignerRequest"
+          },
+          "confirmed" : {
+            "type" : "boolean"
+          },
+          "method" : {
+            "$ref" : "#/components/schemas/SigningMethod"
+          },
+          "strokes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "array",
+              "items" : {
+                "type" : "integer",
+                "format" : "int32"
+              }
+            }
+          },
+          "typedName" : {
+            "type" : "string"
+          },
+          "ticked" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "SignatureProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/WrongSignature"
+            }
+          }
+        }
+      },
+      "SignerForm" : {
+        "type" : "object",
+        "required" : [ "version", "fingerprint", "name", "born", "intro", "detailsHeading", "details", "agreeHeading", "oldPractices", "knowHeading", "know", "question", "yes", "agreement", "ownSignature" ],
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "fingerprint" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "born" : {
+            "type" : "string"
+          },
+          "intro" : {
+            "type" : "string"
+          },
+          "detailsHeading" : {
+            "type" : "string"
+          },
+          "details" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FormDetail"
+            }
+          },
+          "who" : {
+            "$ref" : "#/components/schemas/FormWho"
+          },
+          "agreeHeading" : {
+            "type" : "string"
+          },
+          "oldPractices" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "knowHeading" : {
+            "type" : "string"
+          },
+          "know" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "question" : {
+            "type" : "string"
+          },
+          "yes" : {
+            "type" : "string"
+          },
+          "agreement" : {
+            "type" : "string"
+          },
+          "ownSignature" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SignerProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/WrongSigner"
+            }
+          }
+        }
+      },
+      "SigningDevice" : {
+        "type" : "string",
+        "enum" : [ "TABLET", "PHONE" ]
+      },
+      "SigningMethod" : {
+        "type" : "string",
+        "enum" : [ "DRAWN", "TYPED" ]
+      },
+      "SignsFor" : {
+        "type" : "object",
+        "required" : [ "version", "name", "born" ],
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "born" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SystemState" : {
+        "type" : "string",
+        "enum" : [ "running" ]
+      },
+      "SystemStatus" : {
+        "required" : [ "status" ],
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "$ref" : "#/components/schemas/SystemState"
+          }
+        }
+      },
+      "TypedSignerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "authority" : {
+            "$ref" : "#/components/schemas/Authority"
+          },
+          "words" : {
+            "type" : "string"
+          }
+        }
+      },
+      "UUID" : {
+        "type" : "string",
+        "format" : "uuid",
+        "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+      },
+      "WasSigned" : {
+        "required" : [ "signed" ],
+        "type" : "object",
+        "properties" : {
+          "signed" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "WasSignedRequest" : {
+        "required" : [ "form" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "WhoSignsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "helper" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "$ref" : "#/components/schemas/TypedSignerRequest"
+          }
+        }
+      },
+      "WrongSignature" : {
+        "type" : "string",
+        "enum" : [ "NOT_CONFIRMED", "NOT_DRAWN", "NAME_MISSING", "OTHER_NAME", "NOT_TICKED" ]
+      },
+      "WrongSigner" : {
+        "type" : "string",
+        "enum" : [ "HELPER_MISSING", "HELPER_TOO_LONG", "HELPER_LIKE_NUMBER", "HELPER_OTHER_SIGNS", "NAME_MISSING", "NAME_TOO_LONG", "NAME_LIKE_NUMBER", "NAME_OTHER_SIGNS", "EMAIL_WRONG", "PHONE_WRONG", "CONTACT_MISSING", "AUTHORITY_MISSING", "AUTHORITY_WORDS_MISSING", "AUTHORITY_WORDS_TOO_LONG", "AUTHORITY_WORDS_LIKE_NUMBER" ]
+      }
+    }
+  },
+  "paths" : {
+    "/api/visitor/forms/leave" : {
+      "post" : {
+        "operationId" : "leaveForm",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LeaveFormRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The one that was named isn't open now, or else none is"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Leave Form",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/open" : {
+      "post" : {
+        "operationId" : "openForm",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OpenFormRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The form is open in this browser, and nothing else is. It asks for the date of birth, also when this browser had it open already",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenedForm"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "link-refused, the same for every code that opens nothing, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Open Form",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/signed" : {
+      "post" : {
+        "operationId" : "wasFormSigned",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WasSignedRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "True when this browser signed it. False means that it didn't, or that this isn't known here any more, for example because it opened another form since then",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WasSigned"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Was Form Signed",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/{form}" : {
+      "get" : {
+        "operationId" : "seeForm",
+        "parameters" : [ {
+          "name" : "form",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "What the form says now, and the time that is left",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormNow"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when no form is open any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-possible-now before the right date of birth, and then practice-suspended or practice-not-checked. The form can't go on for now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "See Form",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "SIGNER",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/{form}/active" : {
+      "post" : {
+        "operationId" : "keepFormOpen",
+        "parameters" : [ {
+          "name" : "form",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "As above, with the new time",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormNow"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when no form is open any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-possible-now before the right date of birth, and then practice-suspended or practice-not-checked. The form can't go on for now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Keep Form Open",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "SIGNER",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/{form}/date-of-birth" : {
+      "post" : {
+        "operationId" : "giveDateOfBirth",
+        "parameters" : [ {
+          "name" : "form",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DateOfBirthRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is the right one, and this is the form",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormNow"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when no form is open any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-possible-now before the right date of birth, and then practice-suspended or practice-not-checked. The form can't go on for now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "form-locked, after too many wrong ones. The form is closed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "birth-date-wrong, or not-a-date, which isn't counted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. The try can be counted all the same",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Give Date Of Birth",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "SIGNER",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/{form}/return" : {
+      "post" : {
+        "operationId" : "returnForm",
+        "parameters" : [ {
+          "name" : "form",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReturnedFormRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The form is closed"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when no form is open any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed before the right date of birth, practice-suspended or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-changed, when the details aren't those that the visitor saw. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Return Form",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "CONFIRMED_SIGNER",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/{form}/sign" : {
+      "post" : {
+        "operationId" : "signForm",
+        "parameters" : [ {
+          "name" : "form",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignFormRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It is signed and stored, and closed"
+          },
+          "400" : {
+            "description" : "bad-request, also for a drawing that is no drawing",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when no form is open any more, whatever the reason. Perhaps it is signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed before the right date of birth, practice-suspended or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-changed, when the words aren't those that the visitor saw. Nothing was signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "signature-wrong. Nothing was signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SignatureProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries, when it couldn't be stored too often. Nothing was signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable, when nothing was signed, or database-unavailable, when nobody knows yet",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Sign Form",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "CONFIRMED_SIGNER",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/{form}/who" : {
+      "post" : {
+        "operationId" : "sayWhoSigns",
+        "parameters" : [ {
+          "name" : "form",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WhoSignsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "What the form says with it, and the new time",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormNow"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when no form is open any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed before the right date of birth, practice-suspended or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-changed, when the practice says now that the Patient signs, or that somebody else does",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "signer-wrong, with everything that must be corrected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SignerProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Say Who Signs",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "CONFIRMED_SIGNER",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/status" : {
+      "get" : {
+        "operationId" : "getVisitorStatus",
+        "responses" : {
+          "200" : {
+            "description" : "The system is running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SystemStatus"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Visitor Status",
+        "tags" : [ "Visitor Status Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    }
+  },
+  "info" : {
+    "title" : "FilesAcross visitor API",
+    "version" : "1"
+  }
+}

@@ -1,0 +1,692 @@
+/** What the CloudFormation files and the release workflow promise, read from the files themselves. */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { template } from './template.mjs';
+
+/** @typedef {any} Loose the content of a YAML file */
+
+const read = (/** @type {string} */ file) => readFileSync(file, 'utf8');
+
+/**
+ * @param {Loose} content
+ * @param {string} type
+ * @returns {Loose[]}
+ */
+const ofType = (content, type) =>
+  Object.values(content.Resources).filter((/** @type {Loose} */ { Type }) => Type === type);
+
+const budget = template('budget');
+const backup = template('backup');
+const evidence = template('evidence');
+const server = template('server');
+const release = template('github-release');
+const email = template('email');
+
+describe('the server', () => {
+  it('can be reached only on 80 and 443', () => {
+    const [firewall, ...others] = ofType(server, 'AWS::EC2::SecurityGroup');
+    expect(others).toEqual([]);
+    const open = firewall.Properties.SecurityGroupIngress.map((/** @type {Loose} */ rule) => [
+      rule.IpProtocol,
+      rule.FromPort,
+      rule.ToPort,
+    ]);
+    expect(open).toEqual([
+      ['tcp', 443, 443],
+      ['tcp', 80, 80],
+    ]);
+    // No rule beside the group, and no key for SSH.
+    expect(ofType(server, 'AWS::EC2::SecurityGroupIngress')).toEqual([]);
+    const [machine, ...more] = ofType(server, 'AWS::EC2::Instance');
+    expect(more).toEqual([]);
+    expect(machine.Properties.NetworkInterfaces[0].GroupSet).toEqual(['Ref:Firewall']);
+    expect(machine.Properties).not.toHaveProperty('KeyName');
+  });
+
+  it('is a small ARM server in Sydney', () => {
+    expect(server.Parameters.InstanceType.Default).toBe('t4g.small');
+    expect(server.Rules.OnlySydney.Assertions[0].Assert).toContain('ap-southeast-2');
+  });
+
+  it('requires IMDSv2', () => {
+    const [launch] = ofType(server, 'AWS::EC2::LaunchTemplate');
+    expect(launch.Properties.LaunchTemplateData.MetadataOptions).toMatchObject({
+      HttpTokens: 'required',
+      HttpPutResponseHopLimit: 1,
+    });
+    expect(server.Resources.Server.Properties.LaunchTemplate.LaunchTemplateId).toBe(
+      'Ref:ServerTemplate',
+    );
+  });
+
+  it('has only encrypted disks, and the one of the database is kept', () => {
+    const { DataDisk, Server, DataDiskConnection } = server.Resources;
+    expect(ofType(server, 'AWS::EC2::Volume')).toEqual([DataDisk]);
+    expect(DataDisk.Properties.Encrypted).toBe(true);
+    expect(DataDisk).toMatchObject({ DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' });
+    // Only another disk, named by hand, takes its place. Switching the server off never does.
+    expect(DataDisk.Condition).toBe('NewDataDisk');
+    expect(server.Conditions.NewDataDisk).toEqual(['Ref:ExistingDataDisk', '']);
+    expect(DataDiskConnection.Properties.VolumeId).toEqual([
+      'NewDataDisk',
+      'Ref:DataDisk',
+      'Ref:ExistingDataDisk',
+    ]);
+    for (const { Ebs } of Server.Properties.BlockDeviceMappings) {
+      expect(Ebs.Encrypted).toBe(true);
+    }
+  });
+
+  it('keeps its logs for 90 days', () => {
+    const logs = ofType(server, 'AWS::Logs::LogGroup');
+    expect(logs.map(({ Properties }) => Properties.RetentionInDays)).toEqual([90, 90, 90, 90]);
+    const names = logs.map(({ Properties }) => Properties.LogGroupName);
+    const agent = JSON.parse(read('infra/server/etc/cloudwatch-agent.json'));
+    for (const file of agent.logs.logs_collected.files.collect_list) {
+      expect(names).toContain(file.log_group_name);
+    }
+  });
+
+  it('is ready only when its set-up says so', () => {
+    const { Setup, Server } = server.Resources;
+    expect(Setup.DependsOn).toEqual(['Server', 'DataDiskConnection', 'AddressConnection']);
+    const [script] = Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toMatch(/trap finish EXIT[^]*setup\.sh all\n$/);
+    expect(script).toContain("'${SetupResult}'");
+  });
+
+  it('may read only its own three passwords and the passphrase of the backups', () => {
+    const statements = server.Resources.ServerRole.Properties.Policies[0].PolicyDocument.Statement;
+    const reading = statements.filter((/** @type {Loose} */ { Action }) =>
+      [Action].flat().some((action) => /^ssm:(Get|\*)|^\*/.test(action)),
+    );
+    expect(reading).toHaveLength(1);
+    expect(reading[0].Resource).toEqual([
+      expect.stringMatching(/:parameter\/filesacross\/production\/db-password$/),
+      expect.stringMatching(/:parameter\/filesacross\/production\/migration-db-password$/),
+      expect.stringMatching(/:parameter\/filesacross\/production\/disposal-db-password$/),
+      expect.stringMatching(/:parameter\/filesacross\/production\/backup-passphrase$/),
+    ]);
+    // None of the ready-made ones of AWS, which allow more.
+    expect(server.Resources.ServerRole.Properties.ManagedPolicyArns).toEqual([
+      'ImportValue:filesacross-backup-rights',
+      'ImportValue:filesacross-evidence-rights',
+    ]);
+  });
+
+  it('encrypts the secrets of authenticator apps with a key of its own, which is kept', () => {
+    const { AuthenticatorKey, ServerRole, Server } = server.Resources;
+    expect(ofType(server, 'AWS::KMS::Key')).toEqual([AuthenticatorKey]);
+    expect(AuthenticatorKey).toMatchObject({
+      DeletionPolicy: 'RetainExceptOnCreate',
+      UpdateReplacePolicy: 'Retain',
+      Properties: { EnableKeyRotation: true },
+    });
+    const rights = ServerRole.Properties.Policies[0].PolicyDocument.Statement.filter(
+      (/** @type {Loose} */ { Action }) => /kms:|\*/.test([Action].flat().join()),
+    );
+    expect(rights).toEqual([
+      {
+        Sid: 'UseTheAuthenticatorKey',
+        Effect: 'Allow',
+        Action: ['kms:Encrypt', 'kms:Decrypt'],
+        Resource: 'GetAtt:AuthenticatorKey.Arn',
+        Condition: { StringEquals: { 'kms:EncryptionContext:purpose': 'authenticator' } },
+      },
+    ]);
+    const [script] = Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nAUTHENTICATOR_KEY=${AuthenticatorKey.Arn}\n');
+  });
+
+  it('has the same Caddy as the tests', () => {
+    const [, tested] = /caddy:([\d.]+)@/.exec(read('infra/tests/compose.yaml')) ?? [];
+    expect(read('infra/server/packages.sh')).toContain(`\nCADDY_VERSION=${tested ?? '?'}\n`);
+  });
+});
+
+describe('the backups', () => {
+  const { Backups, BackupKey, BackupRights } = backup.Resources;
+  const own = server.Resources.ServerRole.Properties.Policies[0].PolicyDocument.Statement;
+  const rights = BackupRights.Properties.PolicyDocument.Statement;
+  /** @param {string} effect */
+  const withEffect = (effect) =>
+    [...own, ...rights].filter((/** @type {Loose} */ { Effect }) => Effect === effect);
+
+  it('are private, encrypted with their own key, and kept with their older versions', () => {
+    const { Properties } = Backups;
+    expect(ofType(backup, 'AWS::S3::Bucket')).toEqual([Backups]);
+    expect(Properties.VersioningConfiguration).toEqual({ Status: 'Enabled' });
+    expect(new Set(Object.values(Properties.PublicAccessBlockConfiguration))).toEqual(
+      new Set([true]),
+    );
+    const [encryption] = Properties.BucketEncryption.ServerSideEncryptionConfiguration;
+    expect(encryption.ServerSideEncryptionByDefault).toEqual({
+      SSEAlgorithm: 'aws:kms',
+      KMSMasterKeyID: 'GetAtt:BackupKey.Arn',
+    });
+    for (const kept of [Backups, BackupKey]) {
+      expect(kept).toMatchObject({
+        DeletionPolicy: 'RetainExceptOnCreate',
+        UpdateReplacePolicy: 'Retain',
+      });
+    }
+  });
+
+  it('are gone within 30 days, and no backup in use is ever removed by its age', () => {
+    const rules = Backups.Properties.LifecycleConfiguration.Rules;
+    for (const rule of rules) {
+      expect(rule.Status).toBe('Enabled');
+      expect(rule).not.toHaveProperty('Prefix');
+      expect(rule).not.toHaveProperty('ExpirationInDays');
+    }
+    const [{ NoncurrentVersionExpiration }] = rules;
+    const settings = read('infra/server/etc/pgbackrest.conf');
+    expect(settings).toMatch(/^repo1-retention-full-type=time$/m);
+    const kept = Number(/^repo1-retention-full=(\d+)$/m.exec(settings)?.[1]);
+    expect(kept).toBe(14);
+    const hours = Number(
+      /-ge \$\(\((\d+) \* 3600\)\)/.exec(read('infra/server/bin/make-backup'))?.[1],
+    );
+    const untilNextFull = Math.ceil(hours / 24);
+    // Then a day until the next run, and a day for S3 itself. One night may fail.
+    expect(
+      kept + untilNextFull + 1 + Number(NoncurrentVersionExpiration.NoncurrentDays) + 1 + 1,
+    ).toBeLessThanOrEqual(30);
+  });
+
+  it('can never be deleted for good by the server, nor can their rules be changed', () => {
+    // Every right on S3 that the server has anywhere, by name. A "*" would show here too.
+    const allowed = withEffect('Allow').flatMap(({ Action, NotAction }) => {
+      expect(NotAction).toBeUndefined();
+      return [Action].flat();
+    });
+    expect(
+      allowed.filter((action) => !/^(ssm|ssmmessages|ec2messages|logs):\w+$/.test(action)),
+    ).toEqual([
+      'kms:Encrypt', // the secrets of authenticator apps
+      'kms:Decrypt',
+      's3:GetObject', // the packages of releases
+      's3:ListBucket',
+      's3:ListBucketVersions',
+      's3:GetObject',
+      's3:GetObjectVersion',
+      's3:PutObject',
+      's3:DeleteObject',
+      'kms:Decrypt',
+      'kms:GenerateDataKey',
+    ]);
+    const [refused, ...others] = withEffect('Deny');
+    expect(others).toEqual([]);
+    expect(refused.Resource).toEqual(['GetAtt:Backups.Arn', 'Sub:${Backups.Arn}/*']);
+    expect(refused).not.toHaveProperty('Condition');
+    for (const never of [
+      's3:DeleteObjectVersion',
+      's3:DeleteBucket',
+      's3:PutLifecycleConfiguration',
+      's3:PutBucketVersioning',
+      's3:PutBucketPolicy',
+      's3:*',
+    ]) {
+      expect(refused.NotAction).not.toContain(never);
+    }
+  });
+
+  it('go to the store that the server is told about', () => {
+    const [script, values] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nBACKUPS_BUCKET=${BackupsBucket}\n');
+    expect(values.BackupsBucket).toBe('ImportValue:filesacross-backups-bucket');
+    expect(backup.Outputs.BackupsBucket.Export.Name).toBe('filesacross-backups-bucket');
+    expect(backup.Outputs.BackupRightsArn.Export.Name).toBe('filesacross-backup-rights');
+  });
+
+  it('are made by the server before it is switched off, which never deletes it', () => {
+    expect(server.Resources.Server.Properties.InstanceInitiatedShutdownBehavior).toBe('stop');
+  });
+});
+
+describe('the signed forms', () => {
+  const { Evidence, EvidenceKey, EvidencePolicy, EvidenceRights } = evidence.Resources;
+  const rights = EvidenceRights.Properties.PolicyDocument.Statement;
+
+  it('are private, encrypted with their own key, and can be locked', () => {
+    const { Properties } = Evidence;
+    expect(evidence.Rules.OnlySydney.Assertions[0].Assert).toContain('ap-southeast-2');
+    expect(ofType(evidence, 'AWS::S3::Bucket')).toEqual([Evidence]);
+    expect(Properties.VersioningConfiguration).toEqual({ Status: 'Enabled' });
+    expect(Properties.ObjectLockEnabled).toBe(true);
+    // A rule for every file would also lock those that nobody signed (Story 3.3 locks the others).
+    expect(Properties).not.toHaveProperty('ObjectLockConfiguration');
+    expect(new Set(Object.values(Properties.PublicAccessBlockConfiguration))).toEqual(
+      new Set([true]),
+    );
+    const [encryption] = Properties.BucketEncryption.ServerSideEncryptionConfiguration;
+    expect(encryption.ServerSideEncryptionByDefault).toEqual({
+      SSEAlgorithm: 'aws:kms',
+      KMSMasterKeyID: 'GetAtt:EvidenceKey.Arn',
+    });
+    for (const kept of [Evidence, EvidenceKey]) {
+      expect(kept).toMatchObject({
+        DeletionPolicy: 'RetainExceptOnCreate',
+        UpdateReplacePolicy: 'Retain',
+      });
+    }
+  });
+
+  it('never disappear by their age, and are gone within 30 days once they are removed', () => {
+    const rules = Evidence.Properties.LifecycleConfiguration.Rules;
+    for (const rule of rules) {
+      expect(rule.Status).toBe('Enabled');
+      expect(rule).not.toHaveProperty('Expiration');
+      expect(rule).not.toHaveProperty('ExpirationInDays');
+    }
+    expect(Number(rules[0].NoncurrentVersionExpiration.NoncurrentDays) + 1).toBeLessThanOrEqual(30);
+  });
+
+  it('never take the place of another one', () => {
+    const [encrypted, once, ...others] = EvidencePolicy.Properties.PolicyDocument.Statement;
+    expect(others).toEqual([]);
+    expect(encrypted.Condition).toEqual({ Bool: { 'aws:SecureTransport': 'false' } });
+    expect(once).toMatchObject({
+      Effect: 'Deny',
+      Principal: '*',
+      Action: 's3:PutObject',
+      Resource: 'Sub:${Evidence.Arn}/*',
+      Condition: {
+        Null: { 's3:if-none-match': 'true' },
+        Bool: { 's3:ObjectCreationOperation': 'true' },
+      },
+    });
+    expect(read('infra/server/bin/file-one')).toContain("--if-none-match '*'");
+  });
+
+  it('can never be deleted for good or unlocked by the server', () => {
+    /** @param {string} effect */
+    const withEffect = (effect) =>
+      rights.filter((/** @type {Loose} */ { Effect }) => Effect === effect);
+    expect(
+      withEffect('Allow').flatMap((/** @type {Loose} */ { Action }) => [Action].flat()),
+    ).toEqual([
+      's3:ListBucket',
+      's3:GetObject',
+      's3:PutObject',
+      's3:DeleteObject',
+      'kms:Decrypt',
+      'kms:GenerateDataKey',
+    ]);
+    const [refused, ...others] = withEffect('Deny');
+    expect(others).toEqual([]);
+    expect(refused).not.toHaveProperty('Condition');
+    expect(refused.Resource).toEqual(['GetAtt:Evidence.Arn', 'Sub:${Evidence.Arn}/*']);
+    expect(refused.NotAction).toEqual([
+      's3:ListBucket',
+      's3:GetObject',
+      's3:PutObject',
+      's3:DeleteObject',
+    ]);
+  });
+
+  it('go to the store that the server is told about', () => {
+    const [script, values] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nEVIDENCE_BUCKET=${EvidenceBucket}\n');
+    expect(values.EvidenceBucket).toBe('ImportValue:filesacross-evidence-bucket');
+    expect(evidence.Outputs.EvidenceBucket.Export.Name).toBe('filesacross-evidence-bucket');
+    expect(evidence.Outputs.EvidenceRightsArn.Export.Name).toBe('filesacross-evidence-rights');
+  });
+
+  it('are waited for by the server for longer than the program behind it may take', () => {
+    const store = read('server/src/main/java/com/filesacross/server/aws/S3FileStore.java');
+    const [, most] =
+      /RuntimeMaxSec=(\d+)/.exec(read('infra/server/units/filesacross-files@.service')) ?? [];
+    const [, waits] = /Duration\.ofSeconds\(\d+\), Duration\.ofSeconds\((\d+)\)/.exec(store) ?? [];
+    expect(Number(most)).toBeLessThan(Number(waits));
+  });
+});
+
+describe('the emails', () => {
+  const { Domain, Sending, SendingEvents, Reports, ReportsPolicy, EmailRights } = email.Resources;
+  const { ReportsRule, ReturnedRule } = email.Resources;
+
+  it('come from our domain, and nothing records who opens them', () => {
+    expect(email.Rules.OnlySydney.Assertions[0].Assert).toContain('ap-southeast-2');
+    expect(Domain.Properties.EmailIdentity).toBe('filesacross.com');
+    expect(SendingEvents.Properties.EventDestination.MatchingEventTypes).toEqual([
+      'bounce',
+      'complaint',
+      'reject',
+      'deliveryDelay',
+      'delivery',
+    ]);
+  });
+
+  it('use the settings of SES that the server names', () => {
+    const [, named] =
+      /--configuration-set-name (\S+)/.exec(read('infra/server/bin/email-one')) ?? [];
+    expect(named).toBe('filesacross');
+    expect(Sending.Properties.Name).toBe(named);
+    expect(SendingEvents.Properties.ConfigurationSetName).toBe('Ref:Sending');
+  });
+
+  it('are reported, except automatic answers and those of others', () => {
+    expect(ofType(email, 'AWS::Events::Rule')).toEqual([ReportsRule, ReturnedRule]);
+    const mail = { tags: { 'ses:configuration-set': ['Ref:Sending'] } };
+    expect(ReportsRule.Properties.EventPattern).toEqual({
+      source: ['aws.ses'],
+      detail: { mail, eventType: ['Reject', 'DeliveryDelay', 'Delivery', 'Complaint'] },
+    });
+    expect(ReturnedRule.Properties.EventPattern).toEqual({
+      source: ['aws.ses'],
+      detail: {
+        mail,
+        eventType: ['Bounce'],
+        bounce: { bounceSubType: [{ 'anything-but': ['AutoReply'] }] },
+      },
+    });
+  });
+
+  it('leave no address or text in the queue', () => {
+    const both = [ReportsRule, ReturnedRule].map(({ Properties }) => {
+      const [target, ...others] = Properties.Targets;
+      expect(others).toEqual([]);
+      return target.InputTransformer;
+    });
+    const map = { kind: '$.detail.eventType', message: '$.detail.mail.messageId' };
+    expect(both).toEqual([
+      { InputPathsMap: map, InputTemplate: '"<kind> <message>"' },
+      {
+        InputPathsMap: {
+          ...map,
+          type: '$.detail.bounce.bounceType',
+          reason: '$.detail.bounce.bounceSubType',
+        },
+        InputTemplate: '"<kind>/<type>/<reason> <message>"',
+      },
+    ]);
+    expect(Reports.Properties.SqsManagedSseEnabled).toBe(true);
+  });
+
+  it('are reported only by our own rules', () => {
+    const allowed = ReportsPolicy.Properties.PolicyDocument.Statement.filter(
+      (/** @type {Loose} */ { Effect }) => Effect === 'Allow',
+    );
+    expect(allowed).toEqual([
+      expect.objectContaining({
+        Principal: { Service: 'events.amazonaws.com' },
+        Action: 'sqs:SendMessage',
+        Condition: {
+          ArnEquals: { 'aws:SourceArn': ['GetAtt:ReportsRule.Arn', 'GetAtt:ReturnedRule.Arn'] },
+        },
+      }),
+    ]);
+  });
+
+  it('can be sent by the server from our domain only', () => {
+    expect(EmailRights.Properties.Roles).toEqual(['ImportValue:filesacross-server-role']);
+    expect(server.Outputs.ServerRoleName).toMatchObject({
+      Value: 'Ref:ServerRole',
+      Export: { Name: 'filesacross-server-role' },
+    });
+    const [send, read, ...others] = EmailRights.Properties.PolicyDocument.Statement;
+    expect(others).toEqual([]);
+    expect(send).toMatchObject({
+      Action: 'ses:SendEmail',
+      Resource: [
+        expect.stringMatching(/:identity\/\$\{Domain\}$/),
+        expect.stringMatching(/:configuration-set\/\$\{Sending\}$/),
+      ],
+      Condition: { StringLike: { 'ses:FromAddress': '*@filesacross.com' } },
+    });
+    expect(read).toMatchObject({
+      Action: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'],
+      Resource: 'GetAtt:Reports.Arn',
+    });
+  });
+
+  it('come from an address that the server accepts too', () => {
+    const [, ours] =
+      /OURS =\s*Pattern\.compile\("(.*)"\)/.exec(
+        read('core/src/main/java/com/filesacross/core/email/SendingAddress.java'),
+      ) ?? [];
+    expect(server.Parameters.SendingAddress.AllowedPattern).toBe(ours?.replaceAll('\\\\', '\\'));
+    // Another stack that used it would stop every change of it.
+    expect(server.Outputs).not.toHaveProperty('SendingAddress');
+  });
+
+  it('have the same queue on the server', () => {
+    const [script] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nSENDING_ADDRESS=${SendingAddress}\n');
+    expect(script).toContain(`/\${AWS::AccountId}/${Reports.Properties.QueueName}\n`);
+  });
+});
+
+describe('the files for AWS', () => {
+  it('have no default for an account, address, email or amount', () => {
+    for (const { Parameters = {} } of [budget, backup, evidence, server, release, email]) {
+      const withDefault = Object.keys(Parameters).filter((name) => 'Default' in Parameters[name]);
+      expect([
+        'CreateServer',
+        'InstanceType',
+        'DataDiskSize',
+        'ExistingDataDisk',
+        'CreateLogs',
+      ]).toEqual(expect.arrayContaining(withDefault));
+    }
+  });
+
+  it('hold no account number, access key or ID of something that exists', () => {
+    const files = readdirSync('infra', { recursive: true, withFileTypes: true })
+      .filter((file) => file.isFile())
+      .map((file) => `${file.parentPath}/${file.name}`)
+      .concat('.github/workflows/release.yml');
+    for (const file of files) {
+      // A checksum also has long numbers, but between letters.
+      expect(read(file), file).not.toMatch(
+        /(?<![\da-f.])\d{12}(?![\da-f])|AKIA[A-Z\d]{16}|\b(i|vol|ami|vpc|sg|eipalloc)-[\da-f]{8,}/,
+      );
+    }
+  });
+
+  it('start with a spending alert that needs nothing else', () => {
+    expect(ofType(budget, 'AWS::Budgets::Budget')).toHaveLength(1);
+    expect(Object.keys(budget.Resources)).toHaveLength(1);
+    expect(JSON.stringify(budget)).not.toContain('ImportValue');
+  });
+});
+
+describe('the access of GitHub', () => {
+  const role = release.Resources.ReleaseRole.Properties;
+
+  it('is only for one repository and its protected environment', () => {
+    const [trust, ...others] = role.AssumeRolePolicyDocument.Statement;
+    expect(others).toEqual([]);
+    expect(trust.Condition).toEqual({
+      StringEquals: {
+        'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
+        'token.actions.githubusercontent.com:sub': 'Ref:GitHubSubject',
+      },
+    });
+    const subject = new RegExp(`^(?:${release.Parameters.GitHubSubject.AllowedPattern})$`);
+    expect('repo:owner@1/name@2:environment:production').toMatch(subject);
+    for (const other of [
+      'repo:owner/*:environment:production',
+      'repo:owner/name:ref:refs/heads/main',
+      'repo:owner/name:environment:production-2',
+      '*',
+    ]) {
+      expect(other).not.toMatch(subject);
+    }
+  });
+
+  it('allows one command, and adding or comparing a package', () => {
+    const allowed = role.Policies[0].PolicyDocument.Statement.filter(
+      (/** @type {Loose} */ { Effect }) => Effect === 'Allow',
+    );
+    expect(allowed.flatMap((/** @type {Loose} */ { Action }) => Action)).toEqual([
+      's3:PutObject',
+      's3:GetObject',
+      'ssm:SendCommand',
+      'ssm:SendCommand',
+      'ssm:ListCommandInvocations',
+    ]);
+    const commands = allowed.filter(
+      (/** @type {Loose} */ { Action }) => Action === 'ssm:SendCommand',
+    );
+    expect(commands[0].Resource).toMatch(/:document\/\$\{InstallRelease\}$/);
+    expect(commands[1].Condition.StringEquals).toEqual({
+      'ssm:resourceTag/filesacross-release-target': 'production',
+    });
+  });
+
+  it('checks the version and the checksum before the command sees it', () => {
+    const { parameters, mainSteps } = release.Resources.InstallRelease.Properties.Content;
+    const version = new RegExp(parameters.version.allowedPattern);
+    const commit = '0123456789abcdef0123456789abcdef01234567';
+    expect(`1.0.0-${commit}`).toMatch(version);
+    for (const bad of [
+      '',
+      '1.0.0',
+      `1.0.0-${commit};id`,
+      `1.0.0 ${commit}`,
+      `../1.0.0-${commit}`,
+    ]) {
+      expect(bad).not.toMatch(version);
+    }
+    const sum = new RegExp(parameters.sha256.allowedPattern);
+    expect('a'.repeat(64)).toMatch(sum);
+    for (const bad of ['', 'a'.repeat(63), `${'a'.repeat(64)};id`, 'A'.repeat(64)]) {
+      expect(bad).not.toMatch(sum);
+    }
+    expect(mainSteps).toHaveLength(1);
+    expect(mainSteps[0].inputs.runCommand).toEqual([
+      "/usr/local/sbin/filesacross-release '{{ version }}' '{{ sha256 }}'",
+    ]);
+  });
+});
+
+describe('the release workflow', () => {
+  /** @type {Loose} */
+  const workflow = parse(read('.github/workflows/release.yml'));
+  /** @type {Loose} */
+  const checks = parse(read('.github/workflows/checks.yml'));
+
+  /**
+   * The job itself and all jobs that must succeed before it.
+   *
+   * @param {string} name
+   * @returns {string[]}
+   */
+  const before = (name) =>
+    [workflow.jobs[name].needs ?? []]
+      .flat()
+      .flatMap((/** @type {string} */ job) => [job, ...before(job)]);
+
+  it('starts only by hand', () => {
+    expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+  });
+
+  it('reaches AWS in one job only, after the checks and in the protected environment', () => {
+    /** @type {[string, Loose][]} */
+    const jobs = Object.entries(workflow.jobs);
+    const withAws = jobs.filter(
+      ([, job]) =>
+        job.permissions?.['id-token'] !== undefined ||
+        /aws|secrets\./i.test(JSON.stringify([job.steps ?? [], job.env ?? {}, job.secrets ?? {}])),
+    );
+    expect(withAws.map(([name]) => name)).toEqual(['release']);
+    expect(workflow.permissions).toEqual({ contents: 'read' });
+    expect(workflow.jobs.release.environment).toBe('production');
+    expect(before('release')).toEqual(expect.arrayContaining(['approval-is-required', 'checks']));
+    expect(before('tag')).toContain('release');
+  });
+
+  it('never goes on after a failure', () => {
+    for (const job of /** @type {Loose[]} */ (Object.values(workflow.jobs))) {
+      expect(job).not.toHaveProperty('if');
+      expect(job).not.toHaveProperty('continue-on-error');
+      for (const step of job.steps ?? []) {
+        expect(step).not.toHaveProperty('if');
+        expect(step).not.toHaveProperty('continue-on-error');
+      }
+    }
+  });
+
+  it('marks the version before its database changes can run', () => {
+    const names = workflow.jobs.release.steps.map((/** @type {Loose} */ { name }) => name);
+    const mark = names.indexOf('Mark the version whose database changes may run');
+    expect(mark).toBeGreaterThan(-1);
+    expect(mark).toBeLessThan(names.indexOf('Install it on the server'));
+  });
+
+  describe('waits for the server', () => {
+    const { run } = workflow.jobs.release.steps.find(
+      (/** @type {Loose} */ { name }) => name === 'Install it on the server',
+    );
+
+    /**
+     * Runs the step with an "aws" that gives these answers, one for each question.
+     *
+     * @param {string[]} answers "error" is a question that fails
+     */
+    function install(...answers) {
+      const folder = mkdtempSync(join(tmpdir(), 'filesacross-install-'));
+      try {
+        const aws = `#!/bin/bash
+          echo "$*" >>"$FOLDER/calls"
+          [ "$2" = send-command ] && { echo command-1; exit 0; }
+          answer=$(head -n 1 "$FOLDER/answers")
+          sed 1d "$FOLDER/answers" >"$FOLDER/rest" && mv "$FOLDER/rest" "$FOLDER/answers"
+          [ "$answer" != error ] || exit 255
+          echo "$answer"\n`;
+        writeFileSync(join(folder, 'aws'), aws, { mode: 0o755 });
+        writeFileSync(join(folder, 'sleep'), '#!/bin/bash\n', { mode: 0o755 });
+        // Fewer tries, so that the test is quick.
+        writeFileSync(join(folder, 'seq'), '#!/bin/bash\necho 1 2 3 4 5 6 7 8\n', { mode: 0o755 });
+        writeFileSync(join(folder, 'answers'), answers.join('\n') + '\n');
+        const { status } = spawnSync('bash', ['-e', '-c', run], {
+          env: {
+            PATH: `${folder}:${process.env.PATH ?? ''}`,
+            FOLDER: folder,
+            VERSION: 'v',
+            SHA256: 's',
+          },
+        });
+        const left = readFileSync(join(folder, 'answers'), 'utf8').trim();
+        return { status, left, calls: readFileSync(join(folder, 'calls'), 'utf8') };
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }
+
+    it('also when a question fails or nothing is known yet', () => {
+      const { status, calls } = install('', 'error', 'Pending', 'error', 'InProgress', 'Success');
+      expect(status).toBe(0);
+      expect(calls).toContain('--timeout-seconds 120');
+      expect(calls).toContain('version=v,sha256=s');
+    });
+
+    it.each(['Failed', 'TimedOut', 'Cancelled'])('and stops at "%s"', (answer) => {
+      expect(install('InProgress', answer, 'Success')).toMatchObject({
+        status: 1,
+        left: 'Success',
+      });
+    });
+
+    it('but not forever', () => {
+      expect(install('InProgress').status).toBe(1);
+    });
+  });
+
+  it('runs the same checks as a pull request, and all of them', () => {
+    expect(workflow.jobs.checks.uses).toBe('./.github/workflows/checks.yml');
+    expect(Object.keys(checks.on)).toContain('workflow_call');
+    const [, all = ''] = /^ALL="([^"]+)"$/m.exec(read('check.sh')) ?? [];
+    const started = /** @type {Loose[]} */ (Object.values(checks.jobs))
+      .flatMap(({ steps }) => steps ?? [])
+      .flatMap(({ run }) => /^\.\/check\.sh (.+)$/.exec(run ?? '')?.[1]?.split(' ') ?? []);
+    // The security workflow runs these two by itself.
+    expect([...started, 'secrets', 'libraries'].sort()).toEqual(all.split(' ').sort());
+  });
+});

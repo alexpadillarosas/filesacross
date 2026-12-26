@@ -1,0 +1,131 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FilesAcross, step 3. The store of what patients signed, its key, and what the server may do with it.
+
+Rules:
+  OnlySydney:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-southeast-2]
+        AssertDescription: Everything must be in Sydney (ap-southeast-2).
+
+Resources:
+  EvidenceKey:
+    Type: AWS::KMS::Key
+    # Without this key no Signed Form can be read again. Object Lock doesn't protect the key.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: FilesAcross signed forms
+      EnableKeyRotation: true
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DecidedByTheRightsInThisAccount
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: kms:*
+            Resource: '*'
+
+  Evidence:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt EvidenceKey.Arn
+      # Object Lock needs the older versions. Once it is on, neither can be switched off again.
+      VersioningConfiguration: { Status: Enabled }
+      # Only makes it possible to lock a file. No file is locked yet, because a file whose signature
+      # failed must be removed. Story 3.3 locks what must stay, for about 35 days at a time in the mode
+      # GOVERNANCE, and moves the end on. Never in the mode COMPLIANCE, which nobody can undo.
+      ObjectLockEnabled: true
+      # What the server removes stays here as an older version. Only this rule removes it for good, and
+      # never while it is locked. With the day that S3 can take, it is gone within 30 days. That is also
+      # true for a Signed Form that is removed by mistake, as long as Story 3.3 doesn't lock it.
+      LifecycleConfiguration:
+        Rules:
+          - Id: RemoveWhatWasDeleted
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 28 }
+            ExpiredObjectDeleteMarker: true
+          - Id: RemoveUnfinishedUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  EvidencePolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Evidence
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Evidence.Arn, !Sub '${Evidence.Arn}/*']
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+          # Nobody puts a file in the place of another one that is there. A name whose file is hidden
+          # can probably be used again (not tried on AWS). Only the lock of Story 3.3 keeps what was
+          # signed. The second condition leaves out the parts of a large upload, which S3 checks at its end.
+          - Sid: NeverInThePlaceOfAnother
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${Evidence.Arn}/*'
+            Condition:
+              'Null': { s3:if-none-match: 'true' }
+              Bool: { s3:ObjectCreationOperation: 'true' }
+
+  # infra/server.yaml gives these to the server.
+  EvidenceRights:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Lets the FilesAcross server add, read and hide signed forms. The store removes hidden ones after 28 days unless they are locked.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # Without it, S3 doesn't say whether a file is missing or may not be read.
+          - Sid: FindSignedForms
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: !GetAtt Evidence.Arn
+          # In a store with versions, DeleteObject without a version only hides the object. But the
+          # server can hide any of them, and the rule above removes what is hidden after 28 days. Only
+          # the lock of Story 3.3 prevents that, so no real patient signs before it.
+          - Sid: UseSignedForms
+            Effect: Allow
+            Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+            Resource: !Sub '${Evidence.Arn}/*'
+          # Stronger than any right that is added elsewhere, now or later: no deleting of versions, no
+          # change of a lock, and no other rules for the store.
+          - Sid: NothingElse
+            Effect: Deny
+            NotAction: [s3:ListBucket, s3:GetObject, s3:PutObject, s3:DeleteObject]
+            Resource: [!GetAtt Evidence.Arn, !Sub '${Evidence.Arn}/*']
+          - Sid: UseTheKey
+            Effect: Allow
+            Action: [kms:Decrypt, kms:GenerateDataKey]
+            Resource: !GetAtt EvidenceKey.Arn
+
+Outputs:
+  EvidenceBucket:
+    Description: The store of the signed forms. The server's stack reads this by itself.
+    Value: !Ref Evidence
+    Export: { Name: filesacross-evidence-bucket }
+  EvidenceRightsArn:
+    Description: What the server may do with the signed forms. The server's stack reads this by itself.
+    Value: !Ref EvidenceRights
+    Export: { Name: filesacross-evidence-rights }

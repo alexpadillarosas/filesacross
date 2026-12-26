@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useParams } from 'react-router';
+import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
+import { RequestFacts } from './features/requests/RequestFacts';
+import { RequestHistory } from './features/requests/RequestHistory';
+import { RequestList } from './features/requests/RequestList';
+import { SignedFormFile } from './features/requests/SignedFormFile';
+import { SigningForm } from './features/requests/SigningForm';
+import { StopRequest } from './features/requests/StopRequest';
+import { ViewedBy } from './features/requests/ViewedBy';
+import { WhoSigned, type Reload } from './features/requests/WhoSigned';
+import { Page } from './layout/Page';
+import { LINK } from './shared/link';
+import { openedPage } from './shared/openedPage';
+import { Problem } from './shared/Problem';
+import type { Status } from './shared/status';
+import { TextButton } from './shared/TextButton';
+import { useLimitText } from './shared/useLimitText';
+
+interface RequestsProps {
+  practice: string;
+  /** Of whoever is signed in. */
+  email: string;
+  status: Status;
+  onSessionChanged: () => void;
+}
+
+/** The open Requests of the practice, or the finished ones. */
+export function AllRequests(props: RequestsProps & { list: 'OPEN' | 'FINISHED' }) {
+  const { practice, email, list, status, onSessionChanged } = props;
+  const { t } = useTranslation();
+  const isOpen = list === 'OPEN';
+  return (
+    <Page title={t(isOpen ? 'requests.title' : 'requests.finishedTitle')} isWide {...status}>
+      <p>{t(isOpen ? 'requests.help' : 'requests.finishedHelp')}</p>
+      <Link to="/prepare" className={LINK}>
+        {t('requests.start')}
+      </Link>
+      <RequestList
+        practice={practice}
+        email={email}
+        list={list}
+        onSessionChanged={onSessionChanged}
+      />
+      <Link to={isOpen ? '/requests/finished' : '/requests'} className={LINK}>
+        {t(isOpen ? 'requests.finishedTitle' : 'requests.title')}
+      </Link>
+      <Link to="/" className={LINK}>
+        {t('security.toHome')}
+      </Link>
+    </Page>
+  );
+}
+
+interface OneRequestProps extends RequestsProps {
+  isPracticeAdmin: boolean;
+}
+
+/** Nothing about the Patient is in the address or in the title, because the browser keeps both. */
+export function OneRequest(props: OneRequestProps) {
+  const { request = '' } = useParams();
+  return <Opened key={request} {...props} request={request} />;
+}
+
+type Found =
+  Exclude<OpenResult<OpenedRequest>, { result: 'session-changed' }> | { result: 'failed' };
+
+function Opened(props: OneRequestProps & { request: string }) {
+  const { practice, request, email, isPracticeAdmin, status, onSessionChanged } = props;
+  const { t } = useTranslation();
+  const limitText = useLimitText('requests.limit');
+  const [page] = useState<OpenedBy>(() => ({
+    page: openedPage(request),
+    openedBy: email,
+  }));
+  const [found, setFound] = useState<Found>();
+  const [tries, setTries] = useState(0);
+  /** Signed while this page was open. */
+  const [news, setNews] = useState<{ hadFocus: boolean }>();
+  const [round, setRound] = useState(0);
+  const [reload, setReload] = useState<Reload>();
+  const onChanged = useCallback(() => {
+    setReload('loading');
+    setRound((before) => before + 1);
+  }, []);
+  const onSigned = useCallback(
+    (hadFocus: boolean) => {
+      setNews({ hadFocus });
+      onChanged();
+    },
+    [onChanged],
+  );
+  useEffect(() => {
+    const closed = new AbortController();
+    async function load() {
+      const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(20_000)]);
+      const answer = await openRequest(practice, request, page, signal).catch(
+        () => ({ result: 'failed' }) as const,
+      );
+      if (closed.signal.aborted) {
+        return;
+      }
+      setReload(answer.result === 'done' ? undefined : 'failed');
+      if (answer.result === 'session-changed') {
+        // When the same person is still there, they can try again.
+        setFound({ result: 'failed' });
+        onSessionChanged();
+      } else {
+        // What is there stays when it is only asked for again. The form asks later.
+        setFound((before) =>
+          answer.result === 'failed' && before?.result === 'done' ? before : answer,
+        );
+      }
+    }
+    void load();
+    return () => {
+      closed.abort();
+    };
+  }, [practice, request, page, tries, round, onSessionChanged]);
+
+  const problem =
+    found && found.result !== 'done'
+      ? found.result === 'limit'
+        ? limitText(found)
+        : t(`requests.${found.result}`)
+      : undefined;
+  return (
+    <Page
+      title={t('requests.oneTitle')}
+      step={String(tries)}
+      isWide
+      {...(status.status || !news ? status : { status: t('signedForm.news') })}
+    >
+      <p aria-live="polite" className={found && 'sr-only'}>
+        {found ? undefined : t('requests.loading')}
+      </p>
+      <Problem text={problem} />
+      {found?.result === 'failed' && (
+        <TextButton
+          label={t('directory.again')}
+          onClick={() => {
+            setFound(undefined);
+            setTries(tries + 1);
+          }}
+        />
+      )}
+      {found?.result === 'done' && (
+        <>
+          <RequestFacts request={found.shown} />
+          <Link to={`/prepare/${found.shown.pack}`} className={LINK}>
+            {t('requests.toForm')}
+          </Link>
+          {found.shown.status === 'WAITING_FOR_SIGNATURE' && (
+            <SigningForm
+              practice={practice}
+              pack={found.shown.pack}
+              email={email}
+              dateOfBirth={found.shown.dateOfBirth}
+              someoneElseSigns={found.shown.someoneElseSigns}
+              onSessionChanged={onSessionChanged}
+              onSigned={onSigned}
+            />
+          )}
+          {found.shown.signedForm && (
+            <>
+              <SignedFormFile
+                practice={practice}
+                pack={found.shown.pack}
+                email={email}
+                reference={found.shown.reference}
+                signed={found.shown.signedForm}
+                startsWithFocus={news?.hadFocus ?? false}
+                onSessionChanged={onSessionChanged}
+              />
+              <WhoSigned
+                practice={practice}
+                pack={found.shown.pack}
+                email={email}
+                signed={found.shown.signedForm}
+                isEnded={found.shown.status === 'COMPLETE' || found.shown.status === 'CLOSED'}
+                onChanged={onChanged}
+                reload={reload}
+                onSessionChanged={onSessionChanged}
+              />
+            </>
+          )}
+          <StopRequest
+            practice={practice}
+            email={email}
+            request={found.shown}
+            onChanged={onChanged}
+            reload={reload}
+            onSessionChanged={onSessionChanged}
+          />
+          <RequestHistory
+            key={found.shown.history[0]?.id}
+            practice={practice}
+            page={page}
+            opened={found.shown}
+            onSessionChanged={onSessionChanged}
+          />
+          {isPracticeAdmin && (
+            <ViewedBy
+              practice={practice}
+              email={email}
+              request={request}
+              onSessionChanged={onSessionChanged}
+            />
+          )}
+        </>
+      )}
+      <Link to="/requests" className={LINK}>
+        {t('requests.title')}
+      </Link>
+      <Link to="/" className={LINK}>
+        {t('security.toHome')}
+      </Link>
+    </Page>
+  );
+}

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Takes the place of the AWS command in the test: passwords and packages come from /aws. Like the
+# real one, it first needs the address that gives out the server's AWS access.
+curl --silent --fail --max-time 2 --output /dev/null http://169.254.169.254:8000/ || exit 1
+# Everything that gets something through a pipe is also tried with the real command, which reaches only
+# the stand-in for AWS on this computer: always for emails and files, and for AWS KMS when the test asks
+# for it.
+if [[ $1 =~ ^(sesv2|sqs|s3api)$ ]] || [[ $1 = kms && -e /run/invented/real-kms ]]; then
+  # What is an argument can be read by every program on the computer.
+  echo "$*" >>/run/invented/arguments
+  [ ! -e /run/invented/warns ] || echo "Warning: an invented one (NotAProblem)" >&2
+  export AWS_ENDPOINT_URL=http://127.0.0.1:4566 AWS_EC2_METADATA_DISABLED=true
+  export AWS_ACCESS_KEY_ID=invented AWS_SECRET_ACCESS_KEY=invented
+  exec /usr/bin/aws-real "$@"
+fi
+case "$1 $2" in
+  "ssm get-parameter") cat "/aws/parameters/$(basename "$4")" ;;
+  "s3 cp") cp "/aws/releases/$(basename "$4")" "$5" ;;
+  # Not encrypted, but bound to the key and to the context, as in KMS. The right in server.yaml needs
+  # the purpose, and the person keeps the secrets of two people apart.
+  "kms encrypt" | "kms decrypt")
+    [ "$3 $4 $5" = "--key-id invented-key --encryption-context" ] || exit 1
+    [[ $6 =~ ^purpose=authenticator,person=[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || exit 1
+    case "$2 ${*:13}" in
+      "encrypt --plaintext fileb:///dev/stdin --query CiphertextBlob")
+        { echo "invented $6"; cat; } | base64 --wrap=0
+        ;;
+      "decrypt --ciphertext-blob fileb:///dev/stdin --query Plaintext")
+        IFS= read -r context && [ "$context" = "invented $6" ] && base64 --wrap=0
+        ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac

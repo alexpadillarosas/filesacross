@@ -1,0 +1,32 @@
+package com.filesacross.server.access;
+
+/** The kind of sign-in an endpoint asks for. Later stories add theirs. */
+public enum SignIn {
+  /** Open to anyone. The answer must hold nothing private. */
+  NONE,
+  /** Any session in the cookie {@link TokenCookie#SESSION}, also one that misses a step. */
+  ANY_SESSION,
+  /** Only a session that waits for a new authenticator app. */
+  CONNECTING_APP,
+  /** Only a session that waits until the recovery codes are saved. */
+  SAVING_CODES,
+  /** That one, or any complete session. */
+  SAVING_CODES_OR_SIGNED_IN,
+  /** Any complete session. */
+  SIGNED_IN,
+  /** The complete session of a person who belongs to a practice. */
+  PERSON_OF_PRACTICE,
+  /** The complete session of a Practice Admin. */
+  PRACTICE_ADMIN,
+  /** The complete session of the Super Admin. */
+  SUPER_ADMIN,
+  /** Nobody signs in: a visitor's session in the cookie {@link TokenCookie#VISITOR}, for a form. */
+  SIGNER,
+  /** That one, after the right date of birth. */
+  CONFIRMED_SIGNER;
+
+  /** Whether {@link TokenCookie#VISITOR} counts, and not the session of a person. */
+  boolean isOfVisitors() {
+    return this == SIGNER || this == CONFIRMED_SIGNER;
+  }
+}

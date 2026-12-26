@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Makes one backup of the database, and lets pgBackRest delete the old ones. Used only by
+# filesacross-backup.service, each day. Its result is 3 when there is a backup, but deleted rows are
+# still in it.
+set -uo pipefail
+
+say() { echo "$(date -u +%FT%TZ) backup: $*"; }
+fail() { say "FAILED: $*"; exit 1; }
+backups() { /usr/local/lib/filesacross/secret backup pgbackrest --stanza=filesacross "$@"; }
+
+# Asks for a new full copy, whatever the age of the last one.
+FULL=/data/filesacross/full-backup-needed
+
+[ ! -e /data/filesacross/restored ] || fail "the restored database is not open yet"
+# Does nothing when it was done before. It also refuses when the backups are of another database.
+backups stanza-create || fail "the store can't be used, or it holds the backups of another database"
+
+# A full copy each week. When it fails, the next day tries again.
+known=$(backups --output=json info) || fail "the list of backups can't be read"
+last=$(grep -oE '"label":"[0-9]{8}-[0-9]{6}F"' <<<"$known" | tail -n 1 | grep -oE '[0-9]{8}-[0-9]{6}')
+kind=full
+if [ -n "$last" ] && [ ! -e "$FULL" ]; then
+  made=$(date -d "${last:0:8} ${last:9:2}:${last:11:2}:${last:13:2}" +%s) || fail "unknown date: $last"
+  [ $(($(date +%s) - made)) -ge $((156 * 3600)) ] || kind='diff'
+fi
+
+cleaned=yes
+# The text of a deleted row stays in the files of its table, also after a normal VACUUM, and in the
+# samples that PostgreSQL keeps of each table. Only new samples and new files remove it. A table that is
+# empty now gets no new samples and keeps its old ones, so all of them go first. The daily copies need no
+# more than that: they go together with their full copy.
+if [ "$kind" = full ]; then
+  tables() { runuser -u postgres -- env PGOPTIONS='-c lock_timeout=10s' vacuumdb --all --quiet "$@"; }
+  runuser -u postgres -- psql -d filesacross -v ON_ERROR_STOP=1 -Xqc "SET lock_timeout = '10s'" \
+    -c "DELETE FROM pg_statistic" -c "DELETE FROM pg_statistic_ext_data" &&
+    tables --analyze-only && tables --full || cleaned=""
+fi
+if [ "$kind" = full ]; then
+  # The numbers of the lines of changes, one for each restore. PostgreSQL sent them already, unless too
+  # many files were waiting. Without them a later restore could use a number twice.
+  for history in /data/postgresql/pg_wal/*.history; do
+    [ ! -e "$history" ] || backups archive-push "$history" || fail "the store can't be used"
+  done
+fi
+backups --type="$kind" backup || fail "no backup was made ($kind)"
+if [ -z "$cleaned" ]; then
+  say "BACKED UP ($kind), but FAILED: deleted rows are still in it. The next day makes a full copy again"
+  touch "$FULL"
+  exit 3
+fi
+rm -f "$FULL"
+say "BACKED UP ($kind)"

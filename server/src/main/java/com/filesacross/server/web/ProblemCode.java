@@ -1,0 +1,156 @@
+package com.filesacross.server.web;
+
+/** The stable error codes. The apps own the wording, so a code never changes its meaning. */
+public enum ProblemCode {
+  BAD_REQUEST(400, "bad-request"),
+  NOT_SIGNED_IN(401, "not-signed-in"),
+  NOT_ALLOWED(403, "not-allowed"),
+  PRACTICE_SUSPENDED(403, "practice-suspended"),
+  /** The practice has the product of this action switched off. */
+  PRODUCT_OFF(403, "product-off"),
+  /** Nobody confirmed yet that the practice is genuine, so it can't send Requests. */
+  PRACTICE_NOT_CHECKED(403, "practice-not-checked"),
+  /** A form that a visitor opened, who can't know yet what is the matter with the practice. */
+  NOT_POSSIBLE_NOW(403, "not-possible-now"),
+  SIGN_IN_REFUSED(403, "sign-in-refused"),
+  LINK_REFUSED(403, "link-refused"),
+  ORIGIN_NOT_ALLOWED(403, "origin-not-allowed"),
+  NOT_FOUND(404, "not-found"),
+  METHOD_NOT_ALLOWED(405, "method-not-allowed"),
+  TOO_LARGE(413, "too-large"),
+  UNSUPPORTED_MEDIA_TYPE(415, "unsupported-media-type"),
+  PASSWORD_TOO_SHORT(422, "password-too-short"),
+  PASSWORD_TOO_LONG(422, "password-too-long"),
+  /** The new one is the present one. */
+  PASSWORD_SAME(422, "password-same"),
+  WRONG_CODE(422, "wrong-code"),
+  NAME_MISSING(422, "name-missing"),
+  NAME_TOO_LONG(422, "name-too-long"),
+  ABN_NOT_11_DIGITS(422, "abn-not-11-digits"),
+  ABN_WRONG(422, "abn-wrong"),
+  EMAIL_WRONG(422, "email-wrong"),
+  /** The answer names everything that must be corrected. */
+  DETAILS_WRONG(422, "details-wrong"),
+  /** An invitation. The answer names everything that must be corrected. */
+  INVITATION_WRONG(422, "invitation-wrong"),
+  /** A check of a practice. The answer names everything that must be corrected. */
+  CHECK_WRONG(422, "check-wrong"),
+  /** A call before a reset. The answer names everything that must be corrected. */
+  CALL_WRONG(422, "call-wrong"),
+  /** A new entry of the Directory. The answer names everything that must be corrected. */
+  ENTRY_WRONG(422, "entry-wrong"),
+  /** A Request. The answer names everything that must be corrected. */
+  REQUEST_WRONG(422, "request-wrong"),
+  /** It can't be read as a day, so it was no try. */
+  NOT_A_DATE(422, "not-a-date"),
+  BIRTH_DATE_WRONG(422, "birth-date-wrong"),
+  /** The form can't be signed like this. The answer names everything that is missing. */
+  SIGNATURE_WRONG(422, "signature-wrong"),
+  /** Who helps or who signs. The answer names everything that must be corrected. */
+  SIGNER_WRONG(422, "signer-wrong"),
+  /** What Staff saw of whoever signed. The answer says why it can't be recorded. */
+  SIGNER_CHECK_WRONG(422, "signer-check-wrong"),
+  /** No reason for closing a Request was chosen, or something is wrong with the own words. */
+  CLOSING_WRONG(422, "closing-wrong"),
+  CODE_TOO_OLD(422, "code-too-old"),
+  /** The last email to this address found no mailbox, or was marked as spam. */
+  ADDRESS_HOPELESS(409, "address-hopeless"),
+  /** Somebody else, or another window, saved something since the page was loaded. */
+  DETAILS_CHANGED(409, "details-changed"),
+  /** Somebody, or another window, recorded something else for this check of a practice. */
+  CHECK_CHANGED(409, "check-changed"),
+  /** Something is missing in the details of the practice, so it can't be checked yet. */
+  PRACTICE_NOT_READY(409, "practice-not-ready"),
+  /** A person or an open invitation has it, in any practice. The answer never says which. */
+  EMAIL_TAKEN(409, "email-taken"),
+  /** The person has joined, or the invitation was cancelled. */
+  INVITATION_ENDED(409, "invitation-ended"),
+  /** Nobody could manage the practice without this person, so nothing was changed. */
+  LAST_PRACTICE_ADMIN(409, "last-practice-admin"),
+  /** Whoever was reset can become a Practice Admin only after the new set-up. */
+  RESET_OPEN(409, "reset-open"),
+  /** Nobody called the practice for this reset, or it was too long ago. */
+  CALL_NEEDED(409, "call-needed"),
+  /** The practice has no checked phone number, so no Practice Admin can be reset. */
+  NUMBER_NOT_CHECKED(409, "number-not-checked"),
+  /** Another window or computer chose another mode since the page last asked. */
+  MODE_CHANGED(409, "mode-changed"),
+  /** The same for the colours. */
+  PALETTE_CHANGED(409, "palette-changed"),
+  CODES_REPLACED(409, "codes-replaced"),
+  KEY_REPLACED(409, "key-replaced"),
+  /** Another practice has it. The names of those are in the answer. */
+  ABN_IN_USE(409, "abn-in-use"),
+  /** Entries of the Directory that look like the new one, and that the person wasn't shown yet. */
+  ENTRY_SIMILAR(409, "entry-similar"),
+  /** Open Requests for the same Patient and Old Practice that the person wasn't shown yet. */
+  REQUEST_EXISTS(409, "request-exists"),
+  /** Somebody else, or another window, changed what one signature is for, since it was shown. */
+  PACK_CHANGED(409, "pack-changed"),
+  /** What was signed can't be changed. */
+  PACK_SIGNED(409, "pack-signed"),
+  /** The Request has another status than the page showed. */
+  REQUEST_CHANGED(409, "request-changed"),
+  /** It ended before, in another way or for another reason. */
+  REQUEST_ENDED(409, "request-ended"),
+  /** It was sent, so it can't be ended like one that wasn't. */
+  REQUEST_SENT(409, "request-sent"),
+  /** Every Request of it ended. */
+  PACK_ENDED(409, "pack-ended"),
+  /** The same form was sent before with other details, which were used. */
+  FORM_USED(409, "form-used"),
+  /** After too many wrong dates of birth. Only another code from the practice helps. */
+  FORM_LOCKED(409, "form-locked"),
+  /** Somebody, or another window, recorded or corrected the check of whoever signed since then. */
+  SIGNER_CHECK_CHANGED(409, "signer-check-changed"),
+  /** Something was sent because of what was to be changed, so it stays. */
+  PACK_SENT(409, "pack-sent"),
+  /** What is stored isn't what was signed. Nobody is shown it. */
+  SIGNED_FORM_CHANGED(409, "signed-form-changed"),
+  /** There are as many passkeys as there can be. One must be removed first. */
+  PASSKEYS_FULL(409, "passkeys-full"),
+  /** Never fewer than two: a replacement must be added and used before one is removed. */
+  PASSKEY_NEEDED(409, "passkey-needed"),
+  /** The device doesn't say whose passkey it is, so nobody could sign in with it later. */
+  PASSKEY_UNSUITABLE(409, "passkey-unsuitable"),
+  /** The question for a passkey was asked again since, or is too old. That isn't a wrong try. */
+  QUESTION_ENDED(409, "question-ended"),
+  /** What the page shows has changed, so it must show the new list before anything else. */
+  LIST_CHANGED(409, "list-changed"),
+  TOO_MANY_TRIES(429, "too-many-tries"),
+  /** No more codes for now. The answer says when the next one is possible. */
+  CODE_LIMIT(429, "code-limit"),
+  /**
+   * The practice can send no more invitations for now. The answer says when the next one can go.
+   */
+  INVITATION_LIMIT(429, "invitation-limit"),
+  /** No more links after a reset for now. The answer says when the next one can go. */
+  RESET_LIMIT(429, "reset-limit"),
+  /** No more changes of the password for now. The answer says when the next one is possible. */
+  PASSWORD_LIMIT(429, "password-limit"),
+  /** The practice can add no more to the Directory for now. The answer says when it can. */
+  ENTRY_LIMIT(429, "entry-limit"),
+  /** The practice can start no more Requests for now. The answer says when it can. */
+  REQUEST_LIMIT(429, "request-limit"),
+  /** The person can open no more Requests for now. The answer says when it is possible again. */
+  OPENING_LIMIT(429, "opening-limit"),
+  INTERNAL_ERROR(500, "internal-error"),
+  TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
+  DATABASE_UNAVAILABLE(503, "database-unavailable");
+
+  private final int status;
+  private final String code;
+
+  ProblemCode(int status, String code) {
+    this.status = status;
+    this.code = code;
+  }
+
+  public int status() {
+    return status;
+  }
+
+  public String code() {
+    return code;
+  }
+}

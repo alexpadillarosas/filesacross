@@ -1,0 +1,277 @@
+package com.filesacross.core.email;
+
+import com.filesacross.core.database.ForGood;
+import com.filesacross.core.encryption.SecretBox;
+import com.filesacross.core.ids.Ids;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.UUID;
+
+/**
+ * The only way to send an email (AD-9). It is added in the transaction of the change that it is
+ * about, so there is never one without the other. {@link EmailWorker} sends it afterwards.
+ */
+@ApplicationScoped
+public class Outbox {
+
+  /**
+   * An encrypted link or code: whatever gives access, and is readable only in the email itself.
+   *
+   * @param email the ID of the email that it is for. It can be opened only for that one
+   */
+  public record ClosedSecret(UUID email, byte[] closed) {}
+
+  /** What an email is about. When that ends, the email goes too. */
+  public record Subject(Kind kind, UUID id) {
+
+    private enum Kind {
+      INVITATION(Template.INVITATION, "invitation_id"),
+      ACCESS_CODE(Template.REPLY_INBOX_CODE, "access_code_id"),
+      CHECKED_DETAILS(Template.PRACTICE_CHANGED, "practice_identity_id"),
+      CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
+      ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
+      SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
+
+      private final Template template;
+      private final String column;
+
+      Kind(Template template, String column) {
+        this.template = template;
+        this.column = column;
+      }
+    }
+
+    public static Subject invitation(UUID id) {
+      return new Subject(Kind.INVITATION, id);
+    }
+
+    public static Subject accessCode(UUID id) {
+      return new Subject(Kind.ACCESS_CODE, id);
+    }
+
+    /** Of this person, who gets the link. */
+    public static Subject signInReset(UUID person) {
+      return new Subject(Kind.SIGN_IN_RESET, person);
+    }
+
+    /** The details of a practice as they were checked. */
+    public static Subject checkedDetails(UUID id) {
+      return new Subject(Kind.CHECKED_DETAILS, id);
+    }
+
+    /** A request whose time is nearly over. */
+    public static Subject endingRequest(UUID id) {
+      return new Subject(Kind.ENDING_REQUEST, id);
+    }
+
+    /** A stored file that isn't what it was. */
+    public static Subject changedFile(UUID id) {
+      return new Subject(Kind.CHANGED_FILE, id);
+    }
+  }
+
+  /** Nobody needs to hear of it later. The last try comes long before. */
+  private static final Duration NEWS = Duration.ofDays(1);
+
+  private final SecretBox secretBox;
+  private final Clock clock;
+
+  public Outbox(SecretBox secretBox, Clock clock) {
+    this.secretBox = secretBox;
+    this.clock = clock;
+  }
+
+  /** The first step, before the transaction, because it may call another service. */
+  public ClosedSecret close(String secret) {
+    var email = Ids.next(clock.instant());
+    return new ClosedSecret(email, secretBox.close(secret.getBytes(StandardCharsets.UTF_8), email));
+  }
+
+  String open(ClosedSecret secret) {
+    return new String(secretBox.open(secret.closed(), secret.email()), StandardCharsets.UTF_8);
+  }
+
+  /**
+   * @param validUntil the end of the link or the code. After it, the email isn't sent any more
+   */
+  public void add(
+      Connection connection,
+      Subject subject,
+      Letter letter,
+      String recipient,
+      ClosedSecret secret,
+      Instant validUntil)
+      throws SQLException {
+    if (letter.template().secret() == null) {
+      throw new IllegalArgumentException(letter.template() + " holds no secret");
+    }
+    insert(
+        connection,
+        secret.email(),
+        subject.kind().column,
+        subject.id(),
+        subject.kind() == Subject.Kind.SIGN_IN_RESET ? subject.id() : null,
+        letter,
+        recipient,
+        secret.closed(),
+        validUntil,
+        clock.instant());
+  }
+
+  /**
+   * Tells somebody what happened to a sign-in, the own one or that of another person, without a
+   * link. It takes the place of an earlier email of the same kind about the same person, so there
+   * is never more than one for each reader.
+   */
+  public static void tell(
+      Connection connection, UUID person, UUID reader, String recipient, Letter letter, Instant now)
+      throws SQLException {
+    if (letter.template().secret() != null) {
+      throw new IllegalArgumentException(letter.template() + " holds a secret");
+    }
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.email WHERE person_id = ? AND reader_id = ? AND template = ?")) {
+      change.setObject(1, person);
+      change.setObject(2, reader);
+      change.setString(3, letter.template().name());
+      change.executeUpdate();
+    }
+    insert(
+        connection,
+        Ids.next(now),
+        Subject.Kind.SIGN_IN_RESET.column,
+        person,
+        reader,
+        letter,
+        recipient,
+        null,
+        now.plus(NEWS),
+        now);
+  }
+
+  /**
+   * To the Super Admin or the Reply Inbox, without a link or a code. Which address that is is asked
+   * only when the email is sent, so it isn't stored with it.
+   *
+   * @param validUntil after it, the email isn't sent any more
+   */
+  public void addWithoutAddress(
+      Connection connection, Subject subject, Letter letter, Instant validUntil)
+      throws SQLException {
+    if (!letter.template().audience().isAskedLater()) {
+      throw new IllegalArgumentException(letter.template() + " is for somebody else");
+    }
+    var now = clock.instant();
+    insert(
+        connection,
+        Ids.next(now),
+        subject.kind().column,
+        subject.id(),
+        null,
+        letter,
+        null,
+        null,
+        validUntil,
+        now);
+  }
+
+  private static void insert(
+      Connection connection,
+      UUID id,
+      String column,
+      UUID about,
+      UUID reader,
+      Letter letter,
+      String recipient,
+      byte[] closed,
+      Instant validUntil,
+      Instant now)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO core.email (id, template, %s, recipient, subject, body,
+              closed_link, valid_until, due_at, reader_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
+            """
+                .formatted(column))) {
+      change.setObject(1, id);
+      change.setString(2, letter.template().name());
+      change.setObject(3, about);
+      change.setString(4, recipient);
+      change.setString(5, letter.subject());
+      change.setString(6, letter.body());
+      change.setBytes(7, closed);
+      change.setObject(8, validUntil.atOffset(ZoneOffset.UTC));
+      change.setObject(9, now.atOffset(ZoneOffset.UTC));
+      change.setObject(10, reader, Types.OTHER);
+      change.executeUpdate();
+    }
+  }
+
+  /** Whoever left the practice, or is Staff now, hears nothing more of the others in it. */
+  public static void removeNewsTo(Connection connection, UUID reader) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.email WHERE reader_id = ? AND person_id <> reader_id")) {
+      change.setObject(1, reader);
+      change.executeUpdate();
+    }
+  }
+
+  /** Whether the last one never went out, and nothing tries it again. */
+  public static boolean hasFailed(Connection connection, Subject subject) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT coalesce(bool_and(state = 'FAILED'), false) FROM core.email WHERE %s = ? AND template = ?"
+                .formatted(subject.kind().column))) {
+      question.setObject(1, subject.id());
+      question.setString(2, subject.kind().template.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next() && answer.getBoolean(1);
+      }
+    }
+  }
+
+  /** Whether there is one that reached the provider, or still can. */
+  public static boolean isWaitingOrSent(Connection connection, Subject subject)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT count(*) FROM core.email WHERE %s = ? AND template = ? AND state <> 'FAILED'"
+                .formatted(subject.kind().column))) {
+      question.setObject(1, subject.id());
+      question.setString(2, subject.kind().template.name());
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getInt(1) > 0;
+      }
+    }
+  }
+
+  /** Whatever there is about these, which are deleted for good (AD-6). */
+  public static void delete(Connection connection, Collection<UUID> about) throws SQLException {
+    ForGood.delete(connection, "core.email", "about_id", about);
+  }
+
+  /** Its subject ended or gets another email. Nothing of it stays, also when it waits. */
+  public static void remove(Connection connection, Subject subject) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.email WHERE %s = ? AND template = ?"
+                .formatted(subject.kind().column))) {
+      change.setObject(1, subject.id());
+      change.setString(2, subject.kind().template.name());
+      change.executeUpdate();
+    }
+  }
+}

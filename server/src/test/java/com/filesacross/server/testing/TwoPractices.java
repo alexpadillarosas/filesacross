@@ -1,0 +1,522 @@
+package com.filesacross.server.testing;
+
+import static com.filesacross.server.testing.KnownSecrets.remember;
+
+import com.filesacross.transfers.requests.References;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Two invented practices with something in every table that belongs to practices. A story that adds
+ * such a table adds its rows here: a test fails until then.
+ */
+@ApplicationScoped
+public class TwoPractices {
+
+  /** Invented, with the right check digits. */
+  public static final String ABN = remember("47999999901");
+
+  public static final String OTHER_ABN = remember("28999999902");
+
+  /**
+   * @param invitation an open one, whose email was sent
+   * @param replyInbox one that waits for its code, whose email was sent
+   * @param practiceAdmin whom an old call confirmed. It counts for nothing now, and neither does an
+   *     old call before a reset
+   * @param directoryEntry one that the practice added, which every other practice sees too
+   * @param entryForm the form that added it
+   * @param signingPack one that waits for its signature, with one Request to the directoryEntry.
+   *     There is a signed form for it all the same: see {@link #nothingIsSigned}
+   * @param packForm the form that prepared it
+   * @param openForm the grant with which it is open on a tablet
+   * @param opening of that Request, by the Practice Admin
+   * @param openingPage the page that was opened
+   * @param historyEntry about the practice itself
+   */
+  public record Practice(
+      UUID id,
+      String name,
+      UUID formId,
+      UUID recoveryCodes,
+      UUID invitation,
+      UUID inviteForm,
+      UUID replyInbox,
+      UUID practiceAdmin,
+      UUID directoryEntry,
+      UUID entryForm,
+      UUID signingPack,
+      UUID packForm,
+      UUID openForm,
+      UUID request,
+      UUID opening,
+      UUID openingPage,
+      UUID historyEntry) {}
+
+  /**
+   * @param link the token of an open set-up link
+   */
+  public record Person(UUID id, String email, String link) {}
+
+  public record Both(Practice one, Practice other) {}
+
+  private final SignInHelper helper;
+  private final Clock clock;
+
+  TwoPractices(SignInHelper helper, Clock clock) {
+    this.helper = helper;
+    this.clock = clock;
+  }
+
+  public Both add() {
+    return new Both(
+        add(remember("Invented Practice One"), ABN),
+        add(remember("Invented Practice Two"), OTHER_ABN));
+  }
+
+  /** Active, with record transfers switched on and one person of each role. */
+  public Practice add(String name, String abn) {
+    var practice =
+        new Practice(
+            UUID.randomUUID(),
+            name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID());
+    var id = practice.id();
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    var later = now.plusDays(1);
+    run(
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)"
+            + " VALUES (?, ?, ?, ?, ?, ?)",
+        id,
+        name,
+        name,
+        abn,
+        practice.formId(),
+        now);
+    run("INSERT INTO core.practice_product VALUES (?, 'TRANSFERS', true)", id);
+    run(
+        """
+        INSERT INTO core.history (id, type, happened_at, actor_kind, subject_id, details, practice_id)
+        VALUES (?, 'PRACTICE_CREATED', ?, 'VISITOR', ?, '{}', ?)\
+        """,
+        practice.historyEntry(),
+        now,
+        id,
+        id);
+    run(
+        """
+        INSERT INTO core.invitation (id, form_id, name, email, role, sent_at, expires_at, practice_id)
+        VALUES (?, ?, ?, ?, 'PRACTICE_ADMIN', ?, ?, ?)\
+        """,
+        practice.invitation(),
+        practice.inviteForm(),
+        remember("Invented Guest " + practice.invitation()),
+        remember(practice.invitation() + "@clinic.example"),
+        now,
+        later,
+        id);
+    run(
+        """
+        INSERT INTO core.email (id, template, invitation_id, state, valid_until, due_at, message_id,
+          practice_id)
+        VALUES (?, 'INVITATION', ?, 'SENT', ?, ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.invitation(),
+        later,
+        now,
+        "invented-" + practice.invitation(),
+        id);
+    run(
+        "INSERT INTO core.reply_inbox (id, address, saved_at, practice_id) VALUES (?, ?, ?, ?)",
+        practice.replyInbox(),
+        remember("inbox." + practice.replyInbox() + "@clinic.example"),
+        now,
+        id);
+    var code = UUID.randomUUID();
+    run(
+        """
+        INSERT INTO core.access_code (id, purpose, reply_inbox_id, code_hash, made_at, expires_at,
+          practice_id)
+        VALUES (?, 'CONFIRM_REPLY_INBOX', ?, '$argon2id$invented', ?, ?, ?)\
+        """,
+        code,
+        practice.replyInbox(),
+        now,
+        now.plusMinutes(20),
+        id);
+    run("INSERT INTO core.job (type, due_at, practice_id) VALUES ('CLEAN_UP', ?, ?)", later, id);
+    for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
+      var person = role.equals("STAFF") ? UUID.randomUUID() : practice.practiceAdmin();
+      run(
+          """
+          INSERT INTO core.person (id, name, email, role, created_at, practice_id)
+          VALUES (?, ?, ?, ?, ?, ?)\
+          """,
+          person,
+          remember("Invented Person " + person),
+          remember(person + "@clinic.example"),
+          role,
+          now,
+          id);
+      run(
+          """
+          INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at, practice_id)
+          VALUES (?, ?, sha256(?::text::bytea), ?, ?, ?)\
+          """,
+          UUID.randomUUID(),
+          person,
+          linkOf(person),
+          now,
+          later,
+          id);
+      run(
+          """
+          INSERT INTO core.remembered_computer (id, person_id, token_hash, made_at, ends_at, practice_id)
+          VALUES (?, ?, sha256(?::text::bytea), ?, ?, ?)\
+          """,
+          UUID.randomUUID(),
+          person,
+          "computer " + person,
+          now,
+          later,
+          id);
+      run(
+          """
+          INSERT INTO core.recovery_code (person_id, code_hash, set_id, made_at, practice_id)
+          VALUES (?, sha256(?::text::bytea), ?, ?, ?)\
+          """,
+          person,
+          "code " + person,
+          role.equals("STAFF") ? practice.recoveryCodes() : UUID.randomUUID(),
+          now,
+          id);
+      sessionOf(practice, role, null);
+    }
+    var checked = UUID.randomUUID();
+    run(
+        """
+        INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)
+        VALUES (?, 1, ?, ?, '0255509999', 'checked@clinic.example', ?)\
+        """,
+        checked,
+        name,
+        abn,
+        id);
+    run(
+        """
+        INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at,
+          practice_admin_id, admin_name, admin_email, practice_id)
+        VALUES (?, 'CALL', ?, ?, ?, 'Invented Person', 'checked@clinic.example', ?)\
+        """,
+        checked,
+        UUID.randomUUID(),
+        now,
+        practice.practiceAdmin(),
+        id);
+    run(
+        """
+        INSERT INTO core.reset_call (person_id, phone, called_by, called_at, expires_at, practice_id)
+        VALUES (?, '0255509999', ?, ?, ?, ?)\
+        """,
+        practice.practiceAdmin(),
+        UUID.randomUUID(),
+        now.minusHours(2),
+        now.minusHours(1),
+        id);
+    run(
+        """
+        INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)
+        VALUES (?, ?, 'Invented Town', 'NSW', ?, 'https://listing.example/shared', false)\
+        """,
+        practice.directoryEntry(),
+        "Shared Invention " + practice.directoryEntry(),
+        abn.equals(ABN) ? "0255501001" : "0255501002");
+    run(
+        """
+        INSERT INTO transfers.directory_addition (entry_id, added_by, added_at, form_id, practice_id)
+        VALUES (?, ?, ?, ?, ?)\
+        """,
+        practice.directoryEntry(),
+        practice.practiceAdmin(),
+        now,
+        practice.entryForm(),
+        id);
+    run(
+        """
+        INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
+          someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
+        VALUES (?, ?, '1961-04-23', ?, false, ?, ?, ?, ?)\
+        """,
+        practice.signingPack(),
+        remember("Invented Patient " + practice.signingPack()),
+        remember(practice.signingPack() + "@patient.example"),
+        practice.packForm(),
+        practice.practiceAdmin(),
+        now,
+        id);
+    run(
+        """
+        INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+          created_at, practice_id)
+        VALUES (?, ?, ?, ?, 'WAITING_FOR_SIGNATURE', ?, ?, ?)\
+        """,
+        practice.request(),
+        practice.signingPack(),
+        practice.directoryEntry(),
+        new References().next(),
+        now,
+        now,
+        id);
+    run(
+        """
+        INSERT INTO transfers.request_opening (id, request_id, opened_by, page_id, opened_at,
+          practice_id)
+        VALUES (?, ?, ?, ?, ?, ?)\
+        """,
+        practice.opening(),
+        practice.request(),
+        practice.practiceAdmin(),
+        practice.openingPage(),
+        now,
+        id);
+    run(
+        "INSERT INTO core.practice_setting (practice_id, key, value)"
+            + " VALUES (?, 'signing-code.length', 10)",
+        id);
+    var content = "An invented signed form".getBytes(StandardCharsets.UTF_8);
+    var file = UUID.randomUUID();
+    var stored = UUID.randomUUID();
+    StoredFiles.put(stored.toString(), content);
+    run(
+        """
+        INSERT INTO core.stored_file (id, purpose, subject_id, stored_name, hash, size, made_at,
+          state, practice_id)
+        VALUES (?, 'SIGNED_FORM', ?, ?, sha256(?), ?, ?, 'STORED', ?)\
+        """,
+        file,
+        practice.signingPack(),
+        stored,
+        content,
+        content.length,
+        now,
+        id);
+    run(
+        """
+        INSERT INTO transfers.signed_form (pack_id, file_id, method, words, signed_at, practice_id)
+        VALUES (?, ?, 'TYPED', 1, ?, ?)\
+        """,
+        practice.signingPack(),
+        file,
+        now,
+        id);
+    run(
+        """
+        INSERT INTO transfers.signer (pack_id, name, email, authority, practice_id)
+        VALUES (?, ?, ?, 'PARENT', ?)\
+        """,
+        practice.signingPack(),
+        remember("Invented Signer " + practice.signingPack()),
+        remember(practice.signingPack() + "@signer.example"),
+        id);
+    run(
+        """
+        INSERT INTO transfers.signer_check (pack_id, seen, checked_by, checked_at, practice_id)
+        VALUES (?, ?, ?, ?, ?)\
+        """,
+        practice.signingPack(),
+        remember("Invented licence seen for " + practice.signingPack()),
+        practice.practiceAdmin(),
+        now,
+        id);
+    openForm(practice);
+    return practice;
+  }
+
+  /** Nobody has signed anything yet, so somebody can. */
+  public void nothingIsSigned() {
+    helper.asAdministrator("DELETE FROM transfers.signer_check");
+    helper.asAdministrator("DELETE FROM transfers.signer");
+    helper.asAdministrator("DELETE FROM transfers.signed_form");
+    helper.asAdministrator("DELETE FROM core.stored_file");
+    StoredFiles.clear();
+  }
+
+  /**
+   * The signingPack is open on a tablet, and its Patient gave the right date of birth.
+   *
+   * @return the token of the visitor's session, which lasts a day, so that no test ends it by the
+   *     way
+   */
+  public String openForm(Practice practice) {
+    var token = remember("invented-visitor-" + UUID.randomUUID());
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    helper.asAdministrator(
+        "DELETE FROM core.access_grant WHERE subject_id = '%s'".formatted(practice.signingPack()));
+    run(
+        """
+        INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at,
+          expires_at, opened_at, confirmed_at, practice_id)
+        VALUES (?, 'SIGN_ON_TABLET', ?, sha256(?::text::bytea), ?, ?, ?, ?, ?, ?)\
+        """,
+        practice.openForm(),
+        practice.signingPack(),
+        "code of " + token,
+        practice.practiceAdmin(),
+        now,
+        now.plusMinutes(10),
+        now,
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.visitor_session (id, grant_id, token_hash, started_at, ends_at, practice_id)
+        VALUES (?, ?, sha256(?::text::bytea), ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.openForm(),
+        token,
+        now,
+        now.plusDays(1),
+        practice.id());
+    return token;
+  }
+
+  /** All three checks of the details as they are now, with this phone number. */
+  public void check(Practice practice, String phone) {
+    var checked = UUID.randomUUID();
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)
+        SELECT ?, max(i.version) + 1, max(i.name), max(i.abn), ?, 'checked@clinic.example', p.id
+        FROM core.practice p JOIN core.practice_identity i ON i.practice_id = p.id
+        WHERE p.id = ? GROUP BY p.id\
+        """,
+        checked,
+        remember(phone),
+        practice.id());
+    run(
+        """
+        INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at, register_name,
+          practice_id)
+        VALUES (?, 'ABN', ?, ?, 'Invented Register Name', ?)\
+        """,
+        checked,
+        UUID.randomUUID(),
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at, listing,
+          practice_id)
+        VALUES (?, 'LISTING', ?, ?, 'https://listing.example/invented', ?)\
+        """,
+        checked,
+        UUID.randomUUID(),
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at,
+          practice_admin_id, admin_name, admin_email, practice_id)
+        VALUES (?, 'CALL', ?, ?, ?, 'Invented Person', 'checked@clinic.example', ?)\
+        """,
+        checked,
+        UUID.randomUUID(),
+        now,
+        practice.practiceAdmin(),
+        practice.id());
+  }
+
+  private static String linkOf(UUID person) {
+    return remember("invented-link-" + person);
+  }
+
+  /** The one with this role, who has a set-up link and no password yet. */
+  public Person person(Practice practice, String role) {
+    var row =
+        helper
+            .asAdministrator(
+                "SELECT id || ' ' || email FROM core.person WHERE practice_id = '%s' AND role = '%s'"
+                    .formatted(practice.id(), role))
+            .getFirst()
+            .split(" ");
+    var id = UUID.fromString(row[0]);
+    return new Person(id, row[1], linkOf(id));
+  }
+
+  /**
+   * The token of a new session.
+   *
+   * @param step that the sign-in still misses, or null
+   */
+  public String sessionOf(Practice practice, String role, String step) {
+    var token = remember("invented-session-" + UUID.randomUUID());
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, step, practice_id)
+        SELECT ?, sha256(?::text::bytea), id, ?, ?, ?, practice_id FROM core.person
+        WHERE practice_id = ? AND role = ?\
+        """,
+        UUID.randomUUID(),
+        token,
+        now,
+        now.plus(Duration.ofHours(8)),
+        step,
+        practice.id(),
+        role);
+    return token;
+  }
+
+  /** The token of a new session of somebody who is signed in completely. */
+  public String sessionOf(Person person) {
+    var token = remember("invented-session-" + UUID.randomUUID());
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, practice_id)
+        SELECT ?, sha256(?::text::bytea), id, ?, ?, practice_id FROM core.person WHERE id = ?\
+        """,
+        UUID.randomUUID(),
+        token,
+        now,
+        now.plus(Duration.ofHours(8)),
+        person.id());
+    return token;
+  }
+
+  /** What Story 6.2 will do with a button. */
+  public void suspend(Practice practice) {
+    run("UPDATE core.practice SET status = 'SUSPENDED' WHERE id = ?", practice.id());
+  }
+
+  public void switchOff(Practice practice) {
+    run(
+        "UPDATE core.practice_product SET switched_on = false WHERE practice_id = ?",
+        practice.id());
+  }
+
+  private void run(String sql, Object... values) {
+    helper.changeOne(sql, values);
+  }
+}

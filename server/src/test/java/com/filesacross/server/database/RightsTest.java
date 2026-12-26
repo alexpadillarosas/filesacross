@@ -1,0 +1,769 @@
+package com.filesacross.server.database;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.filesacross.core.database.DatabaseException;
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.History;
+import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.server.testing.ServerTest;
+import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.TwoPractices;
+import jakarta.inject.Inject;
+import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.postgresql.util.PSQLException;
+
+/** What the running server may do with each table, and what it can never do. */
+@ServerTest
+class RightsTest {
+
+  @Inject Transactions transactions;
+  @Inject History history;
+  @Inject SignInHelper helper;
+  @Inject TwoPractices practices;
+
+  @BeforeEach
+  void oneEntry() {
+    helper.startEmpty();
+    transactions.run(
+        PracticeScope.PLATFORM,
+        connection -> {
+          history.record(connection, HistoryEvent.SIGN_IN_REFUSED, Actor.VISITOR, null);
+          return null;
+        });
+  }
+
+  /** HISTORY_CHANGE (Q-17). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "UPDATE core.history SET type = 'SIGNED_IN'",
+        "UPDATE core.history SET details = '{}' WHERE false",
+        "DELETE FROM core.history",
+        "TRUNCATE core.history",
+        "DROP TABLE core.history",
+        "ALTER TABLE core.history DISABLE TRIGGER ALL",
+        "INSERT INTO core.history SELECT * FROM core.history ON CONFLICT (id) DO UPDATE SET type = 'X'"
+      })
+  void theApplicationCannotChangeTheHistory(String statement) {
+    assertRefused(statement);
+    assertThat(helper.history()).containsExactly("SIGN_IN_REFUSED VISITOR");
+  }
+
+  /**
+   * The server can make only what joining and a reset need: a person of a practice, never the Super
+   * Admin, and a link for an invitation or a person of a practice, never one for the Super Admin.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "INSERT INTO core.person (id, email, role, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', 'SUPER_ADMIN', now())",
+        "INSERT INTO core.person (id, email, role, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', 'STAFF', now())",
+        "INSERT INTO core.person (id, email, practice_id, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', gen_random_uuid(), now())",
+        "UPDATE core.invitation SET id = gen_random_uuid()",
+        "UPDATE core.invitation SET name = 'A'",
+        "DELETE FROM core.invitation",
+        "UPDATE core.email SET invitation_id = gen_random_uuid()",
+        "UPDATE core.email SET valid_until = now()",
+        "DELETE FROM core.job",
+        "UPDATE core.person SET email = 'a@b.example'",
+        "DELETE FROM core.person",
+        "INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), '', now(), now())",
+        "INSERT INTO core.set_up_link (id, person_id, token_hash, made_at, expires_at)"
+            + " SELECT gen_random_uuid(), id, sha256('a'), now(), now() + interval '1 hour'"
+            + " FROM core.person WHERE role = 'SUPER_ADMIN'",
+        "UPDATE core.email SET person_id = gen_random_uuid()",
+        "UPDATE core.email SET reader_id = gen_random_uuid()",
+        "UPDATE core.reset_call SET person_id = gen_random_uuid()",
+        "DELETE FROM core.reset_call",
+        "UPDATE core.set_up_link SET expires_at = now()",
+        "UPDATE core.set_up_link SET token_hash = ''",
+        "UPDATE core.session SET expires_at = now()",
+        "UPDATE core.session SET step = NULL",
+        "UPDATE core.recovery_code SET code_hash = ''",
+        "UPDATE core.recovery_code SET person_id = gen_random_uuid()",
+        "UPDATE core.remembered_computer SET ends_at = now()",
+        "UPDATE core.remembered_computer SET person_id = gen_random_uuid()",
+        "INSERT INTO core.setting VALUES ('sign-in.lock', 5)",
+        "UPDATE core.practice SET status = 'ACTIVE'",
+        "UPDATE core.practice SET abn = '28999999902'",
+        "UPDATE core.practice SET given_name = 'A'",
+        "UPDATE core.practice_identity SET name = 'A'",
+        "DELETE FROM core.practice_identity",
+        "UPDATE core.practice_check SET identity_id = gen_random_uuid()",
+        "UPDATE core.practice_check SET kind = 'ABN'",
+        "DELETE FROM core.practice_check",
+        "UPDATE core.email SET practice_identity_id = gen_random_uuid()",
+        "UPDATE core.reply_inbox SET address = 'a@b.example'",
+        "UPDATE core.access_code SET code_hash = ''",
+        "UPDATE core.access_code SET expires_at = now()",
+        "UPDATE core.access_code SET made_at = now()",
+        "UPDATE core.access_code SET reply_inbox_id = gen_random_uuid()",
+        "UPDATE core.email SET access_code_id = gen_random_uuid()",
+        "UPDATE core.access_grant SET token_hash = ''",
+        "UPDATE core.access_grant SET subject_id = gen_random_uuid()",
+        "UPDATE core.access_grant SET expires_at = now()",
+        "UPDATE core.access_grant SET purpose = 'SIGN_ON_TABLET'",
+        "UPDATE core.access_grant SET purpose = 'SIGN_ON_PHONE'",
+        "UPDATE transfers.signed_form SET device = 'PHONE'",
+        "UPDATE transfers.signed_form SET helper_name = 'A'",
+        "UPDATE transfers.signer SET name = 'A'",
+        "UPDATE transfers.signer SET authority = 'GUARDIAN'",
+        "DELETE FROM transfers.signer",
+        "UPDATE transfers.signer_check SET pack_id = gen_random_uuid()",
+        "DELETE FROM transfers.signer_check",
+        "UPDATE core.visitor_session SET grant_id = gen_random_uuid()",
+        "UPDATE core.visitor_session SET token_hash = ''",
+        "INSERT INTO core.practice_setting (key, value) VALUES ('signing-code.length', 30)",
+        "DELETE FROM core.practice",
+        "UPDATE core.practice_product SET switched_on = true",
+        "UPDATE core.session SET passkey_id = gen_random_uuid()",
+        "UPDATE core.passkey SET public_key = 'a'",
+        "UPDATE core.passkey SET person_id = gen_random_uuid()",
+        "UPDATE core.set_up_link SET passkeys = false",
+        "UPDATE core.session SET practice_id = NULL",
+        "UPDATE transfers.directory_entry SET name = 'A'",
+        "UPDATE transfers.directory_entry SET needs_approval = false",
+        "DELETE FROM transfers.directory_entry",
+        "UPDATE transfers.directory_addition SET added_by = gen_random_uuid()",
+        "DELETE FROM transfers.directory_addition",
+        "UPDATE transfers.signing_pack SET form_id = gen_random_uuid()",
+        "UPDATE transfers.signing_pack SET prepared_by = gen_random_uuid()",
+        "DELETE FROM transfers.signing_pack",
+        "UPDATE transfers.request SET reference = '222-222'",
+        "UPDATE transfers.request SET pack_id = gen_random_uuid()",
+        "UPDATE transfers.request SET entry_id = gen_random_uuid()",
+        "UPDATE transfers.request SET created_at = now()",
+        // What the deletion trusts.
+        "UPDATE transfers.request SET closed_at = now()",
+        "UPDATE transfers.request SET only_waited = true",
+        "UPDATE core.email SET about_id = gen_random_uuid()",
+        "SELECT * FROM transfers.find_due_deletions(now())",
+        "ALTER TABLE transfers.request DISABLE TRIGGER note_status",
+        "SET ROLE filesacross_disposal",
+        "DELETE FROM transfers.request",
+        "UPDATE transfers.request_opening SET opened_at = now()",
+        "UPDATE transfers.request_opening SET opened_by = gen_random_uuid()",
+        "DELETE FROM transfers.request_opening",
+        "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
+        "SET ROLE filesacross_lookup"
+      })
+  void theApplicationCannotMakeASuperAdminOrTheirLinkOrChangeAPractice(String statement) {
+    helper.newLink();
+    assertRefused(statement);
+  }
+
+  private static final String TABLE_RIGHTS =
+      """
+      SELECT nspname || '.' || table_name || ' '
+        || string_agg(privilege_type, ' ' ORDER BY privilege_type)
+      FROM information_schema.role_table_grants JOIN pg_namespace ON nspname = table_schema
+      WHERE grantee IN ('filesacross_app', 'PUBLIC') AND \
+      """
+          + PracticeTables.OUR_SCHEMAS
+          + " GROUP BY nspname, table_name ORDER BY 1";
+
+  private static final String CHANGED_COLUMNS =
+      """
+      SELECT nspname || '.' || table_name || ' ' || string_agg(column_name, ' ' ORDER BY column_name)
+      FROM information_schema.column_privileges JOIN pg_namespace ON nspname = table_schema
+      WHERE grantee IN ('filesacross_app', 'PUBLIC') AND privilege_type = 'UPDATE' AND \
+      """
+          + PracticeTables.OUR_SCHEMAS
+          + " GROUP BY nspname, table_name ORDER BY 1";
+
+  private static final String ADDED_COLUMNS =
+      """
+      SELECT nspname || '.' || table_name || ' ' || string_agg(column_name, ' ' ORDER BY column_name)
+      FROM information_schema.column_privileges c JOIN pg_namespace ON nspname = table_schema
+      WHERE grantee IN ('filesacross_app', 'PUBLIC') AND privilege_type = 'INSERT'
+        AND NOT EXISTS (SELECT FROM information_schema.role_table_grants t
+          WHERE (t.table_schema, t.table_name, t.grantee, t.privilege_type)
+            = (c.table_schema, c.table_name, c.grantee, c.privilege_type)) AND \
+      """
+          + PracticeTables.OUR_SCHEMAS
+          + " GROUP BY nspname, table_name ORDER BY 1";
+
+  /** Without a practice, the only role that it can give is refused by the table. */
+  @Test
+  void theApplicationMakesNoPersonOutsideAPractice() {
+    assertThatThrownBy(() ->
+            run(
+                transactions,
+                "INSERT INTO core.person (id, email, created_at)"
+                    + " VALUES (gen_random_uuid(), 'a@b.example', now())"))
+        .cause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23514"));
+  }
+
+  /** A role that somebody forgets to name is never the higher one. */
+  @Test
+  void aForgottenRoleGivesNoRights() {
+    var practice = practices.add().one().id();
+    assertThat(
+            helper.asAdministrator(
+                """
+                INSERT INTO core.person (id, email, created_at, practice_id)
+                VALUES (gen_random_uuid(), 'a@b.example', now(), '%s') RETURNING role\
+                """
+                    .formatted(practice)))
+        .containsExactly("STAFF");
+    assertThatThrownBy(() ->
+            helper.asAdministrator(
+                """
+                INSERT INTO core.invitation (id, practice_id, form_id, name, email, sent_at,
+                  expires_at)
+                VALUES (gen_random_uuid(), '%s', gen_random_uuid(), 'A', 'c@b.example', now(),
+                  now() + interval '1 day')\
+                """
+                    .formatted(practice)))
+        .cause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23502"));
+  }
+
+  /** The application may change a role since Story 1.9, but never to or from this one. */
+  @Test
+  void theApplicationMakesNobodyTheSuperAdmin() {
+    helper.account();
+    var practice = PracticeScope.of(practices.add().one().id());
+    assertThatTheTableRefuses(practice, "UPDATE core.person SET role = 'SUPER_ADMIN'");
+    assertThatTheTableRefuses(PracticeScope.PLATFORM, "UPDATE core.person SET role = 'STAFF'");
+    assertThatTheTableRefuses(PracticeScope.PLATFORM, "UPDATE core.person SET removed_at = now()");
+    // Nothing to sign in with may stay.
+    helper.asAdministrator(
+        "UPDATE core.person SET password_hash = '$argon2id$invented', authenticator_secret = 'a',"
+            + " authenticator_last_step = 1, set_up_at = now() WHERE role = 'STAFF'");
+    assertThatTheTableRefuses(practice, "UPDATE core.person SET removed_at = now()");
+  }
+
+  private void assertThatTheTableRefuses(PracticeScope scope, String statement) {
+    assertThatThrownBy(() ->
+            transactions.run(
+                scope,
+                connection -> {
+                  try (var command = connection.createStatement()) {
+                    return command.execute(statement);
+                  }
+                }))
+        .cause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23514"));
+  }
+
+  @Test
+  void theApplicationHasExactlyTheseRights() {
+    assertThat(helper.asAdministrator(TABLE_RIGHTS))
+        .containsExactly(
+            "core.access_code DELETE INSERT SELECT",
+            "core.access_grant DELETE INSERT SELECT",
+            "core.email DELETE INSERT SELECT",
+            "core.history INSERT SELECT",
+            "core.invitation INSERT SELECT",
+            "core.job INSERT SELECT",
+            "core.passkey DELETE INSERT SELECT",
+            "core.passkey_challenge DELETE INSERT SELECT",
+            "core.person SELECT",
+            "core.practice INSERT SELECT",
+            "core.practice_check INSERT SELECT",
+            "core.practice_identity INSERT SELECT",
+            "core.practice_product INSERT SELECT",
+            "core.practice_setting SELECT",
+            "core.recovery_code DELETE INSERT SELECT",
+            "core.remembered_computer DELETE INSERT SELECT",
+            "core.reply_inbox DELETE INSERT SELECT",
+            "core.reset_call INSERT SELECT",
+            "core.session DELETE INSERT SELECT",
+            "core.set_up_link DELETE SELECT",
+            "core.setting SELECT",
+            "core.sign_in_try DELETE INSERT SELECT UPDATE",
+            "core.stored_file DELETE INSERT SELECT",
+            "core.visitor_session DELETE INSERT SELECT",
+            "transfers.directory_addition INSERT SELECT",
+            "transfers.directory_entry INSERT SELECT",
+            "transfers.request INSERT SELECT",
+            "transfers.request_opening INSERT SELECT",
+            "transfers.signed_form INSERT SELECT",
+            "transfers.signer INSERT SELECT",
+            "transfers.signer_check INSERT SELECT",
+            "transfers.signing_pack INSERT SELECT");
+    // Where the whole table has no such right.
+    assertThat(helper.asAdministrator(ADDED_COLUMNS))
+        .containsExactly(
+            "core.person created_at email id name",
+            "core.set_up_link expires_at id invitation_id made_at person_id token_hash");
+    assertThat(helper.asAdministrator(CHANGED_COLUMNS))
+        .containsExactly(
+            "core.access_code ended_at tries",
+            "core.access_grant confirmed_at end_reason ended_at opened_at tries wrong_answers",
+            "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
+            "core.invitation email expires_at invited_by sent_at state times_sent",
+            "core.job done_at due_at",
+            "core.passkey counter first_used_at last_used_at",
+            "core.passkey_challenge address_hash challenge expires_at passkey_id purpose",
+            "core.person authenticator_last_step authenticator_secret mode mode_version palette palette_version"
+                + " passkeys_only password_hash removed_at reset_at reset_links role set_up_at",
+            "core.practice colour details_version identity_version name palette phone software state time_zone",
+            "core.practice_check admin_email admin_name checked_at checked_by listing"
+                + " practice_admin_id register_name times_recorded",
+            "core.recovery_code saved_at used_at",
+            "core.remembered_computer token_hash",
+            "core.reply_inbox codes_sent confirmed_at state",
+            "core.reset_call called_at called_by expires_at phone used_at",
+            "core.session new_authenticator_secret",
+            "core.set_up_link authenticator_secret browser_hash used_at",
+            "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
+            "core.stored_file changed_at delete_at looked_at state",
+            "core.visitor_session ends_at",
+            "transfers.request closed_choice closed_note closed_reason delete_at send_by sign_by status"
+                + " status_since warned_at",
+            "transfers.signer_check checked_at checked_by seen version",
+            "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
+                + " patient_phone previous_name signed_at someone_else_signs version");
+  }
+
+  @Test
+  void aRightInAnySchemaIsFound() throws SQLException {
+    try (var connection = helper.administratorDatabase().getConnection();
+        var statement = connection.createStatement()) {
+      connection.setAutoCommit(false);
+      statement.execute(
+          "CREATE SCHEMA other; CREATE TABLE other.more (id int);"
+              + " GRANT SELECT, UPDATE ON other.more TO filesacross_app");
+      assertThat(PracticeTables.rows(connection, TABLE_RIGHTS))
+          .contains("other.more SELECT UPDATE");
+      assertThat(PracticeTables.rows(connection, CHANGED_COLUMNS)).contains("other.more id");
+      connection.rollback();
+    }
+  }
+
+  /** Q-7: also with the strongest role, the tables refuse what makes no sense. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "INSERT INTO core.person (id, email, role, created_at)"
+            + " VALUES (gen_random_uuid(), 'Capital@b.example', 'SUPER_ADMIN', now())",
+        "INSERT INTO core.person (id, email, role, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', 'OWNER', now())",
+        "INSERT INTO core.person (id, email, role, created_at, set_up_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', 'SUPER_ADMIN', now(), now())",
+        "INSERT INTO core.person (id, email, role, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', 'SUPER_ADMIN', now()),"
+            + " (gen_random_uuid(), 'c@b.example', 'SUPER_ADMIN', now())",
+        "INSERT INTO core.history VALUES"
+            + " (gen_random_uuid(), 'SIGNED_IN', now(), 'PERSON', NULL, NULL, '{}')",
+        "INSERT INTO core.history VALUES"
+            + " (gen_random_uuid(), 'robin@b.example', now(), 'VISITOR', NULL, NULL, '{}')",
+        "INSERT INTO core.recovery_code (person_id, code_hash, set_id, made_at)"
+            + " VALUES (gen_random_uuid(), 'plain', gen_random_uuid(), now())",
+        "INSERT INTO core.recovery_code (person_id, code_hash, set_id, made_at, used_at)"
+            + " VALUES (gen_random_uuid(), sha256('a'), gen_random_uuid(), now(), now())",
+        "INSERT INTO core.remembered_computer"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), sha256('a'), now(), now())",
+        "INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at, step)"
+            + " VALUES (gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
+            + " now() + interval '1 hour', 'OTHER')",
+        "INSERT INTO core.person (id, email, role, created_at)"
+            + " VALUES (gen_random_uuid(), 'a@b.example', 'STAFF', now())",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)"
+            + " VALUES (gen_random_uuid(), 'Invented', 'Invented', '4799999990', gen_random_uuid(), now())",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)"
+            + " VALUES (gen_random_uuid(), ' ', 'A', '47999999901', gen_random_uuid(), now())",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at, status)"
+            + " VALUES (gen_random_uuid(), 'A', 'A', '47999999901', gen_random_uuid(), now(), 'X')",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)"
+            + " VALUES ('00000000-0000-0000-0000-000000000000', 'A', 'A', '47999999901',"
+            + " gen_random_uuid(), now())",
+        "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'TRANSFERS', true)",
+        "INSERT INTO core.practice_product VALUES (gen_random_uuid(), 'OTHER', true)",
+        "INSERT INTO core.set_up_link (id, token_hash, made_at, expires_at)"
+            + " VALUES (gen_random_uuid(), sha256('a'), now(), now() + interval '1 hour')",
+        "INSERT INTO core.set_up_link (id, person_id, invitation_id, token_hash, made_at, expires_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'), now(),"
+            + " now() + interval '1 hour')",
+        "INSERT INTO core.invitation (id, practice_id, form_id, name, email, role, sent_at, expires_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'A', 'Not one', 'STAFF', now(),"
+            + " now() + interval '1 day')",
+        // Nothing of an email stays when it was sent.
+        "INSERT INTO core.email (id, practice_id, template, invitation_id, state, message_id, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'INVITATION',"
+            + " gen_random_uuid(), 'SENT', 'a', 'b', now(), now())",
+        // An email belongs to one thing, and to the right kind.
+        "INSERT INTO core.email (id, practice_id, template, access_code_id, state, message_id,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'INVITATION',"
+            + " gen_random_uuid(), 'SENT', 'a', now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, state, message_id, valid_until, due_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'REPLY_INBOX_CODE', 'SENT', 'a', now(),"
+            + " now())",
+        // The one to the Super Admin holds no address and no secret.
+        "INSERT INTO core.email (id, practice_id, template, practice_identity_id, recipient, subject,"
+            + " body, valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'PRACTICE_CHANGED', gen_random_uuid(), 'a@b.example', 'a', 'b', now(), now())",
+        // And the others never go without theirs.
+        "INSERT INTO core.email (id, practice_id, template, invitation_id, subject, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'INVITATION',"
+            + " gen_random_uuid(), 'a', 'b', now(), now())",
+        // Only the one to the account holder has a link, and it always has one.
+        "INSERT INTO core.email (id, practice_id, template, person_id, reader_id, recipient, subject,"
+            + " body, closed_link, valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'COLLEAGUE_RESET', gen_random_uuid(), gen_random_uuid(), 'a@b.example', 'a', 'b', 'c',"
+            + " now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, person_id, reader_id, recipient, subject,"
+            + " body, valid_until, due_at) SELECT gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_IN_RESET', a, a, 'a@b.example', 'a', 'b', now(), now()"
+            + " FROM gen_random_uuid() a",
+        // And nobody else reads it.
+        "INSERT INTO core.email (id, practice_id, template, person_id, reader_id, recipient, subject,"
+            + " body, closed_link, valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_IN_RESET', gen_random_uuid(), gen_random_uuid(), 'a@b.example', 'a', 'b', 'c',"
+            + " now(), now())",
+        // Outside a practice there is only the own account of the Super Admin.
+        "INSERT INTO core.email (id, template, person_id, reader_id, recipient, subject, body,"
+            + " closed_link, valid_until, due_at) SELECT gen_random_uuid(), 'SIGN_IN_RESET', id, id,"
+            + " 'a@b.example', 'a', 'b', 'c', now(), now() FROM core.person",
+        "UPDATE core.person SET reset_at = now()",
+        // Somebody with a password isn't let in only by passkeys.
+        "UPDATE core.person SET passkeys_only = true, set_up_at = now(), password_hash ="
+            + " '$argon2id$a', authenticator_secret = 'a'",
+        // And a password never comes back.
+        "UPDATE core.person SET passkeys_only = true; UPDATE core.person SET passkeys_only = false",
+        // Nobody of a practice has a passkey.
+        "INSERT INTO core.passkey (id, person_id, practice_id, name, credential_id, public_key, counter,"
+            + " can_be_copied, added_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " gen_random_uuid(), 'A', 'a', 'a', 0, false, now())",
+        "INSERT INTO core.passkey (id, person_id, name, credential_id, public_key, counter,"
+            + " can_be_copied, added_at, first_used_at) SELECT gen_random_uuid(), id, 'A', 'a', 'a', 0,"
+            + " false, now(), now() FROM core.person",
+        "INSERT INTO core.passkey_challenge (holder_hash, purpose, challenge, expires_at)"
+            + " VALUES (sha256('a'), 'SIGN_IN', sha256('a'), now())",
+        "UPDATE core.set_up_link SET browser_hash = sha256('a')",
+        "UPDATE core.set_up_link SET passkeys = true, authenticator_secret = 'a'",
+        "UPDATE core.person SET mode = 'BLUE'",
+        "UPDATE core.person SET mode_version = -1",
+        "UPDATE core.person SET palette = 'OTHER'",
+        "UPDATE core.person SET palette_version = -1",
+        "INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at, palette)"
+            + " VALUES (gen_random_uuid(), 'A', 'A', '47999999901', gen_random_uuid(), now(), 'OTHER')",
+        "INSERT INTO core.reset_call (person_id, practice_id, phone, called_by, called_at,"
+            + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'none', gen_random_uuid(),"
+            + " now(), now() + interval '1 hour')",
+        // Never checked with something missing.
+        "INSERT INTO core.practice_identity (id, practice_id, version, name, abn, phone)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 1, 'A', '47999999901', '0255501234')",
+        "INSERT INTO core.practice_check (practice_id, identity_id, kind, checked_by, checked_at,"
+            + " listing) VALUES (gen_random_uuid(), gen_random_uuid(), 'LISTING',"
+            + " gen_random_uuid(), now(), 'http://listing.example')",
+        "INSERT INTO core.practice_check (practice_id, identity_id, kind, checked_by, checked_at,"
+            + " listing) VALUES (gen_random_uuid(), gen_random_uuid(), 'LISTING',"
+            + " gen_random_uuid(), now(), 'https://a.example@b.example')",
+        "INSERT INTO core.practice_check (practice_id, identity_id, kind, checked_by, checked_at,"
+            + " register_name) VALUES (gen_random_uuid(), gen_random_uuid(), 'CALL',"
+            + " gen_random_uuid(), now(), 'A')",
+        "INSERT INTO core.practice_check (practice_id, identity_id, kind, checked_by, checked_at,"
+            + " practice_admin_id, admin_name) VALUES (gen_random_uuid(), gen_random_uuid(), 'CALL',"
+            + " gen_random_uuid(), now(), gen_random_uuid(), 'A')",
+        // A practice always has the name that it was given.
+        "INSERT INTO core.practice (id, name, abn, form_id, created_at)"
+            + " VALUES (gen_random_uuid(), 'A', '47999999901', gen_random_uuid(), now())",
+        "INSERT INTO core.reply_inbox (id, practice_id, address, saved_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'Not one', now())",
+        // Never confirmed without the moment when it was.
+        "INSERT INTO core.reply_inbox (id, practice_id, address, saved_at, state)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'a@b.example', now(), 'CONFIRMED')",
+        "INSERT INTO core.access_code (id, practice_id, purpose, reply_inbox_id, code_hash, made_at,"
+            + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'CONFIRM_REPLY_INBOX',"
+            + " gen_random_uuid(), '012345', now(), now() + interval '1 minute')",
+        "INSERT INTO core.access_code (id, practice_id, purpose, reply_inbox_id, code_hash, made_at,"
+            + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'OTHER',"
+            + " gen_random_uuid(), '$argon2id$a', now(), now() + interval '1 minute')",
+        "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())",
+        // A visitor may do only what the closed list says, with a secret that isn't readable.
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'OTHER',"
+            + " gen_random_uuid(), sha256('a'), gen_random_uuid(), now(), now() + interval '1 hour')",
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'SIGN_ON_TABLET',"
+            + " gen_random_uuid(), 'plain', gen_random_uuid(), now(), now() + interval '1 hour')",
+        // Nobody gave the right answer without opening it, and nothing ends without a reason.
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at, confirmed_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_ON_TABLET', gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
+            + " now() + interval '1 hour', now())",
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at, ended_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_ON_TABLET', gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
+            + " now() + interval '1 hour', now())",
+        "INSERT INTO core.practice_setting VALUES (gen_random_uuid(), 'signing-code.length', 30)",
+        // An email about something that ends says what, holds no address, and no other one says it.
+        "INSERT INTO core.email (id, practice_id, template, subject, body, valid_until, due_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'REQUEST_ENDS_SOON', 'a', 'b', now(),"
+            + " now())",
+        "INSERT INTO core.email (id, practice_id, template, about_id, recipient, subject, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'REQUEST_ENDS_SOON', gen_random_uuid(), 'a@b.example', 'a', 'b', now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, about_id, state, message_id,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'FILE_CHANGED',"
+            + " gen_random_uuid(), 'SENT', 'a', now(), now())",
+        // Nobody adds an entry without a practice.
+        "INSERT INTO transfers.directory_addition (entry_id, added_by, added_at, form_id)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), now(), gen_random_uuid())"
+      })
+  void theDatabaseRefusesInvalidValues(String statement) {
+    helper.newLink();
+    var strongest = new Transactions(helper.administratorDatabase());
+    assertThatThrownBy(() -> run(strongest, statement))
+        .cause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).startsWith("23"));
+  }
+
+  /** Each row is right except for one thing, so it is the named rule that refuses it. */
+  @ParameterizedTest
+  @CsvSource({
+    "name, ' A', directory_entry_name_check",
+    "name, '', directory_entry_name_check",
+    "suburb, ' ', directory_entry_suburb_check",
+    "state, XXX, directory_entry_state_check",
+    "phone, 5550 1234, directory_entry_phone_check",
+    "phone, 0155501234, directory_entry_phone_check",
+    "listing, http://a.example, directory_entry_listing_check",
+    "listing, https://a.example@b.example, directory_entry_listing_check",
+    // One sign can become many words.
+    "name, \uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA,"
+        + " directory_entry_name_words_check",
+    "suburb, \uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA\uFDFA,"
+        + " directory_entry_suburb_words_check"
+  })
+  void theDirectoryRefusesAnInvalidEntry(String column, String value, String rule) {
+    var right =
+        Map.of(
+            "name",
+            "A",
+            "suburb",
+            "B",
+            "state",
+            "NSW",
+            "phone",
+            "0255501234",
+            "listing",
+            "https://a.example");
+    addEntry(right);
+    var wrong = new HashMap<>(right);
+    wrong.put(column, value);
+    assertRefusedBy(rule, () -> addEntry(wrong));
+  }
+
+  private void addEntry(Map<String, String> values) {
+    helper.asAdministrator(
+        """
+        INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)
+        VALUES (gen_random_uuid(), '%s', '%s', '%s', '%s', '%s', false) RETURNING id\
+        """
+            .formatted(
+                values.get("name"),
+                values.get("suburb"),
+                values.get("state"),
+                values.get("phone"),
+                values.get("listing")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Not one", "Rooms@harbour.example", "rooms@har bour.example"})
+  void theDirectoryRefusesAnInvalidEmail(String email) {
+    var added = "transfers.directory_addition";
+    practices.add();
+    helper.asAdministrator("UPDATE %s SET unconfirmed_email = 'a@b.example'".formatted(added));
+    assertRefusedBy(
+        "directory_addition_unconfirmed_email_check",
+        () ->
+            helper.asAdministrator(
+                "UPDATE %s SET unconfirmed_email = '%s'".formatted(added, email)));
+  }
+
+  /** Each change is right except for one thing. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "signing_pack | patient_name = ' A' | signing_pack_patient_name_check",
+        "signing_pack | patient_name = '' | signing_pack_patient_name_check",
+        "signing_pack | patient_name = concat(rpad('a', 200), 'b') | signing_pack_patient_name_check",
+        "signing_pack | previous_name = '' | signing_pack_previous_name_check",
+        "signing_pack | date_of_birth = '1879-12-31' | signing_pack_date_of_birth_check",
+        "signing_pack | patient_email = 'Not one' | signing_pack_patient_email_check",
+        "signing_pack | patient_phone = '5550 1234' | signing_pack_patient_phone_check",
+        "signing_pack | patient_email = NULL | signing_pack_check",
+        "signing_pack | patient_name = repeat(U&'\\FDFA', 12) | signing_pack_name_words_check",
+        "signing_pack | version = 0 | signing_pack_version_check",
+        "signing_pack | correction = 'Not our words' | signing_pack_correction_check",
+        "signed_form | helper_name = '' | signed_form_helper_name_check",
+        "signed_form | helper_name = ' A' | signed_form_helper_name_check",
+        "signer | name = '' | signer_name_check",
+        "signer | email = 'Not one' | signer_email_check",
+        "signer | phone = '5550 1234' | signer_phone_check",
+        "signer | email = NULL | signer_contact_check",
+        "signer | authority = 'FRIEND' | signer_authority_check",
+        "signer | authority = 'OTHER' | signer_other_check",
+        "signer | authority_words = 'Friend' | signer_other_check",
+        "signer | authority = 'OTHER', authority_words = ' ' | signer_authority_words_check",
+        "signer_check | seen = '' | signer_check_seen_check",
+        "signer_check | seen = repeat('a', 501) | signer_check_seen_check",
+        "signer_check | version = 0 | signer_check_version_check",
+        "request | reference = '7KQ4TX' | request_reference_check",
+        "request | reference = 'AEI-OU0' | request_reference_check",
+        "request | reference = '222-222' | request_reference_key",
+        "request | closed_reason = 'WITHDRAWN' | request_status_table",
+        "request | status = 'CLOSED' | request_status_table",
+        "request | closed_choice = 'NOT_NEEDED' | request_choice_only_of_staff_check",
+        "request | delete_at = now() | request_delete_only_closed_check",
+        "request | closed_note = ' A' | request_closed_note_check"
+      })
+  void theTablesOfRequestsRefuseWhatMakesNoSense(String table, String change, String rule) {
+    practices.add();
+    assertRefusedBy(
+        rule, () -> helper.asAdministrator("UPDATE transfers.%s SET %s".formatted(table, change)));
+  }
+
+  /** Whoever writes, what was signed stays. The appointment stands on no form. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "patient_name = 'Other'",
+        "date_of_birth = '1960-01-01'",
+        "previous_name = 'Other'",
+        "patient_email = 'other@patient.example'",
+        "patient_phone = '0491570006'",
+        "someone_else_signs = true",
+        "signed_at = now() + interval '1 day'",
+        "signed_at = NULL"
+      })
+  void whatWasSignedStays(String change) {
+    practices.add();
+    var update = "UPDATE transfers.signing_pack SET ";
+    helper.asAdministrator(update + "signed_at = now()");
+    assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
+    helper.asAdministrator(update + "appointment_date = '2027-01-04', version = version + 1");
+  }
+
+  /** One form names an Old Practice once. When its Request is closed, it can be chosen again. */
+  @Test
+  void anOldPracticeIsInAPackOnlyOnce() {
+    var one = practices.add().one();
+    var again =
+        """
+        INSERT INTO transfers.request (id, practice_id, pack_id, entry_id, reference, status,
+          status_since, created_at)
+        SELECT gen_random_uuid(), practice_id, pack_id, entry_id, '222-222', status, now(), now()
+        FROM transfers.request WHERE id = '%s'\
+        """
+            .formatted(one.request());
+    assertRefusedBy("request_once_in_pack", () -> helper.asAdministrator(again));
+    helper.asAdministrator(
+        "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF'");
+    helper.asAdministrator(
+        again.replace(
+            "entry_id, '222-222', status", "entry_id, '222-222', 'WAITING_FOR_SIGNATURE'"));
+    assertThat(helper.asAdministrator("SELECT id FROM transfers.request")).hasSize(3);
+  }
+
+  private static void assertRefusedBy(String rule, ThrowingCallable work) {
+    assertThatThrownBy(work)
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error -> assertThat(error.getServerErrorMessage().getConstraint()).isEqualTo(rule));
+  }
+
+  /** All zeros mean "no practice", so nothing belongs to a practice with that ID. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"person", "set_up_link", "session", "recovery_code", "remembered_computer"})
+  void theIdOfNoPracticeIsNoPractice(String table) {
+    helper.account();
+    var strongest = new Transactions(helper.administratorDatabase());
+    if (table.equals("remembered_computer")) {
+      run(
+          strongest,
+          "INSERT INTO core.remembered_computer SELECT gen_random_uuid(), id, sha256('a'), now(),"
+              + " now() + interval '1 day' FROM core.person");
+    } else if (table.equals("session")) {
+      run(
+          strongest,
+          "INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at)"
+              + " SELECT gen_random_uuid(), sha256('a'), id, now(), now() + interval '1 day'"
+              + " FROM core.person");
+    }
+    assertThatThrownBy(() ->
+            run(
+                strongest,
+                "UPDATE core."
+                    + table
+                    + " SET practice_id = '00000000-0000-0000-0000-000000000000'"
+                    + (table.equals("person") ? ", role = 'STAFF'" : "")))
+        .cause()
+        .hasMessageContaining(table + "_practice_id_check");
+  }
+
+  @Test
+  void aFailureUndoesTheWholeTransaction() {
+    assertThatThrownBy(() ->
+            transactions.run(
+                PracticeScope.PLATFORM,
+                connection -> {
+                  history.record(connection, HistoryEvent.SIGNED_OUT, Actor.VISITOR, null);
+                  throw new IllegalStateException("invented");
+                }))
+        .hasMessage("invented");
+    assertThat(helper.history()).isEqualTo(List.of("SIGN_IN_REFUSED VISITOR"));
+  }
+
+  /** Not only exceptions: an Error, such as too little memory, undoes it too. */
+  @Test
+  void anErrorUndoesTheWholeTransaction() {
+    assertThatThrownBy(() ->
+            transactions.run(
+                PracticeScope.PLATFORM,
+                connection -> {
+                  history.record(connection, HistoryEvent.SIGNED_OUT, Actor.VISITOR, null);
+                  throw new AssertionError("invented");
+                }))
+        .isInstanceOf(AssertionError.class)
+        .hasMessage("invented");
+    assertThat(helper.history()).isEqualTo(List.of("SIGN_IN_REFUSED VISITOR"));
+  }
+
+  private void assertRefused(String statement) {
+    assertThatThrownBy(() -> run(transactions, statement))
+        .isInstanceOf(DatabaseException.class)
+        .cause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("42501"));
+  }
+
+  private static void run(Transactions transactions, String statement) {
+    transactions.run(
+        PracticeScope.PLATFORM,
+        connection -> {
+          try (var command = connection.createStatement()) {
+            return command.execute(statement);
+          }
+        });
+  }
+}

@@ -1,0 +1,94 @@
+package com.filesacross.core.email;
+
+import com.filesacross.core.gate.Action;
+import java.util.EnumSet;
+import java.util.Set;
+
+/**
+ * Every kind of email that the product sends, with who reads it and what it may hold (AD-9). The
+ * words are in en-AU.properties. A test finds each one by itself.
+ */
+public enum Template {
+  /** To an address that nobody has confirmed, so it doesn't hold the name that somebody typed. */
+  INVITATION(
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Action.EMAIL_INVITATION,
+      EnumSet.of(Field.ROLE, Field.PRACTICE_NAME, Field.DAYS, Field.LINK)),
+  /**
+   * To an address that nobody has confirmed, so it may be wrong. It holds nothing that somebody
+   * typed, not even the name of the practice, which nobody has checked (AD-9).
+   */
+  REPLY_INBOX_CODE(
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Action.EMAIL_REPLY_INBOX_CODE,
+      EnumSet.of(Field.MINUTES, Field.CODE)),
+  /** A checked practice has other details now, so it can't send until it is checked again. */
+  PRACTICE_CHANGED(
+      Audience.SUPER_ADMIN, Action.EMAIL_PRACTICE_CHANGED, EnumSet.of(Field.PRACTICE_NAME)),
+  /** A stored file isn't what it was. Its ID says nothing about whom it concerns. */
+  FILE_CHANGED(Audience.SUPER_ADMIN, Action.EMAIL_FILE_CHANGED, EnumSet.of(Field.FILE)),
+  /** Its time to be sent is nearly over. It names the request, and nobody whom it is about. */
+  REQUEST_ENDS_SOON(
+      Audience.REPLY_INBOX,
+      Action.EMAIL_REQUEST_ENDS_SOON,
+      EnumSet.of(Field.REFERENCE, Field.DATE)),
+  /** To whoever was reset. Of all the emails about a reset, only this one has a link. */
+  SIGN_IN_RESET(
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Action.EMAIL_ABOUT_SIGN_IN,
+      EnumSet.of(Field.PRACTICE_NAME, Field.HOURS, Field.LINK)),
+  /** To the other Practice Admins. It doesn't name the person, because somebody typed that name. */
+  COLLEAGUE_RESET(
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Action.EMAIL_ABOUT_SIGN_IN,
+      EnumSet.of(Field.ROLE, Field.RESET_BY, Field.PRACTICE_NAME)),
+  /** The private command shows the link in its terminal, so this email only says what happened. */
+  SUPER_ADMIN_RESET(
+      Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  PASSWORD_CHANGED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.of(Field.HELP)),
+  /** Only the Super Admin has passkeys, as in the next ones. */
+  PASSKEY_ADDED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  PASSKEY_REMOVED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  /** The password and everything else of the old way are gone. */
+  PASSKEYS_COMPLETE(
+      Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  /** A device used one with an old counter, so another one may have the same key. */
+  PASSKEY_COPIED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class));
+
+  private final Audience audience;
+  private final Action action;
+  private final Set<Field> fields;
+  private final Field secret;
+
+  Template(Audience audience, Action action, Set<Field> fields) {
+    if (!fields.stream().allMatch(field -> field.isFor(audience))) {
+      throw new IllegalArgumentException("These readers may not see every field");
+    }
+    this.audience = audience;
+    this.action = action;
+    this.fields = Set.copyOf(fields);
+    var secrets = fields.stream().filter(Field::isSecret).toList();
+    if (secrets.size() > 1) {
+      throw new IllegalArgumentException("An email holds one link or one code at most");
+    }
+    this.secret = secrets.isEmpty() ? null : secrets.getFirst();
+  }
+
+  public Audience audience() {
+    return audience;
+  }
+
+  /** What the gate is asked before each one is sent. */
+  public Action action() {
+    return action;
+  }
+
+  public Set<Field> fields() {
+    return fields;
+  }
+
+  /** The one that is encrypted while the email waits, or null when it holds none. */
+  Field secret() {
+    return secret;
+  }
+}

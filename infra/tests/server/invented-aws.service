@@ -1,0 +1,20 @@
+[Unit]
+Description=Takes the place of the address that gives out the server's AWS access
+Before=filesacross.service postgresql.service
+
+[Service]
+Type=exec
+# Outside the server, as in AWS: its own small network, with a cable to it.
+ExecStartPre=-/usr/sbin/ip netns delete aws
+ExecStartPre=/usr/sbin/ip netns add aws
+ExecStartPre=/usr/sbin/ip link add aws type veth peer name server netns aws
+ExecStartPre=/usr/sbin/ip address add 169.254.169.1/24 dev aws
+ExecStartPre=/usr/sbin/ip link set aws up
+ExecStartPre=/usr/sbin/ip -netns aws address add 169.254.169.254/24 dev server
+ExecStartPre=/usr/sbin/ip -netns aws link set server up
+ExecStart=/usr/sbin/ip netns exec aws /usr/local/bin/caddy run --adapter caddyfile --config /etc/invented-aws
+Environment=HOME=/tmp
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

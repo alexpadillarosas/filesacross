@@ -1,0 +1,438 @@
+package com.filesacross.server.access;
+
+import com.filesacross.core.gate.Work;
+import com.filesacross.server.testing.TwoPractices.Practice;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * Every endpoint, written by hand. {@link EndpointTest} finds the real ones by itself and fails
+ * when this list differs. {@link AccessTest} tries each one with every role and condition (Q-2),
+ * and {@link SeparationTest} from the wrong practice (Q-1).
+ */
+final class EndpointRegistry {
+
+  /**
+   * @param work what the condition of a practice does to it, from the table in AD-4
+   */
+  record Entry(
+      String method,
+      String path,
+      SignIn signIn,
+      List<String> roles,
+      Work work,
+      Separation separation) {
+
+    /** What the code can be compared with. */
+    Entry withoutSeparation() {
+      return new Entry(method, path, signIn, roles, work, null);
+    }
+  }
+
+  /** How an endpoint is tried with something of another practice. */
+  sealed interface Separation {}
+
+  /** The request can't name anything that is stored: no ID in its path, query or body. */
+  record NamesNothing() implements Separation {}
+
+  /**
+   * @param field in the body, or in the path between braces
+   * @param valueIn finds what a request for something of this practice would hold there
+   */
+  record Id(String field, Function<Practice, Object> valueIn) {}
+
+  /**
+   * The request names something by its ID.
+   *
+   * @param answer for something that doesn't exist. It is 404 unless there is a reason, which
+   *     stands beside the entry
+   */
+  record Names(List<Id> ids, int answer) implements Separation {}
+
+  /** Fields of a body that name nothing stored. Any other field must be one of the IDs. */
+  static final Set<String> NO_IDS =
+      Set.of(
+          "abn",
+          "address",
+          "appointment",
+          "attestation",
+          "authenticatorData",
+          "authority",
+          "choice",
+          "clientData",
+          "code",
+          "codesSent",
+          "colour",
+          "confirmed",
+          "credential",
+          "dateOfBirth",
+          "day",
+          "device",
+          "email",
+          "endsOldWay",
+          "fingerprint",
+          "helper",
+          "list",
+          "listing",
+          "method",
+          "mode",
+          "name",
+          "newPassword",
+          "noPalette",
+          "note",
+          "numberCalled",
+          "open",
+          "openedBy",
+          "palette",
+          "password",
+          "phone",
+          "practiceAdminConfirmed",
+          "pressedBy",
+          "previousName",
+          "problem",
+          "recoveryCode",
+          "registerName",
+          "remember",
+          "replyInboxConfirmed",
+          "role",
+          "seen",
+          "signature",
+          "signer",
+          "since",
+          "software",
+          "someoneElseSigns",
+          "state",
+          "status",
+          "strokes",
+          "suburb",
+          "text",
+          "ticked",
+          "timeZone",
+          "timesRecorded",
+          "timesSent",
+          "token",
+          "typedBy",
+          "typedName",
+          "userHandle",
+          "version",
+          "words");
+
+  private static final Separation NOTHING = new NamesNothing();
+
+  static final List<Entry> ENTRIES =
+      List.of(
+          // As for a new practice: only the role is proved here. What the IDs do is in
+          // InvitationsTest.
+          entry(
+              "DELETE",
+              "/api/staff/invitations/{invitation}",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("invitation", Practice::invitation)), 403)),
+          entry(
+              "POST",
+              "/api/staff/invitations/{invitation}/send-again",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("invitation", Practice::invitation)), 403)),
+          entry("POST", "/api/staff/mode", SignIn.SIGNED_IN, NOTHING),
+          entry("POST", "/api/staff/new-app/finish", SignIn.CONNECTING_APP, NOTHING),
+          entry("POST", "/api/staff/new-app/open", SignIn.CONNECTING_APP, NOTHING),
+          entry("POST", "/api/staff/palette", SignIn.SIGNED_IN, NOTHING),
+          entry("POST", "/api/staff/password", SignIn.SIGNED_IN, NOTHING),
+          entry("GET", "/api/staff/practices", SignIn.SUPER_ADMIN, NOTHING),
+          // This proves only that the role is checked: a person of a practice is refused before the
+          // IDs are read. What the IDs do is in PracticesTest.
+          entry(
+              "POST",
+              "/api/staff/practices",
+              SignIn.SUPER_ADMIN,
+              new Names(
+                  List.of(
+                      new Id("form", Practice::formId),
+                      new Id("sharesAbnWith", practice -> List.of(practice.id()))),
+                  403)),
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}",
+              SignIn.PERSON_OF_PRACTICE,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          // Only the role is proved here. What the IDs do is in PracticeChecksTest.
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/checks",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 403)),
+          checkOfPractice("abn"),
+          checkOfPractice("listing"),
+          checkOfPractice("call", new Id("practiceAdmin", Practice::practiceAdmin)),
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/details",
+              SignIn.PRACTICE_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          changeOfPractice("details"),
+          // Every practice sees every entry. That no answer says who added one is in DirectoryTest.
+          newWorkOfPractice("directory/search"),
+          newWorkOfPractice("directory/entries/check"),
+          newWorkOfPractice(
+              "directory/entries",
+              new Id("form", Practice::entryForm),
+              new Id("shown", practice -> List.of(practice.directoryEntry()))),
+          // In the own practice, an ID of the other one is tried in ReplyInboxTest.
+          changeOfPractice("reply-inbox", new Id("seen", Practice::replyInbox)),
+          changeOfPractice("reply-inbox/another-code", new Id("inbox", Practice::replyInbox)),
+          changeOfPractice("reply-inbox/confirm", new Id("inbox", Practice::replyInbox)),
+          changeOfPractice("reply-inbox/withdraw", new Id("inbox", Practice::replyInbox)),
+          entry(
+              "POST",
+              "/api/staff/practices/{practice}/invitations",
+              SignIn.SUPER_ADMIN,
+              new Names(
+                  List.of(new Id("practice", Practice::id), new Id("form", Practice::inviteForm)),
+                  403)),
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/people",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 403)),
+          // Only the role is proved here. What the IDs do is in ResetTest.
+          resetOfPracticeAdmin("GET", ""),
+          resetOfPracticeAdmin("POST", ""),
+          resetOfPracticeAdmin("POST", "/call"),
+          // In the own practice, the IDs of the other one are tried in TeamTest and ResetTest.
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/team",
+              SignIn.PRACTICE_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          changeOfPractice("team/invitations", new Id("form", Practice::inviteForm)),
+          changeOfPractice(
+              "DELETE",
+              "team/invitations/{invitation}",
+              new Id("invitation", Practice::invitation)),
+          changeOfPractice(
+              "team/invitations/{invitation}/send-again",
+              new Id("invitation", Practice::invitation)),
+          changeOfPractice(
+              "DELETE", "team/people/{person}", new Id("person", Practice::practiceAdmin)),
+          changeOfPractice("team/people/{person}/reset", new Id("person", Practice::practiceAdmin)),
+          changeOfPractice("team/people/{person}/role", new Id("person", Practice::practiceAdmin)),
+          // In the own practice, a SigningPack of the other one is tried in RequestsTest.
+          newWorkOfPractice(
+              "signing-packs",
+              new Id("form", Practice::packForm),
+              new Id("oldPractices", practice -> List.of(practice.directoryEntry())),
+              new Id("shown", practice -> List.of(practice.request()))),
+          openWorkOfPractice(
+              "POST",
+              "signing-packs/{pack}/open",
+              new Id("pack", Practice::signingPack),
+              new Id("page", Practice::openingPage)),
+          openWorkOfPractice(
+              "POST",
+              "signing-packs/{pack}",
+              new Id("pack", Practice::signingPack),
+              new Id("page", Practice::openingPage),
+              new Id("oldPractices", practice -> List.of(practice.directoryEntry())),
+              new Id("shown", practice -> List.of(practice.request()))),
+          openWorkOfPractice(
+              "POST",
+              "signing-packs/{pack}/appointment",
+              new Id("pack", Practice::signingPack),
+              new Id("page", Practice::openingPage)),
+          // In the own practice, a SigningPack of the other one is tried in SigningFormsTest.
+          workOfPractice(
+              "POST",
+              "signing-packs/{pack}/form/code",
+              Work.SHOWN_TO_VISITORS,
+              new Id("pack", Practice::signingPack)),
+          openWorkOfPractice(
+              "GET", "signing-packs/{pack}/form", new Id("pack", Practice::signingPack)),
+          // The same is tried in SignedFormsTest.
+          openWorkOfPractice(
+              "POST",
+              "signing-packs/{pack}/signed-form/open",
+              new Id("pack", Practice::signingPack)),
+          // And in SigningForSomeoneElseTest.
+          openWorkOfPractice(
+              "POST", "signing-packs/{pack}/signer-check", new Id("pack", Practice::signingPack)),
+          // In the own practice, the IDs of the other one are tried in RequestListTest.
+          openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/open",
+              new Id("request", Practice::request),
+              new Id("page", Practice::openingPage)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/history",
+              new Id("request", Practice::request),
+              new Id("page", Practice::openingPage),
+              new Id("before", Practice::historyEntry)),
+          openWorkOfPractice(
+              "POST", "requests/{request}/withdraw", new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST", "requests/{request}/close", new Id("request", Practice::request)),
+          changeOfPractice(
+              "GET",
+              "requests/{request}/viewed-by",
+              new Id("request", Practice::request),
+              new Id("before", Practice::opening)),
+          entry("POST", "/api/staff/recovery-codes", SignIn.SIGNED_IN, NOTHING),
+          entry("POST", "/api/staff/recovery-codes/first", SignIn.SAVING_CODES, NOTHING),
+          // Codes that aren't there any more were replaced by newer ones, and the app says so.
+          entry(
+              "POST",
+              "/api/staff/recovery-codes/saved",
+              SignIn.SAVING_CODES_OR_SIGNED_IN,
+              new Names(List.of(new Id("set", Practice::recoveryCodes)), 409)),
+          entry("GET", "/api/staff/remembered-computers", SignIn.NONE, NOTHING),
+          entry("DELETE", "/api/staff/remembered-computers", SignIn.SIGNED_IN, NOTHING),
+          entry("GET", "/api/staff/session", SignIn.ANY_SESSION, NOTHING),
+          entry("POST", "/api/staff/session", SignIn.NONE, NOTHING),
+          entry("DELETE", "/api/staff/session", SignIn.ANY_SESSION, NOTHING),
+          entry("POST", "/api/staff/set-up/open", SignIn.NONE, NOTHING),
+          entry("POST", "/api/staff/set-up/finish", SignIn.NONE, NOTHING),
+          entry("GET", "/api/staff/status", SignIn.NONE, NOTHING),
+          entry("POST", "/api/visitor/forms/open", SignIn.NONE, NOTHING),
+          // It answers the same, whatever the browser had open.
+          entry(
+              "POST",
+              "/api/visitor/forms/leave",
+              SignIn.NONE,
+              new Names(List.of(new Id("form", Practice::openForm)), 204)),
+          openForm("GET", "", SignIn.SIGNER),
+          openForm("POST", "/active", SignIn.SIGNER),
+          openForm("POST", "/date-of-birth", SignIn.SIGNER),
+          openForm("POST", "/who", SignIn.CONFIRMED_SIGNER),
+          openForm("POST", "/return", SignIn.CONFIRMED_SIGNER),
+          openForm("POST", "/sign", SignIn.CONFIRMED_SIGNER),
+          // It says "no" for everything that this browser didn't sign.
+          entry(
+              "POST",
+              "/api/visitor/forms/signed",
+              SignIn.NONE,
+              new Names(List.of(new Id("form", Practice::openForm)), 200)),
+          entry("GET", "/api/visitor/status", SignIn.NONE, NOTHING),
+          entry("GET", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
+          entry("POST", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
+          entry("POST", "/api/staff/passkeys/new", SignIn.SUPER_ADMIN, NOTHING),
+          // Nobody of a practice has a passkey, so only the role is proved here. What the IDs do is
+          // in PasskeysTest.
+          passkeyOfSuperAdmin("/confirmation"),
+          passkeyOfSuperAdmin("/{passkey}/first-use/question"),
+          passkeyOfSuperAdmin("/{passkey}/first-use"),
+          passkeyOfSuperAdmin("/{passkey}/remove"),
+          entry("POST", "/api/staff/session/passkey/question", SignIn.NONE, NOTHING),
+          entry("POST", "/api/staff/session/passkey", SignIn.NONE, NOTHING),
+          entry("POST", "/api/staff/set-up/passkeys/new", SignIn.NONE, NOTHING),
+          entry("POST", "/api/staff/set-up/passkeys", SignIn.NONE, NOTHING),
+          // Without the link of the private command, everything gets its one answer.
+          passkeyWithLink("/question"),
+          passkeyWithLink(""));
+
+  private EndpointRegistry() {}
+
+  private static Entry entry(String method, String path, SignIn signIn, Separation separation) {
+    return new Entry(method, path, signIn, List.of(), Work.NOT_OF_A_PRACTICE, separation);
+  }
+
+  private static Entry passkeyOfSuperAdmin(String path) {
+    return entry(
+        "POST",
+        "/api/staff/passkeys" + path,
+        SignIn.SUPER_ADMIN,
+        new Names(List.of(new Id("passkey", Practice::id)), 403));
+  }
+
+  private static Entry passkeyWithLink(String path) {
+    return entry(
+        "POST",
+        "/api/staff/set-up/passkeys/first-use" + path,
+        SignIn.NONE,
+        new Names(List.of(new Id("passkey", Practice::id)), 403));
+  }
+
+  private static Entry checkOfPractice(String path, Id... more) {
+    var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
+    ids.addAll(List.of(more));
+    return entry(
+        "POST",
+        "/api/staff/practices/{practice}/checks/" + path,
+        SignIn.SUPER_ADMIN,
+        new Names(ids, 403));
+  }
+
+  private static Entry resetOfPracticeAdmin(String method, String path) {
+    return entry(
+        method,
+        "/api/staff/practices/{practice}/people/{person}/reset" + path,
+        SignIn.SUPER_ADMIN,
+        new Names(
+            List.of(new Id("practice", Practice::id), new Id("person", Practice::practiceAdmin)),
+            403));
+  }
+
+  /** Also what only a Practice Admin may see, and not while the practice is suspended. */
+  private static Entry changeOfPractice(String path, Id... more) {
+    return changeOfPractice("POST", path, more);
+  }
+
+  private static Entry changeOfPractice(String method, String path, Id... more) {
+    var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
+    ids.addAll(List.of(more));
+    return new Entry(
+        method,
+        "/api/staff/practices/{practice}/" + path,
+        SignIn.PRACTICE_ADMIN,
+        List.of(),
+        Work.OPEN,
+        new Names(ids, 404));
+  }
+
+  /** By everybody of the practice, while it is active and has record transfers. */
+  private static Entry newWorkOfPractice(String path, Id... more) {
+    return workOfPractice("POST", path, Work.NEW, more);
+  }
+
+  /** By everybody of the practice, while it isn't suspended. */
+  private static Entry openWorkOfPractice(String method, String path, Id... more) {
+    return workOfPractice(method, path, Work.OPEN, more);
+  }
+
+  private static Entry workOfPractice(String method, String path, Work work, Id... more) {
+    var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
+    ids.addAll(List.of(more));
+    return new Entry(
+        method,
+        "/api/staff/practices/{practice}/" + path,
+        SignIn.PERSON_OF_PRACTICE,
+        List.of(),
+        work,
+        new Names(ids, 404));
+  }
+
+  /** What a visitor does with the form that the own browser opened. */
+  private static Entry openForm(String method, String path, SignIn signIn) {
+    return new Entry(
+        method,
+        "/api/visitor/forms/{form}" + path,
+        signIn,
+        List.of(),
+        Work.SHOWN_TO_VISITORS,
+        new Names(List.of(new Id("form", Practice::openForm)), 404));
+  }
+
+  static Entry of(Endpoints.Endpoint endpoint) {
+    return ENTRIES.stream()
+        .filter(entry ->
+            entry.method().equals(endpoint.method()) && entry.path().equals(endpoint.path()))
+        .findFirst()
+        .orElseThrow(() ->
+            new AssertionError(
+                "Add %s %s to EndpointRegistry.ENTRIES, with its sign-in, its kind of work and how it"
+                        .formatted(endpoint.method(), endpoint.path())
+                    + " is tried from the wrong practice"));
+  }
+}

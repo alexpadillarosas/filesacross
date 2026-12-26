@@ -1,0 +1,151 @@
+package com.filesacross.core.jobs;
+
+import com.filesacross.core.access.AccessCodes;
+import com.filesacross.core.access.Grants;
+import com.filesacross.core.database.Lookups;
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.InboxRows;
+import com.filesacross.core.files.FileVault;
+import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Decision;
+import com.filesacross.core.gate.Gate;
+import com.filesacross.core.log.ErrorSummary;
+import com.filesacross.core.practices.PracticeStates;
+import com.filesacross.core.signin.ExpiredSignIns;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import org.jboss.logging.Logger;
+
+/**
+ * Removes expired links, codes, sessions and remembered computers, and files that nothing belongs
+ * to, and does the {@link TimedWork} of the modules: one job for each practice (AD-3), a row in the
+ * job table (AD-10). It is safe to repeat.
+ */
+@ApplicationScoped
+public class CleanUp {
+
+  private static final Logger LOG = Logger.getLogger(CleanUp.class);
+
+  static final Duration CLAIM = Duration.ofMinutes(5);
+  static final Duration PAUSE = Duration.ofHours(1);
+
+  /** For all practices together, so that emails, which use the same thread, never wait long. */
+  static final Duration LONGEST_FOR_FILES = Duration.ofMinutes(1);
+
+  /** The same for the work of the modules. */
+  static final Duration LONGEST_FOR_MODULES = Duration.ofMinutes(1);
+
+  private final Transactions transactions;
+  private final ExpiredSignIns expired;
+  private final Grants grants;
+  private final FileVault files;
+  private final Instance<TimedWork> modules;
+  private final Gate gate;
+  private final Clock clock;
+
+  public CleanUp(
+      Transactions transactions,
+      ExpiredSignIns expired,
+      Grants grants,
+      FileVault files,
+      Instance<TimedWork> modules,
+      Gate gate,
+      Clock clock) {
+    this.transactions = transactions;
+    this.expired = expired;
+    this.grants = grants;
+    this.files = files;
+    this.modules = modules;
+    this.gate = gate;
+    this.clock = clock;
+  }
+
+  public void runDue() {
+    var due =
+        transactions.run(
+            PracticeScope.NONE, connection -> Lookups.dueCleanUps(connection, clock.instant()));
+    var end = clock.instant().plus(LONGEST_FOR_FILES);
+    var others = due.size();
+    var claimed = new ArrayList<Lookups.Due>();
+    for (var one : due) {
+      var now = clock.instant();
+      // Each one gets its part of what is left. So one whose files take long leaves time to the
+      // others.
+      var part = now.plus(Duration.between(now, end).dividedBy(others--));
+      try {
+        if (transactions.run(one.scope(), this::claim)) {
+          claimed.add(one);
+          transactions.run(one.scope(), this::work);
+          // Not in the transaction, because the store can be slow. What is left stays due.
+          files.removeUnfinished(one.scope(), part);
+        }
+      } catch (RuntimeException e) {
+        // The other practices don't wait for it. It is due again when its claim runs out.
+        LOG.errorf("The clean-up of practice %s failed: %s", one.id(), ErrorSummary.of(e));
+      }
+    }
+    runModules(claimed);
+  }
+
+  /** Also when the clean-up of a practice failed. What isn't done now stays due in the module. */
+  private void runModules(List<Lookups.Due> practices) {
+    var end = clock.instant().plus(LONGEST_FOR_MODULES);
+    var others = practices.size();
+    for (var one : practices) {
+      var now = clock.instant();
+      var part = now.plus(Duration.between(now, end).dividedBy(others--));
+      for (var work : modules) {
+        try {
+          work.run(one.scope(), part);
+        } catch (RuntimeException e) {
+          LOG.errorf("Timed work of practice %s failed: %s", one.id(), ErrorSummary.of(e));
+        }
+      }
+    }
+  }
+
+  /** False when another worker has it. The first claim of a practice also makes its row. */
+  private boolean claim(Connection connection) throws SQLException {
+    var now = clock.instant();
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO core.job (type, due_at) VALUES ('CLEAN_UP', ?)
+            ON CONFLICT (practice_id, type) DO UPDATE SET due_at = excluded.due_at
+              WHERE job.due_at <= ?\
+            """)) {
+      change.setObject(1, now.plus(CLAIM).atOffset(ZoneOffset.UTC));
+      change.setObject(2, now.atOffset(ZoneOffset.UTC));
+      return change.executeUpdate() == 1;
+    }
+  }
+
+  private Void work(Connection connection) throws SQLException {
+    var worker = new Caller.Worker(PracticeStates.current(connection));
+    if (gate.decide(worker, Action.REMOVE_EXPIRED_SIGN_INS) != Decision.ALLOWED) {
+      throw new IllegalStateException("The gate refuses the clean-up");
+    }
+    var now = clock.instant();
+    expired.remove(connection, now);
+    AccessCodes.deleteOld(connection, now);
+    grants.removeOld(connection, now);
+    InboxRows.deleteEnded(connection);
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.job SET due_at = ?, done_at = ? WHERE type = 'CLEAN_UP'")) {
+      change.setObject(1, now.plus(PAUSE).atOffset(ZoneOffset.UTC));
+      change.setObject(2, now.atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+      return null;
+    }
+  }
+}

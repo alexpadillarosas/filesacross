@@ -1,0 +1,741 @@
+import { LAVENDER, showPalette } from '@filesacross/ui-tokens/palettes';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
+import type { OldPractice } from './api/directory';
+import type { NewCodes } from './api/recoveryCodes';
+import { OwnPractice } from './features/home/OwnPractice';
+import { SignOut } from './features/home/SignOut';
+import { belongs, isReset, type Person, type Place } from './api/people';
+import { ModeChoice } from './features/appearance/ModeChoice';
+import { PaletteChoice } from './features/appearance/PaletteChoice';
+import { ChosenOldPractice } from './features/directory/ChosenOldPractice';
+import { InvitationForm } from './features/people/InvitationForm';
+import { InviteForm } from './features/people/InviteForm';
+import { PeopleList } from './features/people/PeopleList';
+import { PracticeAdminReset } from './features/people/PracticeAdminReset';
+import { ResetForm, useResetDone } from './features/people/ResetForm';
+import { PersonForm, RemoveForm, StaffForm } from './features/people/PersonForm';
+import { PracticeChecks } from './features/practice-checks/PracticeChecks';
+import { PracticeSettings } from './features/practice-settings/PracticeSettings';
+import { NewPracticeForm } from './features/practices/NewPracticeForm';
+import { PracticeList } from './features/practices/PracticeList';
+import { forgetPlace } from './features/requests/keptPlace';
+import { ChangePassword } from './features/security/ChangePassword';
+import { FirstCodes } from './features/security/FirstCodes';
+import { ForgetComputers } from './features/security/ForgetComputers';
+import { RenewCodes } from './features/security/RenewCodes';
+import { SaveCodes } from './features/security/SaveCodes';
+import { NewApp } from './features/set-up/NewApp';
+import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
+import { SignInForm } from './features/sign-in/SignInForm';
+import { Page } from './layout/Page';
+import { OldPracticeSteps } from './OldPracticeSteps';
+import { PasskeySecurity } from './PasskeySecurity';
+import { Prepare, type PrepareStart } from './Prepare';
+import { AllRequests, OneRequest } from './Requests';
+import { LINK } from './shared/link';
+import { forgetOpenedPage } from './shared/openedPage';
+import type { Status } from './shared/status';
+import { TextButton } from './shared/TextButton';
+import { timeOf, TimeZone } from './shared/times';
+import { useSession } from './shared/useSession';
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<Start screen="home" />} />
+      <Route path="/security" element={<Start screen="security" />} />
+      <Route path="/appearance" element={<Start screen="appearance" />} />
+      <Route path="/practice" element={<Start screen="practice" />} />
+      <Route path="/practices" element={<Start screen="practices" />} />
+      <Route path="/old-practices" element={<Start screen="directory" />} />
+      <Route path="/prepare" element={<Start screen="prepare" />} />
+      <Route path="/prepare/:pack" element={<Start screen="prepare" />} />
+      <Route path="/requests" element={<Start screen="requests" />} />
+      <Route path="/requests/finished" element={<Start screen="finished" />} />
+      <Route path="/requests/:request" element={<Start screen="request" />} />
+      <Route path="/people" element={<Start screen="team" />} />
+      <Route path="/people/:practice" element={<Start screen="people" />} />
+      <Route path="/checks/:practice" element={<Start screen="checks" />} />
+      <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
+      <Route path="/join" element={<SetUp key="join" address="/join" origin="invitation" />} />
+      <Route path="/reset" element={<SetUp key="reset" address="/reset" origin="reset" />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+type ScreenName =
+  | 'home'
+  | 'security'
+  | 'appearance'
+  | 'practice'
+  | 'practices'
+  | 'people'
+  | 'team'
+  | 'checks'
+  | 'directory'
+  | 'prepare'
+  | 'requests'
+  | 'finished'
+  | 'request';
+
+/** Every time on the screens is in the time zone of the practice. */
+function Start({ screen }: { screen: ScreenName }) {
+  const found = useSession();
+  const { forgetFailure } = found.mode;
+  const { forgetFailure: forgetPaletteFailure } = found.palette;
+  // It has been read once somebody goes on to another page.
+  useEffect(() => forgetFailure, [screen, forgetFailure]);
+  const { pack } = useParams();
+  const isSignedOut = found.session === 'signed-out';
+  const isAtRequest = !isSignedOut && (screen === 'request' || pack !== undefined);
+  useEffect(() => {
+    if (!isAtRequest) {
+      forgetOpenedPage();
+    }
+  }, [isAtRequest]);
+  const isAtList = !isSignedOut && (screen === 'requests' || screen === 'finished');
+  const isPlaceKept = isAtRequest || isAtList;
+  useEffect(() => {
+    if (!isPlaceKept) {
+      forgetPlace();
+    }
+  }, [isPlaceKept]);
+  useEffect(() => forgetPaletteFailure, [screen, forgetPaletteFailure]);
+  return (
+    <TimeZone value={found.timeZone}>
+      <Screen screen={screen} found={found} />
+    </TimeZone>
+  );
+}
+
+interface ScreenProps {
+  screen: ScreenName;
+  found: ReturnType<typeof useSession>;
+}
+
+/** What is shown depends only on what the server says, never on where the browser has been. */
+function Screen({ screen, found }: ScreenProps) {
+  const { t, i18n } = useTranslation();
+  const { session, isSuperAdmin, isPracticeAdmin, practice, problem, endsAt } = found;
+  const { checkAgain, askNow, signedOut, changeTimeZone, mode, palette } = found;
+  // Kept here, because the page of the passkeys is gone once its session has ended.
+  const [unsure, setUnsure] = useState(false);
+  const time = endsAt && timeOf(endsAt, i18n.language, found.timeZone);
+  const news = [
+    ...(problem ? [t('status.problem')] : []),
+    ...(time ? [t('session.warning', { time })] : []),
+    ...(mode.hasFailed ? [t('appearance.failed')] : []),
+    ...(palette.hasFailed ? [t('appearance.palette.failed')] : []),
+  ];
+  const status: Status =
+    news.length > 0
+      ? { status: news.join(' '), statusKind: 'problem' }
+      : { status: session === 'checking' ? t('status.checking') : undefined };
+  switch (session) {
+    case 'checking':
+      return <Page key={session} title={t('product')} {...status} />;
+    case 'signed-out':
+      return (
+        <Page
+          key={session}
+          title={t('signIn.title')}
+          {...(unsure && !status.status
+            ? { status: t('passkeys.maybeOldWayEnded'), statusKind: 'problem' }
+            : status)}
+        >
+          <SignInForm
+            onSignedIn={() => {
+              setUnsure(false);
+              checkAgain();
+            }}
+          />
+        </Page>
+      );
+    case 'new-app':
+      return (
+        <StepPage key={session} title={t('newApp.title')} status={status}>
+          {(onStep) => (
+            <>
+              <NewApp onStep={onStep} onChanged={checkAgain} />
+              <SignOut onSignedOut={signedOut} />
+            </>
+          )}
+        </StepPage>
+      );
+    case 'save-codes':
+      return (
+        <StepPage key={session} title={t('recovery.title')} status={status}>
+          {(onStep) => (
+            <>
+              <FirstCodes onStep={onStep} onChanged={checkAgain} />
+              <SignOut onSignedOut={signedOut} />
+            </>
+          )}
+        </StepPage>
+      );
+    case 'signed-in':
+      if (screen === 'security') {
+        return (
+          <Security
+            email={found.email}
+            isSuperAdmin={isSuperAdmin}
+            status={status}
+            onSessionChanged={checkAgain}
+            onSessionRenewed={askNow}
+            onUnsure={setUnsure}
+          />
+        );
+      }
+      if (screen === 'appearance') {
+        return (
+          <Page key="appearance" title={t('appearance.title')} {...status}>
+            <ModeChoice mode={mode.shown} onChoose={mode.choose} />
+            <hr className="border-line" />
+            <PaletteChoice
+              choice={palette.shown}
+              start={palette.start}
+              hasPractice={practice !== undefined}
+              onChoose={palette.choose}
+            />
+            <Link to="/" className={LINK}>
+              {t('security.toHome')}
+            </Link>
+          </Page>
+        );
+      }
+      if (screen === 'practice' && isPracticeAdmin && practice) {
+        return (
+          <Page key="practice" title={t('settings.title')} {...status}>
+            <PracticeSettings
+              key={practice}
+              practice={practice}
+              onTimeZone={changeTimeZone}
+              onSaved={askNow}
+              onSessionChanged={checkAgain}
+            />
+            <Link to="/" className={LINK}>
+              {t('security.toHome')}
+            </Link>
+          </Page>
+        );
+      }
+      if (screen === 'team' && isPracticeAdmin && practice) {
+        return (
+          <PeopleOf
+            key={practice}
+            place={{ practice, own: true }}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
+      if (screen === 'directory' && practice && found.email) {
+        return (
+          <OldPractices
+            // What somebody typed never stays for whoever signs in after them.
+            key={`${practice} ${found.email}`}
+            practice={practice}
+            email={found.email}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
+      if (screen === 'prepare' && practice && found.email) {
+        return (
+          <Prepare
+            // As above.
+            key={`${practice} ${found.email}`}
+            practice={practice}
+            email={found.email}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
+      if ((screen === 'requests' || screen === 'finished') && practice && found.email) {
+        return (
+          <AllRequests
+            // As above, and each list begins again.
+            key={`${screen} ${practice} ${found.email}`}
+            list={screen === 'requests' ? 'OPEN' : 'FINISHED'}
+            practice={practice}
+            email={found.email}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
+      if (screen === 'request' && practice && found.email) {
+        return (
+          <OneRequest
+            // As above.
+            key={`${practice} ${found.email}`}
+            practice={practice}
+            email={found.email}
+            isPracticeAdmin={isPracticeAdmin}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
+      if (screen === 'practices' && isSuperAdmin) {
+        return <Practices status={status} onSessionChanged={checkAgain} />;
+      }
+      if (screen === 'people' && isSuperAdmin) {
+        return <People status={status} onSessionChanged={checkAgain} />;
+      }
+      if (screen === 'checks' && isSuperAdmin) {
+        return <Checks status={status} onSessionChanged={checkAgain} />;
+      }
+      return (
+        <Page key="home" title={t('home.title')} {...status}>
+          {isSuperAdmin ? (
+            <Link to="/practices" className={LINK}>
+              {t('practices.title')}
+            </Link>
+          ) : (
+            // Another one after signing in as somebody else in another tab: never with the earlier name.
+            practice && (
+              <OwnPractice key={practice} practice={practice} onSessionChanged={checkAgain} />
+            )
+          )}
+          {practice && (
+            <>
+              <Link to="/requests" className={LINK}>
+                {t('requests.title')}
+              </Link>
+              <Link to="/prepare" className={LINK}>
+                {t('requests.start')}
+              </Link>
+              <Link to="/old-practices" className={LINK}>
+                {t('directory.title')}
+              </Link>
+            </>
+          )}
+          {isPracticeAdmin && practice && (
+            <>
+              <Link to="/practice" className={LINK}>
+                {t('settings.title')}
+              </Link>
+              <Link to="/people" className={LINK}>
+                {t('people.title')}
+              </Link>
+            </>
+          )}
+          <Link to="/security" className={LINK}>
+            {t('home.security')}
+          </Link>
+          <Link to="/appearance" className={LINK}>
+            {t('appearance.title')}
+          </Link>
+          <SignOut onSignedOut={signedOut} />
+        </Page>
+      );
+  }
+}
+
+interface StepPageProps {
+  title: string;
+  status: Status;
+  children: (onStep: (step: string) => void) => ReactNode;
+}
+
+/** A page that tells when what it shows changes under the same title. */
+function StepPage({ title, status, children }: StepPageProps) {
+  const [step, setStep] = useState('start');
+  return (
+    <Page title={title} step={step} {...status}>
+      {children(setStep)}
+    </Page>
+  );
+}
+
+interface SignedInProps {
+  status: Status;
+  onSessionChanged: () => void;
+}
+
+/** The list of practices, and the form for a new one. */
+function Practices({ status, onSessionChanged }: SignedInProps) {
+  const { t } = useTranslation();
+  const [adding, setAdding] = useState(false);
+  const [news, setNews] = useState<string>();
+  const backToList = (text?: string) => {
+    setAdding(false);
+    setNews(text);
+  };
+  if (adding) {
+    return (
+      <Page key="new" title={t('newPractice.title')} {...status}>
+        <NewPracticeForm
+          onCreated={(name) => {
+            backToList(t('practices.created', { name }));
+          }}
+          onCreatedEarlier={(name) => {
+            backToList(t('practices.createdEarlier', { name }));
+          }}
+          onSessionChanged={onSessionChanged}
+          onBack={() => {
+            backToList();
+          }}
+        />
+      </Page>
+    );
+  }
+  return (
+    <Page key="list" title={t('practices.title')} {...(status.status ? status : { status: news })}>
+      <PracticeList
+        onAdd={() => {
+          setAdding(true);
+        }}
+        onSessionChanged={onSessionChanged}
+      />
+      <Link to="/" className={LINK}>
+        {t('security.toHome')}
+      </Link>
+    </Page>
+  );
+}
+
+interface OldPracticesProps extends SignedInProps {
+  practice: string;
+  email: string;
+}
+
+/** The search in the Directory, and the entry that was found or added. */
+function OldPractices({ practice, email, status, onSessionChanged }: OldPracticesProps) {
+  const { t } = useTranslation();
+  const [searched, setSearched] = useState('');
+  const [chosen, setChosen] = useState<{ entry: OldPractice; isNew: boolean }>();
+  if (chosen) {
+    const { entry, isNew } = chosen;
+    const news = isNew ? { status: t('directory.added', { name: entry.name }) } : {};
+    const start: PrepareStart = { oldPractice: { entry, practice, email } };
+    return (
+      <Page key="chosen" title={t('directory.entryTitle')} {...(status.status ? status : news)}>
+        <ChosenOldPractice entry={entry} />
+        <Link to="/prepare" state={start} className={LINK}>
+          {t('request.toThis')}
+        </Link>
+        <TextButton
+          label={t('directory.toSearch')}
+          onClick={() => {
+            setChosen(undefined);
+          }}
+        />
+      </Page>
+    );
+  }
+  return (
+    <OldPracticeSteps
+      practice={practice}
+      email={email}
+      status={status}
+      searched={searched}
+      onSearched={setSearched}
+      onChosen={(entry, isNew) => {
+        setChosen({ entry, isNew });
+      }}
+      onSessionChanged={onSessionChanged}
+    >
+      <Link to="/" className={LINK}>
+        {t('security.toHome')}
+      </Link>
+    </OldPracticeSteps>
+  );
+}
+
+/** Nothing of one practice stays on the page of another. */
+function Checks({ status, onSessionChanged }: SignedInProps) {
+  const { t } = useTranslation();
+  const { practice = '' } = useParams();
+  return (
+    <Page key="checks" title={t('checks.pageTitle')} {...status}>
+      <PracticeChecks key={practice} practice={practice} onSessionChanged={onSessionChanged} />
+      <Link to="/practices" className={LINK}>
+        {t('people.toPractices')}
+      </Link>
+    </Page>
+  );
+}
+
+/** As above. */
+function People(props: SignedInProps) {
+  const { practice = '' } = useParams();
+  return <PeopleOf key={practice} place={{ practice, own: false }} {...props} />;
+}
+
+type OpenPerson =
+  | { what: 'new' }
+  | { what: 'invitation'; person: Person }
+  | { what: 'reset'; person: Person }
+  | { what: 'person' | 'staff' | 'remove'; person: Person; isYou: boolean };
+
+/** The people of one practice, a new invitation, one that was sent before, or somebody in it. */
+function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: Place }) {
+  const { t } = useTranslation();
+  const { practice, own } = place;
+  const resetDone = useResetDone();
+  const [open, setOpen] = useState<OpenPerson>();
+  const [news, setNews] = useState<string>();
+  const backToList = (text?: string) => {
+    setOpen(undefined);
+    setNews(text);
+  };
+  const ways = {
+    onSessionChanged,
+    onBack: () => {
+      backToList();
+    },
+  };
+  const onSent = (email: string) => {
+    backToList(t('people.sent', { email }));
+  };
+  if (open?.what === 'new') {
+    return (
+      <Page key="new" title={t(own ? 'team.inviteTitle' : 'invite.title')} {...status}>
+        <InviteForm place={place} onSent={onSent} {...ways} />
+      </Page>
+    );
+  }
+  if (open?.what === 'invitation') {
+    return (
+      <Page key="invitation" title={t('invitation.title')} {...status}>
+        <InvitationForm
+          place={place}
+          invitation={open.person}
+          onSent={onSent}
+          onCancelled={() => {
+            backToList(t('people.cancelled', { name: open.person.name }));
+          }}
+          {...ways}
+        />
+      </Page>
+    );
+  }
+  if (open?.what === 'reset') {
+    const { person } = open;
+    const about = {
+      ...ways,
+      onDone: (now: Person) => {
+        backToList(resetDone(now, own));
+      },
+    };
+    return (
+      <Page
+        key="reset"
+        title={t(own ? (isReset(person) ? 'reset.titleAgain' : 'reset.title') : 'reset.titleCall')}
+        {...status}
+      >
+        {own ? (
+          <ResetForm place={place} person={person} {...about} />
+        ) : (
+          <PracticeAdminReset practice={practice} person={person.id} {...about} />
+        )}
+      </Page>
+    );
+  }
+  if (open) {
+    const { person, isYou } = open;
+    const name = person.name ?? person.email;
+    // Whoever changed the own role, or left, may see something else now.
+    const done = (text: string) => {
+      if (isYou) {
+        onSessionChanged();
+      } else {
+        backToList(text);
+      }
+    };
+    const about = { practice, person, isYou, onSessionChanged };
+    if (open.what === 'staff') {
+      return (
+        <Page key="staff" title={t('team.staffTitleYou')} {...status}>
+          <StaffForm {...about} onChanged={onSessionChanged} onBack={ways.onBack} />
+        </Page>
+      );
+    }
+    return open.what === 'person' ? (
+      <Page key="person" title={t('team.personTitle')} {...status}>
+        <PersonForm
+          {...about}
+          onChanged={(role) => {
+            done(t(`team.changed.${role}`, { name }));
+          }}
+          onStaff={() => {
+            setOpen({ what: 'staff', person, isYou });
+          }}
+          onReset={() => {
+            setOpen({ what: 'reset', person });
+          }}
+          onRemove={() => {
+            setOpen({ what: 'remove', person, isYou });
+          }}
+          onBack={ways.onBack}
+        />
+      </Page>
+    ) : (
+      <Page key="remove" title={t(isYou ? 'team.removeTitleYou' : 'team.removeTitle')} {...status}>
+        <RemoveForm
+          {...about}
+          onRemoved={() => {
+            done(t('team.removed', { name }));
+          }}
+          onBack={ways.onBack}
+        />
+      </Page>
+    );
+  }
+  return (
+    <Page key="list" title={t('people.title')} {...(status.status ? status : { status: news })}>
+      <PeopleList
+        place={place}
+        onInvite={() => {
+          setOpen({ what: 'new' });
+        }}
+        onOpen={(person, isYou) => {
+          if (!belongs(person)) {
+            setOpen({ what: 'invitation', person });
+          } else {
+            setOpen(own ? { what: 'person', person, isYou } : { what: 'reset', person });
+          }
+        }}
+        onSessionChanged={onSessionChanged}
+      />
+      <Link to={own ? '/' : '/practices'} className={LINK}>
+        {t(own ? 'security.toHome' : 'people.toPractices')}
+      </Link>
+    </Page>
+  );
+}
+
+interface SecurityProps extends SignedInProps {
+  email: string | undefined;
+  isSuperAdmin: boolean;
+  onSessionRenewed: () => void;
+  onUnsure: (unsure: boolean) => void;
+}
+
+function Security(props: SecurityProps) {
+  const { email, isSuperAdmin, status, onSessionChanged, onSessionRenewed, onUnsure } = props;
+  const { t } = useTranslation();
+  const [made, setMade] = useState<NewCodes>();
+  const [changing, setChanging] = useState(false);
+  const [ended, setEnded] = useState<'done' | 'replaced' | 'password'>();
+  if (changing) {
+    return (
+      <Page key="password" title={t('newPassword.title')} {...status}>
+        <ChangePassword
+          email={email}
+          onChanged={() => {
+            setChanging(false);
+            setEnded('password');
+          }}
+          onSessionChanged={onSessionChanged}
+          onBack={() => {
+            setChanging(false);
+          }}
+        />
+      </Page>
+    );
+  }
+  if (made) {
+    return (
+      <Page key="codes" title={t('recovery.title')} {...status}>
+        <SaveCodes
+          made={made}
+          earlierGone
+          onEnd={(result) => {
+            if (result === 'session-changed') {
+              onSessionChanged();
+            } else {
+              setMade(undefined);
+              setEnded(result === 'saved' ? 'done' : result);
+            }
+          }}
+        />
+      </Page>
+    );
+  }
+  const texts = {
+    done: t('recovery.done'),
+    replaced: t('recovery.replaced'),
+    password: t('newPassword.done'),
+  };
+  const done: Status = ended
+    ? { status: texts[ended], statusKind: ended === 'replaced' ? 'problem' : 'neutral' }
+    : {};
+  const ofPassword = (
+    <>
+      <TextButton
+        label={t('newPassword.open')}
+        onClick={() => {
+          setEnded(undefined);
+          setChanging(true);
+        }}
+      />
+      <hr className="border-line" />
+      <RenewCodes
+        onMade={(codes) => {
+          setEnded(undefined);
+          setMade(codes);
+        }}
+        onSessionChanged={onSessionChanged}
+      />
+      <hr className="border-line" />
+      <ForgetComputers onSessionChanged={onSessionChanged} />
+    </>
+  );
+  if (isSuperAdmin) {
+    return (
+      <PasskeySecurity
+        status={status}
+        earlier={done}
+        onSessionChanged={onSessionChanged}
+        onSessionRenewed={onSessionRenewed}
+        onUnsure={onUnsure}
+      >
+        {ofPassword}
+      </PasskeySecurity>
+    );
+  }
+  return (
+    <Page key="security" title={t('security.title')} {...(status.status ? status : done)}>
+      {ofPassword}
+      <Link to="/" className={LINK}>
+        {t('security.toHome')}
+      </Link>
+    </Page>
+  );
+}
+
+/** The part of the link after "#" is a secret, so it leaves the address and the history at once. */
+function SetUp({ address, origin }: { address: string; origin: Origin }) {
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  const [token, setToken] = useState(hash.slice(1));
+  // Whoever comes with a link may be somebody else than the last person here.
+  useLayoutEffect(() => {
+    showPalette(LAVENDER);
+  }, []);
+  // Another link, opened in the same tab.
+  if (hash.length > 1 && hash.slice(1) !== token) {
+    setToken(hash.slice(1));
+  }
+  useEffect(() => {
+    if (hash) {
+      void navigate(address, { replace: true });
+    }
+  }, [hash, navigate, address]);
+  return (
+    <SetUpPage
+      key={token}
+      origin={origin}
+      token={token}
+      onDone={() => void navigate('/', { replace: true })}
+    />
+  );
+}

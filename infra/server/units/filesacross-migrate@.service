@@ -1,0 +1,29 @@
+[Unit]
+Description=FilesAcross database update for %i
+Requires=postgresql.service
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=filesacross-migrate
+EnvironmentFile=/etc/filesacross/settings
+ExecStartPre=+/usr/bin/systemctl start filesacross-secret@migrate.service
+EnvironmentFile=-/run/filesacross/migrate
+ExecStart=/usr/local/lib/filesacross/run-java migrate %i
+ExecStopPost=+/bin/rm -f /run/filesacross/migrate
+TimeoutStartSec=600
+StandardOutput=append:/var/log/filesacross/release.log
+StandardError=inherit
+
+MemoryMax=512M
+LimitCORE=0
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectProc=invisible
+ProtectSystem=strict
+UMask=0077

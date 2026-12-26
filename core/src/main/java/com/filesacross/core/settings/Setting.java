@@ -1,0 +1,322 @@
+package com.filesacross.core.settings;
+
+/**
+ * Every setting, declared once (AD-11). Each one is a number with a range, so none can switch a
+ * protection off (Q-18).
+ */
+public enum Setting {
+  WRONG_SIGN_IN_TRIES(
+      "sign-in.wrong-tries", Type.COUNT, 5, 3, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** The clock starts with the last wrong try. */
+  SIGN_IN_LOCK(
+      "sign-in.lock", Type.MINUTES, 15, 5, 60, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /**
+   * Higher than for one account, because a practice shares one address. They are counted, and the
+   * address stays blocked, for as long as an account stays locked.
+   */
+  WRONG_SIGN_IN_TRIES_PER_ADDRESS(
+      "sign-in.wrong-tries-per-address",
+      Type.COUNT,
+      20,
+      10,
+      100,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The clock starts with the sign-in. */
+  SESSION_LENGTH(
+      "session.length", Type.HOURS, 8, 1, 12, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /** For the link of the private command. The clock starts when the command makes it. */
+  SET_UP_LINK(
+      "set-up-link.length",
+      Type.MINUTES,
+      30,
+      5,
+      60,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
+   * For the link in an invitation. The clock starts when it is sent, and again with each next one.
+   */
+  INVITATION(
+      "invitation.length", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /** For the link after a reset. The clock starts when it is sent, and again with each next one. */
+  RESET_LINK(
+      "reset-link.length", Type.HOURS, 24, 1, 72, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /**
+   * How long after a call to the practice the Super Admin can reset the Practice Admin that it was
+   * about. The clock starts when the call is recorded.
+   */
+  RESET_CALL(
+      "reset-call.length",
+      Type.MINUTES,
+      60,
+      15,
+      240,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** Links to one person. Those of the practice and those of the Super Admin are counted apart. */
+  RESET_LINKS_PER_PERSON(
+      "reset-link.per-person-per-day", Type.COUNT, 5, 2, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** Links that the people of one practice send. The Super Admin isn't limited by it. */
+  RESET_LINKS_PER_PRACTICE(
+      "reset-link.per-practice-per-day",
+      Type.COUNT,
+      30,
+      10,
+      200,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * What the people of one practice send, again too, and what is refused because somebody has the
+   * address. The Super Admin isn't limited.
+   */
+  INVITATION_EMAILS_PER_DAY(
+      "invitation.emails-per-day", Type.COUNT, 30, 10, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** By the person, each with an email about it. */
+  PASSWORD_CHANGES_PER_DAY(
+      "password-change.per-day", Type.COUNT, 5, 3, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * What the people of one practice add to a list that all practices share, so that none can fill
+   * it.
+   */
+  SHARED_ENTRIES_PER_DAY(
+      "shared-entry.per-day", Type.COUNT, 30, 5, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** That one form to sign may name. */
+  RECIPIENTS_PER_FORM(
+      "form.recipients", Type.COUNT, 10, 1, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * What the people of one practice start. Far more than anybody needs, so it stops only mistakes.
+   */
+  NEW_REQUESTS_PER_DAY(
+      "new-request.per-day", Type.COUNT, 500, 100, 5000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How often one person opens a request, because each opening is kept. Far more than anybody
+   * needs, so it stops only programs.
+   */
+  REQUEST_OPENINGS_PER_DAY(
+      "request-opening.per-day",
+      Type.COUNT,
+      1000,
+      200,
+      10_000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** For a code that is emailed. The clock starts when somebody asks for it. */
+  EMAILED_CODE(
+      "emailed-code.length",
+      Type.MINUTES,
+      20,
+      5,
+      30,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** For one purpose in one practice, whatever the addresses are. */
+  EMAILED_CODES_PER_HOUR(
+      "emailed-code.per-hour", Type.COUNT, 3, 1, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** Afterwards the code is dead, and only another one helps. */
+  WRONG_EMAILED_CODE_TRIES(
+      "emailed-code.wrong-tries", Type.COUNT, 5, 3, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For the code on the screen with which another device opens a form. */
+  SIGNING_CODE(
+      "signing-code.length",
+      Type.MINUTES,
+      10,
+      2,
+      30,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
+   * For one form. Each cancels the last and is kept in the History. Far more than anybody needs, so
+   * it stops only mistakes and programs.
+   */
+  SIGNING_CODES_PER_DAY(
+      "signing-code.per-day", Type.COUNT, 50, 20, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** To the question that comes before the form. Afterwards only another code helps. */
+  WRONG_SIGNING_ANSWERS(
+      "signing.wrong-answers", Type.COUNT, 5, 3, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** Without activity on the device of the practice. The clock starts again with each one. */
+  TABLET_IDLE(
+      "signing.tablet-idle",
+      Type.MINUTES,
+      5,
+      2,
+      15,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** The same on the visitor's own phone, which nobody else takes next. */
+  PHONE_IDLE(
+      "signing.phone-idle",
+      Type.MINUTES,
+      30,
+      10,
+      60,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
+   * From the moment when the code was used, whatever happens on the device. So nobody can keep a
+   * form open that others have forgotten.
+   */
+  SIGNING_LONGEST(
+      "signing.longest", Type.MINUTES, 60, 15, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * Files that were begun for one subject and that nothing belongs to yet, within about an hour.
+   * More only come from a store that doesn't work, or from a program.
+   */
+  UNFINISHED_FILES(
+      "unfinished-file.per-subject", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long before the end the form warns. Never more than half of the time, or it would warn all
+   * the time.
+   */
+  SIGNING_WARNING("signing.warning", Type.MINUTES, 1, 1, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** How long before its end a session warns. */
+  SESSION_WARNING(
+      "session.warning", Type.MINUTES, 10, 2, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** The clock starts when a computer is remembered. With 0, none is. */
+  REMEMBERED_COMPUTER(
+      "remembered-computer.length",
+      Type.DAYS,
+      30,
+      0,
+      30,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** The same for a Super Admin. */
+  REMEMBERED_COMPUTER_OF_SUPER_ADMIN(
+      "remembered-computer.length-super-admin",
+      Type.DAYS,
+      7,
+      0,
+      30,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** In one set. The product requirements give this number and no range. */
+  RECOVERY_CODES(
+      "recovery-codes.count",
+      Type.COUNT,
+      10,
+      10,
+      10,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** For a signature. The clock starts when a request begins to wait for it. */
+  REQUEST_TO_SIGN(
+      "request.sign-within",
+      Type.DAYS,
+      14,
+      1,
+      60,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** For the first sending of what was signed. The clock starts with the signature. */
+  REQUEST_TO_SEND(
+      "request.send-within",
+      Type.MONTHS,
+      6,
+      1,
+      12,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** How long before the end of that one the practice is told. */
+  REQUEST_WARNING("request.warning", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long a request that nobody signed stays after it was closed. Then it is deleted. The
+   * command that does it never deletes anything before the lowest value here.
+   */
+  UNSIGNED_REQUEST_KEPT(
+      "request.unsigned-kept",
+      Type.DAYS,
+      30,
+      7,
+      90,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** For one use of a passkey, or for making one. The clock starts when the page asks for it. */
+  PASSKEY_CHALLENGE(
+      "passkey-challenge.length",
+      Type.MINUTES,
+      5,
+      2,
+      10,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START);
+
+  public enum Type {
+    COUNT,
+    MINUTES,
+    HOURS,
+    DAYS,
+    /** By the calendar, so not each one is as long. */
+    MONTHS
+  }
+
+  public enum ChangedBy {
+    SUPER_ADMIN,
+    /** For the own practice. The Super Admin sets what counts for a practice that chose nothing. */
+    PRACTICE_ADMIN
+  }
+
+  public enum Behaviour {
+    /** The deadline is calculated and stored when its clock starts. */
+    FIXED_AT_START,
+    /** Read each time. */
+    LIVE
+  }
+
+  private final String key;
+  private final Type type;
+  private final int startingValue;
+  private final int lowest;
+  private final int highest;
+  private final ChangedBy changedBy;
+  private final Behaviour behaviour;
+
+  Setting(
+      String key,
+      Type type,
+      int startingValue,
+      int lowest,
+      int highest,
+      ChangedBy changedBy,
+      Behaviour behaviour) {
+    this.key = key;
+    this.type = type;
+    this.startingValue = startingValue;
+    this.lowest = lowest;
+    this.highest = highest;
+    this.changedBy = changedBy;
+    this.behaviour = behaviour;
+  }
+
+  public String key() {
+    return key;
+  }
+
+  public Type type() {
+    return type;
+  }
+
+  public int startingValue() {
+    return startingValue;
+  }
+
+  public int lowest() {
+    return lowest;
+  }
+
+  public int highest() {
+    return highest;
+  }
+
+  public ChangedBy changedBy() {
+    return changedBy;
+  }
+
+  public Behaviour behaviour() {
+    return behaviour;
+  }
+
+  public boolean allows(int value) {
+    return value >= lowest && value <= highest;
+  }
+}

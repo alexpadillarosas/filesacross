@@ -1,0 +1,442 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FilesAcross, step 4. One server in Sydney with its own database disk, address, logs and release packages.
+
+Parameters:
+  StaffHost:
+    Type: String
+    AllowedPattern: '[a-z0-9-]+(\.[a-z0-9-]+)+'
+    Description: The address of the staff app, without https.
+  VisitorHost:
+    Type: String
+    AllowedPattern: '[a-z0-9-]+(\.[a-z0-9-]+)+'
+    Description: The address of the visitor app, without https.
+  SendingAddress:
+    Type: String
+    # As in SendingAddress.java, because the server doesn't start with any other one.
+    AllowedPattern: '[a-z0-9]+([.-][a-z0-9]+)*@filesacross\.com'
+    ConstraintDescription: must be an address at filesacross.com
+    Description: The address that every email comes from.
+  GitHubRepository:
+    Type: String
+    AllowedPattern: '[\w.-]+/[\w.-]+'
+    Description: The public repository with the set-up files, as owner/name.
+  SetupCommit:
+    Type: String
+    AllowedPattern: '[0-9a-f]{40}'
+    Description: The full commit whose infra/server prepares the server. Read only at its first start.
+  ImageId:
+    Type: AWS::EC2::Image::Id
+    Description: Amazon Linux 2023 for ARM. infra/README.md says how to find it. Another value replaces the server.
+  CreateServer:
+    Type: String
+    AllowedValues: ['yes', 'no']
+    Default: 'yes'
+    Description: Choose "no" and then "yes" to rebuild the server. The disk, address and packages stay.
+  InstanceType:
+    Type: String
+    AllowedValues: [t4g.small, t4g.medium]
+    Default: t4g.small
+    Description: The size of the server.
+  DataDiskSize:
+    Type: Number
+    MinValue: 10
+    MaxValue: 500
+    Default: 20
+    Description: The database disk in GB. It can grow later, but never shrink.
+  ExistingDataDisk:
+    Type: String
+    AllowedPattern: '(vol-[0-9a-f]+)?'
+    ConstraintDescription: must be empty, or the ID of a disk
+    Default: ''
+    Description: Empty for a new database disk. After this stack was deleted, the ID of the disk that stayed.
+  CreateLogs:
+    Type: String
+    AllowedValues: ['yes', 'no']
+    Default: 'yes'
+    Description: Choose "no" when the four logs of an earlier stack still exist.
+
+Rules:
+  OnlySydney:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-southeast-2]
+        AssertDescription: Everything must be in Sydney (ap-southeast-2).
+
+Conditions:
+  HasServer: !Equals [!Ref CreateServer, 'yes']
+  NewDataDisk: !Equals [!Ref ExistingDataDisk, '']
+  NewLogs: !Equals [!Ref CreateLogs, 'yes']
+
+Resources:
+  # Network: one public subnet. Only the web proxy can be reached.
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - { Key: Name, Value: filesacross }
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Network
+      InternetGatewayId: !Ref InternetGateway
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Metadata:
+      # The zone is written out on purpose: a disk can never move to another one.
+      cfn-lint: { config: { ignore_checks: [W3010] } }
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.20.0.0/26
+      AvailabilityZone: ap-southeast-2a
+      Tags:
+        - { Key: Name, Value: filesacross }
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Network
+  RouteOut:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref Routes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  SubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Subnet
+      RouteTableId: !Ref Routes
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web only. There is no SSH.
+      VpcId: !Ref Network
+      SecurityGroupIngress:
+        - Description: HTTPS
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - Description: HTTP, only to send visitors on to HTTPS and to get certificates
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - Description: AWS, updates and certificates
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+  # The packages that GitHub puts here, and the server installs.
+  Releases:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  ReleasesPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Releases
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Releases.Arn, !Sub '${Releases.Arn}/*']
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+
+  ServerLog:
+    Type: AWS::Logs::LogGroup
+    Condition: NewLogs
+    # Kept, except when the creation of this stack fails.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties: { LogGroupName: /filesacross/server, RetentionInDays: 90 }
+  WebLog:
+    Type: AWS::Logs::LogGroup
+    Condition: NewLogs
+    # Kept, except when the creation of this stack fails.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties: { LogGroupName: /filesacross/web, RetentionInDays: 90 }
+  ReleaseLog:
+    Type: AWS::Logs::LogGroup
+    Condition: NewLogs
+    # Kept, except when the creation of this stack fails.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties: { LogGroupName: /filesacross/release, RetentionInDays: 90 }
+  AdministrationLog:
+    Type: AWS::Logs::LogGroup
+    Condition: NewLogs
+    # Kept, except when the creation of this stack fails.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties: { LogGroupName: /filesacross/administration, RetentionInDays: 90 }
+
+  # For work on the server by hand. Everything typed is kept outside the server.
+  AdministrationSession:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: filesacross-administration
+      DocumentType: Session
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '1.0'
+        description: A session on the FilesAcross server, with a log of everything typed
+        sessionType: Standard_Stream
+        inputs:
+          cloudWatchLogGroupName: /filesacross/administration
+          cloudWatchEncryptionEnabled: false
+          cloudWatchStreamingEnabled: true
+          idleSessionTimeout: '20'
+          maxSessionDuration: '120'
+
+  # Encrypts the secrets of the authenticator apps. The key itself never leaves AWS KMS.
+  AuthenticatorKey:
+    Type: AWS::KMS::Key
+    # Without this key nobody can sign in, until each account is reset.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: FilesAcross authenticator apps
+      EnableKeyRotation: true
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DecidedByTheRightsInThisAccount
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: kms:*
+            Resource: '*'
+
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      # Our own, from infra/backup.yaml and infra/evidence.yaml.
+      ManagedPolicyArns:
+        - !ImportValue filesacross-backup-rights
+        - !ImportValue filesacross-evidence-rights
+      Policies:
+        - PolicyName: server
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Session Manager and Run Command. AWS offers no narrower resources for these. Its
+              # ready-made policy isn't used, because it also allows reading every parameter.
+              - Sid: BeManaged
+                Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssm:ListInstanceAssociations
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                  - ec2messages:AcknowledgeMessage
+                  - ec2messages:DeleteMessage
+                  - ec2messages:FailMessage
+                  - ec2messages:GetEndpoint
+                  - ec2messages:GetMessages
+                  - ec2messages:SendReply
+                Resource: '*'
+              - Sid: ReadItsPasswords
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/db-password
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/migration-db-password
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/disposal-db-password
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/backup-passphrase
+              - Sid: UseTheAuthenticatorKey
+                Effect: Allow
+                Action: [kms:Encrypt, kms:Decrypt]
+                Resource: !GetAtt AuthenticatorKey.Arn
+                Condition:
+                  StringEquals: { 'kms:EncryptionContext:purpose': authenticator }
+              - Sid: ReadReleases
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Releases.Arn}/releases/*'
+              - Sid: WriteLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:DescribeLogStreams, logs:PutLogEvents]
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/filesacross/*
+              - Sid: FindLogs
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: '*'
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref ServerRole]
+
+  # The database. It stays when the server, or this whole stack, is deleted.
+  DataDisk:
+    Type: AWS::EC2::Volume
+    Condition: NewDataDisk
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone: !GetAtt Subnet.AvailabilityZone
+      Size: !Ref DataDiskSize
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - { Key: Name, Value: filesacross-database }
+
+  Address:
+    Type: AWS::EC2::EIP
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: Name, Value: filesacross }
+
+  ServerTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        # IMDSv2 only, and not from inside a container.
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+  Server:
+    Type: AWS::EC2::Instance
+    Condition: HasServer
+    DependsOn: [RouteOut, SubnetRoutes]
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref ServerTemplate
+        Version: !GetAtt ServerTemplate.LatestVersionNumber
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      # "filesacross-switch off" runs on the server itself. It must never delete the server.
+      InstanceInitiatedShutdownBehavior: stop
+      IamInstanceProfile: !Ref ServerProfile
+      # No extra charge for a busy processor. It slows down instead.
+      CreditSpecification: { CPUCredits: standard }
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          SubnetId: !Ref Subnet
+          GroupSet: [!Ref Firewall]
+          # Only the fixed address. Another one at first would cut connections when it is replaced.
+          AssociatePublicIpAddress: false
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 16, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+      Tags:
+        - { Key: Name, Value: filesacross }
+        # GitHub may send its one command only to a server with this mark.
+        - { Key: filesacross-release-target, Value: production }
+      UserData:
+        Fn::Base64:
+          Fn::Sub:
+            - |
+              #!/bin/bash
+              set -euo pipefail
+              # Tells CloudFormation how it ended.
+              finish() {
+                result=$?
+                status=SUCCESS
+                [ "$result" -eq 0 ] || status=FAILURE
+                curl --silent --show-error --retry 10 --retry-all-errors --request PUT --header 'Content-Type:' \
+                  --data-binary "{\"Status\":\"$status\",\"UniqueId\":\"setup\",\"Data\":\"$result\",\"Reason\":\"See cloud-init-output.log\"}" \
+                  '${SetupResult}'
+              }
+              trap finish EXIT
+              mkdir -p /etc/filesacross /root/filesacross
+              cat >/etc/filesacross/settings <<'END'
+              STAFF_HOST=${StaffHost}
+              VISITOR_HOST=${VisitorHost}
+              RELEASES_BUCKET=${Releases}
+              BACKUPS_BUCKET=${BackupsBucket}
+              EVIDENCE_BUCKET=${EvidenceBucket}
+              AWS_REGION=${AWS::Region}
+              DATA_VOLUME_ID=${DataDiskId}
+              AUTHENTICATOR_KEY=${AuthenticatorKey.Arn}
+              SENDING_ADDRESS=${SendingAddress}
+              EMAIL_REPORTS=https://sqs.${AWS::Region}.amazonaws.com/${AWS::AccountId}/filesacross-email-reports
+              END
+              # AWS connects the fixed address a little later, so this waits up to 20 minutes for it.
+              curl --fail --silent --show-error --location --output /root/filesacross.tar.gz \
+                --connect-timeout 5 --retry 120 --retry-delay 5 --retry-all-errors \
+                https://codeload.github.com/${GitHubRepository}/tar.gz/${SetupCommit}
+              tar -xzf /root/filesacross.tar.gz --strip-components=1 -C /root/filesacross
+              /root/filesacross/infra/server/setup.sh all
+            - DataDiskId: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
+              BackupsBucket: !ImportValue filesacross-backups-bucket
+              EvidenceBucket: !ImportValue filesacross-evidence-bucket
+  DataDiskConnection:
+    Type: AWS::EC2::VolumeAttachment
+    Condition: HasServer
+    Properties:
+      Device: /dev/sdf
+      InstanceId: !Ref Server
+      VolumeId: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
+  # The stack waits here until the server says that its set-up worked.
+  SetupResult:
+    Type: AWS::CloudFormation::WaitConditionHandle
+    Condition: HasServer
+  Setup:
+    Type: AWS::CloudFormation::WaitCondition
+    Condition: HasServer
+    DependsOn: [Server, DataDiskConnection, AddressConnection]
+    Properties:
+      Handle: !Ref SetupResult
+      Timeout: '2700'
+  AddressConnection:
+    Type: AWS::EC2::EIPAssociation
+    Condition: HasServer
+    Properties:
+      AllocationId: !GetAtt Address.AllocationId
+      InstanceId: !Ref Server
+
+Outputs:
+  PublicAddress:
+    Description: Point both web addresses here, with an A record each.
+    Value: !Ref Address
+  ReleasesBucket:
+    Description: Goes into the GitHub environment as RELEASES_BUCKET.
+    Value: !Ref Releases
+    Export: { Name: filesacross-releases-bucket }
+  DataDiskId:
+    Description: The database disk. Write it down before you delete this stack.
+    Value: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
+  ServerRoleName:
+    Description: The server's rights. The stack for emails reads this by itself, and adds its own.
+    Value: !Ref ServerRole
+    Export: { Name: filesacross-server-role }
+  ServerId:
+    Condition: HasServer
+    Description: For Session Manager.
+    Value: !Ref Server

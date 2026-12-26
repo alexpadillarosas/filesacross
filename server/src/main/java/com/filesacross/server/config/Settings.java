@@ -1,0 +1,344 @@
+package com.filesacross.server.config;
+
+import com.filesacross.core.email.SendingAddress;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+
+/**
+ * The settings that come from the environment. Unless the profile is {@code dev} or {@code test},
+ * the start stops when one is missing, points to a test address or holds a development password.
+ */
+public class Settings {
+
+  public static final String STAFF_ORIGIN = "FILESACROSS_STAFF_ORIGIN";
+  public static final String VISITOR_ORIGIN = "FILESACROSS_VISITOR_ORIGIN";
+  public static final String VERSION = "FILESACROSS_VERSION";
+  public static final String DB_URL = "FILESACROSS_DB_URL";
+  public static final String DB_USER = "FILESACROSS_DB_USER";
+  public static final String DB_PASSWORD = "FILESACROSS_DB_PASSWORD";
+  public static final String MIGRATION_DB_USER = "FILESACROSS_MIGRATION_DB_USER";
+  public static final String MIGRATION_DB_PASSWORD = "FILESACROSS_MIGRATION_DB_PASSWORD";
+
+  public static final String DISPOSAL_DB_USER = "FILESACROSS_DISPOSAL_DB_USER";
+  public static final String DISPOSAL_DB_PASSWORD = "FILESACROSS_DISPOSAL_DB_PASSWORD";
+
+  /** How the secrets of authenticator apps are encrypted: a key of its own, or {@link #AWS_KMS}. */
+  public static final String AUTHENTICATOR_KEY = "FILESACROSS_AUTHENTICATOR_KEY";
+
+  /**
+   * The only value that production accepts for it. The key itself then never leaves AWS (AD-13).
+   */
+  public static final String AWS_KMS = "aws-kms";
+
+  /**
+   * Where emails go: {@link #AWS_SES}, or a folder on this computer in which each one becomes a
+   * file. Production accepts only the first, and development only the second.
+   */
+  public static final String EMAIL = "FILESACROSS_EMAIL";
+
+  public static final String AWS_SES = "aws-ses";
+
+  /**
+   * Where files such as signed forms lie: {@link #AWS_S3}, or a folder on this computer. As above,
+   * production accepts only the first, and development only the second.
+   */
+  public static final String FILES = "FILESACROSS_FILES";
+
+  public static final String AWS_S3 = "aws-s3";
+
+  /** The one address that every email comes from (AD-9). */
+  public static final String SENDING_ADDRESS = "FILESACROSS_SENDING_ADDRESS";
+
+  /** The roles with a password that infra/database/create-roles.sh creates. */
+  static final String APPLICATION_ROLE = "filesacross_app";
+
+  static final String MIGRATION_ROLE = "filesacross_migrator";
+  static final String DISPOSAL_ROLE = "filesacross_disposal";
+
+  /** Every password in this public repository starts with this. */
+  static final String DEVELOPMENT_PASSWORD_START = "dev-only-";
+
+  /** As in infra/server/bin/filesacross-release: the version and the full commit. */
+  private static final Pattern RELEASE = Pattern.compile("\\d+\\.\\d+\\.\\d+-[0-9a-f]{40}");
+
+  private static final int SHORTEST_PASSWORD = 20;
+  private static final Set<String> BUILDING_PROFILES = Set.of("dev", "test");
+  private static final Pattern DATABASE_URL =
+      Pattern.compile("jdbc:postgresql://[^/:?]+(:(?<port>\\d+))?/[^?]+(\\?.*)?");
+
+  /** The database ports of start.sh and of the checks that start their own system. */
+  private static final Set<String> DEVELOPMENT_DATABASE_PORTS = Set.of("24329", "24330", "24331");
+
+  private static final Pattern TEST_HOST =
+      Pattern.compile(
+          "([\\d.]+|\\[.*|.*:.*|[^.]+|(.*\\.)?(localhost|local|test|example|invalid|internal)"
+              + "|(.*\\.)?example\\.(com|net|org))");
+
+  /** Every link in an email goes there (AD-9). */
+  private static final Pattern OUR_HOST = Pattern.compile("([a-z0-9-]+\\.)*filesacross\\.com");
+
+  /**
+   * Other names that Quarkus would believe before the checked settings, also with a profile in
+   * front. Written with capitals and underscores, as environment variables are.
+   */
+  private static final Pattern OVERRIDE =
+      Pattern.compile(
+          "(_[A-Z0-9_]+_)?(QUARKUS_DATASOURCE_.+|QUARKUS_HTTP_HOST|QUARKUS_CONFIG_.+"
+              + "|SMALLRYE_CONFIG_.+|(?<ours>FILESACROSS_.+))");
+
+  private final Map<String, String> values;
+  private final Set<String> javaProperties;
+  private final List<String> files;
+  private final boolean production;
+
+  Settings(
+      Map<String, String> values, Set<String> javaProperties, List<String> files, String profile) {
+    this.values = Map.copyOf(values);
+    this.javaProperties = Set.copyOf(javaProperties);
+    this.files = List.copyOf(files);
+    this.production = isProduction(profile);
+  }
+
+  public static Settings fromEnvironment() {
+    var environment = System.getenv();
+    return new Settings(
+        environment,
+        System.getProperties().stringPropertyNames(),
+        filesIn(Path.of(System.getProperty("user.dir"))),
+        System.getProperty("quarkus.profile", environment.getOrDefault("QUARKUS_PROFILE", "prod")));
+  }
+
+  private static boolean isProduction(String profile) {
+    return !BUILDING_PROFILES.contains(profile);
+  }
+
+  /** Whether emails really leave. Asked again when the server starts, by whatever way. */
+  public static boolean sendsEmail(String email, String profile) {
+    if (email.equals(AWS_SES) != isProduction(profile)) {
+      throw new UnsafeSettingsException(List.of(whyWrong(email)));
+    }
+    return email.equals(AWS_SES);
+  }
+
+  /** Whether files really go to AWS. Asked again, as above. */
+  public static boolean keepsFilesAtAws(String files, String profile) {
+    if (files.equals(AWS_S3) != isProduction(profile)) {
+      throw new UnsafeSettingsException(List.of(whyWrongFiles(files)));
+    }
+    return files.equals(AWS_S3);
+  }
+
+  private static String whyWrong(String email) {
+    return email.equals(AWS_SES)
+        ? EMAIL + " must be a folder: development can never send an email"
+        : EMAIL + " must be " + AWS_SES + ": a folder is only for development";
+  }
+
+  private static String whyWrongFiles(String files) {
+    return files.equals(AWS_S3)
+        ? FILES + " must be a folder: development can never reach the files of production"
+        : FILES + " must be " + AWS_S3 + ": a folder is only for development";
+  }
+
+  /** The files that Quarkus reads by itself in the folder where the server is started. */
+  static List<String> filesIn(Path folder) {
+    var found = new ArrayList<String>();
+    if (Files.exists(folder.resolve(".env"))) {
+      found.add(".env");
+    }
+    var names = folder.resolve("config").toFile().list();
+    for (var name : names == null ? new String[0] : names) {
+      if (name.startsWith("application")) {
+        found.add("config/" + name);
+      }
+    }
+    return found;
+  }
+
+  public String get(String name) {
+    return values.getOrDefault(name, "");
+  }
+
+  public void checkForServer() {
+    var problems = new ArrayList<String>();
+    checkOrigin(STAFF_ORIGIN, problems);
+    checkOrigin(VISITOR_ORIGIN, problems);
+    if (present(STAFF_ORIGIN) && get(STAFF_ORIGIN).equalsIgnoreCase(get(VISITOR_ORIGIN))) {
+      problems.add(VISITOR_ORIGIN + " must differ from " + STAFF_ORIGIN);
+    }
+    checkDatabase(DB_USER, APPLICATION_ROLE, DB_PASSWORD, problems);
+    checkAuthenticatorKey(problems);
+    checkEmail(problems);
+    if (!missing(FILES, problems) && get(FILES).equals(AWS_S3) != production) {
+      problems.add(whyWrongFiles(get(FILES)));
+    }
+    for (var name :
+        List.of(
+            STAFF_ORIGIN,
+            VISITOR_ORIGIN,
+            DB_URL,
+            DB_USER,
+            DB_PASSWORD,
+            AUTHENTICATOR_KEY,
+            EMAIL,
+            SENDING_ADDRESS,
+            FILES)) {
+      if (get(name).contains("${")) {
+        problems.add(name + " must not contain ${, which Quarkus would try to fill in");
+      }
+    }
+    if (production) {
+      checkVersion(problems);
+      checkOverrides(problems);
+    }
+    stopOn(problems);
+  }
+
+  public void checkForMigration() {
+    var problems = new ArrayList<String>();
+    checkDatabase(MIGRATION_DB_USER, MIGRATION_ROLE, MIGRATION_DB_PASSWORD, problems);
+    stopOn(problems);
+  }
+
+  /** For the private command that creates or resets the Super Admin. */
+  public void checkForAccount() {
+    var problems = new ArrayList<String>();
+    checkOrigin(STAFF_ORIGIN, problems);
+    checkDatabase(MIGRATION_DB_USER, MIGRATION_ROLE, MIGRATION_DB_PASSWORD, problems);
+    stopOn(problems);
+  }
+
+  /** For the private command that deletes. */
+  public void checkForDisposal() {
+    var problems = new ArrayList<String>();
+    checkDatabase(DISPOSAL_DB_USER, DISPOSAL_ROLE, DISPOSAL_DB_PASSWORD, problems);
+    stopOn(problems);
+  }
+
+  private void checkAuthenticatorKey(List<String> problems) {
+    if (!missing(AUTHENTICATOR_KEY, problems)
+        && production
+        && !get(AUTHENTICATOR_KEY).equals(AWS_KMS)) {
+      problems.add(
+          AUTHENTICATOR_KEY + " must be " + AWS_KMS + ": a key of its own is only for development");
+    }
+  }
+
+  private void checkEmail(List<String> problems) {
+    if (!missing(EMAIL, problems) && get(EMAIL).equals(AWS_SES) != production) {
+      problems.add(whyWrong(get(EMAIL)));
+    }
+    if (!missing(SENDING_ADDRESS, problems) && !SendingAddress.isOurs(get(SENDING_ADDRESS))) {
+      problems.add(SENDING_ADDRESS + " must be an address at filesacross.com");
+    }
+  }
+
+  private void checkVersion(List<String> problems) {
+    if (!missing(VERSION, problems) && !RELEASE.matcher(get(VERSION)).matches()) {
+      problems.add(VERSION + " must be a version and a full commit");
+    }
+  }
+
+  private void checkOrigin(String name, List<String> problems) {
+    if (missing(name, problems)) {
+      return;
+    }
+    if (!isOrigin(get(name))) {
+      problems.add(name + " must be a web address without a path, starting with http or https");
+    } else if (production && !isPublicHttpsOrigin(get(name))) {
+      problems.add(name + " must be a public https address without a path");
+    } else if (production && !OUR_HOST.matcher(URI.create(get(name)).getHost()).matches()) {
+      problems.add(name + " must be at filesacross.com, where every link in an email goes");
+    }
+  }
+
+  private static boolean isOrigin(String value) {
+    try {
+      var address = URI.create(value);
+      return address.getHost() != null
+          && value.matches("https?://.*")
+          && value.equals(address.getScheme() + "://" + address.getAuthority());
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+  }
+
+  /** Browsers write a host without capitals, and a last dot would make it a different one. */
+  private static boolean isPublicHttpsOrigin(String value) {
+    var host = URI.create(value).getHost();
+    return value.equals("https://" + host.toLowerCase(Locale.ROOT))
+        && !host.endsWith(".")
+        && !TEST_HOST.matcher(host).matches();
+  }
+
+  private void checkOverrides(List<String> problems) {
+    for (var name : new TreeSet<>(values.keySet())) {
+      var override = OVERRIDE.matcher(asVariable(name));
+      if (override.matches() && !(override.group("ours") != null && name.startsWith("FILES"))) {
+        problems.add(name + " must not be set: it would replace a checked setting");
+      }
+    }
+    for (var file : files) {
+      problems.add("The file " + file + " must not exist: it could replace a checked setting");
+    }
+    for (var name : new TreeSet<>(javaProperties)) {
+      if (OVERRIDE.matcher(asVariable(name)).matches()) {
+        problems.add("-D" + name + " must not be set: it would replace a checked setting");
+      }
+    }
+  }
+
+  private static String asVariable(String name) {
+    return name.replaceAll("[^A-Za-z0-9]", "_").toUpperCase(Locale.ROOT);
+  }
+
+  private void checkDatabase(
+      String userName, String role, String passwordName, List<String> problems) {
+    if (!missing(DB_URL, problems) && production) {
+      var url = DATABASE_URL.matcher(get(DB_URL));
+      if (!url.matches()) {
+        problems.add(DB_URL + " must look like jdbc:postgresql://host:port/database");
+      } else if (url.group("port") != null
+          && DEVELOPMENT_DATABASE_PORTS.contains(url.group("port"))) {
+        problems.add(DB_URL + " points to a development database");
+      }
+    }
+    if (!missing(userName, problems) && production && !get(userName).equals(role)) {
+      problems.add(userName + " must be " + role);
+    }
+    if (!missing(passwordName, problems) && production) {
+      var password = get(passwordName);
+      if (password.startsWith(DEVELOPMENT_PASSWORD_START)) {
+        problems.add(passwordName + " is a development password");
+      } else if (password.length() < SHORTEST_PASSWORD) {
+        problems.add(passwordName + " is shorter than " + SHORTEST_PASSWORD + " characters");
+      }
+    }
+  }
+
+  private boolean missing(String name, List<String> problems) {
+    if (present(name)) {
+      return false;
+    }
+    problems.add(name + " is missing");
+    return true;
+  }
+
+  private boolean present(String name) {
+    return !get(name).isBlank();
+  }
+
+  private static void stopOn(List<String> problems) {
+    if (!problems.isEmpty()) {
+      throw new UnsafeSettingsException(problems);
+    }
+  }
+}

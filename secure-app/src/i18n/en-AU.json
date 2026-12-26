@@ -1,0 +1,187 @@
+{
+  "product": "FilesAcross",
+  "status": {
+    "checking": "Checking the system",
+    "running": "The system is running",
+    "problem": "There is a problem. Please try again soon.",
+    "help": "To open a form, scan the code on the practice's screen. If you were reading a form here, ask the staff for a new code."
+  },
+  "open": {
+    "title": "Opening the form",
+    "waiting": "Please wait a moment.",
+    "again": "Try again"
+  },
+  "check": {
+    "title": "One moment",
+    "text": "We're checking whether the form is still open.",
+    "signed": "We're checking whether the form was signed."
+  },
+  "birth": {
+    "title": "First, the date of birth",
+    "help": "Please type the date of birth of the person whose medical records this form is about: day, month and year, such as 23/4/1961.",
+    "label": "Date of birth",
+    "next": "Show the form",
+    "busy": "Checking",
+    "changed": "The staff changed something on the form, or the code was scanned again. Please type the date of birth again.",
+    "wrong": "This isn't the date of birth on the form. Please check what you typed. If it's right, ask the staff to check what they typed.",
+    "not-a-date": "Please type the day, month and year, such as 23/4/1961.",
+    "not-sent": "We couldn't check it. Please try again."
+  },
+  "who": {
+    "title": "Who signs this form?",
+    "changed": "The staff changed something on this form. Please check what you typed here, and then read the form.",
+    "help": "This form is about the medical records of {{name}}, born {{born}}. Somebody else signs it for {{name}}. If that is you, please fill this in. You can then read the form before you sign.",
+    "name": "Your full name",
+    "phone": "Your phone number",
+    "contactHelp": "Please fill in a phone number, an email address, or both. Messages about these records go to you.",
+    "email": "Your email address",
+    "authority": "You sign for {{name}} as",
+    "PARENT": "A parent",
+    "GUARDIAN": "A guardian",
+    "ATTORNEY": "An attorney, under a power of attorney",
+    "OTHER": "Someone else who may sign",
+    "words": "What should the form say you are?",
+    "wordsHelp": "A few words are enough. The form will show your words.",
+    "next": "Show the form",
+    "busy": "One moment",
+    "not-sent": "We couldn't send it. Please try again.",
+    "wrong": {
+      "HELPER_MISSING": "Please type the full name of the person who helps you, or take away the tick.",
+      "HELPER_TOO_LONG": "This name is too long. Please use 200 characters at most.",
+      "HELPER_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out the number, and type only the name.",
+      "HELPER_OTHER_SIGNS": "Please type only the name, without any of these signs: @ : ; ! ? /",
+      "NAME_MISSING": "Please type your full name.",
+      "NAME_TOO_LONG": "This name is too long. Please use 200 characters at most.",
+      "NAME_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out the number, and type only your name.",
+      "NAME_OTHER_SIGNS": "Please type only your name, without any of these signs: @ : ; ! ? /",
+      "PHONE_WRONG": "This isn't a complete Australian phone number. Please type it with its area code, such as (02) 5550 1234, or a mobile number.",
+      "EMAIL_WRONG": "This isn't a complete email address.",
+      "CONTACT_MISSING": "Please type a phone number or an email address.",
+      "AUTHORITY_MISSING": "Please choose as what you sign.",
+      "AUTHORITY_WORDS_MISSING": "Please say what you are.",
+      "AUTHORITY_WORDS_TOO_LONG": "This is too long. Please use 200 characters at most.",
+      "AUTHORITY_WORDS_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out every long number, also a phone number."
+    }
+  },
+  "read": {
+    "title": "Please read this form",
+    "changed": "The staff changed something on this form. Please read it again.",
+    "wrong": "Something isn't right",
+    "next": "Go on to sign",
+    "unwilling": {
+      "TABLET": "If you don't want to sign, please give the tablet back to the staff.",
+      "PHONE": "If you don't want to sign, please tell the staff."
+    },
+    "helped": "Someone is helping me",
+    "helper": "The full name of the person who helps you",
+    "showHelper": "Put this name on the form",
+    "helperShown": "The form now says who is helping you. Please read it again.",
+    "other": "Change who signs"
+  },
+  "confirm": {
+    "no": "No, something isn't right",
+    "back": "Go back to the form"
+  },
+  "sign": {
+    "title": "Your signature",
+    "label": "How would you like to sign?",
+    "DRAWN": "Draw my signature",
+    "TYPED": "Type my name",
+    "pad": "Draw your signature in this box with a finger, a pen or a mouse. If that's hard for you, type your name instead.",
+    "empty": "The box is empty",
+    "drawn": "There is a drawing in the box",
+    "clear": "Clear the box",
+    "name": "Your full name, as it is on this form",
+    "send": "Sign",
+    "busy": "Signing",
+    "back": "Go back to the form",
+    "wrong": {
+      "NOT_CONFIRMED": "Please go back and say whether the name and the date of birth are right.",
+      "NOT_DRAWN": "Please draw your signature in the box.",
+      "NAME_MISSING": "Please type your full name.",
+      "OTHER_NAME": "This isn't the name on the form. Please type the full name as it is there. If that one is wrong, go back and choose \"Something isn't right\".",
+      "OTHER_SIGNER": "This isn't the name of whoever signs this form. Please type your full name as it is there. If that one is wrong, go back to the form and choose \"Change who signs\".",
+      "NOT_TICKED": "Please tick the box beside your name."
+    },
+    "not-saved": "The form couldn't be saved, so it isn't signed yet. Please press \"Sign\" again.",
+    "unsure": "We don't know yet whether the form was signed. Please press \"Sign\" again. It will only be signed once.",
+    "too-often": {
+      "TABLET": "We tried to save it too many times. Please give the tablet back to the staff. They can see whether the form is signed.",
+      "PHONE": "We tried to save it too many times. Please speak to the staff. They can see whether the form is signed."
+    }
+  },
+  "wrong": {
+    "title": "What isn't right?",
+    "help": "We'll close the form and tell the staff what to correct. You won't have signed anything.",
+    "label": "Choose one",
+    "NAME": "A name",
+    "DATE_OF_BIRTH": "The date of birth",
+    "OLD_PRACTICE": "A practice that will be asked",
+    "SOMETHING_ELSE": "Something else",
+    "send": "Close the form and tell the staff",
+    "busy": "Telling the staff",
+    "back": "Go back to the form",
+    "missing": "Please choose what isn't right.",
+    "changed": "The staff changed something on this form. Please go back and read it again.",
+    "notSent": "We couldn't tell the staff. Please try again."
+  },
+  "warning": {
+    "title": "Do you need more time?",
+    "text_one": "Nobody has used this form for a while. It will close in less than {{count}} minute.",
+    "text_other": "Nobody has used this form for a while. It will close in less than {{count}} minutes.",
+    "stay": "I need more time",
+    "notSent": "The system doesn't answer, so the form can still close. Please try again.",
+    "lastTitle": "This form will close soon",
+    "last_one": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minute. After that, nobody can sign it. If you'd like to go on then, please ask the staff for a new code.",
+    "last_other": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minutes. After that, nobody can sign it. If you'd like to go on then, please ask the staff for a new code.",
+    "goOn": "Go on"
+  },
+  "end": {
+    "bad-code": {
+      "title": "This code doesn't work",
+      "text": "Please ask the staff to show a new code, and scan that one."
+    },
+    "no-cookies": {
+      "title": "This browser blocks cookies",
+      "text": "The form needs them to stay open. Please allow cookies for this page and then scan the code again, or ask the staff for another device."
+    },
+    "not-kept": {
+      "title": "This form is closed",
+      "text": "Nothing was signed. Either the staff closed it, or this browser blocks cookies, which the form needs. Please speak to the staff."
+    },
+    "signed": {
+      "title": {
+        "TABLET": "Thank you. Please return the tablet.",
+        "PHONE": "Thank you. You can close this page."
+      },
+      "text": "The form is signed. The staff can see it, and there is nothing else to do here."
+    },
+    "returned": {
+      "title": "Thank you",
+      "text": {
+        "TABLET": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please give the tablet back to the staff.",
+        "PHONE": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please speak to the staff."
+      }
+    },
+    "locked": {
+      "title": "Too many tries",
+      "text": "The form is closed, because the date of birth didn't match. Please ask the staff to check the date that they typed, and to show a new code."
+    },
+    "timed-out": {
+      "title": "The form has closed",
+      "text": "Its time was over, so we closed it to keep the details private. Nothing was signed. If you'd like to go on, please ask the staff for a new code."
+    },
+    "ended": {
+      "title": "This form is closed",
+      "text": "Nothing was signed. Please speak to the staff."
+    },
+    "stopped": {
+      "title": "This form can't be used now",
+      "text": "Nothing was signed. Please speak to the staff."
+    },
+    "unknown": {
+      "title": "This form is closed",
+      "text": "We can't say here whether it is signed. Please ask the staff. They can see it."
+    }
+  }
+}

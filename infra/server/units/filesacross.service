@@ -1,0 +1,51 @@
+[Unit]
+Description=FilesAcross server
+Wants=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket filesacross-files.socket
+After=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket filesacross-files.socket data.mount
+ConditionPathExists=/opt/filesacross/current/VERSION
+# A restored database stays closed until "filesacross-restore --open": no jobs, email or visitors.
+ConditionPathExists=!/data/filesacross/restored
+# It keeps trying, for example while Parameter Store can't be reached.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=filesacross
+EnvironmentFile=/etc/filesacross/settings
+# Another service puts the password in memory. It is removed as soon as the server has it.
+ExecStartPre=+/usr/bin/systemctl start filesacross-secret@server.service
+EnvironmentFile=-/run/filesacross/server
+ExecStart=/usr/local/lib/filesacross/run-java server
+ExecStartPost=+/bin/rm -f /run/filesacross/server
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+SuccessExitStatus=143
+StandardOutput=append:/var/log/filesacross/server.log
+StandardError=inherit
+
+MemoryMax=768M
+LimitCORE=0
+# Only this computer. This also blocks the address that gives out the server's AWS access, so the
+# server can't read the password that changes the database structure (AD-3).
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Backup of the database
+Wants=network-online.target
+# Not "Requires", which would start a database that was stopped on purpose, for example for a restore.
+Requisite=postgresql.service
+After=network-online.target postgresql.service filesacross-dispose.service
+
+[Service]
+Type=oneshot
+# The weekly update waits for it.
+TimeoutStartSec=6h
+ExecStart=/usr/local/lib/filesacross/make-backup
+StandardOutput=append:/var/log/filesacross/release.log
+StandardError=inherit
+MemoryMax=384M
+LimitCORE=0

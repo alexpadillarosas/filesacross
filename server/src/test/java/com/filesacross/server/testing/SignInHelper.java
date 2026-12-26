@@ -1,0 +1,458 @@
+package com.filesacross.server.testing;
+
+import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.Sites.STAFF_HOST;
+import static com.filesacross.server.testing.Sites.STAFF_ORIGIN;
+
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Gate;
+import com.filesacross.core.history.History;
+import com.filesacross.core.signin.EmailAddress;
+import com.filesacross.core.signin.SuperAdminAccount;
+import io.restassured.response.Response;
+import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.postgresql.ds.PGSimpleDataSource;
+
+/** One invented Super Admin, and the calls that a browser makes. */
+@ApplicationScoped
+public class SignInHelper {
+
+  public static final String EMAIL = remember("robin.invented@clinic.example");
+  public static final String PASSWORD = remember("invented horse battery");
+  public static final String WRONG_PASSWORD = remember("invented wrong password");
+  public static final String COOKIE = "__Host-session";
+  public static final String COMPUTER = "__Host-computer";
+  public static final String VISITOR = "__Host-visitor";
+
+  /** The start of a time step of authenticator codes. */
+  public static final Instant START = Instant.parse("2026-12-24T01:00:00Z");
+
+  private final AtomicInteger addresses = new AtomicInteger();
+
+  @ConfigProperty(name = "filesacross.db.url")
+  String url;
+
+  private final TestClock clock;
+  private Connection administrator;
+
+  SignInHelper(TestClock clock) {
+    this.clock = clock;
+  }
+
+  /** An empty system at a fixed time. */
+  public void startEmpty() {
+    asAdministrator(
+        "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
+            + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
+            + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
+            + " core.practice_identity, core.practice_check, core.reset_call,"
+            + " core.practice_setting, core.access_grant, core.visitor_session,"
+            + " core.passkey, core.passkey_challenge, core.stored_file,"
+            + " transfers.directory_entry, transfers.directory_addition,"
+            + " transfers.signing_pack, transfers.request, transfers.request_opening,"
+            + " transfers.signed_form, transfers.signer, transfers.signer_check");
+    asAdministrator("TRUNCATE core.history");
+    SentEmails.clear();
+    StoredFiles.clear();
+    clock.stopAt(START);
+  }
+
+  /** With the role that owns the tables. */
+  public PGSimpleDataSource ownerDatabase() {
+    return databaseOf(TestDatabase.MIGRATOR, TestDatabase.MIGRATOR_PASSWORD);
+  }
+
+  /** With the role that sees every row. */
+  public PGSimpleDataSource administratorDatabase() {
+    return databaseOf(TestDatabase.ADMINISTRATOR, TestDatabase.ADMINISTRATOR_PASSWORD);
+  }
+
+  /** With the role that only deletes what was never signed. */
+  public PGSimpleDataSource disposalDatabase() {
+    return databaseOf(TestDatabase.DISPOSAL, TestDatabase.DISPOSAL_PASSWORD);
+  }
+
+  private PGSimpleDataSource databaseOf(String user, String password) {
+    var database = new PGSimpleDataSource();
+    database.setUrl(url);
+    database.setUser(user);
+    database.setPassword(password);
+    return database;
+  }
+
+  /** What the private command does. */
+  public SuperAdminAccount command() {
+    return new SuperAdminAccount(
+        new Transactions(ownerDatabase()), new Gate(), new History(clock), clock);
+  }
+
+  public String newLink() {
+    return remember(
+        command().create(new Caller.ServerCommand(), EmailAddress.of(EMAIL).orElseThrow()).token());
+  }
+
+  public String reset() {
+    return remember(command().reset(new Caller.ServerCommand()).token());
+  }
+
+  /**
+   * Finishes the set-up with the code of now, which is used up then. Nobody saves recovery codes.
+   */
+  public AuthenticatorApp finishSetUp(String token) {
+    var app = open(token);
+    sessionIn(finish(token, PASSWORD, app.codeAt(clock.instant())));
+    return app;
+  }
+
+  /** Signed out, with recovery codes, and at a moment when a new code can be used. */
+  public record Account(AuthenticatorApp app, List<String> recoveryCodes) {}
+
+  public Account accountWithCodes() {
+    return accountWithCodes(newLink());
+  }
+
+  /**
+   * @param token of a set-up link
+   */
+  public Account accountWithCodes(String token) {
+    var app = open(token);
+    var session = sessionIn(finish(token, PASSWORD, app.codeAt(clock.instant())));
+    var made = firstCodes(session);
+    signOut(sessionIn(confirm(session, made))).then().statusCode(204);
+    clock.forward(java.time.Duration.ofSeconds(30));
+    return new Account(app, codesIn(made));
+  }
+
+  public AuthenticatorApp account() {
+    return accountWithCodes().app();
+  }
+
+  /** The token of the session that a good answer starts. */
+  public static String sessionIn(Response answer) {
+    answer.then().statusCode(204);
+    return remember(answer.getCookie(COOKIE));
+  }
+
+  public Response firstCodes(String session) {
+    return postIn(session, "/api/staff/recovery-codes/first", "{}");
+  }
+
+  public Response newCodes(String session, String password, String code) {
+    return postIn(session, "/api/staff/recovery-codes", Map.of("password", password, "code", code));
+  }
+
+  /**
+   * @param made the answer with the codes that were saved
+   */
+  public Response confirm(String session, Response made) {
+    return postIn(
+        session,
+        "/api/staff/recovery-codes/saved",
+        Map.of("set", made.jsonPath().getString("set")));
+  }
+
+  public AuthenticatorApp openNewApp(String session) {
+    var answer = postIn(session, "/api/staff/new-app/open", "{}");
+    answer.then().statusCode(200);
+    return new AuthenticatorApp(remember(answer.jsonPath().getString("key")));
+  }
+
+  public Response finishNewApp(String session, String code) {
+    return postIn(session, "/api/staff/new-app/finish", Map.of("code", code));
+  }
+
+  public boolean isRemembered(String computer) {
+    var answer =
+        Sites.on(STAFF_HOST)
+            .header("Cookie", COMPUTER + "=" + computer)
+            .get("/api/staff/remembered-computers");
+    answer.then().statusCode(200);
+    return answer.jsonPath().getBoolean("remembered");
+  }
+
+  public Response forgetComputers(String session) {
+    return Sites.on(STAFF_HOST)
+        .header("Origin", STAFF_ORIGIN)
+        .header("Cookie", COOKIE + "=" + session)
+        .delete("/api/staff/remembered-computers");
+  }
+
+  /** What the session may do now, or its end. */
+  public String stateOf(String session) {
+    var answer = session(session);
+    return answer.statusCode() == 401 ? "ENDED" : answer.jsonPath().getString("state");
+  }
+
+  public static List<String> codesIn(Response made) {
+    made.then().statusCode(200);
+    List<String> codes = made.jsonPath().getList("codes");
+    codes.forEach(code -> {
+      remember(code);
+      remember(code.replace("-", ""));
+    });
+    return codes;
+  }
+
+  public AuthenticatorApp open(String token) {
+    var answer = post("/api/staff/set-up/open", Map.of("token", token));
+    answer.then().statusCode(200);
+    return new AuthenticatorApp(remember(answer.jsonPath().getString("key")));
+  }
+
+  public Response finish(String token, String password, String code) {
+    return post(
+        "/api/staff/set-up/finish", Map.of("token", token, "password", password, "code", code));
+  }
+
+  /** From another address each time, so that only the account can be locked. */
+  public Response signIn(String email, String password, String code) {
+    return signInFrom(otherAddress(), email, password, code);
+  }
+
+  public String otherAddress() {
+    var number = addresses.incrementAndGet();
+    return "198.18." + number / 256 % 256 + "." + number % 256;
+  }
+
+  public Response signInFrom(String address, String email, String password, String code) {
+    var body = new HashMap<String, Object>();
+    body.put("email", email);
+    body.put("password", password);
+    body.put("code", code);
+    return signInWith(address, null, body);
+  }
+
+  /** With a recovery code instead of a code. */
+  public Response recover(String recoveryCode) {
+    return signInWith(
+        otherAddress(),
+        null,
+        Map.of("email", EMAIL, "password", PASSWORD, "recoveryCode", recoveryCode));
+  }
+
+  /** With "Remember this computer". Gives the token of the computer. */
+  public String rememberComputer(AuthenticatorApp app) {
+    return rememberComputer(EMAIL, app);
+  }
+
+  public String rememberComputer(String email, AuthenticatorApp app) {
+    var answer =
+        signInWith(
+            otherAddress(),
+            null,
+            Map.of(
+                "email",
+                email,
+                "password",
+                PASSWORD,
+                "code",
+                app.codeAt(clock.instant()),
+                "remember",
+                true));
+    answer.then().statusCode(204);
+    return remember(answer.getCookie(COMPUTER));
+  }
+
+  /** With the password only, on a computer that holds this token. */
+  public Response signInOn(String computer, String email, String password) {
+    return signInWith(
+        otherAddress(), COMPUTER + "=" + computer, Map.of("email", email, "password", password));
+  }
+
+  /**
+   * @param cookies of the browser, or null
+   */
+  public Response signInWith(String address, String cookies, Map<String, ?> body) {
+    var request =
+        Sites.on(STAFF_HOST)
+            .header("Origin", STAFF_ORIGIN)
+            .header("X-Forwarded-For", address)
+            .contentType("application/json")
+            .body(body);
+    return (cookies == null ? request : request.header("Cookie", cookies))
+        .post("/api/staff/session");
+  }
+
+  /** The token of a new session. */
+  public String signedIn(AuthenticatorApp app) {
+    return sessionIn(signIn(EMAIL, PASSWORD, app.codeAt(clock.instant())));
+  }
+
+  public Response session(String token) {
+    return Sites.on(STAFF_HOST).header("Cookie", COOKIE + "=" + token).get("/api/staff/session");
+  }
+
+  public Response signOut(String token) {
+    return Sites.on(STAFF_HOST)
+        .header("Origin", STAFF_ORIGIN)
+        .header("Cookie", COOKIE + "=" + token)
+        .delete("/api/staff/session");
+  }
+
+  public static Response post(String path, Object body) {
+    return postIn("", path, body);
+  }
+
+  /** In a session. */
+  public static Response getIn(String session, String path) {
+    return Sites.on(STAFF_HOST).header("Cookie", COOKIE + "=" + session).get(path);
+  }
+
+  public static Response deleteIn(String session, String path) {
+    return Sites.on(STAFF_HOST)
+        .header("Origin", STAFF_ORIGIN)
+        .header("Cookie", COOKIE + "=" + session)
+        .delete(path);
+  }
+
+  /** In a session. */
+  public static Response postIn(String session, String path, Object body) {
+    return Sites.on(STAFF_HOST)
+        .header("Origin", STAFF_ORIGIN)
+        .header("Cookie", COOKIE + "=" + session)
+        .contentType("application/json")
+        .body(body)
+        .post(path);
+  }
+
+  /**
+   * Starts each work while another transaction holds what the statement locks, the next one only
+   * when the one before waits. Then lets go, and gives the results in the same order.
+   */
+  @SafeVarargs
+  public final <T> List<Future<T>> whileLocked(String sql, Callable<T>... works) throws Exception {
+    var list = new ArrayList<Callable<T>>();
+    for (var work : works) {
+      list.add(work);
+    }
+    return whileLocked(sql, list, () -> {}, false);
+  }
+
+  /** Does something else while one work waits for what the statement locks. Gives its result. */
+  public <T> T whileOneWaits(String sql, Callable<T> work, Runnable then) throws Exception {
+    return whileLocked(sql, List.of(work), then, false).getFirst().get();
+  }
+
+  /** Does everything while another transaction holds what the statement locks. */
+  public void whileHeld(String sql, Runnable work) throws SQLException {
+    try (var connection = administratorDatabase().getConnection();
+        var statement = connection.createStatement()) {
+      connection.setAutoCommit(false);
+      statement.execute(sql);
+      work.run();
+      connection.rollback();
+    }
+  }
+
+  /** The statement changes something that one work waits for, and counts from then on. */
+  public <T> T whileItChanges(String sql, Callable<T> work) throws Exception {
+    return whileLocked(sql, List.of(work), () -> {}, true).getFirst().get();
+  }
+
+  private <T> List<Future<T>> whileLocked(
+      String sql, List<Callable<T>> works, Runnable then, boolean keeps) throws Exception {
+    var running = new ArrayList<Future<T>>();
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      try (var connection = administratorDatabase().getConnection();
+          var statement = connection.createStatement()) {
+        connection.setAutoCommit(false);
+        statement.execute(sql);
+        for (var work : works) {
+          running.add(callers.submit(work));
+          waitUntilWaiting(running.size());
+        }
+        then.run();
+        if (keeps) {
+          connection.commit();
+        } else {
+          connection.rollback();
+        }
+      }
+    }
+    return running;
+  }
+
+  private void waitUntilWaiting(int count) throws InterruptedException {
+    var limit = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+    while (!asAdministrator("SELECT count(*) FROM pg_locks WHERE NOT granted")
+        .equals(List.of("" + count))) {
+      if (System.nanoTime() > limit) {
+        throw new IllegalStateException("The work never waited for the lock");
+      }
+      Thread.sleep(10);
+    }
+  }
+
+  /**
+   * The History as text: type, kind of actor and reason. In the order written, as the clock stands.
+   */
+  public List<String> history() {
+    return asAdministrator(
+        """
+        SELECT concat_ws(' ', type, actor_kind, details ->> 'REASON') FROM core.history
+        ORDER BY happened_at, ctid\
+        """);
+  }
+
+  /**
+   * The same one for every statement, because signing in to the database takes longer than most.
+   */
+  private Connection administrator() throws SQLException {
+    if (administrator == null) {
+      administrator = administratorDatabase().getConnection();
+    }
+    return administrator;
+  }
+
+  /** Changes exactly one row. */
+  synchronized void changeOne(String sql, Object... values) {
+    try (var change = administrator().prepareStatement(sql)) {
+      for (var index = 0; index < values.length; index++) {
+        change.setObject(index + 1, values[index]);
+      }
+      if (change.executeUpdate() != 1) {
+        throw new IllegalStateException("Nothing changed: " + sql);
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @PreDestroy
+  synchronized void close() throws SQLException {
+    if (administrator != null) {
+      administrator.close();
+    }
+  }
+
+  /** Runs one statement with the role that sees every row, and gives the first column. */
+  public synchronized List<String> asAdministrator(String sql) {
+    var rows = new ArrayList<String>();
+    try (var statement = administrator().createStatement()) {
+      if (statement.execute(sql)) {
+        try (var results = statement.getResultSet()) {
+          while (results.next()) {
+            rows.add(results.getString(1));
+          }
+        }
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    return rows;
+  }
+}

@@ -1,0 +1,161 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FilesAcross, step 10. The public website. It needs no server and holds nothing about patients.
+
+Rules:
+  OnlyVirginia:
+    Assertions:
+      # CloudFront takes certificates only from there. All the rest of FilesAcross is in Sydney.
+      - Assert: !Equals [!Ref AWS::Region, us-east-1]
+        AssertDescription: This stack must be in US East (N. Virginia), us-east-1.
+
+Resources:
+  # Only copies of what the repository builds, so nothing here is worth keeping. AWS deletes a store
+  # only when it is empty.
+  Pages:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  PagesPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Pages
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyOurWebsiteReads
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub ${Pages.Arn}/*
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Website}
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Pages.Arn, !Sub '${Pages.Arn}/*']
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+  # Only for the upload, with a sign-in that ends after an hour. Who may sign in to this account needs
+  # the right to use it as well.
+  Uploader:
+    Type: AWS::IAM::Role
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: upload
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ListThePages
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Pages.Arn
+              - Sid: AddAndRemovePages
+                Effect: Allow
+                Action: [s3:PutObject, s3:DeleteObject]
+                Resource: !Sub ${Pages.Arn}/*
+  PagesAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: filesacross-website
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # The stack waits until its DNS record exists.
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: filesacross.com
+      ValidationMethod: DNS
+
+  # The same as WEBSITE_HEADERS in config/page-headers.ts. infra/tests/website.test.mjs compares them.
+  Headers:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: filesacross-website
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            Override: true
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: no-referrer, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
+        CustomHeadersConfig:
+          Items:
+            - { Header: Cross-Origin-Opener-Policy, Value: same-origin, Override: true }
+            - {
+                Header: Permissions-Policy,
+                Value: 'publickey-credentials-create=(), publickey-credentials-get=()',
+                Override: true,
+              }
+
+  # Without logs, so nobody's address is kept.
+  Website:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: FilesAcross, the public website
+        Enabled: true
+        Aliases: [filesacross.com]
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        # The cheaper classes leave out Australia.
+        PriceClass: PriceClass_All
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          MinimumProtocolVersion: TLSv1.2_2021
+          SslSupportMethod: sni-only
+        Origins:
+          - Id: pages
+            DomainName: !GetAtt Pages.RegionalDomainName
+            OriginAccessControlId: !GetAtt PagesAccess.Id
+            S3OriginConfig: { OriginAccessIdentity: '' }
+        DefaultCacheBehavior:
+          TargetOriginId: pages
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          # "CachingOptimized" of AWS: it keeps a file as long as the file itself says.
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref Headers
+        CustomErrorResponses:
+          # The store answers so for a file that it doesn't have.
+          - ErrorCode: 403
+            ResponseCode: 404
+            ResponsePagePath: /not-found.html
+            ErrorCachingMinTTL: 60
+
+Outputs:
+  Bucket:
+    Description: Where the pages go.
+    Value: !Ref Pages
+  UploadRole:
+    Description: Who uploads the pages from the command line. It can do nothing else.
+    Value: !GetAtt Uploader.Arn
+  Target:
+    Description: The target of the CNAME record for filesacross.com in Cloudflare. DNS only, grey cloud.
+    Value: !GetAtt Website.DomainName

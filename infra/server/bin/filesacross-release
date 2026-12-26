@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# Installs one release, and returns to the previous one by itself when the new one isn't healthy.
+#   filesacross-release [--older] <version> [<SHA-256 of the package>]
+#     <version>   such as 1.0.0-<the 40 characters of the commit>. The one that runs already: sets the
+#                 database passwords again and restarts the server
+#     SHA-256     needed the first time. Afterwards the server remembers it
+#     --older     also accepts a release from before the previous one. Only by hand: the database may
+#                 have changes that such a release was never tested with
+#
+# The only command that GitHub may run on the server (Q-37), without --older. A database change always
+# works with the previous release too, so returning needs no database step.
+set -uo pipefail
+umask 022
+
+HOME_FOLDER=/opt/filesacross
+RELEASES=$HOME_FOLDER/releases
+CURRENT=$HOME_FOLDER/current
+PROGRAMS=/usr/local/lib/filesacross
+# What was done with the database. It lives on the same disk, so it stays when the server is rebuilt.
+#   migrated <version> <SHA-256>   its database changes were started
+#   running <version>              it passed its health check
+HISTORY=/data/filesacross/history
+
+# The one who started this can go away at any moment. That must never stop a return.
+trap '' PIPE
+exec 3>&1
+say() {
+  local line
+  line="$(date -u +%FT%TZ) $*"
+  printf '%s\n' "$line"
+  printf '%s\n' "$line" 2>/dev/null >&3 || true
+}
+fail() { say "FAILED: $*"; exit 1; }
+
+older=""
+if [ "${1:-}" = --older ]; then older=yes; shift; fi
+version=${1:-} sum=${2:-}
+# Checked before anything else happens, and never repeated in a message.
+[ $# -ge 1 ] && [ $# -le 2 ] && [[ $version =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}-[0-9a-f]{40}$ ]] ||
+  { echo "FAILED: this is not a version"; exit 1; }
+[ $# -eq 1 ] || [[ $sum =~ ^[0-9a-f]{64}$ ]] || { echo "FAILED: this is not a SHA-256"; exit 1; }
+[ "$(id -u)" -eq 0 ] || { echo "FAILED: only root can install a release"; exit 1; }
+
+# The lock ends with this program, however it ends.
+exec 9</run/filesacross-release.lock
+flock --nonblock 9 || { echo "FAILED: another release or the weekly update is running"; exit 1; }
+
+# Everything goes to the log. Only what "say" says also goes to the one who started this.
+exec >>/var/log/filesacross/release.log 2>&1
+
+# shellcheck source=/dev/null
+. /etc/filesacross/settings
+export STAFF_HOST VISITOR_HOST AWS_DEFAULT_REGION=$AWS_REGION
+
+# Asks Java itself. Only here does it say its version: the web proxy removes that.
+java_serves() {
+  local answer
+  answer=$(curl --silent --fail --include --max-time 3 --header "Host: $2" "http://127.0.0.1:18080$3") &&
+    [[ $answer == *'"status":"running"'* ]] &&
+    grep -qix "filesacross-version: $1" <<<"${answer//$'\r'/}"
+}
+
+# Asks like a visitor: the page of this release, and the status.
+site_serves() {
+  local host=$2 page="$RELEASES/$1/$3/index.html" answer
+  if compgen -G "/var/lib/caddy/caddy/certificates/*/$host/$host.crt" >/dev/null; then
+    curl --silent --fail --max-time 3 --resolve "$host:443:127.0.0.1" "https://$host/" |
+      cmp --silent - "$page" &&
+      answer=$(curl --silent --fail --max-time 3 --resolve "$host:443:127.0.0.1" "https://$host$4") &&
+      [[ $answer == *'"status":"running"'* ]]
+  else
+    # No certificate yet, as in a first release: Caddy gets one only after it has started, and the
+    # web address may not even point here. Then it must at least send visitors on to HTTPS.
+    answer=$(curl --silent --max-time 3 --output /dev/null --write-out '%{redirect_url}' \
+      --header "Host: $host" http://127.0.0.1/) && [ "$answer" = "https://$host/" ]
+  fi
+}
+
+# $1: version, $2: seconds
+healthy() {
+  local limit=$((SECONDS + $2))
+  until java_serves "$1" "$STAFF_HOST" /api/staff/status &&
+    java_serves "$1" "$VISITOR_HOST" /api/visitor/status &&
+    systemctl --quiet is-active caddy.service &&
+    site_serves "$1" "$STAFF_HOST" staff-app /api/staff/status &&
+    site_serves "$1" "$VISITOR_HOST" secure-app /api/visitor/status; do
+    [ "$SECONDS" -lt "$limit" ] || return 1
+    sleep 1
+  done
+}
+
+# Both, whatever happens to the first: they must always belong to the same release.
+restart_services() {
+  local result=0
+  systemctl restart filesacross.service || result=1
+  systemctl reload-or-restart caddy.service || result=1
+  return $result
+}
+
+# Before the switch. The database may have new passwords already, which the server reads at its start.
+stay() {
+  trap '' INT TERM HUP
+  if [ -n "$previous" ]; then
+    restart_services
+    healthy "$previous" "${RETURN_SECONDS:-90}" ||
+      fail "$1. Nothing was switched, but $previous doesn't answer. A person must look"
+  fi
+  fail "$1. Nothing was switched"
+}
+
+# After the switch.
+go_back() {
+  trap '' INT TERM HUP
+  if [ -z "$previous" ]; then
+    systemctl stop filesacross.service caddy.service
+    "$PROGRAMS/return-unconfirmed"
+    fail "$version $1. This was the first release, so there is nothing to return to"
+  fi
+  say "$version $1. Returning to $previous"
+  "$PROGRAMS/return-unconfirmed"
+  restart_services
+  healthy "$previous" "${RETURN_SECONDS:-90}" ||
+    fail "$version $1, and the previous version $previous doesn't answer either. A person must look"
+  fail "$version $1. The previous version $previous is running again"
+}
+
+current_version() { if [ -L "$CURRENT" ]; then basename "$(readlink "$CURRENT")"; fi; }
+
+# True for a release that may not work with the newest changes in the database. They promise that only
+# for the release before them. The order is the one in which releases first came to this database.
+is_older() {
+  local answer
+  answer=$(awk -v version="$version" '
+    $1 == "migrated" && !($2 in migrated) { migrated[$2] = NR }
+    $1 == "running" && !($2 in ran) { ran[$2] = NR; before = last; last = $2 }
+    END {
+      for (one in migrated) if (!(one in ran) && migrated[one] > ran[last]) failed_later = 1
+      if (last == "" || version == last) print "no"
+      else if (version == before) print failed_later ? "yes" : "no"
+      else if (version in ran) print "yes"
+      else if (version in migrated) print migrated[version] < ran[last] ? "yes" : "no"
+      else print last
+    }' "$HISTORY")
+  case $answer in
+    yes) return 0 ;;
+    no) return 1 ;;
+  esac
+  # Never here before: then the numbers decide.
+  [ "${version%-*}" != "${answer%-*}" ] &&
+    [ "$version" = "$(printf '%s\n' "$version" "$answer" | sort -V | head -n 1)" ]
+}
+
+mountpoint -q /data && install -d -m 0700 "$(dirname "$HISTORY")" && touch "$HISTORY" ||
+  fail "the database disk is not there"
+[ ! -e /data/filesacross/restored ] ||
+  fail "the database was restored and is still closed. Run filesacross-restore --open first"
+rm -rf "$RELEASES"/.new.*
+if [ -e "$HOME_FOLDER/unconfirmed" ]; then
+  say "the last release was cut off before its health check. Returning first"
+  "$PROGRAMS/return-unconfirmed" || fail "the return failed. A person must look"
+  restart_services
+fi
+previous=$(current_version)
+
+known=$(awk -v version="$version" '$1 == "migrated" && $2 == version { sum = $3 } END { print sum }' "$HISTORY")
+[ -z "$known" ] || [ -z "$sum" ] || [ "$known" = "$sum" ] ||
+  fail "this is not the package of $version that was installed before"
+sum=${sum:-$known}
+
+if [ "$version" = "$previous" ]; then
+  # Its start gives the database the passwords of Parameter Store.
+  say "$version is already installed. Restarting it"
+  restart_services
+  healthy "$version" "${HEALTH_SECONDS:-90}" || fail "$version is already installed, but it isn't healthy"
+  say "$version is already installed and healthy"
+  exit 0
+fi
+
+[ -n "$sum" ] || fail "the SHA-256 of $version is needed too, because it was never installed here"
+if [ -z "$older" ] && is_older; then
+  fail "$version is too old for the newest changes in the database. See --older"
+fi
+
+say "installing $version, running now: ${previous:-nothing}"
+new=$(mktemp -d "$RELEASES/.new.XXXXXX") || fail "no folder for the release"
+package=$(mktemp "$RELEASES/.new.package.XXXXXX") || fail "no file for the package"
+trap 'rm -rf "$new" "$package"' EXIT
+chmod 0755 "$new"
+aws s3 cp --only-show-errors "s3://$RELEASES_BUCKET/releases/$version.tar.gz" "$package" ||
+  fail "$version is unknown, or could not be downloaded"
+echo "$sum  $package" | sha256sum --check --quiet || fail "the package of $version is not the approved one"
+tar -xzf "$package" --no-same-owner --no-same-permissions -C "$new" ||
+  fail "the package of $version can't be unpacked"
+[ "$(cat "$new/VERSION")" = "$version" ] || fail "the package is not the one of $version"
+
+runuser -u caddy -- env HOME=/tmp caddy validate --adapter caddyfile --config "$new/Caddyfile" ||
+  fail "the web proxy refuses the settings of $version"
+
+# No folder of the running release is ever touched.
+rm -rf "${RELEASES:?}/$version"
+mv -T "$new" "$RELEASES/$version" || fail "$version could not be put in place"
+
+say "updating the database"
+trap 'stay "$version was interrupted"' INT TERM HUP
+"$PROGRAMS/secret" roles "$RELEASES/$version" || stay "the database roles could not be updated"
+echo "migrated $version $sum" >>"$HISTORY" && sync || stay "the database disk can't be written"
+systemctl start "filesacross-migrate@$version.service" ||
+  stay "the database structure could not be updated"
+
+say "switching to $version"
+trap 'go_back "was interrupted"' INT TERM HUP
+# Until this file is gone, the new release is unconfirmed: the next start of the server or the next
+# release returns to the version in it. Complete on the disk before the switch.
+echo "${previous:-none}" >"$HOME_FOLDER/unconfirmed.new" && sync &&
+  mv "$HOME_FOLDER/unconfirmed.new" "$HOME_FOLDER/unconfirmed" && sync ||
+  stay "the disk can't be written"
+# Replaced in one step, so there is never a moment without a current release.
+ln -sfn "releases/$version" "$CURRENT.new" && mv -T "$CURRENT.new" "$CURRENT" ||
+  go_back "could not be switched to"
+restart_services || go_back "did not start"
+healthy "$version" "${HEALTH_SECONDS:-90}" || go_back "did not pass its health check"
+trap '' INT TERM HUP
+echo "running $version" >>"$HISTORY"
+sync
+rm -f "$HOME_FOLDER/unconfirmed"
+sync
+
+# Keeps the release before this one, for a quick return by hand.
+for folder in "$RELEASES"/*; do
+  case $(basename "$folder") in
+    "$version" | "$previous") ;;
+    *) rm -rf "$folder" ;;
+  esac
+done
+say "RELEASED: $version is running"
