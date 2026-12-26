@@ -17,6 +17,7 @@ import java.util.UUID;
  * @param method how it was done, or null
  * @param device on which, or null
  * @param signer which kind of person signed something, or null
+ * @param choice what somebody chose from a short list as the reason, or null
  * @param wrongTries how many, or null
  * @param changed which parts, or empty
  */
@@ -33,5 +34,6 @@ public record HistoryEntry(
     String method,
     String device,
     String signer,
+    String choice,
     Integer wrongTries,
     List<String> changed) {}

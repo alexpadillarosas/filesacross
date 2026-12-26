@@ -27,6 +27,11 @@ public enum Template {
       Audience.SUPER_ADMIN, Action.EMAIL_PRACTICE_CHANGED, EnumSet.of(Field.PRACTICE_NAME)),
   /** A stored file isn't what it was. Its ID says nothing about whom it concerns. */
   FILE_CHANGED(Audience.SUPER_ADMIN, Action.EMAIL_FILE_CHANGED, EnumSet.of(Field.FILE)),
+  /** Its time to be sent is nearly over. It names the request, and nobody whom it is about. */
+  REQUEST_ENDS_SOON(
+      Audience.REPLY_INBOX,
+      Action.EMAIL_REQUEST_ENDS_SOON,
+      EnumSet.of(Field.REFERENCE, Field.DATE)),
   /** To whoever was reset. Of all the emails about a reset, only this one has a link. */
   SIGN_IN_RESET(
       Audience.PEOPLE_OF_A_PRACTICE,

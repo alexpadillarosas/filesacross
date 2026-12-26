@@ -4,6 +4,7 @@ import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.InboxRows;
 import com.filesacross.core.email.EmailReports.Report;
 import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.email.Outbox.ClosedSecret;
@@ -55,7 +56,7 @@ public class EmailWorker {
   private static final int MOST_TRIES = WAITS.size() + 1;
 
   /**
-   * @param recipient null when it is for the Super Admin and there is none
+   * @param recipient null when it is for the Super Admin or the Reply Inbox and there is none
    * @param secret null when the email holds none
    * @param number of this try, which begins with 1
    */
@@ -177,13 +178,16 @@ public class EmailWorker {
         }
         take(connection, due.id(), tries, now.plus(CLAIM));
         var closed = answer.getBytes(5);
+        var template = Template.valueOf(answer.getString(1));
         return Optional.of(
             new Claimed(
                 due.id(),
                 due.scope(),
                 PracticeStates.current(connection),
-                Template.valueOf(answer.getString(1)),
-                answer.getString(2),
+                template,
+                template.audience() == Audience.REPLY_INBOX
+                    ? InboxRows.addressInUse(connection).orElse(null)
+                    : answer.getString(2),
                 answer.getString(3),
                 answer.getString(4),
                 closed == null ? null : new ClosedSecret(due.id(), closed),

@@ -19,6 +19,8 @@ public final class TestDatabase implements AutoCloseable {
   public static final String APP = "filesacross_app";
   public static final String LOOKUP = "filesacross_lookup";
   public static final String APP_PASSWORD = "dev-only-app-password";
+  public static final String DISPOSAL = "filesacross_disposal";
+  public static final String DISPOSAL_PASSWORD = "dev-only-disposal-password";
 
   /** Sees every row, so that a test can compare. Nothing in the product uses such a role. */
   public static final String ADMINISTRATOR = "postgres";
@@ -34,6 +36,7 @@ public final class TestDatabase implements AutoCloseable {
           .withPassword(ADMINISTRATOR_PASSWORD)
           .withEnv("FILESACROSS_MIGRATION_DB_PASSWORD", MIGRATOR_PASSWORD)
           .withEnv("FILESACROSS_DB_PASSWORD", APP_PASSWORD)
+          .withEnv("FILESACROSS_DISPOSAL_DB_PASSWORD", DISPOSAL_PASSWORD)
           .withCopyFileToContainer(
               MountableFile.forHostPath(Path.of("../infra/database/create-roles.sh"), 0755),
               "/docker-entrypoint-initdb.d/create-roles.sh");
@@ -59,13 +62,14 @@ public final class TestDatabase implements AutoCloseable {
   }
 
   /** Runs the script again with other passwords, as an administrator does in production. */
-  public void createRolesAgain(String migratorPassword, String appPassword)
+  public void createRolesAgain(String migratorPassword, String appPassword, String disposalPassword)
       throws IOException, InterruptedException {
     var result =
         container.execInContainer(
             "env",
             "FILESACROSS_MIGRATION_DB_PASSWORD=" + migratorPassword,
             "FILESACROSS_DB_PASSWORD=" + appPassword,
+            "FILESACROSS_DISPOSAL_DB_PASSWORD=" + disposalPassword,
             "/docker-entrypoint-initdb.d/create-roles.sh");
     if (result.getExitCode() != 0) {
       throw new IllegalStateException(result.getStderr());

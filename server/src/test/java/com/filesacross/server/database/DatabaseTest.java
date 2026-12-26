@@ -44,16 +44,16 @@ class DatabaseTest {
             asApplication(
                 """
                 SELECT rolname FROM pg_roles
-                WHERE rolname IN ('filesacross_app', 'filesacross_migrator')
+                WHERE rolname IN ('filesacross_app', 'filesacross_disposal', 'filesacross_migrator')
                   AND rolcanlogin
                   AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
                 ORDER BY rolname\
                 """))
-        .containsExactly(TestDatabase.APP, TestDatabase.MIGRATOR);
+        .containsExactly(TestDatabase.APP, TestDatabase.DISPOSAL, TestDatabase.MIGRATOR);
     assertThat(
             asApplication(
                 "SELECT roleid::regrole::text FROM pg_auth_members"
-                    + " WHERE member = 'filesacross_app'::regrole"))
+                    + " WHERE member IN ('filesacross_app'::regrole, 'filesacross_disposal'::regrole)"))
         .isEmpty();
   }
 
@@ -78,11 +78,11 @@ class DatabaseTest {
   }
 
   @Test
-  void theApplicationOwnsNothing() throws SQLException {
+  void theApplicationAndTheDeletionOwnNothing() throws SQLException {
     assertThat(
             asApplication(
-                "SELECT objid::text FROM pg_shdepend"
-                    + " WHERE refobjid = 'filesacross_app'::regrole AND deptype = 'o'"))
+                "SELECT objid::text FROM pg_shdepend WHERE deptype = 'o' AND refobjid IN"
+                    + " ('filesacross_app'::regrole, 'filesacross_disposal'::regrole)"))
         .isEmpty();
     assertThat(
             asApplication(
@@ -106,7 +106,8 @@ class DatabaseTest {
         "CREATE SCHEMA anything",
         "DROP SCHEMA core",
         "SELECT * FROM migrations.flyway_schema_history",
-        "SET ROLE filesacross_migrator"
+        "SET ROLE filesacross_migrator",
+        "SET ROLE filesacross_disposal"
       })
   void theApplicationCannotChangeTheStructure(String statement) {
     assertThatThrownBy(() -> asApplication(statement))
@@ -133,10 +134,11 @@ class DatabaseTest {
   }
 
   @Test
-  void theTwoRolesDoNotShareAPassword() {
-    assertThatThrownBy(() ->
-            DriverManager.getConnection(url, TestDatabase.MIGRATOR, TestDatabase.APP_PASSWORD))
-        .isInstanceOf(SQLException.class);
+  void theRolesDoNotShareAPassword() {
+    for (var role : List.of(TestDatabase.MIGRATOR, TestDatabase.DISPOSAL)) {
+      assertThatThrownBy(() -> DriverManager.getConnection(url, role, TestDatabase.APP_PASSWORD))
+          .isInstanceOf(SQLException.class);
+    }
   }
 
   private List<String> asApplication(String statement) throws SQLException {

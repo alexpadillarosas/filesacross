@@ -263,6 +263,11 @@ class GateTest {
           entry(Action.RETURN_UNSIGNED, CONFIRMED_SIGNER),
           entry(Action.SIGN, CONFIRMED_SIGNER),
           entry(Action.SEE_WHETHER_SIGNED, ANYONE),
+          entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
+          entry(Action.END_OVERDUE_REQUESTS, WORKER),
+          entry(Action.DELETE_UNSIGNED_REQUESTS, COMMAND),
           entry(Action.EMAIL_INVITATION, WORKER),
           entry(Action.EMAIL_ABOUT_SIGN_IN, WORKER),
           entry(Action.REMOVE_EXPIRED_SIGN_INS, WORKER),
@@ -469,6 +474,8 @@ class GateTest {
             Action.PREPARE_REQUEST,
             Action.SEE_REQUEST,
             Action.CHANGE_REQUEST,
+            Action.WITHDRAW_REQUEST,
+            Action.CLOSE_REQUEST,
             Action.CHECK_SIGNER)) {
       assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);

@@ -50,6 +50,8 @@ public enum ProblemCode {
   SIGNER_WRONG(422, "signer-wrong"),
   /** What Staff saw of whoever signed. The answer says why it can't be recorded. */
   SIGNER_CHECK_WRONG(422, "signer-check-wrong"),
+  /** No reason for closing a Request was chosen, or something is wrong with the own words. */
+  CLOSING_WRONG(422, "closing-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
@@ -87,6 +89,12 @@ public enum ProblemCode {
   PACK_CHANGED(409, "pack-changed"),
   /** What was signed can't be changed. */
   PACK_SIGNED(409, "pack-signed"),
+  /** The Request has another status than the page showed. */
+  REQUEST_CHANGED(409, "request-changed"),
+  /** It ended before, in another way or for another reason. */
+  REQUEST_ENDED(409, "request-ended"),
+  /** It was sent, so it can't be ended like one that wasn't. */
+  REQUEST_SENT(409, "request-sent"),
   /** Every Request of it ended. */
   PACK_ENDED(409, "pack-ended"),
   /** The same form was sent before with other details, which were used. */

@@ -6674,6 +6674,118 @@ describe('the Requests', () => {
     });
   });
 
+  describe('and their end', () => {
+    const WITHDRAW = `POST practices/${PRACTICE}/requests/one/withdraw`;
+    const CLOSE = `POST practices/${PRACTICE}/requests/one/close`;
+    const FORM = `GET practices/${PRACTICE}/signing-packs/pack-of-one/form`;
+    const ASK = 'Withdraw it, because the patient changed their mind';
+    const NOW = 'Withdraw this Request';
+    const waiting = one({ status: 'WAITING_FOR_SIGNATURE', stop: { others: 0, keptDays: 30 } });
+    const ended = one({ status: 'CLOSED', closedReason: 'WITHDRAWN' });
+    const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+
+    beforeEach(() => {
+      answers[OPEN] = waiting;
+      answers[FORM] = () =>
+        Response.json({
+          ...{ form: null, device: null, stage: 'NOT_OPEN', secondsLeft: null, correction: null },
+        });
+    });
+
+    async function withdraw(answer: Answer, then: Answer = answers[OPEN] ?? waiting) {
+      await open('/requests/one');
+      await press(ASK);
+      answers[WITHDRAW] = answer;
+      answers[OPEN] = then;
+      await press(NOW);
+    }
+
+    it.each([
+      ['had ended', 'request-ended', ended, 'this Request had ended already', 'withdrawn'],
+      ['was sent', 'request-sent', one({ status: 'SENT' }), 'has been sent meanwhile', 'Sent'],
+    ])('change nothing when it %s meanwhile', async (_, code, then, words, shown) => {
+      await withdraw(problem(409, code), then);
+      expect(bodies(WITHDRAW)).toEqual([{ status: 'WAITING_FOR_SIGNATURE', pressedBy: EMAIL }]);
+      expect(reason()).toContain('Nothing was changed');
+      expect(reason()).toContain(words);
+      expect(text()).toContain(shown);
+      expect(has(ASK)).toBe(false);
+      expect(has(NOW)).toBe(false);
+    });
+
+    it('ask again about one that changed meanwhile, with what was typed', async () => {
+      await open('/requests/one');
+      await press('Close it for another reason');
+      fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'OTHER' } });
+      type('What is the reason?', 'Moved to an island');
+      answers[CLOSE] = problem(409, 'request-changed');
+      answers[OPEN] = one({ status: 'READY_TO_SEND', stop: { others: 0, keptDays: 30 } });
+      await press('Close this Request');
+      expect(reason()).toContain('something happened to this Request meanwhile');
+      expect(text()).toContain('Ready to send');
+      await press('Close it for another reason');
+      expect(reason()).toBe('');
+      expect(valueOf('What is the reason?')).toBe('Moved to an island');
+      expect(text()).toContain('This Request is signed, so it stays');
+      answers[CLOSE] = nothing;
+      await press('Close this Request');
+      expect(bodies(CLOSE).at(-1)).toEqual({
+        ...{ status: 'READY_TO_SEND', pressedBy: EMAIL },
+        ...{ choice: 'OTHER', note: 'Moved to an island' },
+      });
+    });
+
+    it('show only that the practice is suspended', async () => {
+      const suspended = problem(403, 'practice-suspended');
+      await withdraw(suspended, suspended);
+      expect(reason()).toBe(words.requests['practice-suspended']);
+      expect(has(ASK)).toBe(false);
+    });
+
+    it.each([
+      ['it takes too long', problem(503, 'temporarily-unavailable'), 'it took too long'],
+      ['nothing answers', unreachable, "We can't say whether the Request has ended"],
+    ])('can be tried again when %s', async (_, answer, words) => {
+      await withdraw(answer);
+      expect(reason()).toContain(words);
+      expect(screen.getByRole('heading', { name: 'Withdraw this Request?' })).toBeTruthy();
+      expect(times(OPEN)).toBe(2);
+      answers[WITHDRAW] = nothing;
+      answers[OPEN] = ended;
+      await press(NOW);
+      expect(reason()).toBe('');
+      expect(text()).toContain('The Request is withdrawn.');
+      expect(text()).toContain('Closed: the permission was withdrawn');
+      expect(has(ASK)).toBe(false);
+    });
+
+    it('lead to the sign-in when the session has ended', async () => {
+      await open('/requests/one');
+      await press(ASK);
+      answers[WITHDRAW] = signedOut;
+      answers['GET session'] = signedOut;
+      await press(NOW);
+      expect(heading()).toBe('Sign in');
+      expect(text()).not.toContain('Zoë');
+    });
+
+    it('stay on the page when it cannot be loaded again', async () => {
+      await withdraw(nothing, unreachable);
+      const OLD = "This page couldn't load the Request again";
+      expect(text()).toContain('The Request is withdrawn.');
+      expect(reason()).toContain(OLD);
+      expect(has(ASK)).toBe(false);
+      await press('Try again');
+      expect(reason()).toContain(OLD);
+      answers[OPEN] = ended;
+      await press('Try again');
+      expect(reason()).toBe('');
+      expect(has('Try again')).toBe(false);
+      expect(text()).toContain('Closed: the permission was withdrawn');
+      expect(times(WITHDRAW)).toBe(1);
+    });
+  });
+
   describe('and the form to sign', () => {
     const UNDER_18 = "This patient is under 18. Follow your clinic's rules about who can sign.";
 

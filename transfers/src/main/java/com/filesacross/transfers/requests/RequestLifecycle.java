@@ -1,13 +1,19 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.Grants;
+import com.filesacross.core.details.TimeZones;
+import com.filesacross.core.email.Outbox;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.ids.Ids;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -20,14 +26,16 @@ import java.util.UUID;
 /**
  * The only writer of Requests and their status (AD-5). A build test finds any other one. Everything
  * happens in the transaction of whoever asks, who has asked the gate. Locks are taken in the order
- * practice, SigningPack, Request.
+ * practice, SigningPack, Request, and the form that is open for the pack.
  *
  * <p>The status table says what is possible at all. Two things depend on the signature too, which
  * is the moment when the first Request of a pack becomes ready to send: only what is signed is
  * ready to be sent or was sent, and only what isn't signed can wait for the signature again. What
- * the story that opens Requests again (FR-23) must still add: the 6 months in which a signature can
- * be used, the way back to {@link Status#NEW_FROM_WEBSITE} for one that Staff hadn't checked, and
- * that check.
+ * the story that opens Requests again (FR-23) must still add: that {@code send_by} isn't over, the
+ * way back to {@link Status#NEW_FROM_WEBSITE} for one that Staff hadn't checked, and that check.
+ *
+ * <p>The end of each clock is stored when the clock starts (AD-11). {@link Deadlines} looks for
+ * those that are over.
  */
 @ApplicationScoped
 public class RequestLifecycle {
@@ -38,9 +46,11 @@ public class RequestLifecycle {
   private final History history;
   private final Clock clock;
   private final References references;
+  private final Grants grants;
 
-  public RequestLifecycle(History history, Clock clock, References references) {
+  public RequestLifecycle(History history, Clock clock, References references, Grants grants) {
     this.history = history;
+    this.grants = grants;
     this.clock = clock;
     this.references = references;
   }
@@ -77,13 +87,14 @@ public class RequestLifecycle {
   private void insert(Connection connection, UUID id, UUID pack, UUID entry, Status first)
       throws SQLException {
     var now = clock.instant().atOffset(ZoneOffset.UTC);
+    var signBy = first == Status.WAITING_FOR_SIGNATURE ? signBy(connection) : null;
     // Another practice can have the same Reference, which only the database sees.
     try (var change =
         connection.prepareStatement(
             """
             INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
-              created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING\
+              created_at, sign_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING\
             """)) {
       change.setObject(1, id);
       change.setObject(2, pack);
@@ -91,6 +102,7 @@ public class RequestLifecycle {
       change.setString(5, first.name());
       change.setObject(6, now);
       change.setObject(7, now);
+      change.setObject(8, signBy, Types.TIMESTAMP_WITH_TIMEZONE);
       for (var tries = 0; tries < MOST_TRIES; tries++) {
         change.setString(4, references.next());
         if (change.executeUpdate() == 1) {
@@ -108,13 +120,33 @@ public class RequestLifecycle {
    * @throws StatusRefusedException when the status table doesn't have this change. Then nothing was
    *     changed
    * @throws NotReadyToSendException when something must be done before it can be sent. As above
+   * @throws SignatureTooOldException when it wasn't sent in time. As above
    * @throws NewerRequestException when a closed one would be the second to its Old Practice. As
    *     above
    */
   public void change(
       Connection connection, Actor actor, UUID request, Status to, ClosedReason reason)
       throws SQLException {
-    var pack = packOf(connection, request);
+    change(connection, actor, request, to, reason, null);
+  }
+
+  /** Staff close one, and say why. As above. */
+  void close(Connection connection, Actor actor, UUID request, StaffClosing why)
+      throws SQLException {
+    change(connection, actor, request, Status.CLOSED, ClosedReason.CLOSED_BY_STAFF, why);
+  }
+
+  private void change(
+      Connection connection,
+      Actor actor,
+      UUID request,
+      Status to,
+      ClosedReason reason,
+      StaffClosing why)
+      throws SQLException {
+    var pack =
+        RequestRows.packOf(connection, request)
+            .orElseThrow(() -> new IllegalArgumentException("This practice has no such Request"));
     PackRows.hold(connection, pack);
     var before = hold(connection, request);
     if (!StatusTable.allows(before.status(), to, reason == null ? before.reason() : reason)
@@ -129,6 +161,12 @@ public class RequestLifecycle {
       throw new StatusRefusedException(before.status(), to);
     }
     if (to == Status.SENT) {
+      // Also before the job has closed it. What was sent before can be sent again later.
+      if (before.status() == Status.READY_TO_SEND
+          && before.sendBy() != null
+          && !clock.instant().isBefore(before.sendBy().toInstant())) {
+        throw new SignatureTooOldException();
+      }
       var missing = MissingForSending.of(connection, pack);
       if (!missing.isEmpty()) {
         throw new NotReadyToSendException(missing);
@@ -144,19 +182,43 @@ public class RequestLifecycle {
     }
     // One that stays where it is has been there since then.
     var since = before.status() == to ? before.since() : clock.instant().atOffset(ZoneOffset.UTC);
+    var wasWaiting = before.status() == Status.WAITING_FOR_SIGNATURE;
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE transfers.request SET status = ?, status_since = ?, closed_reason = ?
+            UPDATE transfers.request SET status = ?, status_since = ?, closed_reason = ?,
+              closed_choice = ?, closed_note = ?, sign_by = ?, send_by = ?, delete_at = ?,
+              warned_at = CASE WHEN ? THEN NULL ELSE warned_at END
             WHERE id = ?\
             """)) {
       change.setString(1, to.name());
       change.setObject(2, since);
       change.setString(3, reason == null ? null : reason.name());
-      change.setObject(4, request);
+      change.setString(4, why == null ? null : why.choice().name());
+      change.setString(5, why == null ? null : why.note());
+      change.setObject(
+          6,
+          to == Status.WAITING_FOR_SIGNATURE ? signBy(connection) : null,
+          Types.TIMESTAMP_WITH_TIMEZONE);
+      change.setObject(
+          7,
+          to == Status.READY_TO_SEND && before.sendBy() == null
+              ? sendBy(connection, pack)
+              : before.sendBy(),
+          Types.TIMESTAMP_WITH_TIMEZONE);
+      change.setObject(
+          8,
+          wasWaiting && to == Status.CLOSED ? deleteAt(connection) : null,
+          Types.TIMESTAMP_WITH_TIMEZONE);
+      // One that is opened again later is warned about again.
+      change.setBoolean(9, to == Status.CLOSED);
+      change.setObject(10, request);
       change.executeUpdate();
     }
-    if (isReopened || before.status() == Status.WAITING_FOR_SIGNATURE && to.isFinished()) {
+    if (before.status() == Status.READY_TO_SEND) {
+      Outbox.remove(connection, Outbox.Subject.endingRequest(request));
+    }
+    if (isReopened || wasWaiting && to.isFinished()) {
       // A form that is open names other Old Practices.
       PackRows.raiseVersion(connection, pack);
     }
@@ -164,12 +226,55 @@ public class RequestLifecycle {
     if (reason != null) {
       details.add(Detail.of(Detail.Name.REASON, reason));
     }
+    if (why != null) {
+      details.add(Detail.of(Detail.Name.CHOICE, why.choice()));
+    }
     history.record(
         connection,
         HistoryEvent.REQUEST_STATUS_CHANGED,
         actor,
         request,
         details.toArray(Detail[]::new));
+    if (wasWaiting && to.isFinished() && holdWaiting(connection, pack).isEmpty()) {
+      // Nothing is left to sign.
+      grants.endFor(connection, pack, actor);
+    }
+  }
+
+  private OffsetDateTime signBy(Connection connection) throws SQLException {
+    return after(connection, clock.instant(), Setting.REQUEST_TO_SIGN);
+  }
+
+  private static OffsetDateTime sendBy(Connection connection, UUID pack) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT signed_at FROM transfers.signing_pack WHERE id = ?")) {
+      question.setObject(1, pack);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        var signedAt = answer.getObject(1, OffsetDateTime.class).toInstant();
+        return after(connection, signedAt, Setting.REQUEST_TO_SEND);
+      }
+    }
+  }
+
+  private OffsetDateTime deleteAt(Connection connection) throws SQLException {
+    return after(connection, clock.instant(), Setting.UNSIGNED_REQUEST_KEPT);
+  }
+
+  private static OffsetDateTime after(Connection connection, Instant start, Setting setting)
+      throws SQLException {
+    return TimeZones.after(connection, start, SettingValues.period(connection, setting))
+        .atOffset(ZoneOffset.UTC);
+  }
+
+  /** An email says now that the time of this one is nearly over. It is held already. */
+  void noteWarned(Connection connection, UUID request) throws SQLException {
+    try (var change =
+        connection.prepareStatement("UPDATE transfers.request SET warned_at = ? WHERE id = ?")) {
+      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setObject(2, request);
+      change.executeUpdate();
+    }
   }
 
   /**
@@ -212,20 +317,6 @@ public class RequestLifecycle {
     }
   }
 
-  /** It never changes, so it can be read before anything is held. */
-  private static UUID packOf(Connection connection, UUID request) throws SQLException {
-    try (var question =
-        connection.prepareStatement("SELECT pack_id FROM transfers.request WHERE id = ?")) {
-      question.setObject(1, request);
-      try (var answer = question.executeQuery()) {
-        if (!answer.next()) {
-          throw new IllegalArgumentException("This practice has no such Request");
-        }
-        return answer.getObject(1, UUID.class);
-      }
-    }
-  }
-
   private static boolean isSigned(Connection connection, UUID pack) throws SQLException {
     return isTrue(
         connection, "SELECT signed_at IS NOT NULL FROM transfers.signing_pack WHERE id = ?", pack);
@@ -263,13 +354,17 @@ public class RequestLifecycle {
     }
   }
 
-  private record Held(Status status, OffsetDateTime since, ClosedReason reason) {}
+  /**
+   * @param sendBy null until the pack was signed
+   */
+  private record Held(
+      Status status, OffsetDateTime since, ClosedReason reason, OffsetDateTime sendBy) {}
 
   private static Held hold(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT status, status_since, closed_reason FROM transfers.request
+            SELECT status, status_since, closed_reason, send_by FROM transfers.request
             WHERE id = ? FOR NO KEY UPDATE\
             """)) {
       question.setObject(1, request);
@@ -279,7 +374,8 @@ public class RequestLifecycle {
         return new Held(
             Status.valueOf(answer.getString(1)),
             answer.getObject(2, OffsetDateTime.class),
-            reason == null ? null : ClosedReason.valueOf(reason));
+            reason == null ? null : ClosedReason.valueOf(reason),
+            answer.getObject(4, OffsetDateTime.class));
       }
     }
   }

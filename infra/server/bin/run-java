@@ -2,6 +2,7 @@
 # Starts a release's Java package. Used only by the service units and filesacross-account.
 #   run-java server              the installed release
 #   run-java migrate <version>   updates the database structure, and stops
+#   run-java dispose             deletes what was never signed, some time after it was closed, and stops
 #   run-java account [--reset]   creates or resets the Super Admin: see filesacross-account
 set -euo pipefail
 
@@ -10,6 +11,15 @@ case $1 in
   server) release=$(readlink -e /opt/filesacross/current) command=() ;;
   migrate) release=/opt/filesacross/releases/$2 command=(migrate) ;;
   account) release=$(readlink -e /opt/filesacross/current) command=("$@") ;;
+  dispose)
+    # Kept until Java ends. The unit looks for a restored database before this.
+    exec 9</run/filesacross-release.lock
+    flock --nonblock 9 || {
+      echo "FAILED: nothing was deleted, because a release, a restore or the weekly update is running. The next day tries again"
+      exit 1
+    }
+    release=$(readlink -e /opt/filesacross/current) command=(dispose)
+    ;;
   *) exit 2 ;;
 esac
 
@@ -23,6 +33,7 @@ export FILESACROSS_VISITOR_ORIGIN="https://$VISITOR_HOST"
 export FILESACROSS_DB_URL=jdbc:postgresql://127.0.0.1:5432/filesacross
 export FILESACROSS_DB_USER=filesacross_app
 export FILESACROSS_MIGRATION_DB_USER=filesacross_migrator
+export FILESACROSS_DISPOSAL_DB_USER=filesacross_disposal
 # Secrets of authenticator apps are encrypted by AWS KMS: see filesacross-kms.socket.
 export FILESACROSS_AUTHENTICATOR_KEY=aws-kms
 # Emails go out with Amazon SES: see filesacross-email.socket, which has the same address.

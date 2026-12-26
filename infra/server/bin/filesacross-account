@@ -12,7 +12,7 @@ case "$*" in
   *) echo "Usage: filesacross-account [--reset]"; exit 2 ;;
 esac
 [ "$(id -u)" -eq 0 ] || fail "only root can do this"
-exec 9>/run/filesacross-release.lock
+exec 9</run/filesacross-release.lock
 flock --nonblock 9 || fail "a release, a restore or the weekly update is running"
 [ -e /opt/filesacross/current/VERSION ] || fail "no release is installed"
 [ ! -e /data/filesacross/restored ] ||

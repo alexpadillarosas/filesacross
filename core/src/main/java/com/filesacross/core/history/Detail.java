@@ -32,6 +32,8 @@ public final class Detail {
     CHECK,
     ROLE,
     STATUS,
+    /** What somebody chose from a short list as the reason. Never their own words. */
+    CHOICE,
     /** Which parts changed, without what they say, because that is about a private person. */
     CHANGED
   }

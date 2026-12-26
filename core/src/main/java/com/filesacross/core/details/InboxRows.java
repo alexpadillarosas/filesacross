@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 /** The rows of core.reply_inbox, for the practice of the transaction. */
@@ -29,6 +30,11 @@ public final class InboxRows {
         var answer = question.executeQuery()) {
       return answer.next() ? new Inbox(answer.getObject(1, UUID.class), answer.getString(2)) : null;
     }
+  }
+
+  /** Where the practice of the transaction can be reached, or nothing when nobody confirmed any. */
+  public static Optional<String> addressInUse(Connection connection) throws SQLException {
+    return Optional.ofNullable(inUse(connection)).map(Inbox::address);
   }
 
   static NewInbox waiting(Connection connection, AccessCodes codes) throws SQLException {

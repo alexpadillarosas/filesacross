@@ -53,11 +53,13 @@ interface Pack {
   id: string;
   /** The first of its Requests. */
   request: string;
+  /** The second one. */
+  other: string;
   oldPractices: string[];
 }
 
 function newPack(practice: string, email: string, patient: string, label: string): Pack {
-  const [id, request] = [randomUUID(), randomUUID()];
+  const [id, request, other] = [randomUUID(), randomUUID(), randomUUID()];
   // Unlike the names in directory.spec.ts, whose search also finds what is only similar.
   const oldPractices = [`Platypus ${label}`, `Lorikeet ${label}`];
   inDatabase(
@@ -75,13 +77,13 @@ function newPack(practice: string, email: string, patient: string, label: string
             ` needs_approval) VALUES ('${entry}', '${name}', 'Dubbo', 'NSW',` +
             ` '02555${String(Math.random()).slice(2, 7)}', 'https://listing.example/f', false);` +
             ' INSERT INTO transfers.request (id, practice_id, pack_id, entry_id, reference, status,' +
-            ` status_since, created_at) VALUES ('${place ? randomUUID() : request}', '${practice}',` +
+            ` status_since, created_at) VALUES ('${place ? other : request}', '${practice}',` +
             ` '${id}', '${entry}', '${newReference()}', 'WAITING_FOR_SIGNATURE', now(), now());`
           );
         })
         .join(''),
   );
-  return { id, request, oldPractices };
+  return { id, request, other, oldPractices };
 }
 
 const LETTERS = '29CDFGHJKMNPQRTVWXY';
@@ -1495,4 +1497,178 @@ for (const mode of MODES) {
       await end();
     });
   }
+}
+
+/** Story 2.8. */
+const END = 'End this Request';
+const WITHDRAW = 'Withdraw it, because the patient changed their mind';
+const CLOSE = 'Close it for another reason';
+const KEEP = 'Keep it as it is';
+const NO_UNDO = "You can't undo this. If the Request is needed after all, prepare a new one.";
+
+for (const mode of MODES) {
+  // Once on each device.
+  const isPhone = mode === 'dark';
+
+  test(`a Request is closed and the other one withdrawn in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, pack, about, platypus, lorikeet, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Stop',
+      isPhone ? phoneOf(browser) : undefined,
+    );
+    check(practice);
+    const note = secret(`Moved to an invented island ${project.name} ${mode}`);
+    const heading = (name: string) => staff.getByRole('heading', { name, exact: true });
+    const reason = staff.getByRole('combobox', { name: 'Reason' });
+    const words = field(staff, 'What is the reason?');
+
+    await test.step('the form is open', async () => {
+      await page.goto('about:blank');
+      await page.goto(await showCode(staff, isPhone ? 'Personal phone' : 'Practice tablet'));
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      await expect(page.getByText(platypus).first()).toBeVisible();
+      await expect(staff.getByText(/somebody is reading it/)).toBeVisible();
+    });
+
+    await test.step('each question says what happens, and keeps everything', async () => {
+      await expect(heading(END)).toBeVisible();
+      await expectAccessible(staff);
+      await button(staff, WITHDRAW).press('Enter');
+      await expect(heading('Withdraw this Request?')).toBeFocused();
+      await expect(staff.getByText(NO_UNDO, { exact: true })).toBeVisible();
+      await expect(staff.getByText(/^The same signature is for 1 other Request too/)).toBeVisible();
+      await expectReadableWhenNarrow(staff);
+      await button(staff, KEEP).press('Enter');
+      await expect(button(staff, WITHDRAW)).toBeFocused();
+      await button(staff, CLOSE).press('Enter');
+      await expect(heading('Close this Request?')).toBeFocused();
+      await expect(staff.getByText(NO_UNDO, { exact: true })).toBeVisible();
+      await expect(staff.getByText(/30 days after it ends, it is deleted for good/)).toBeVisible();
+      await expectReadableWhenNarrow(staff);
+      await button(staff, KEEP).press('Enter');
+      await expect(button(staff, CLOSE)).toBeFocused();
+    });
+
+    await test.step('a reason is needed, and what was typed stays', async () => {
+      await button(staff, CLOSE).press('Enter');
+      await button(staff, 'Close this Request').press('Enter');
+      await expect(staff.getByText('Choose a reason.')).toBeVisible();
+      await expect(reason).toBeFocused();
+      await reason.selectOption({ label: 'Another reason' });
+      await button(staff, 'Close this Request').press('Enter');
+      await expect(staff.getByText(/^Write what the reason is/)).toBeVisible();
+      await expect(words).toBeFocused();
+      await words.fill('a'.repeat(201));
+      await button(staff, 'Close this Request').press('Enter');
+      await expect(staff.getByText(/^This is too long/)).toBeVisible();
+      await expectAccessible(staff);
+      await words.fill(note);
+      await staff.route('**/close', (route) => route.abort());
+      await button(staff, 'Close this Request').press('Enter');
+      await expect(staff.getByText(/^We can't say whether the Request has ended/)).toBeFocused();
+      await expect(words).toHaveValue(note);
+      await expect(reason).toHaveValue('OTHER');
+      await expectAccessible(staff);
+      await staff.unroute('**/close');
+    });
+
+    await test.step('the form goes on without the one that is closed', async () => {
+      await button(staff, 'Close this Request').press('Enter');
+      await expect(staff.getByText('The Request is closed.')).toBeFocused();
+      await expect(staff.getByText('Closed by your practice', { exact: true })).toBeVisible();
+      await expect(staff.getByText(note)).toHaveCount(1);
+      await expect(
+        staff.getByText('The Request ended. Closed by your practice: Another reason.'),
+      ).toBeVisible();
+      await expect(heading(END)).toHaveCount(0);
+      await expectScreen(staff, 'Request', mode);
+      await expect(page.getByText('The staff changed something on this form.')).toBeVisible();
+      await expect(page.getByText(platypus)).toHaveCount(0);
+      await expect(page.getByText(lorikeet).first()).toBeVisible();
+      await expectHeading(page, FORM);
+      await expect(page.locator('body')).not.toContainText(note);
+    });
+
+    await test.step('after the last one, nobody can sign', async () => {
+      await staff.goto(`${STAFF}/requests/${pack.other}`);
+      await button(staff, WITHDRAW).press('Enter');
+      await expect(staff.getByText(/is for 1 other Request too/)).toHaveCount(0);
+      await expect(staff.getByText(/it closes there, and can't be signed any more/)).toBeVisible();
+      await expectAccessible(staff);
+      await button(staff, 'Withdraw this Request').press('Enter');
+      await expect(staff.getByText('The Request is withdrawn.')).toBeFocused();
+      await expect(
+        staff.getByText('Closed: the permission was withdrawn', { exact: true }),
+      ).toBeVisible();
+      await expect(heading(END)).toHaveCount(0);
+      await expectScreen(staff, 'Request', mode);
+      await expectScreen(page, 'This form is closed', mode);
+      await expect(page.getByText('Nothing was signed. Please speak to the staff.')).toBeVisible();
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await end();
+  });
+
+  test(`a Request that was signed meanwhile is asked about again in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    const { staff, pack, end } = await begin(browser, project.name, mode, 'Stop signed');
+    const question = (name: string) =>
+      staff.locator('form').filter({ has: staff.getByRole('heading', { name, exact: true }) });
+    /** What it says, without the fields. */
+    const says = (name: string) => question(name).locator(':scope > p:not(:empty)');
+    const signed = [
+      "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.",
+      'This Request is signed, so it stays in your finished Requests, with the signed form.',
+      'The same signature is for 1 other Request too. That one goes on unchanged.',
+    ];
+
+    await test.step('it changes while the question is open', async () => {
+      await button(staff, CLOSE).press('Enter');
+      await expect(says('Close this Request?').nth(1)).toHaveText(NO_UNDO);
+      await staff.getByRole('combobox', { name: 'Reason' }).selectOption({ index: 1 });
+      inDatabase(
+        `UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack.id}';` +
+          ` UPDATE transfers.request SET status = 'READY_TO_SEND' WHERE pack_id = '${pack.id}'`,
+      );
+      await button(staff, 'Close this Request').press('Enter');
+      await expect(
+        staff.getByText(
+          'Nothing was changed, because something happened to this Request meanwhile. Look at its' +
+            ' status, and then choose again if you still want to end it.',
+          { exact: true },
+        ),
+      ).toBeFocused();
+      await expect(staff.getByText('Ready to send', { exact: true }).first()).toBeVisible();
+      await expectAccessible(staff);
+    });
+
+    await test.step('both questions say what is true for a signed one', async () => {
+      await button(staff, WITHDRAW).press('Enter');
+      await expect(says('Withdraw this Request?')).toHaveText([
+        "Withdraw it only if the patient changed their mind and doesn't give permission any more. If your practice has another reason, close the Request instead.",
+        ...signed,
+      ]);
+      await expectReadableWhenNarrow(staff);
+      await button(staff, KEEP).press('Enter');
+      await button(staff, CLOSE).press('Enter');
+      await expect(says('Close this Request?')).toHaveText([
+        'Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.',
+        ...signed,
+      ]);
+      await expectReadableWhenNarrow(staff);
+      await button(staff, 'Close this Request').press('Enter');
+      await expect(staff.getByText('The Request is closed.')).toBeFocused();
+      await expect(staff.getByText('Closed by your practice', { exact: true })).toBeVisible();
+    });
+
+    await end();
+  });
 }

@@ -926,6 +926,7 @@
     "status": "Status",
     "waiting": "Waiting",
     "ended": "Ended on",
+    "closedReason": "Reason",
     "appointment": "Appointment",
     "reference": "Reference",
     "days_zero": "Since today",
@@ -1050,6 +1051,60 @@
       "practice-suspended": "Nothing was saved, because your practice is suspended."
     }
   },
+  "stop": {
+    "title": "End this Request",
+    "help": "If this Request isn't wanted any more, you can end it as long as it hasn't been sent.",
+    "withdraw": "Withdraw it, because the patient changed their mind",
+    "close": "Close it for another reason",
+    "withdrawTitle": "Withdraw this Request?",
+    "withdrawHelp": "Withdraw it only if the patient changed their mind and doesn't give permission any more. If your practice has another reason, close the Request instead.",
+    "noUndo": "You can't undo this. If the Request is needed after all, prepare a new one.",
+    "noUndoSigned": "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.",
+    "closeTitle": "Close this Request?",
+    "closeHelp": "Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.",
+    "deleted_one": "Nobody has signed this Request. {{count}} day after it ends, it is deleted for good, with its History. The patient's details are deleted too, once no other Request of the same signature needs them. All that stays is a note that one Request was deleted, without any details.",
+    "deleted_other": "Nobody has signed this Request. {{count}} days after it ends, it is deleted for good, with its History. The patient's details are deleted too, once no other Request of the same signature needs them. All that stays is a note that one Request was deleted, without any details.",
+    "stays": "This Request is signed, so it stays in your finished Requests, with the signed form.",
+    "others_one": "The same signature is for {{count}} other Request too. That one goes on unchanged.",
+    "others_other": "The same signature is for {{count}} other Requests too. They go on unchanged.",
+    "formChanges": "If the form is open on a tablet or phone, this Old Practice is taken off it there. It can still be signed for the others.",
+    "formCloses": "If the form is open on a tablet or phone, it closes there, and can't be signed any more.",
+    "reason": "Reason",
+    "choose": "Choose one",
+    "choice": {
+      "NOT_NEEDED": "The records aren't needed any more",
+      "ENTERED_TWICE": "The Request was entered twice",
+      "WRONG_DETAILS": "Something in the Request is wrong",
+      "NOT_REACHED": "The patient couldn't be reached",
+      "OTHER": "Another reason"
+    },
+    "note": "What is the reason?",
+    "noteHelp": "A few words are enough. Only people of your practice can read them, on the page of this Request. They are in no email and not in the History.",
+    "wrong": {
+      "CHOICE_MISSING": "Choose a reason.",
+      "NOTE_MISSING": "Write what the reason is, or choose one from the list.",
+      "NOTE_TOO_LONG": "This is too long. Use 200 characters at most."
+    },
+    "withdrawNow": "Withdraw this Request",
+    "closeNow": "Close this Request",
+    "busy": "Please wait",
+    "keep": "Keep it as it is",
+    "done": {
+      "withdraw": "The Request is withdrawn.",
+      "close": "The Request is closed."
+    },
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again",
+    "refused": {
+      "failed": "We can't say whether the Request has ended, because the server didn't answer. Please try again: it never ends twice.",
+      "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
+      "request-changed": "Nothing was changed, because something happened to this Request meanwhile. Look at its status, and then choose again if you still want to end it.",
+      "request-ended": "Nothing was changed, because this Request had ended already. Its status says how.",
+      "request-sent": "Nothing was changed, because this Request has been sent meanwhile.",
+      "not-found": "This Request wasn't found in your practice.",
+      "practice-suspended": "Nothing was changed, because your practice is suspended."
+    }
+  },
   "history": {
     "title": "History",
     "more": "Show earlier entries",
@@ -1085,6 +1140,7 @@
     "statusTo": "The status is now: {{to}}.",
     "statusFromTo": "The status changed from \"{{from}}\" to \"{{to}}\".",
     "closed": "The Request ended. {{reason}}.",
+    "closedFor": "The Request ended. {{reason}}: {{choice}}.",
     "partsChanged": "These details were changed: {{list}}.",
     "part": {
       "NAME": "full name",
@@ -1101,7 +1157,8 @@
       "PERSON": "somebody in your practice whose name isn't known",
       "PERSON_OUTSIDE": "somebody outside your practice",
       "VISITOR": "somebody who wasn't signed in",
-      "SERVER_COMMAND": "FilesAcross"
+      "SERVER_COMMAND": "FilesAcross",
+      "JOB": "FilesAcross, by itself"
     },
     "somebody": "somebody",
     "returned": "The form was sent back from {{device}}. {{what}}",

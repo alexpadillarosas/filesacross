@@ -42,6 +42,8 @@ class PackagedServerIT {
   private static final String APP_PASSWORD = "invented-password-of-the-app";
   private static final String MIGRATOR_PASSWORD = "invented-password-of-the-migrator";
 
+  private static final String DISPOSAL_PASSWORD = "invented-password-of-the-deletion";
+
   @TempDir static Path folder;
 
   private static TestDatabase database;
@@ -52,7 +54,7 @@ class PackagedServerIT {
   @BeforeAll
   static void migrateAndStart() throws Exception {
     database = new TestDatabase().start();
-    database.createRolesAgain(MIGRATOR_PASSWORD, APP_PASSWORD);
+    database.createRolesAgain(MIGRATOR_PASSWORD, APP_PASSWORD, DISPOSAL_PASSWORD);
 
     var output = folder.resolve("migrate.log");
     var migration = start(output, migrationSettings(), "migrate");
@@ -210,6 +212,61 @@ class PackagedServerIT {
         .contains("The database structure could not be updated", "SQLSTATE 28P01")
         .doesNotContain("jdbc:", "invented-but-wrong-password", TestDatabase.MIGRATOR)
         .doesNotContain(database.url().replaceAll(".*//([^/]+)/.*", "$1"));
+  }
+
+  /** What it deletes is in DisposalTest. */
+  @Test
+  void thePrivateCommandDeletesWithItsOwnRoleOnly() throws Exception {
+    var settings = new HashMap<String, String>();
+    settings.put("FILESACROSS_DB_URL", database.url());
+    settings.put("FILESACROSS_DISPOSAL_DB_USER", TestDatabase.DISPOSAL);
+    settings.put("FILESACROSS_DISPOSAL_DB_PASSWORD", DISPOSAL_PASSWORD);
+    assertThat(dispose(settings, 0)).contains("Deleted unsigned requests: 0.");
+
+    // Somebody must look at this one: it is due, but was closed only now.
+    var request = "0190c1a0-0000-7000-8000-0000000000c1";
+    try (var connection = database.asAdministrator();
+        var change = connection.createStatement()) {
+      change.execute(
+          """
+          INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at, time_zone)
+          VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now(), 'Australia/Sydney');
+          INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)
+          VALUES ('%1$s', 'A', 'B', 'NSW', '0255501234', 'https://a.example', false);
+          INSERT INTO core.person (id, email, role, created_at, practice_id)
+          VALUES ('0190c1a0-0000-7000-8000-0000000000c2', 'kim@clinic.example', 'STAFF', now(), '%1$s');
+          INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_phone,
+            someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
+          VALUES ('%1$s', 'A', '1970-01-01', '0491570006', false, gen_random_uuid(),
+            '0190c1a0-0000-7000-8000-0000000000c2', now(), '%1$s');
+          INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+            created_at, practice_id)
+          VALUES ('%1$s', '%1$s', '%1$s', 'QQQ-QQQ', 'WAITING_FOR_SIGNATURE', now(), now(), '%1$s');
+          UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN',
+            delete_at = '2020-01-01'\
+          """
+              .formatted(request));
+    }
+    assertThat(dispose(settings, 1))
+        .contains("Request " + request + " was not deleted", "Deleted unsigned requests: 0.");
+
+    settings.put("FILESACROSS_DISPOSAL_DB_PASSWORD", "invented-but-wrong-password");
+    assertThat(dispose(settings, 1))
+        .contains("Nothing could be deleted", "SQLSTATE 28P01")
+        .doesNotContain("jdbc:", "invented-but-wrong-password");
+
+    settings.put("FILESACROSS_DISPOSAL_DB_USER", TestDatabase.MIGRATOR);
+    settings.put("FILESACROSS_DISPOSAL_DB_PASSWORD", MIGRATOR_PASSWORD);
+    assertThat(dispose(settings, 1))
+        .contains("FILESACROSS_DISPOSAL_DB_USER must be filesacross_disposal");
+  }
+
+  private static String dispose(Map<String, String> settings, int expected) throws Exception {
+    var output = Files.createTempFile(folder, "dispose", ".log");
+    var process = start(output, settings, "dispose");
+    assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+    assertThat(process.exitValue()).as(Files.readString(output)).isEqualTo(expected);
+    return Files.readString(output);
   }
 
   @Test

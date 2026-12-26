@@ -15,7 +15,7 @@ public final class StoredFiles {
 
   private StoredFiles() {}
 
-  static void clear() {
+  public static void clear() {
     names().forEach(name -> remove(name));
   }
 

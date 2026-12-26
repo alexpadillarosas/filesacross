@@ -153,28 +153,48 @@ final class RequestRows {
     return Math.max(0, ChronoUnit.DAYS.between(LocalDate.ofInstant(since, zone), today));
   }
 
+  /** It never changes, so it can be read before anything is held. */
+  static Optional<UUID> packOf(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT pack_id FROM transfers.request WHERE id = ?")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? Optional.of(answer.getObject(1, UUID.class)) : Optional.empty();
+      }
+    }
+  }
+
+  /** Null when Staff said nothing, or something that only a later release knows. */
+  static StaffClosing closing(String choice, String note) {
+    var known = Known.of(CloseChoice.class, choice);
+    return known == null ? null : new StaffClosing(known, note);
+  }
+
   /**
    * @param since when it got its status
+   * @param why what Staff said when they closed it, or null
    */
-  record Found(UUID pack, Instant since, Instant createdAt) {}
+  record Found(UUID pack, Instant since, Instant createdAt, StaffClosing why) {}
 
   /** It stays there until the transaction ends, and everything about it can change meanwhile. */
   static Optional<Found> hold(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT pack_id, status_since, created_at FROM transfers.request WHERE id = ?
-            FOR KEY SHARE\
+            SELECT pack_id, status_since, created_at, closed_choice, closed_note
+            FROM transfers.request WHERE id = ? FOR KEY SHARE\
             """)) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
-        return answer.next()
-            ? Optional.of(
-                new Found(
-                    answer.getObject(1, UUID.class),
-                    answer.getObject(2, OffsetDateTime.class).toInstant(),
-                    answer.getObject(3, OffsetDateTime.class).toInstant()))
-            : Optional.empty();
+        if (!answer.next()) {
+          return Optional.empty();
+        }
+        return Optional.of(
+            new Found(
+                answer.getObject(1, UUID.class),
+                answer.getObject(2, OffsetDateTime.class).toInstant(),
+                answer.getObject(3, OffsetDateTime.class).toInstant(),
+                closing(answer.getString(4), answer.getString(5))));
       }
     }
   }

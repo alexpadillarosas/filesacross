@@ -5,6 +5,7 @@ import com.filesacross.server.account.AccountCommand;
 import com.filesacross.server.config.Settings;
 import com.filesacross.server.config.UnsafeSettingsException;
 import com.filesacross.server.database.Migrations;
+import com.filesacross.server.disposal.DisposeCommand;
 import io.quarkus.runtime.Quarkus;
 import io.quarkus.runtime.annotations.QuarkusMain;
 import java.io.BufferedReader;
@@ -20,10 +21,11 @@ import java.util.TimeZone;
  * <ul>
  *   <li>{@code migrate} updates the database structure
  *   <li>{@code account} creates the Super Admin, and with {@code --reset} resets that sign-in
+ *   <li>{@code dispose} deletes what was never signed, some time after it was closed
  * </ul>
  *
- * <p>The commands use another database role, so the running server never needs the password that
- * can change the structure or create the Super Admin.
+ * <p>The commands use other database roles, so the running server never needs the passwords that
+ * can change the structure, create the Super Admin, or delete Requests and their History.
  */
 @QuarkusMain
 public class Main {
@@ -43,10 +45,13 @@ public class Main {
               || arguments.length == 2 && arguments[1].equals(AccountCommand.RESET))) {
         settings.checkForAccount();
         account(settings, arguments.length == 2);
+      } else if (arguments.length == 1 && arguments[0].equals(DisposeCommand.NAME)) {
+        settings.checkForDisposal();
+        dispose(settings);
       } else {
         stop(
             "Unknown command. Use no argument to start the server, or: migrate, account,"
-                + " account --reset");
+                + " account --reset, dispose");
       }
     } catch (UnsafeSettingsException e) {
       stop(e.getMessage());
@@ -70,6 +75,16 @@ public class Main {
       }
     } catch (IOException | RuntimeException e) {
       stop("The account could not be changed: " + ErrorSummary.of(e));
+    }
+  }
+
+  private static void dispose(Settings settings) {
+    try {
+      if (!DisposeCommand.of(settings, System.out).run()) {
+        System.exit(1);
+      }
+    } catch (RuntimeException e) {
+      stop("Nothing could be deleted: " + ErrorSummary.of(e));
     }
   }
 

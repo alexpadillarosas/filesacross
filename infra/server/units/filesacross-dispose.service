@@ -1,0 +1,38 @@
+[Unit]
+Description=Deletion of requests that were never signed
+# Not "Requires", which would start a database that was stopped on purpose, for example for a restore.
+Requisite=postgresql.service
+# After a restart, a release that was interrupted is taken back first.
+After=postgresql.service filesacross-return.service
+ConditionPathExists=/opt/filesacross/current/VERSION
+# A restored database stays as it is until "filesacross-restore --open".
+ConditionPathExists=!/data/filesacross/restored
+
+[Service]
+Type=oneshot
+User=filesacross-dispose
+EnvironmentFile=/etc/filesacross/settings
+ExecStartPre=+/usr/bin/systemctl start filesacross-secret@dispose.service
+EnvironmentFile=-/run/filesacross/dispose
+# Again, because a restore can have begun after the line above that asks the same. "run-java" takes the
+# lock of releases and restores: see tmpfiles.conf.
+ExecStartPre=+/usr/bin/test ! -e /data/filesacross/restored
+ExecStart=/usr/local/lib/filesacross/run-java dispose
+ExecStopPost=+/bin/rm -f /run/filesacross/dispose
+# Each request is deleted on its own, so stopping it does no harm. The next day goes on.
+TimeoutStartSec=20min
+StandardOutput=append:/var/log/filesacross/release.log
+StandardError=inherit
+
+MemoryMax=512M
+LimitCORE=0
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectProc=invisible
+ProtectSystem=strict
+UMask=0077

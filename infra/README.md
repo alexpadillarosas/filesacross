@@ -17,7 +17,7 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 | `upload-test.yaml`         | A temporary test of uploads from a clinic: [its own guide](upload-test/README.md)                |
 | `server/`                  | What the server runs: set-up, services, and the commands for releases, backups and switching off |
 | `caddy/Caddyfile`          | The web proxy: HTTPS, security headers, visitor address, logs                                    |
-| `database/create-roles.sh` | The three database roles                                                                         |
+| `database/create-roles.sh` | The four database roles                                                                          |
 | `tests/`                   | The checks. Run them with `./check.sh infra migrations proxy upload release backup`              |
 
 ## Set it up
@@ -36,17 +36,18 @@ Upload `budget.yaml`, name the stack `filesacross-budget`, and enter the amount 
 
 ### 2. The passwords
 
-In **Systems Manager**, **Parameter Store**, create three parameters of the type **SecureString**, with the standard tier and the key that AWS proposes:
+In **Systems Manager**, **Parameter Store**, create four parameters of the type **SecureString**, with the standard tier and the key that AWS proposes:
 
 - `/filesacross/production/db-password`
 - `/filesacross/production/migration-db-password`
+- `/filesacross/production/disposal-db-password`
 - `/filesacross/production/backup-passphrase`
 
-Each needs its own random value of 32 to 128 letters and digits, for example from `openssl rand -hex 24`. Don't keep a copy of the first two anywhere else: they can be [replaced at any time](#replace-a-database-password).
+Each needs its own random value of 32 to 128 letters and digits, for example from `openssl rand -hex 24`. Don't keep a copy of the first three anywhere else: they can be [replaced at any time](#replace-a-database-password).
 
 **The passphrase of the backups is different. Save it in your password manager too, before you go on.** Without it no backup can ever be read again, by anybody, and it can't be replaced later.
 
-- **Creates:** three stored values.
+- **Creates:** four stored values.
 - **To undo:** delete them. Never delete the passphrase while you may still need a backup.
 
 ### 3. The stores of the backups and of the signed forms
@@ -330,7 +331,7 @@ The certificate for the old names can take some time after the records are new. 
 4. It switches to the new version and waits until the server answers with exactly that version, and both sites show its pages through Caddy. Before there is a certificate, Caddy must at least send visitors on to HTTPS.
 5. If they don't within 90 seconds, it switches back to the previous version and the workflow fails. The first release has nothing to go back to, so it stops everything. A release that was cut off, for example by a power failure, is undone at the next start of the server or the next release.
 
-Database changes stay when a release goes back. So **each database change must also work with the release before it**: add first, and remove only in a later release. `V1` to `V11` don't all do this, because they are part of the first release: a server from before them must never be installed. `V17` allows the release before it only for a while: **once somebody has signed a form, or an email about a changed file waits, that release can't go on**, because it knows neither. The same holds for `V18` **once somebody has shown a code for a patient's phone**, and for `V19` **once somebody else has signed for a patient**. From then on, repair such a problem with a newer release, and never go back by hand. A released change is never edited, and `./check.sh migrations` compares them with every version whose changes may have run, also when that release failed afterwards. The workflow marks those with a tag such as `database-v1.0.0-<commit>`, just before it sends the release to the server.
+Database changes stay when a release goes back. So **each database change must also work with the release before it**: add first, and remove only in a later release. `V1` to `V11` don't all do this, because they are part of the first release: a server from before them must never be installed. `V17` allows the release before it only for a while: **once somebody has signed a form, or an email about a changed file waits, that release can't go on**, because it knows neither. The same holds for `V18` **once somebody has shown a code for a patient's phone**, and for `V19` **once somebody else has signed for a patient**, and for `V20` **once an email about a request that closes soon waits**. The release before `V20` also stores no dates, so a request that it starts, signs or closes is never closed or deleted by itself. From then on, repair such a problem with a newer release, and never go back by hand. A released change is never edited, and `./check.sh migrations` compares them with every version whose changes may have run, also when that release failed afterwards. The workflow marks those with a tag such as `database-v1.0.0-<commit>`, just before it sends the release to the server.
 
 The version is the number in `package.json` with the commit, such as `1.0.0-<commit>`. Only the server itself can see which one runs: the web proxy removes it from the answers. Each successful release gets a tag with a `v` in front.
 
@@ -355,6 +356,7 @@ Everything typed and shown is kept in the log `/filesacross/administration`. The
 | Which version?      | `readlink /opt/filesacross/current`                                      |
 | What went wrong?    | `sudo tail /var/log/filesacross/release.log`, or `server.log`, `web.log` |
 | When is the update? | `systemctl list-timers filesacross-updates`                              |
+| What was deleted?   | `sudo grep "unsigned requests" /var/log/filesacross/release.log`         |
 | Which backups?      | `sudo filesacross-backup --list`                                         |
 
 ### Create or reset the Super Admin
@@ -420,13 +422,32 @@ If the store can't be reached, nobody can sign or open a signed form, and the pa
 ### Replace a database password
 
 1. Change the value in Parameter Store.
-2. On the server, run `sudo filesacross-release <version>` with the version that runs already. It gives PostgreSQL both passwords, restarts the server and checks it. The sites are off for some seconds.
+2. On the server, run `sudo filesacross-release <version>` with the version that runs already. It gives PostgreSQL all three passwords, restarts the server and checks it. The sites are off for some seconds.
 
 Every start of the server does the same with the new values, so a restart or a release in between does no harm.
 
 ### Security updates
 
 Security updates are installed on Sunday at 3:30 in Sydney. The server restarts when something was updated, which takes a minute or two. Caddy isn't part of that: a new version of it comes as a pull request, and needs `infra/server/packages.sh` and a rebuild. pgBackRest isn't either, and nothing reports a new version of it: look at its release page now and then.
+
+## The deletion of what was never signed
+
+Every night at 1:00 in Sydney, before the backup, `filesacross-dispose` deletes for good each request that was closed before anybody signed it, 30 days after it was closed. The patient's details and the history of the request go with it, unless another request of the same patient still needs the details. One line stays, which says only that a request was deleted, and when.
+
+- **It can't be undone**, except by [restoring a backup](#restore-the-database).
+- **It never deletes what was signed or sent.** The database itself refuses that, whatever the command asks for. It looks at each request itself, and at its form: only when all of it was closed at least 6 days ago, by the database's own clock, and was never signed, can the request, its form, their history and their emails go. When the same ID belongs to anything else too, such as a signed request or a person, nothing about it goes. The 6 days are the same whatever is set for the 30 days, which can be 7 to 90.
+- It has its own role in the database and its own password, `disposal-db-password`. The running server never has it.
+- **When it isn't sure, it deletes nothing and says so.** Nobody is told by itself yet, so now and then, look for these words in the log `/filesacross/release`. The first three come with the ID of the request:
+  - `was not deleted`: it is due, but the database says that it must stay. A person must look at it.
+  - `still waits, more than 3 days after it was due`: an unfinished file of its form can't be removed. A person must look at it.
+  - `could not be deleted`: something failed. The next night tries again, so look at it only when it comes back.
+  - `nothing was deleted, because` and `Nothing could be deleted`: the whole run failed. The next night tries again.
+- It also runs while a practice is suspended.
+- It doesn't run during a release, a restore or the weekly update, and never while a restored database is still closed. The log then says so, and the next night catches up.
+- `sudo systemctl start filesacross-dispose` runs it at once.
+- No server exists yet, so the first one is set up with all of this from the start.
+- After going back to a release from before this deletion, the run of each night fails and deletes nothing.
+- **The backups still hold it for a while:** see below. After a restore, the next night deletes again what was closed before the restored moment and is due. What was closed later is open again there, so somebody must close it again.
 
 ## Backups
 
@@ -516,7 +537,7 @@ This gives a new, clean server with the same database, address and packages. The
 1. On the server, note the version with `readlink /opt/filesacross/current`. Then stop everything that uses the database disk, and disconnect it. AWS would otherwise pull it away from a running database:
 
    ```sh
-   sudo systemctl stop filesacross-updates.timer filesacross-backup.timer filesacross caddy postgresql && sudo umount /data
+   sudo systemctl stop 'filesacross-*.timer' filesacross caddy postgresql && sudo umount /data
    ```
 
 2. Update the stack `filesacross-server` with `CreateServer` set to `no`. This deletes the server.

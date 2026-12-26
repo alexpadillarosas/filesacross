@@ -80,6 +80,7 @@ class PracticeTablesTest {
           CREATE TABLE core.new_one (practice_id uuid NOT NULL); ALTER TABLE core.new_one ENABLE ROW LEVEL SECURITY; CREATE POLICY own ON core.new_one USING (practice_id = core.current_practice()) | core.new_one needs ENABLE and FORCE
           CREATE TABLE core.new_one (practice_id uuid NOT NULL); ALTER TABLE core.new_one ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY; CREATE POLICY own ON core.new_one USING (true) | core.new_one needs exactly the policy
           CREATE POLICY more ON core.session FOR SELECT TO filesacross_app USING (true) | core.session needs exactly the policy
+          CREATE POLICY more ON core.session TO filesacross_disposal USING (true) | core.session needs exactly the policy
           CREATE TABLE core.new_one (practice_id uuid NOT NULL, person_id uuid REFERENCES core.person) | core.new_one links to core.person without the practice
           CREATE TABLE core.new_one (practice_id uuid, session_id uuid, UNIQUE (session_id, practice_id)); ALTER TABLE core.session ADD UNIQUE (id, practice_id); ALTER TABLE core.new_one ADD FOREIGN KEY (session_id, practice_id) REFERENCES core.session (id, practice_id) | core.new_one links to core.session without the practice
           CREATE TABLE core.new_one (person_id uuid REFERENCES core.person) | core.new_one links to core.person, so it needs a practice_id too
@@ -410,14 +411,19 @@ class PracticeTablesTest {
                 + " found_checked_at timestamp with time zone[], found_email_state text,"
                 + " found_email_try_failed boolean, found_email_report text)",
             "core.list_practices() -> TABLE(found_practice_id uuid, found_name text, found_abn text,"
-                + " found_products text[], found_created_at timestamp with time zone)");
+                + " found_products text[], found_created_at timestamp with time zone)",
+            "transfers.find_due_deletions(timestamp with time zone)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)");
     assertThat(
             helper.asAdministrator(
                 FUNCTIONS.formatted(
                     "DISTINCT concat_ws(' ', proowner::regrole, proconfig, proacl)", "prosecdef")))
         .containsExactly(
             "filesacross_lookup {\"search_path=pg_catalog, pg_temp\"}"
-                + " {filesacross_lookup=X/filesacross_lookup,filesacross_app=X/filesacross_lookup}");
+                + " {filesacross_lookup=X/filesacross_lookup,filesacross_app=X/filesacross_lookup}",
+            // Only the command that deletes learns what is due.
+            "filesacross_lookup {\"search_path=pg_catalog, pg_temp\"}"
+                + " {filesacross_lookup=X/filesacross_lookup,filesacross_disposal=X/filesacross_lookup}");
     assertThat(
             helper.asAdministrator(
                 FUNCTIONS.formatted("p.oid::regprocedure::text", "NOT prosecdef")))
@@ -433,6 +439,8 @@ class PracticeTablesTest {
             "transfers.allows_status(text,text,text)",
             "transfers.check_status()",
             "transfers.keep_signed()",
+            "transfers.may_be_forgotten(uuid)",
+            "transfers.note_status()",
             "transfers.words_of(text)");
   }
 
@@ -482,7 +490,8 @@ class PracticeTablesTest {
             "core.reply_inbox SELECT address practice_id state",
             "core.session SELECT expires_at id person_id practice_id step token_hash",
             "core.set_up_link SELECT id practice_id token_hash",
-            "core.visitor_session SELECT id practice_id token_hash");
+            "core.visitor_session SELECT id practice_id token_hash",
+            "transfers.request SELECT delete_at id practice_id status");
     assertThat(
             helper.asAdministrator(
                 """
@@ -768,6 +777,95 @@ class PracticeTablesTest {
                       PracticeScope.NONE,
                       "SELECT name || ': ' || given_name FROM core.practice ORDER BY name"))
               .containsExactly("Never Changed: Never Changed", "Typed Later: First");
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /**
+   * Requests from before Story 2.8 get their ends too. What was closed long ago isn't deleted at
+   * once, and what was signed never.
+   */
+  @Test
+  void requestsFromBeforeGetTheirEnds() throws SQLException {
+    withOldDatabase(
+        "19",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at, time_zone)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now(), 'Australia/Sydney');
+              INSERT INTO transfers.directory_entry
+                (id, name, suburb, state, phone, listing, needs_approval)
+              VALUES ('%1$s', 'A', 'B', 'NSW', '0255501234', 'https://a.example', false);
+              INSERT INTO core.person (id, email, role, created_at, practice_id)
+              VALUES ('%1$s', 'kim@clinic.example', 'STAFF', now(), '%1$s');
+              INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_phone,
+                someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'A', '1970-01-01',
+                '0491570006', false, gen_random_uuid(), '%1$s', now(), '%1$s'
+              FROM generate_series(1, 9) n;
+              INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+                created_at, practice_id)
+              SELECT id, id, '%1$s', translate('222-22' || right(id::text, 1), '15680', 'CFGHJ'),
+                'WAITING_FOR_SIGNATURE', '2027-09-25T01:00:00Z', now(), '%1$s'
+              FROM transfers.signing_pack;
+              INSERT INTO core.history (id, type, happened_at, actor_kind, subject_id, details,
+                practice_id)
+              SELECT gen_random_uuid(), 'REQUEST_STATUS_CHANGED', now(), 'VISITOR', id,
+                '{"STATUS": {"OLD": null, "NEW": "WAITING_FOR_SIGNATURE"}}', '%1$s'
+              FROM transfers.request;
+              UPDATE transfers.signing_pack SET signed_at = '2027-08-31T01:00:00Z'
+              WHERE right(id::text, 1) IN ('2', '3', '5');
+              UPDATE transfers.signing_pack SET signed_at = '2019-08-31T01:00:00Z'
+              WHERE right(id::text, 1) IN ('7', '8');
+              UPDATE transfers.request SET status_since = '2020-01-01T00:00:00Z'
+              WHERE right(id::text, 1) = '6';
+              UPDATE transfers.request SET status = 'READY_TO_SEND'
+              WHERE right(id::text, 1) IN ('2', '3', '7', '8');
+              INSERT INTO core.history (id, type, happened_at, actor_kind, subject_id, details,
+                practice_id)
+              SELECT gen_random_uuid(), 'REQUEST_STATUS_CHANGED', now(), 'VISITOR', id,
+                '{"STATUS": {"OLD": "WAITING_FOR_SIGNATURE", "NEW": "READY_TO_SEND"}}', '%1$s'
+              FROM transfers.request WHERE status = 'READY_TO_SEND';
+              UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF',
+                status_since = '2020-01-01T00:00:00Z' WHERE right(id::text, 1) IN ('3', '4', '5', '8')\
+              """
+                  .formatted(both.one().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(id::text, 1), status, only_waited,
+                        CASE WHEN sign_by = now_then + interval '7 days' THEN 'a week' ELSE sign_by::text END,
+                        CASE WHEN send_by = now_then + interval '7 days' THEN 'a week' ELSE send_by::text END,
+                        delete_at - closed_at)
+                      FROM transfers.request,
+                        (SELECT max(closed_at) AS now_then FROM transfers.request) m ORDER BY 1\
+                      """))
+              .containsExactly(
+                  // Waits: 14 days by the clock on the wall, over the change to summer time.
+                  "1 WAITING_FOR_SIGNATURE t 2027-10-09 00:00:00+00",
+                  "2 READY_TO_SEND f 2028-02-29 00:00:00+00",
+                  // Signed and then closed: it stays.
+                  "3 CLOSED f 2028-02-29 00:00:00+00",
+                  "4 CLOSED t 7 days",
+                  // Closed before the others of its pack were signed.
+                  "5 CLOSED t 7 days",
+                  // Both were over already, so there is still a week for them.
+                  "6 WAITING_FOR_SIGNATURE t a week",
+                  "7 READY_TO_SEND f a week",
+                  // Nothing gives more time to what has ended.
+                  "8 CLOSED f 2020-02-29 00:00:00+00",
+                  "9 WAITING_FOR_SIGNATURE t 2027-10-09 00:00:00+00");
           try (var connection = database.getConnection()) {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }

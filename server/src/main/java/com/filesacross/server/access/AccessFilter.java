@@ -29,6 +29,8 @@ public class AccessFilter {
       EnumSet.of(
           Action.SEE_REQUEST,
           Action.CHANGE_REQUEST,
+          Action.WITHDRAW_REQUEST,
+          Action.CLOSE_REQUEST,
           Action.CHECK_SIGNER,
           Action.SEE_WHO_OPENED_REQUEST,
           Action.SHOW_SIGNING_CODE);

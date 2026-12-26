@@ -548,6 +548,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/{request}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close Request */
+        post: operations["closeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/requests/{request}/history": {
         parameters: {
             query?: never;
@@ -593,6 +610,23 @@ export interface paths {
         get: operations["requestViewedBy"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Request */
+        post: operations["withdrawRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1168,7 +1202,16 @@ export interface components {
             more: boolean;
         };
         /** @enum {string} */
+        CloseChoice: "NOT_NEEDED" | "ENTERED_TWICE" | "WRONG_DETAILS" | "NOT_REACHED" | "OTHER";
+        /** @enum {string} */
         ClosedReason: "WITHDRAWN" | "EXPIRED" | "NOT_OUR_PATIENT" | "NOT_SIGNED" | "NOT_SENT_IN_TIME" | "CLOSED_BY_STAFF";
+        ClosingProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            why: components["schemas"]["WrongClosing"];
+        };
         CodeLimitProblem: {
             type: string;
             /** Format: int32 */
@@ -1279,7 +1322,7 @@ export interface components {
             tooLong: boolean;
         };
         /** @enum {string} */
-        HistoryActor: "PERSON" | "PERSON_OUTSIDE" | "VISITOR" | "SERVER_COMMAND";
+        HistoryActor: "PERSON" | "PERSON_OUTSIDE" | "VISITOR" | "SERVER_COMMAND" | "JOB";
         IdentityAnswer: {
             name: string;
             abn: string;
@@ -1463,6 +1506,9 @@ export interface components {
             reference: string;
             status?: components["schemas"]["Status"];
             closedReason?: components["schemas"]["ClosedReason"];
+            closedChoice?: components["schemas"]["CloseChoice"];
+            closedNote?: string;
+            stop?: components["schemas"]["RequestStop"];
             since: components["schemas"]["Instant"];
             /** Format: int64 */
             days: number;
@@ -1650,6 +1696,12 @@ export interface components {
             address: string;
             seen?: components["schemas"]["UUID"];
         };
+        RequestClosing: {
+            status: components["schemas"]["Status"];
+            pressedBy: string;
+            choice?: components["schemas"]["CloseChoice"];
+            note?: string;
+        };
         RequestConflictProblem: {
             type: string;
             /** Format: int32 */
@@ -1677,6 +1729,7 @@ export interface components {
             from?: components["schemas"]["Status"];
             to?: components["schemas"]["Status"];
             closedReason?: components["schemas"]["ClosedReason"];
+            choice?: components["schemas"]["CloseChoice"];
             problem?: components["schemas"]["FormProblem"];
             formEnded?: components["schemas"]["EndReason"];
             /** Format: int32 */
@@ -1715,6 +1768,16 @@ export interface components {
             appointment?: components["schemas"]["LocalDate"];
             since: components["schemas"]["Instant"];
             id: components["schemas"]["UUID"];
+        };
+        RequestStop: {
+            /** Format: int32 */
+            others: number;
+            /** Format: int32 */
+            keptDays: number;
+        };
+        RequestWithdrawal: {
+            status: components["schemas"]["Status"];
+            pressedBy: string;
         };
         ResetCallRequest: {
             numberCalled: string;
@@ -1907,6 +1970,8 @@ export interface components {
             code: string;
             wrong: components["schemas"]["WrongCheck"][];
         };
+        /** @enum {string} */
+        WrongClosing: "CHOICE_MISSING" | "NOTE_MISSING" | "NOTE_TOO_LONG";
         /** @enum {string} */
         WrongDetail: "NAME_MISSING" | "NAME_TOO_LONG" | "PHONE_WRONG" | "SOFTWARE_TOO_LONG" | "COLOUR_WRONG";
         WrongDetailsProblem: {
@@ -4695,6 +4760,94 @@ export interface operations {
             };
         };
     };
+    closeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestClosing"];
+            };
+        };
+        responses: {
+            /** @description It ended like this, now or before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description closing-wrong. Nothing was changed, and what was typed is written nowhere */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ClosingProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     earlierHistory: {
         parameters: {
             query?: never;
@@ -4917,6 +5070,85 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    withdrawRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestWithdrawal"];
+            };
+        };
+        responses: {
+            /** @description It ended like this, now or before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
             503: {
                 headers: {
                     [name: string]: unknown;

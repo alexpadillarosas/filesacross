@@ -94,7 +94,7 @@ public class Identities {
     }
     if (before.isChecked()) {
       var checked = before.lastChecked();
-      outbox.addForSuperAdmin(
+      outbox.addWithoutAddress(
           connection,
           Subject.checkedDetails(checked.id()),
           Letter.of(

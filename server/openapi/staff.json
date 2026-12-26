@@ -197,9 +197,32 @@
           }
         }
       },
+      "CloseChoice" : {
+        "type" : "string",
+        "enum" : [ "NOT_NEEDED", "ENTERED_TWICE", "WRONG_DETAILS", "NOT_REACHED", "OTHER" ]
+      },
       "ClosedReason" : {
         "type" : "string",
         "enum" : [ "WITHDRAWN", "EXPIRED", "NOT_OUR_PATIENT", "NOT_SIGNED", "NOT_SENT_IN_TIME", "CLOSED_BY_STAFF" ]
+      },
+      "ClosingProblem" : {
+        "required" : [ "type", "status", "code", "why" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "why" : {
+            "$ref" : "#/components/schemas/WrongClosing"
+          }
+        }
       },
       "CodeLimitProblem" : {
         "required" : [ "type", "status", "code", "nextAt" ],
@@ -516,7 +539,7 @@
       },
       "HistoryActor" : {
         "type" : "string",
-        "enum" : [ "PERSON", "PERSON_OUTSIDE", "VISITOR", "SERVER_COMMAND" ]
+        "enum" : [ "PERSON", "PERSON_OUTSIDE", "VISITOR", "SERVER_COMMAND", "JOB" ]
       },
       "IdentityAnswer" : {
         "type" : "object",
@@ -1054,6 +1077,15 @@
           },
           "closedReason" : {
             "$ref" : "#/components/schemas/ClosedReason"
+          },
+          "closedChoice" : {
+            "$ref" : "#/components/schemas/CloseChoice"
+          },
+          "closedNote" : {
+            "type" : "string"
+          },
+          "stop" : {
+            "$ref" : "#/components/schemas/RequestStop"
           },
           "since" : {
             "$ref" : "#/components/schemas/Instant"
@@ -1620,6 +1652,24 @@
           }
         }
       },
+      "RequestClosing" : {
+        "required" : [ "status", "pressedBy" ],
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "$ref" : "#/components/schemas/Status"
+          },
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "choice" : {
+            "$ref" : "#/components/schemas/CloseChoice"
+          },
+          "note" : {
+            "type" : "string"
+          }
+        }
+      },
       "RequestConflictProblem" : {
         "required" : [ "type", "status", "code", "requests" ],
         "type" : "object",
@@ -1700,6 +1750,9 @@
           },
           "closedReason" : {
             "$ref" : "#/components/schemas/ClosedReason"
+          },
+          "choice" : {
+            "$ref" : "#/components/schemas/CloseChoice"
           },
           "problem" : {
             "$ref" : "#/components/schemas/FormProblem"
@@ -1819,6 +1872,32 @@
           },
           "id" : {
             "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "RequestStop" : {
+        "type" : "object",
+        "required" : [ "others", "keptDays" ],
+        "properties" : {
+          "others" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "keptDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "RequestWithdrawal" : {
+        "required" : [ "status", "pressedBy" ],
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "$ref" : "#/components/schemas/Status"
+          },
+          "pressedBy" : {
+            "type" : "string"
           }
         }
       },
@@ -2356,6 +2435,10 @@
             }
           }
         }
+      },
+      "WrongClosing" : {
+        "type" : "string",
+        "enum" : [ "CHOICE_MISSING", "NOTE_MISSING", "NOTE_TOO_LONG" ]
       },
       "WrongDetail" : {
         "type" : "string",
@@ -5746,6 +5829,115 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/requests/{request}/close" : {
+      "post" : {
+        "operationId" : "closeRequest",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestClosing"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It ended like this, now or before"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "closing-wrong. Nothing was changed, and what was typed is written nowhere",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClosingProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Close Request",
+        "tags" : [ "Request Stop Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/requests/{request}/history" : {
       "post" : {
         "operationId" : "earlierHistory",
@@ -6047,6 +6239,105 @@
         "summary" : "Request Viewed By",
         "tags" : [ "Request Resource" ],
         "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/{request}/withdraw" : {
+      "post" : {
+        "operationId" : "withdrawRequest",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestWithdrawal"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It ended like this, now or before"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Withdraw Request",
+        "tags" : [ "Request Stop Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }
     },

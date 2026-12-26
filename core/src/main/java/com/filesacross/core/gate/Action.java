@@ -85,6 +85,13 @@ public enum Action implements Gate.Rule {
   SIGN(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
   /** Only the browser that did it hears that it did, and nothing else. It has nothing open then. */
   SEE_WHETHER_SIGNED(Who.ANYONE),
+  /**
+   * Because whoever it is about doesn't want it any more. Nobody can open it again. As the next
+   * one, it needs no practice that was checked, because it only ends something.
+   */
+  WITHDRAW_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** For a reason of the practice. */
+  CLOSE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** By the platform to somebody of a practice, whatever its condition. */
@@ -95,12 +102,21 @@ public enum Action implements Gate.Rule {
   EMAIL_PRACTICE_CHANGED(Who.WORKER),
   /** As above. A stored file isn't what it was. */
   EMAIL_FILE_CHANGED(Who.WORKER),
+  /** For the practice itself, so nothing leaves while it is suspended. */
+  EMAIL_REQUEST_ENDS_SOON(Who.WORKER, Work.OPEN),
   /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */
   EMAIL_ABOUT_SIGN_IN(Who.WORKER),
   /** Also codes, and what visitors opened with them. */
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   /** That nothing belongs to, because what they were made for didn't succeed. */
   REMOVE_UNFINISHED_FILES(Who.WORKER, Work.CLEAN_UP),
+  /**
+   * Whose time to be signed or sent is over, and the warning before. Not while the practice is
+   * suspended, because then nobody of it can do anything about it.
+   */
+  END_OVERDUE_REQUESTS(Who.WORKER, Work.OPEN),
+  /** For good, some time after they were closed, whatever the condition of the practice. */
+  DELETE_UNSIGNED_REQUESTS(Who.SERVER_COMMAND),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
   RESET_SUPER_ADMIN(Who.SERVER_COMMAND),
   /** Nobody else has any. */

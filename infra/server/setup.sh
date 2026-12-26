@@ -54,7 +54,7 @@ configure() {
 
   say "users and folders"
   local user
-  for user in filesacross filesacross-migrate caddy; do
+  for user in filesacross filesacross-migrate filesacross-dispose caddy; do
     id "$user" >/dev/null 2>&1 ||
       useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
   done
@@ -99,7 +99,8 @@ configure() {
 
   # These two wait for the first release.
   systemctl enable filesacross.service caddy.service filesacross-return.service
-  systemctl enable --now filesacross-updates.timer filesacross-backup.timer
+  systemctl enable --now filesacross-updates.timer filesacross-backup.timer \
+    filesacross-dispose.timer
   say "ready for the first release"
 }
 

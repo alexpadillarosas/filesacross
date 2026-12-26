@@ -1,5 +1,6 @@
 package com.filesacross.core.access;
 
+import com.filesacross.core.database.ForGood;
 import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
@@ -509,6 +510,22 @@ public class Grants {
     }
     end(connection, live.get(), reason, Actor.VISITOR);
     return true;
+  }
+
+  /**
+   * What the code for this subject was for can't be done any more. Its code opens nothing from now
+   * on, and what it opened ends. The caller holds the subject.
+   */
+  public void endFor(Connection connection, UUID subject, Actor actor) throws SQLException {
+    var live = live(connection, subject);
+    if (live.isPresent() && !endWhenOver(connection, live.get())) {
+      end(connection, live.get(), EndReason.NOT_POSSIBLE, actor);
+    }
+  }
+
+  /** Whatever there is for this subject, which is deleted for good (AD-6). */
+  public static void delete(Connection connection, UUID subject) throws SQLException {
+    ForGood.delete(connection, "core.access_grant", "subject_id", List.of(subject));
   }
 
   /**

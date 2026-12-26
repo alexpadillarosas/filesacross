@@ -15,16 +15,20 @@ import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.practices.PracticeStates;
 import com.filesacross.core.signin.ExpiredSignIns;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import org.jboss.logging.Logger;
 
 /**
  * Removes expired links, codes, sessions and remembered computers, and files that nothing belongs
- * to: one job for each practice (AD-3), a row in the job table (AD-10). It is safe to repeat.
+ * to, and does the {@link TimedWork} of the modules: one job for each practice (AD-3), a row in the
+ * job table (AD-10). It is safe to repeat.
  */
 @ApplicationScoped
 public class CleanUp {
@@ -37,10 +41,14 @@ public class CleanUp {
   /** For all practices together, so that emails, which use the same thread, never wait long. */
   static final Duration LONGEST_FOR_FILES = Duration.ofMinutes(1);
 
+  /** The same for the work of the modules. */
+  static final Duration LONGEST_FOR_MODULES = Duration.ofMinutes(1);
+
   private final Transactions transactions;
   private final ExpiredSignIns expired;
   private final Grants grants;
   private final FileVault files;
+  private final Instance<TimedWork> modules;
   private final Gate gate;
   private final Clock clock;
 
@@ -49,12 +57,14 @@ public class CleanUp {
       ExpiredSignIns expired,
       Grants grants,
       FileVault files,
+      Instance<TimedWork> modules,
       Gate gate,
       Clock clock) {
     this.transactions = transactions;
     this.expired = expired;
     this.grants = grants;
     this.files = files;
+    this.modules = modules;
     this.gate = gate;
     this.clock = clock;
   }
@@ -65,6 +75,7 @@ public class CleanUp {
             PracticeScope.NONE, connection -> Lookups.dueCleanUps(connection, clock.instant()));
     var end = clock.instant().plus(LONGEST_FOR_FILES);
     var others = due.size();
+    var claimed = new ArrayList<Lookups.Due>();
     for (var one : due) {
       var now = clock.instant();
       // Each one gets its part of what is left. So one whose files take long leaves time to the
@@ -72,6 +83,7 @@ public class CleanUp {
       var part = now.plus(Duration.between(now, end).dividedBy(others--));
       try {
         if (transactions.run(one.scope(), this::claim)) {
+          claimed.add(one);
           transactions.run(one.scope(), this::work);
           // Not in the transaction, because the store can be slow. What is left stays due.
           files.removeUnfinished(one.scope(), part);
@@ -79,6 +91,24 @@ public class CleanUp {
       } catch (RuntimeException e) {
         // The other practices don't wait for it. It is due again when its claim runs out.
         LOG.errorf("The clean-up of practice %s failed: %s", one.id(), ErrorSummary.of(e));
+      }
+    }
+    runModules(claimed);
+  }
+
+  /** Also when the clean-up of a practice failed. What isn't done now stays due in the module. */
+  private void runModules(List<Lookups.Due> practices) {
+    var end = clock.instant().plus(LONGEST_FOR_MODULES);
+    var others = practices.size();
+    for (var one : practices) {
+      var now = clock.instant();
+      var part = now.plus(Duration.between(now, end).dividedBy(others--));
+      for (var work : modules) {
+        try {
+          work.run(one.scope(), part);
+        } catch (RuntimeException e) {
+          LOG.errorf("Timed work of practice %s failed: %s", one.id(), ErrorSummary.of(e));
+        }
       }
     }
   }

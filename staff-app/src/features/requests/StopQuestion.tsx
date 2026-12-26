@@ -1,0 +1,116 @@
+import { useLayoutEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { CloseChoice, Ending, WrongClosing } from '../../api/requestStops';
+import type { OpenedRequest } from '../../api/requests';
+import { Choice } from '../../shared/Choice';
+import { MainButton } from '../../shared/MainButton';
+import { Problem } from '../../shared/Problem';
+import { TextArea } from '../../shared/TextArea';
+import { TextButton } from '../../shared/TextButton';
+
+const CHOICES: readonly CloseChoice[] = [
+  'NOT_NEEDED',
+  'ENTERED_TWICE',
+  'WRONG_DETAILS',
+  'NOT_REACHED',
+  'OTHER',
+];
+
+interface StopQuestionProps {
+  kind: Ending['kind'];
+  request: OpenedRequest;
+  /** Why it is closed. Empty when nothing is chosen. */
+  choice: CloseChoice | '';
+  /** Only for another reason. */
+  note: string;
+  wrong: WrongClosing | undefined;
+  problem: string | undefined;
+  busy: boolean;
+  onChoice: (choice: CloseChoice | '') => void;
+  onNote: (note: string) => void;
+  onEnd: () => void;
+  onKeep: () => void;
+}
+
+/** What happens, and whether it can be undone, before anything happens. */
+export function StopQuestion(props: StopQuestionProps) {
+  const { kind, request, choice, note, wrong, problem, busy } = props;
+  const { onChoice, onNote, onEnd, onKeep } = props;
+  const { t } = useTranslation();
+  const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    title.current?.focus();
+  }, []);
+  return (
+    <form
+      noValidate
+      className="grid w-full gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy) {
+          onEnd();
+        }
+      }}
+    >
+      <h2 ref={title} tabIndex={-1} className="text-lg font-bold">
+        {t(`stop.${kind}Title`)}
+      </h2>
+      <p>{t(`stop.${kind}Help`)}</p>
+      <Effects request={request} />
+      {kind === 'close' && (
+        <>
+          <Choice
+            label={t('stop.reason')}
+            value={choice}
+            options={CHOICES.map((value) => ({ value, label: t(`stop.choice.${value}`) }))}
+            none={t('stop.choose')}
+            onChange={(value) => {
+              if (!busy) {
+                onChoice(value);
+              }
+            }}
+            problem={wrong === 'CHOICE_MISSING' ? t('stop.wrong.CHOICE_MISSING') : undefined}
+          />
+          {choice === 'OTHER' && (
+            <TextArea
+              label={t('stop.note')}
+              help={t('stop.noteHelp')}
+              value={note}
+              readOnly={busy}
+              startsWithFocus={false}
+              onChange={(value) => {
+                if (!busy) {
+                  onNote(value);
+                }
+              }}
+              problem={wrong && wrong !== 'CHOICE_MISSING' ? t(`stop.wrong.${wrong}`) : undefined}
+            />
+          )}
+        </>
+      )}
+      <Problem takesFocus text={problem} />
+      <div className="justify-self-start">
+        <MainButton label={t(busy ? 'stop.busy' : `stop.${kind}Now`)} busy={busy} />
+      </div>
+      <TextButton label={t('stop.keep')} busy={busy} onClick={onKeep} />
+    </form>
+  );
+}
+
+function Effects({ request }: Pick<StopQuestionProps, 'request'>) {
+  const { t } = useTranslation();
+  const { stop, status } = request;
+  if (!stop) {
+    return null;
+  }
+  const { others, keptDays } = stop;
+  const isWaiting = status === 'WAITING_FOR_SIGNATURE';
+  return (
+    <>
+      <p className="font-semibold">{t(isWaiting ? 'stop.noUndo' : 'stop.noUndoSigned')}</p>
+      <p>{isWaiting ? t('stop.deleted', { count: keptDays }) : t('stop.stays')}</p>
+      {others > 0 && <p>{t('stop.others', { count: others })}</p>}
+      {isWaiting && <p>{t(others > 0 ? 'stop.formChanges' : 'stop.formCloses')}</p>}
+    </>
+  );
+}

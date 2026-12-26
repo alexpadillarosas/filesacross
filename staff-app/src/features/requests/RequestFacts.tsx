@@ -12,6 +12,9 @@ export function RequestFacts({ request }: { request: OpenedRequest }) {
   const dateText = useDateText();
   const statusText = useStatusText();
   const { oldPractice, previousName, email, phone, appointment, status } = request;
+  const { closedChoice, closedNote } = request;
+  const choice = `stop.choice.${closedChoice ?? ''}`;
+  const why = closedNote ?? (i18n.exists(choice) && t(choice as 'stop.choice.OTHER'));
   const { name, suburb, state } = oldPractice;
   const isFinished = status === 'COMPLETE' || status === 'CLOSED';
   return (
@@ -37,6 +40,7 @@ export function RequestFacts({ request }: { request: OpenedRequest }) {
       ) : (
         <Detail label={t('requests.waiting')}>{t('requests.days', { count: request.days })}</Detail>
       )}
+      {why && <Detail label={t('requests.closedReason')}>{why}</Detail>}
       {appointment && (
         <Detail label={t('requests.appointment')}>{longDate(appointment, i18n.language)}</Detail>
       )}

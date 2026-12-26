@@ -41,6 +41,14 @@ class SettingTest {
     assertRange(Setting.SIGNING_LONGEST, 60, 15, 240);
     assertRange(Setting.SIGNING_WARNING, 1, 1, 5);
     assertRange(Setting.UNFINISHED_FILES, 20, 5, 100);
+    assertRange(Setting.REQUEST_TO_SIGN, 14, 1, 60);
+    assertRange(Setting.REQUEST_TO_SEND, 6, 1, 12);
+    assertRange(Setting.REQUEST_WARNING, 7, 1, 30);
+    assertRange(Setting.UNSIGNED_REQUEST_KEPT, 30, 7, 90);
+    assertThat(Setting.REQUEST_TO_SIGN.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.REQUEST_TO_SEND.type()).isEqualTo(Setting.Type.MONTHS);
+    assertThat(Setting.REQUEST_WARNING.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.UNSIGNED_REQUEST_KEPT.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.SIGNING_LONGEST.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.SIGNING_CODE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.TABLET_IDLE.type()).isEqualTo(Setting.Type.MINUTES);
@@ -104,7 +112,7 @@ class SettingTest {
   void aPracticeOwnsExactlyThese() {
     assertThat(Setting.values())
         .filteredOn(setting -> setting.changedBy() == Setting.ChangedBy.PRACTICE_ADMIN)
-        .containsExactly(Setting.SIGNING_CODE);
+        .containsExactlyInAnyOrder(Setting.SIGNING_CODE, Setting.REQUEST_TO_SIGN);
   }
 
   @Test

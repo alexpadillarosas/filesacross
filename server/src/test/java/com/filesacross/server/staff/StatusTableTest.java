@@ -181,6 +181,8 @@ class StatusTableTest {
             + (next == Status.WAITING_FOR_SIGNATURE ? "NULL" : "now()"));
     helper.asAdministrator("ALTER TABLE transfers.signing_pack ENABLE TRIGGER keep_signed");
     helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
+    // Only a closed one has a day on which it is deleted.
+    helper.asAdministrator("UPDATE transfers.request SET delete_at = NULL");
     write(status, reason);
     helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
   }
@@ -263,11 +265,14 @@ class StatusTableTest {
             helper.asAdministrator(
                 """
                 SELECT concat_ws(' ', type, actor_id, subject_id, details -> 'STATUS' ->> 'OLD',
-                  details -> 'STATUS' ->> 'NEW', details ->> 'REASON') FROM core.history\
+                  details -> 'STATUS' ->> 'NEW', details ->> 'REASON') FROM core.history ORDER BY type\
                 """))
         .containsExactly(
             "REQUEST_STATUS_CHANGED %s %s WAITING_FOR_SIGNATURE CLOSED WITHDRAWN"
-                .formatted(practice.practiceAdmin(), practice.request()));
+                .formatted(practice.practiceAdmin(), practice.request()),
+            // It was the last one that waited, so the form on the tablet ended too.
+            "SIGNING_ENDED %s %s NOT_POSSIBLE"
+                .formatted(practice.practiceAdmin(), practice.signingPack()));
     assertThat(
             helper.asAdministrator(
                 """

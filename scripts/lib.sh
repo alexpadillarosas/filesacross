@@ -77,6 +77,7 @@ start_database() {
 create_roles() {
   compose exec -T -e "FILESACROSS_DB_PASSWORD=$FILESACROSS_DB_PASSWORD" \
     -e "FILESACROSS_MIGRATION_DB_PASSWORD=$FILESACROSS_MIGRATION_DB_PASSWORD" \
+    -e "FILESACROSS_DISPOSAL_DB_PASSWORD=$FILESACROSS_DISPOSAL_DB_PASSWORD" \
     -e POSTGRES_USER=postgres database sh -s <infra/database/create-roles.sh
 }
 

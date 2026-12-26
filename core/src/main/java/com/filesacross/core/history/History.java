@@ -1,5 +1,6 @@
 package com.filesacross.core.history;
 
+import com.filesacross.core.database.ForGood;
 import com.filesacross.core.ids.Ids;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
@@ -162,7 +163,7 @@ public class History {
               CASE jsonb_typeof(h.details -> 'WRONG_TRIES') WHEN 'number'
                 THEN (h.details ->> 'WRONG_TRIES')::integer END,
               h.details ->> 'METHOD', h.details ->> 'DEVICE',
-              h.details ->> 'SIGNER'
+              h.details ->> 'SIGNER', h.details ->> 'CHOICE'
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -194,12 +195,21 @@ public class History {
                   answer.getString(12),
                   answer.getString(13),
                   answer.getString(14),
+                  answer.getString(15),
                   answer.getObject(11, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }
         return entries;
       }
     }
+  }
+
+  /**
+   * Removes every entry about these. Only the command that deletes may do that (AD-6), and only its
+   * database role can: a build test finds any other caller.
+   */
+  public static void delete(Connection connection, Collection<UUID> subjects) throws SQLException {
+    ForGood.delete(connection, "core.history", "subject_id", subjects);
   }
 
   private static void fill(Connection connection, PreparedStatement question, About about)

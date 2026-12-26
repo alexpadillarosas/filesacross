@@ -21,3 +21,5 @@ export FILESACROSS_FILES=${FILESACROSS_FILES:-$PWD/target/files}
 export FILESACROSS_SENDING_ADDRESS=no-reply@filesacross.com
 export FILESACROSS_MIGRATION_DB_USER=filesacross_migrator
 export FILESACROSS_MIGRATION_DB_PASSWORD=dev-only-migrator-password
+export FILESACROSS_DISPOSAL_DB_USER=filesacross_disposal
+export FILESACROSS_DISPOSAL_DB_PASSWORD=dev-only-disposal-password

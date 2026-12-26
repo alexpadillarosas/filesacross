@@ -150,6 +150,13 @@ class RightsTest {
         "UPDATE transfers.request SET pack_id = gen_random_uuid()",
         "UPDATE transfers.request SET entry_id = gen_random_uuid()",
         "UPDATE transfers.request SET created_at = now()",
+        // What the deletion trusts.
+        "UPDATE transfers.request SET closed_at = now()",
+        "UPDATE transfers.request SET only_waited = true",
+        "UPDATE core.email SET about_id = gen_random_uuid()",
+        "SELECT * FROM transfers.find_due_deletions(now())",
+        "ALTER TABLE transfers.request DISABLE TRIGGER note_status",
+        "SET ROLE filesacross_disposal",
         "DELETE FROM transfers.request",
         "UPDATE transfers.request_opening SET opened_at = now()",
         "UPDATE transfers.request_opening SET opened_by = gen_random_uuid()",
@@ -325,7 +332,8 @@ class RightsTest {
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
             "core.stored_file changed_at delete_at looked_at state",
             "core.visitor_session ends_at",
-            "transfers.request closed_reason status status_since",
+            "transfers.request closed_choice closed_note closed_reason delete_at send_by sign_by status"
+                + " status_since warned_at",
             "transfers.signer_check checked_at checked_by seen version",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
@@ -503,6 +511,16 @@ class RightsTest {
             + " 'SIGN_ON_TABLET', gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
             + " now() + interval '1 hour', now())",
         "INSERT INTO core.practice_setting VALUES (gen_random_uuid(), 'signing-code.length', 30)",
+        // An email about something that ends says what, holds no address, and no other one says it.
+        "INSERT INTO core.email (id, practice_id, template, subject, body, valid_until, due_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'REQUEST_ENDS_SOON', 'a', 'b', now(),"
+            + " now())",
+        "INSERT INTO core.email (id, practice_id, template, about_id, recipient, subject, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'REQUEST_ENDS_SOON', gen_random_uuid(), 'a@b.example', 'a', 'b', now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, about_id, state, message_id,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'FILE_CHANGED',"
+            + " gen_random_uuid(), 'SENT', 'a', now(), now())",
         // Nobody adds an entry without a practice.
         "INSERT INTO transfers.directory_addition (entry_id, added_by, added_at, form_id)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), now(), gen_random_uuid())"
@@ -612,7 +630,10 @@ class RightsTest {
         "request | reference = 'AEI-OU0' | request_reference_check",
         "request | reference = '222-222' | request_reference_key",
         "request | closed_reason = 'WITHDRAWN' | request_status_table",
-        "request | status = 'CLOSED' | request_status_table"
+        "request | status = 'CLOSED' | request_status_table",
+        "request | closed_choice = 'NOT_NEEDED' | request_choice_only_of_staff_check",
+        "request | delete_at = now() | request_delete_only_closed_check",
+        "request | closed_note = ' A' | request_closed_note_check"
       })
   void theTablesOfRequestsRefuseWhatMakesNoSense(String table, String change, String rule) {
     practices.add();

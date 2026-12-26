@@ -246,7 +246,7 @@ public class FileVault {
     }
     // One that failed, or of an earlier time, after which the file was right again.
     Outbox.remove(connection, Subject.changedFile(file.id()));
-    outbox.addForSuperAdmin(
+    outbox.addWithoutAddress(
         connection,
         Subject.changedFile(file.id()),
         Letter.of(Template.FILE_CHANGED, Map.of(Field.FILE, file.id().toString())),
@@ -278,6 +278,31 @@ public class FileVault {
             """)) {
       change.setObject(1, file.id());
       change.executeUpdate();
+    }
+  }
+
+  /** What there is for one subject. */
+  public enum Files {
+    NONE,
+    /** Only what was begun and never kept. The clean-up removes it. */
+    UNFINISHED,
+    KEPT
+  }
+
+  /** Before the subject is deleted for good (AD-6). A file never goes with it. */
+  public static Files of(Connection connection, UUID subject) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT CASE WHEN bool_or(state = 'STORED') THEN 'KEPT' WHEN count(*) > 0 THEN 'UNFINISHED'
+              ELSE 'NONE' END
+            FROM core.stored_file WHERE subject_id = ?\
+            """)) {
+      question.setObject(1, subject);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return Files.valueOf(answer.getString(1));
+      }
     }
   }
 

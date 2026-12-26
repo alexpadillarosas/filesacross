@@ -10,6 +10,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 
+import com.filesacross.core.access.Grants;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.history.Actor;
@@ -69,6 +70,7 @@ class RequestsTest {
   @Inject Transactions transactions;
   @Inject History history;
   @Inject RequestLifecycle lifecycle;
+  @Inject Grants grants;
 
   private Both both;
   private Person staff;
@@ -940,7 +942,8 @@ class RequestsTest {
               public String next() {
                 return tries.removeFirst();
               }
-            });
+            },
+            grants);
     var other = both.other();
     var pack = UUID.randomUUID();
     helper.asAdministrator(

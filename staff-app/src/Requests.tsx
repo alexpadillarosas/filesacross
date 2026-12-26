@@ -7,6 +7,7 @@ import { RequestHistory } from './features/requests/RequestHistory';
 import { RequestList } from './features/requests/RequestList';
 import { SignedFormFile } from './features/requests/SignedFormFile';
 import { SigningForm } from './features/requests/SigningForm';
+import { StopRequest } from './features/requests/StopRequest';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { WhoSigned, type Reload } from './features/requests/WhoSigned';
 import { Page } from './layout/Page';
@@ -184,6 +185,14 @@ function Opened(props: OneRequestProps & { request: string }) {
               />
             </>
           )}
+          <StopRequest
+            practice={practice}
+            email={email}
+            request={found.shown}
+            onChanged={onChanged}
+            reload={reload}
+            onSessionChanged={onSessionChanged}
+          />
           <RequestHistory
             key={found.shown.history[0]?.id}
             practice={practice}

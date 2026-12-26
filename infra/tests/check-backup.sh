@@ -42,7 +42,7 @@ say "Building the package and the server"
 A=$(printf '1.0.2-%040d' 2)
 mkdir -p "$work/aws/releases" "$work/aws/parameters" "$work/certificates"
 scripts/package-release.sh "$A" "$SERVER" "$work/aws/releases" || fail "The package was not built."
-app_password=$(random) migration_password=$(random) backup_passphrase=$(random)
+app_password=$(random) migration_password=$(random) disposal_password=$(random) backup_passphrase=$(random)
 administrator=$(random) server_key=$(random)
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented "BACKUPS_BUCKET=$BUCKET" AWS_REGION=ap-southeast-2 HEALTH_SECONDS=90 \

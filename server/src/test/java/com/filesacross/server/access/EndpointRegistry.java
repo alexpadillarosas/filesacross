@@ -60,6 +60,7 @@ final class EndpointRegistry {
           "attestation",
           "authenticatorData",
           "authority",
+          "choice",
           "clientData",
           "code",
           "codesSent",
@@ -80,6 +81,7 @@ final class EndpointRegistry {
           "name",
           "newPassword",
           "noPalette",
+          "note",
           "numberCalled",
           "open",
           "openedBy",
@@ -87,6 +89,7 @@ final class EndpointRegistry {
           "password",
           "phone",
           "practiceAdminConfirmed",
+          "pressedBy",
           "previousName",
           "problem",
           "recoveryCode",
@@ -101,6 +104,7 @@ final class EndpointRegistry {
           "software",
           "someoneElseSigns",
           "state",
+          "status",
           "strokes",
           "suburb",
           "text",
@@ -266,6 +270,10 @@ final class EndpointRegistry {
               new Id("request", Practice::request),
               new Id("page", Practice::openingPage),
               new Id("before", Practice::historyEntry)),
+          openWorkOfPractice(
+              "POST", "requests/{request}/withdraw", new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST", "requests/{request}/close", new Id("request", Practice::request)),
           changeOfPractice(
               "GET",
               "requests/{request}/viewed-by",

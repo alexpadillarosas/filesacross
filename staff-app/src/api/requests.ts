@@ -72,7 +72,7 @@ function resultOf({ data, error }: Answer): SaveResult {
   if (reason) {
     return { result: 'refused', reason };
   }
-  // Nobody removes a Request, so it is missing only when somebody else signed in meanwhile.
+  // A Request goes only weeks after it ended, so it is missing when somebody else signed in meanwhile.
   if (error?.code === 'not-found' || sessionChanged(error)) {
     return { result: 'session-changed' };
   }

@@ -42,7 +42,7 @@ version=${1:-} sum=${2:-}
 [ "$(id -u)" -eq 0 ] || { echo "FAILED: only root can install a release"; exit 1; }
 
 # The lock ends with this program, however it ends.
-exec 9>/run/filesacross-release.lock
+exec 9</run/filesacross-release.lock
 flock --nonblock 9 || { echo "FAILED: another release or the weekly update is running"; exit 1; }
 
 # Everything goes to the log. Only what "say" says also goes to the one who started this.

@@ -99,7 +99,7 @@ describe('the server', () => {
     expect(script).toContain("'${SetupResult}'");
   });
 
-  it('may read only its own two passwords and the passphrase of the backups', () => {
+  it('may read only its own three passwords and the passphrase of the backups', () => {
     const statements = server.Resources.ServerRole.Properties.Policies[0].PolicyDocument.Statement;
     const reading = statements.filter((/** @type {Loose} */ { Action }) =>
       [Action].flat().some((action) => /^ssm:(Get|\*)|^\*/.test(action)),
@@ -108,6 +108,7 @@ describe('the server', () => {
     expect(reading[0].Resource).toEqual([
       expect.stringMatching(/:parameter\/filesacross\/production\/db-password$/),
       expect.stringMatching(/:parameter\/filesacross\/production\/migration-db-password$/),
+      expect.stringMatching(/:parameter\/filesacross\/production\/disposal-db-password$/),
       expect.stringMatching(/:parameter\/filesacross\/production\/backup-passphrase$/),
     ]);
     // None of the ready-made ones of AWS, which allow more.

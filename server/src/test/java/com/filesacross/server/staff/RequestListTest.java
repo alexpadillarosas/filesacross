@@ -661,6 +661,8 @@ class RequestListTest {
             HistoryEvent.COMPUTER_REMEMBERED,
             HistoryEvent.COMPUTER_FORGOTTEN,
             HistoryEvent.ALL_COMPUTERS_FORGOTTEN,
+            // It stays when everything about the Request is gone, so no page can show it.
+            HistoryEvent.REQUEST_DELETED,
             HistoryEvent.PASSKEY_ADDED,
             HistoryEvent.PASSKEY_FIRST_USED,
             HistoryEvent.PASSKEYS_COMPLETE,

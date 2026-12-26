@@ -81,6 +81,11 @@ public class SignInHelper {
     return databaseOf(TestDatabase.ADMINISTRATOR, TestDatabase.ADMINISTRATOR_PASSWORD);
   }
 
+  /** With the role that only deletes what was never signed. */
+  public PGSimpleDataSource disposalDatabase() {
+    return databaseOf(TestDatabase.DISPOSAL, TestDatabase.DISPOSAL_PASSWORD);
+  }
+
   private PGSimpleDataSource databaseOf(String user, String password) {
     var database = new PGSimpleDataSource();
     database.setUrl(url);

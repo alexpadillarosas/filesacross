@@ -6,8 +6,11 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Pattern;
@@ -21,6 +24,8 @@ import java.util.regex.Pattern;
 public record Letter(Template template, String subject, String body) {
 
   private static final Properties WORDS = read();
+  private static final DateTimeFormatter DATE =
+      DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("en-AU"));
   private static final Pattern PLACE = Pattern.compile("\\{([A-Z_]+)}");
 
   /** Also as a wide or small character, which a mail program could read as the same. */
@@ -109,6 +114,11 @@ public record Letter(Template template, String subject, String body) {
   /** "20 minutes". The range of every such setting begins with more than one. */
   public static String minutes(long number) {
     return number + " minutes";
+  }
+
+  /** "28 February 2027". */
+  public static String date(LocalDate date) {
+    return DATE.format(date);
   }
 
   static String words(Template template, String part) {

@@ -55,6 +55,7 @@ final class PracticeTables {
    *       for it only in the practice of the grant
    *   <li>stored_file.subject_id: what a file belongs to is in another module, as above
    *   <li>stored_file.stored_name: made by chance, and only the store of files has it too
+   *   <li>email.about_id: what the email is about is in another module, as above
    *   <li>recovery_code.set_id: a set has no row of its own
    *   <li>request_opening.page_id: made by the browser for one page
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, signing_pack.form_id:
@@ -67,6 +68,7 @@ final class PracticeTables {
           "core.history.subject_id",
           "core.history.practice_id",
           "core.access_grant.subject_id",
+          "core.email.about_id",
           "core.stored_file.subject_id",
           "core.stored_file.stored_name",
           "core.recovery_code.set_id",
@@ -162,14 +164,16 @@ final class PracticeTables {
                         .formatted(table))
                 ? OF_THIS_PRACTICE
                 : OF_THIS_PRACTICE_OR_PLATFORM;
-    // The role of the lookup functions reads, and only the columns that it was given.
+    // The role of the lookup functions reads, and only the columns that it was given. A RESTRICTIVE
+    // policy only takes something away, here from the role that deletes.
     var others =
         rows(
             connection,
             """
             SELECT concat_ws(' ', cmd, permissive, roles, qual, 'CHECK', with_check) FROM pg_policies
             WHERE format('%%I.%%I', schemaname, tablename) = '%s'
-              AND (roles, cmd, qual) IS DISTINCT FROM ('{filesacross_lookup}', 'SELECT', 'true')\
+              AND (roles, cmd, qual) IS DISTINCT FROM ('{filesacross_lookup}', 'SELECT', 'true')
+              AND (roles, permissive) IS DISTINCT FROM ('{filesacross_disposal}', 'RESTRICTIVE')\
             """
                 .formatted(table));
     var wanted = "ALL PERMISSIVE {public} " + expected + " CHECK";

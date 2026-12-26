@@ -6,8 +6,12 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsid
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.filesacross.core.access.Grants;
 import com.filesacross.core.email.EmailSender;
+import com.filesacross.core.email.Outbox;
 import com.filesacross.core.files.FileStore;
+import com.filesacross.core.history.History;
+import com.filesacross.transfers.requests.Disposal;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
@@ -30,6 +34,7 @@ import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.sql.CommonDataSource;
 
 /**
@@ -59,6 +64,8 @@ final class ArchitectureRules {
               + ")|$)|\\bset\\b[^;]*\\bsigned_at\"?\\s*=",
           Pattern.CASE_INSENSITIVE);
 
+  private static final String DELETES_ONE = "DELETE FROM transfers.request WHERE id = ?";
+
   private ArchitectureRules() {}
 
   static List<ArchRule> all(String root) {
@@ -72,7 +79,9 @@ final class ArchitectureRules {
         noOtherKindOfEndpoint(root),
         oneWayToSendEmail(root),
         oneWayToFiles(root),
-        oneWriterOfRequests(root));
+        oneWriterOfRequests(root),
+        onlyTheDeletionForgets(root),
+        onlyTheCommandDeletes(root));
   }
 
   static ArchRule coreKnowsOnlyItself(String root) {
@@ -194,10 +203,12 @@ final class ArchitectureRules {
 
   /**
    * AD-5: only the lifecycle writes a Request, and with it a status. The database refuses a change
-   * that isn't in the status table, whoever makes it.
+   * that isn't in the status table, whoever makes it. The deletion may say one thing: that one is
+   * gone.
    */
   static ArchRule oneWriterOfRequests(String root) {
     var lifecycle = root + ".transfers.requests.RequestLifecycle";
+    var disposal = root + ".transfers.requests.Disposal";
     return classes()
         .that()
         .doNotHaveFullyQualifiedName(lifecycle)
@@ -206,13 +217,43 @@ final class ArchitectureRules {
               @Override
               public void check(JavaClass type, ConditionEvents events) {
                 for (var text : textsIn(type)) {
-                  if (WRITES_REQUESTS.matcher(text).find()) {
+                  if (WRITES_REQUESTS.matcher(text).find()
+                      && !(type.getName().equals(disposal) && text.equals(DELETES_ONE))) {
                     events.add(
                         SimpleConditionEvent.violated(type, type.getName() + " holds: " + text));
                   }
                 }
               }
             })
+        .allowEmptyShould(true);
+  }
+
+  /** AD-6: the parts of core that delete for good work only for the deletion. */
+  static ArchRule onlyTheDeletionForgets(String root) {
+    return noClasses()
+        .that()
+        .doNotHaveFullyQualifiedName(root + ".transfers.requests.Disposal")
+        .should()
+        .accessTargetWhere(
+            DescribedPredicate.describe(
+                "delete for good",
+                access ->
+                    Stream.of(History.class, Grants.class, Outbox.class)
+                            .anyMatch(access.getTargetOwner()::isEquivalentTo)
+                        && access.getTarget().getName().equals("delete")))
+        .allowEmptyShould(true);
+  }
+
+  /** And only the private command starts it, never the running server. */
+  static ArchRule onlyTheCommandDeletes(String root) {
+    return noClasses()
+        .that()
+        .haveNameNotMatching(
+            Pattern.quote(root)
+                + "\\.(transfers\\.requests\\.Disposal|server\\.disposal\\.DisposeCommand)(\\$.*)?")
+        .should()
+        .dependOnClassesThat()
+        .areAssignableTo(Disposal.class)
         .allowEmptyShould(true);
   }
 

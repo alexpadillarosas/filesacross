@@ -1,5 +1,6 @@
 package com.filesacross.core.email;
 
+import com.filesacross.core.database.ForGood;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.ids.Ids;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -11,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.UUID;
 
 /**
@@ -35,6 +37,7 @@ public class Outbox {
       ACCESS_CODE(Template.REPLY_INBOX_CODE, "access_code_id"),
       CHECKED_DETAILS(Template.PRACTICE_CHANGED, "practice_identity_id"),
       CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
+      ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
 
       private final Template template;
@@ -62,6 +65,11 @@ public class Outbox {
     /** The details of a practice as they were checked. */
     public static Subject checkedDetails(UUID id) {
       return new Subject(Kind.CHECKED_DETAILS, id);
+    }
+
+    /** A request whose time is nearly over. */
+    public static Subject endingRequest(UUID id) {
+      return new Subject(Kind.ENDING_REQUEST, id);
     }
 
     /** A stored file that isn't what it was. */
@@ -151,15 +159,15 @@ public class Outbox {
   }
 
   /**
-   * To the Super Admin, without a link or a code. Who that is belongs to no practice, so it isn't
-   * stored with the email.
+   * To the Super Admin or the Reply Inbox, without a link or a code. Which address that is is asked
+   * only when the email is sent, so it isn't stored with it.
    *
    * @param validUntil after it, the email isn't sent any more
    */
-  public void addForSuperAdmin(
+  public void addWithoutAddress(
       Connection connection, Subject subject, Letter letter, Instant validUntil)
       throws SQLException {
-    if (letter.template().audience() != Audience.SUPER_ADMIN) {
+    if (!letter.template().audience().isAskedLater()) {
       throw new IllegalArgumentException(letter.template() + " is for somebody else");
     }
     var now = clock.instant();
@@ -220,6 +228,20 @@ public class Outbox {
     }
   }
 
+  /** Whether the last one never went out, and nothing tries it again. */
+  public static boolean hasFailed(Connection connection, Subject subject) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT coalesce(bool_and(state = 'FAILED'), false) FROM core.email WHERE %s = ? AND template = ?"
+                .formatted(subject.kind().column))) {
+      question.setObject(1, subject.id());
+      question.setString(2, subject.kind().template.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next() && answer.getBoolean(1);
+      }
+    }
+  }
+
   /** Whether there is one that reached the provider, or still can. */
   public static boolean isWaitingOrSent(Connection connection, Subject subject)
       throws SQLException {
@@ -234,6 +256,11 @@ public class Outbox {
         return answer.getInt(1) > 0;
       }
     }
+  }
+
+  /** Whatever there is about these, which are deleted for good (AD-6). */
+  public static void delete(Connection connection, Collection<UUID> about) throws SQLException {
+    ForGood.delete(connection, "core.email", "about_id", about);
   }
 
   /** Its subject ended or gets another email. Nothing of it stays, also when it waits. */

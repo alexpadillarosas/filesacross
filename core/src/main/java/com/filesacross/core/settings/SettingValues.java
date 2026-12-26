@@ -4,6 +4,7 @@ import com.filesacross.core.settings.Setting.ChangedBy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Period;
 import java.util.OptionalInt;
 import org.jboss.logging.Logger;
 
@@ -25,6 +26,17 @@ public final class SettingValues {
     return read(connection, setting);
   }
 
+  /** By the calendar, for {@link Setting.Type#DAYS} and {@link Setting.Type#MONTHS}. */
+  public static Period period(Connection connection, Setting setting) throws SQLException {
+    var value = read(connection, setting);
+    return switch (setting.type()) {
+      case DAYS -> Period.ofDays(value);
+      case MONTHS -> Period.ofMonths(value);
+      case MINUTES, HOURS, COUNT ->
+          throw new IllegalArgumentException(setting + " is not a time by the calendar");
+    };
+  }
+
   /** For every other setting. */
   public static Duration time(Connection connection, Setting setting) throws SQLException {
     var value = read(connection, setting);
@@ -32,7 +44,7 @@ public final class SettingValues {
       case MINUTES -> Duration.ofMinutes(value);
       case HOURS -> Duration.ofHours(value);
       case DAYS -> Duration.ofDays(value);
-      case COUNT -> throw new IllegalArgumentException(setting + " is not a time");
+      case MONTHS, COUNT -> throw new IllegalArgumentException(setting + " is not always as long");
     };
   }
 

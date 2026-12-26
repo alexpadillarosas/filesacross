@@ -87,7 +87,11 @@ function useSentence() {
       status && i18n.exists(`request.status.${status}`) ? t(`request.status.${status}`) : undefined;
     if (event === 'REQUEST_STATUS_CHANGED') {
       if (closedReason && i18n.exists(`request.closed.${closedReason}`)) {
-        return t('history.closed', { reason: t(`request.closed.${closedReason}`) });
+        const reason = t(`request.closed.${closedReason}`);
+        const choice = `stop.choice.${entry.choice ?? ''}`;
+        return i18n.exists(choice)
+          ? t('history.closedFor', { reason, choice: t(choice as 'stop.choice.OTHER') })
+          : t('history.closed', { reason });
       }
       const names = { from: nameOf(from), to: nameOf(to) };
       return t(

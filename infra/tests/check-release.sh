@@ -122,8 +122,8 @@ cp "$work/aws/releases/$A.tar.gz" "$work/aws/releases/$OTHER.tar.gz"
 
 SUM=$(sum_of "$A")
 
-app_password=$(random) migration_password=$(random)
-new_app_password=$(random) new_migration_password=$(random)
+app_password=$(random) migration_password=$(random) disposal_password=$(random)
+new_app_password=$(random) new_migration_password=$(random) new_disposal_password=$(random)
 # QUARKUS_PROFILE is a mistake that must have no effect.
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
@@ -136,6 +136,16 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
 chmod -R go+rX "$work"
 
 build_server_image
+
+# Whoever can read it can hold it, and nothing could be released or restored meanwhile.
+lock_is_closed() {
+  box sh -c 'lock=/run/filesacross-release.lock
+    [ "$(stat -c "%F %a %U %G" $lock)" = "regular empty file 640 root filesacross-dispose" ] &&
+      runuser -u filesacross-dispose -- flock --nonblock $lock true || exit 1
+    for user in filesacross filesacross-migrate caddy postgres nobody; do
+      ! runuser -u "$user" -- flock --nonblock $lock true 2>/dev/null || exit 1
+    done'
+}
 
 part_1() {
   answer="$work/answer"
@@ -156,9 +166,11 @@ part_1() {
     /etc/systemd/system/filesacross-migrate@1.service /etc/systemd/system/caddy.service \
     /etc/systemd/system/filesacross-secret@server.service \
     /etc/systemd/system/filesacross-return.service /etc/systemd/system/filesacross-updates.timer \
+    /etc/systemd/system/filesacross-dispose.timer /etc/systemd/system/filesacross-dispose.service \
     /etc/systemd/system/filesacross-kms.socket /etc/systemd/system/filesacross-kms@1.service \
     /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
     /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service
+  check "only root and the deletion can hold the lock of the releases" lock_is_closed
   check "the size of the logs is looked at every hour" box sh -c \
     'systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* *:00:00" &&
       ! systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* 00:00:00"'
@@ -300,11 +312,14 @@ runs "the running release has the new password" "$C"
 refuses "the release before, now that later changes may have run" "is too old" "$B"
 printf '%s\n' "$new_app_password" >"$parameters/db-password"
 printf '%s\n' "$new_migration_password" >"$parameters/migration-db-password"
-accepts "the same release takes both" "$C"
+printf '%s\n' "$new_disposal_password" >"$parameters/disposal-db-password"
+accepts "the same release takes all" "$C"
 check "the new one works" signs_in filesacross_app "$new_app_password"
 check "also for database changes" signs_in filesacross_migrator "$new_migration_password"
+check "and for the deletion" signs_in filesacross_disposal "$new_disposal_password"
 check_not "the old one doesn't" signs_in filesacross_app "$app_password"
 check_not "also for database changes" signs_in filesacross_migrator "$migration_password"
+check_not "and for the deletion" signs_in filesacross_disposal "$disposal_password"
 
 say "" "The running server"
 main_pid=$(box systemctl show --property MainPID --value filesacross.service)
@@ -314,16 +329,42 @@ if grep -qx QUARKUS_PROFILE=prod <<<"$environment" && ! grep -q QUARKUS_PROFILE=
 else
   problem "it doesn't use the production profile"
 fi
-if grep -q "$new_app_password" <<<"$environment" && ! grep -q "$new_migration_password" <<<"$environment"; then
-  passed "it has its own password and not the one for database changes"
+if grep -q "$new_app_password" <<<"$environment" && ! grep -qE "$new_migration_password|$new_disposal_password" <<<"$environment"; then
+  passed "it has its own password, and not the ones for database changes and for the deletion"
 else
   problem "it has the wrong passwords"
 fi
+
+say "" "The daily deletion of what was never signed"
+check "it is planned for every night, before the backup" box sh -c \
+  '[ "$(systemctl is-enabled filesacross-dispose.timer) $(systemctl is-active filesacross-dispose.timer)" = "enabled active" ] &&
+    systemctl show -p TimersCalendar filesacross-dispose.timer | grep -F "OnCalendar=*-*-* 01:00:00 Australia/Sydney" &&
+    systemctl show -p After --value filesacross-backup.service | grep -w filesacross-dispose.service'
+check "it waits until an interrupted release is taken back" box sh -c \
+  'systemctl show -p After --value filesacross-dispose.service | grep -w filesacross-return.service'
+deletions() { box grep -c "^Deleted unsigned requests: 0\." /var/log/filesacross/release.log; }
+check "it runs with its own role, and finds nothing to delete" box systemctl start filesacross-dispose
+[ "$(deletions)" = 1 ] || problem "it didn't say what it did"
+check_not "its password is gone afterwards" box test -e /run/filesacross/dispose
+check_not "not during a release or a restore" box flock /run/filesacross-release.lock systemctl start filesacross-dispose
+check "and it says why" box grep -q "nothing was deleted, because a release" /var/log/filesacross/release.log
+mv "$parameters/disposal-db-password" "$work/disposal-db-password"
+check_not "not without its password" box systemctl start filesacross-dispose
+check_not "nor are the roles changed" box /usr/local/lib/filesacross/secret roles /opt/filesacross/current
+says "and it names the parameter that is missing" "The parameter disposal-db-password can't be read"
+mv "$work/disposal-db-password" "$parameters/disposal-db-password"
+check "with it, it runs again" box systemctl start filesacross-dispose
+check "after releases and deletions, the lock is as before" lock_is_closed
+box touch /data/filesacross/restored
+box systemctl start filesacross-dispose
+[ "$(deletions)" = 2 ] && passed "it leaves a restored database alone" || problem "it ran in a restored database"
+box rm /data/filesacross/restored
 passwords="$app_password|$migration_password|$new_app_password|$new_migration_password"
+passwords="$passwords|$disposal_password|$new_disposal_password"
 check_not "its user can't read the folder of the passwords" \
   box runuser -u filesacross -- ls /run/filesacross
 check_not "the passwords are not in the settings of the services" sh -c \
-  "docker exec '$BOX' systemctl show filesacross.service caddy.service filesacross-secret@server.service | grep -E '$passwords'"
+  "docker exec '$BOX' systemctl show filesacross.service caddy.service filesacross-secret@server.service filesacross-dispose.service | grep -E '$passwords'"
 check_not "the passwords are on no disk and in no log" sh -c \
   "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$passwords' ||
     grep -rlE '$passwords' /etc /opt /var /data /root /home /usr/local /tmp\""
@@ -372,6 +413,7 @@ answers_with() { [ "$(version_of app.filesacross.com staff)" = "$1" ]; }
 docker restart "$BOX" >/dev/null && wait_until systemd_runs && wait_until answers_with "$C"
 wait_until proxy_uses "$C"
 runs "after a restart the same release serves" "$C"
+check "after a restart, the lock is there again, and as before" lock_is_closed
 start_release "$SILENT_C"
 docker kill "$BOX" >/dev/null
 wait "$first"

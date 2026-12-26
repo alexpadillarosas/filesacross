@@ -89,7 +89,11 @@ public class SigningForms {
             return new CodeResult.NotFound();
           }
           PracticeLock.hold(connection, clock, who, Action.SHOW_SIGNING_CODE);
-          switch (held(connection, pack).state()) {
+          var held = held(connection, pack);
+          if (held.isEmpty()) {
+            return new CodeResult.NotFound();
+          }
+          switch (held.get().state()) {
             case SIGNED -> {
               return new CodeResult.Signed();
             }
@@ -180,7 +184,7 @@ public class SigningForms {
                           PracticeStates.current(connection),
                           false);
                   if (gate.decide(visitor, Action.GO_ON_SIGNING) != Decision.ALLOWED
-                      || held(connection, grant.subject()).state() != State.WAITING_FOR_SIGNATURE) {
+                      || !isWaiting(held(connection, grant.subject()))) {
                     return Optional.empty();
                   }
                   var session = grants.open(connection, grant);
@@ -205,7 +209,7 @@ public class SigningForms {
                   var pack = held(connection, visit.subject());
                   var held = grants.held(connection, session);
                   if (held.isEmpty()
-                      || pack.state() != State.WAITING_FOR_SIGNATURE
+                      || !isWaiting(pack)
                       || gate.decide(held.get().caller(), Action.GO_ON_SIGNING) != Decision.ALLOWED
                       || !grants.askAgain(connection, held.get(), code)) {
                     return Optional.empty();
@@ -545,9 +549,14 @@ public class SigningForms {
         });
   }
 
-  private static SigningPack held(Connection connection, UUID pack) throws SQLException {
+  /** Nothing when it was deleted meanwhile. */
+  private static Optional<SigningPack> held(Connection connection, UUID pack) throws SQLException {
     PackRows.hold(connection, pack);
-    return PackRows.read(connection, pack).orElseThrow();
+    return PackRows.read(connection, pack);
+  }
+
+  private static boolean isWaiting(Optional<SigningPack> pack) {
+    return pack.isPresent() && pack.get().state() == State.WAITING_FOR_SIGNATURE;
   }
 
   /** Whoever signs for the Patient hasn't said yet who that is. */

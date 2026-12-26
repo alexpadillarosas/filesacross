@@ -13,6 +13,7 @@ import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.CloseChoice;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.HistoryActor;
@@ -54,8 +55,8 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
  * The Requests of a practice for its own people: the lists, and the page of one with its History.
- * Nothing here changes a Request. As in {@link SigningPackResource}, no address says anything about
- * a Patient.
+ * Nothing here changes a Request: {@link RequestStopResource} does. As in {@link
+ * SigningPackResource}, no address says anything about a Patient.
  */
 @Path("/api/staff/practices/{practice}/requests")
 @Extension(name = "x-smallrye-profile-staff", value = "")
@@ -204,6 +205,8 @@ public class RequestResource {
    * @param actor as above
    * @param name of a person of the practice, also of one who left. Left out without one
    * @param from the status before. Left out for a new Request
+   * @param choice what Staff chose as the reason for closing it. Left out without one, and never
+   *     their own words
    * @param problem what the Patient said is wrong with the form. Left out without one
    * @param formEnded why the form was closed unsigned. Left out for everything else
    * @param wrongDates how many wrong dates of birth were given before that, never which. As above
@@ -224,6 +227,7 @@ public class RequestResource {
       Status from,
       Status to,
       ClosedReason closedReason,
+      CloseChoice choice,
       FormProblem problem,
       EndReason formEnded,
       Integer wrongDates,
@@ -242,6 +246,7 @@ public class RequestResource {
           entry.from(),
           entry.to(),
           entry.reason(),
+          entry.choice(),
           entry.problem(),
           entry.ended(),
           entry.wrongDates(),
@@ -253,10 +258,29 @@ public class RequestResource {
   }
 
   /**
+   * What somebody must know before ending a Request.
+   *
+   * @param others how many other Requests of the same signature go on
+   * @param keptDays how long it stays when it ends unsigned. Afterwards it is deleted
+   */
+  @Schema(
+      name = "RequestStop",
+      requiredProperties = {"others", "keptDays"})
+  public record StopAnswer(int others, int keptDays) {
+
+    static StopAnswer of(OpenedRequest.Stop stop) {
+      return stop == null ? null : new StopAnswer(stop.others(), stop.keptDays());
+    }
+  }
+
+  /**
    * Everything about one Request.
    *
    * @param pack what one signature is for, which can hold more Requests
    * @param status left out when this version doesn't know it
+   * @param closedChoice what Staff chose as the reason when they closed it. Left out without one
+   * @param closedNote their own words, only for "OTHER"
+   * @param stop left out when it can't be withdrawn or closed
    * @param patient the name
    * @param days since it got its status, by the calendar of the practice
    * @param signedForm left out when nobody signed it here
@@ -284,6 +308,9 @@ public class RequestResource {
       String reference,
       Status status,
       ClosedReason closedReason,
+      CloseChoice closedChoice,
+      String closedNote,
+      StopAnswer stop,
       Instant since,
       long days,
       OldPracticeAnswer oldPractice,
@@ -301,12 +328,16 @@ public class RequestResource {
     static OpenedRequestAnswer of(OpenedRequest opened) {
       var request = opened.request();
       var patient = opened.pack().patient();
+      var closing = opened.closing();
       return new OpenedRequestAnswer(
           request.id(),
           opened.pack().id(),
           request.reference(),
           request.status(),
           request.reason(),
+          closing == null ? null : closing.choice(),
+          closing == null ? null : closing.note(),
+          StopAnswer.of(opened.stop()),
           opened.since(),
           opened.days(),
           OldPracticeAnswer.of(request.oldPractice()),

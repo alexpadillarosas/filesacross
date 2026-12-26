@@ -199,6 +199,38 @@ public enum Setting {
       10,
       ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START),
+  /** For a signature. The clock starts when a request begins to wait for it. */
+  REQUEST_TO_SIGN(
+      "request.sign-within",
+      Type.DAYS,
+      14,
+      1,
+      60,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** For the first sending of what was signed. The clock starts with the signature. */
+  REQUEST_TO_SEND(
+      "request.send-within",
+      Type.MONTHS,
+      6,
+      1,
+      12,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** How long before the end of that one the practice is told. */
+  REQUEST_WARNING("request.warning", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long a request that nobody signed stays after it was closed. Then it is deleted. The
+   * command that does it never deletes anything before the lowest value here.
+   */
+  UNSIGNED_REQUEST_KEPT(
+      "request.unsigned-kept",
+      Type.DAYS,
+      30,
+      7,
+      90,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
   /** For one use of a passkey, or for making one. The clock starts when the page asks for it. */
   PASSKEY_CHALLENGE(
       "passkey-challenge.length",
@@ -213,7 +245,9 @@ public enum Setting {
     COUNT,
     MINUTES,
     HOURS,
-    DAYS
+    DAYS,
+    /** By the calendar, so not each one is as long. */
+    MONTHS
   }
 
   public enum ChangedBy {

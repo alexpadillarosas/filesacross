@@ -27,6 +27,9 @@ public class Settings {
   public static final String MIGRATION_DB_USER = "FILESACROSS_MIGRATION_DB_USER";
   public static final String MIGRATION_DB_PASSWORD = "FILESACROSS_MIGRATION_DB_PASSWORD";
 
+  public static final String DISPOSAL_DB_USER = "FILESACROSS_DISPOSAL_DB_USER";
+  public static final String DISPOSAL_DB_PASSWORD = "FILESACROSS_DISPOSAL_DB_PASSWORD";
+
   /** How the secrets of authenticator apps are encrypted: a key of its own, or {@link #AWS_KMS}. */
   public static final String AUTHENTICATOR_KEY = "FILESACROSS_AUTHENTICATOR_KEY";
 
@@ -54,10 +57,11 @@ public class Settings {
   /** The one address that every email comes from (AD-9). */
   public static final String SENDING_ADDRESS = "FILESACROSS_SENDING_ADDRESS";
 
-  /** The two roles that infra/database/create-roles.sh creates. */
+  /** The roles with a password that infra/database/create-roles.sh creates. */
   static final String APPLICATION_ROLE = "filesacross_app";
 
   static final String MIGRATION_ROLE = "filesacross_migrator";
+  static final String DISPOSAL_ROLE = "filesacross_disposal";
 
   /** Every password in this public repository starts with this. */
   static final String DEVELOPMENT_PASSWORD_START = "dev-only-";
@@ -209,6 +213,13 @@ public class Settings {
     var problems = new ArrayList<String>();
     checkOrigin(STAFF_ORIGIN, problems);
     checkDatabase(MIGRATION_DB_USER, MIGRATION_ROLE, MIGRATION_DB_PASSWORD, problems);
+    stopOn(problems);
+  }
+
+  /** For the private command that deletes. */
+  public void checkForDisposal() {
+    var problems = new ArrayList<String>();
+    checkDatabase(DISPOSAL_DB_USER, DISPOSAL_ROLE, DISPOSAL_DB_PASSWORD, problems);
     stopOn(problems);
   }
 

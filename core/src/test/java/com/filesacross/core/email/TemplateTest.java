@@ -12,6 +12,7 @@ import com.filesacross.core.gate.Role;
 import java.io.IOException;
 import java.net.URI;
 import java.text.Normalizer;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -197,6 +198,24 @@ class TemplateTest {
     assertThat(letter.body()).contains(file);
   }
 
+  /** Whoever reads the inbox learns which Request it is, and nothing about whom. */
+  @Test
+  void theEmailAboutARequestThatEndsSoonReadsWell() {
+    var letter =
+        Letter.of(
+            Template.REQUEST_ENDS_SOON,
+            java.util.Map.of(
+                Field.REFERENCE, "7KQ-4TX", Field.DATE, Letter.date(LocalDate.of(2027, 2, 28))));
+
+    assertThat(Template.REQUEST_ENDS_SOON.fields())
+        .containsExactlyInAnyOrder(Field.REFERENCE, Field.DATE);
+    assertThat(Template.REQUEST_ENDS_SOON.audience()).isEqualTo(Audience.REPLY_INBOX);
+    assertThat(letter.subject()).isEqualTo("A signed request closes soon");
+    assertThat(letter.body())
+        .startsWith("Hello,\n\nThe request with the reference 7KQ-4TX was signed")
+        .contains("If nobody sends it before 28 February 2027, FilesAcross closes it on that day.");
+  }
+
   /** Of all the emails about a reset, only the one to the account holder has a link. */
   @Test
   void theEmailsAboutAResetReadWell() {
@@ -259,7 +278,9 @@ class TemplateTest {
     assertThat(decisionFor(template, false)).isEqualTo(Decision.ALLOWED);
     assertThat(decisionFor(template, true))
         .isEqualTo(
-            template == Template.REPLY_INBOX_CODE ? Decision.PRACTICE_SUSPENDED : Decision.ALLOWED);
+            template == Template.REPLY_INBOX_CODE || template == Template.REQUEST_ENDS_SOON
+                ? Decision.PRACTICE_SUSPENDED
+                : Decision.ALLOWED);
   }
 
   private static Decision decisionFor(Template template, boolean suspended) {

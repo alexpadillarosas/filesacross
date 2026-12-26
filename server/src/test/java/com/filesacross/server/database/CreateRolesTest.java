@@ -2,6 +2,8 @@ package com.filesacross.server.database;
 
 import static com.filesacross.server.testing.TestDatabase.APP;
 import static com.filesacross.server.testing.TestDatabase.APP_PASSWORD;
+import static com.filesacross.server.testing.TestDatabase.DISPOSAL;
+import static com.filesacross.server.testing.TestDatabase.DISPOSAL_PASSWORD;
 import static com.filesacross.server.testing.TestDatabase.MIGRATOR;
 import static com.filesacross.server.testing.TestDatabase.MIGRATOR_PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,22 +23,29 @@ class CreateRolesTest {
   void aSecondRunChangesOnlyThePasswords() throws Exception {
     try (var database = new TestDatabase()) {
       database.start();
-      // As in a database from before that role: an update runs the script first, then migrates.
+      // As in a database from before these roles: an update runs the script first, then migrates.
       try (var connection = database.asAdministrator();
           var statement = connection.createStatement()) {
         statement.execute("DROP ROLE filesacross_lookup");
+        statement.execute(
+            "REVOKE ALL ON DATABASE %s FROM filesacross_disposal"
+                .formatted(connection.getCatalog()));
+        statement.execute("DROP ROLE filesacross_disposal");
       }
-      database.createRolesAgain(MIGRATOR_PASSWORD, APP_PASSWORD);
+      database.createRolesAgain(MIGRATOR_PASSWORD, APP_PASSWORD, DISPOSAL_PASSWORD);
       database.migrate();
       var before = rights(database);
 
-      database.createRolesAgain("another-migrator-password", "another-app-password");
+      database.createRolesAgain(
+          "another-migrator-password", "another-app-password", "another-disposal-password");
 
       assertThat(rights(database)).isEqualTo(before).hasSizeGreaterThan(5);
       connect(database, MIGRATOR, "another-migrator-password");
       connect(database, APP, "another-app-password");
+      connect(database, DISPOSAL, "another-disposal-password");
       assertRefused(database, MIGRATOR, MIGRATOR_PASSWORD);
       assertRefused(database, APP, APP_PASSWORD);
+      assertRefused(database, DISPOSAL, DISPOSAL_PASSWORD);
     }
   }
 

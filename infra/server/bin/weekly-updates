@@ -2,7 +2,7 @@
 # Installs security updates, then restarts the server when something changed. Never during a release.
 set -euo pipefail
 
-exec 9>/run/filesacross-release.lock
+exec 9</run/filesacross-release.lock
 flock --wait 3600 9
 
 before=$(rpm -qa | sort | sha256sum)

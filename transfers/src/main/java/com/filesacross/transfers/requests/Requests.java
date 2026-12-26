@@ -8,6 +8,8 @@ import com.filesacross.core.gate.Action;
 import com.filesacross.core.history.History;
 import com.filesacross.core.people.Names;
 import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.transfers.requests.Openings.Opening;
 import com.filesacross.transfers.requests.RequestPage.OpenOrFinished;
@@ -73,16 +75,27 @@ public class Requests {
         (connection, found, history) -> {
           var pack = PackRows.read(connection, found.pack()).orElseThrow();
           var zone = TimeZones.zone(connection);
-          return new OpenedRequest(
+          var one =
               pack.requests().stream()
-                  .filter(one -> one.id().equals(request))
+                  .filter(other -> other.id().equals(request))
                   .findAny()
-                  .orElseThrow(),
+                  .orElseThrow();
+          return new OpenedRequest(
+              one,
               pack,
               found.since(),
               RequestRows.days(found.since(), zone, LocalDate.ofInstant(clock.instant(), zone)),
+              found.why(),
+              RequestStops.canBeStopped(one.status()) ? stop(connection, pack) : null,
               history);
         });
+  }
+
+  private static OpenedRequest.Stop stop(Connection connection, SigningPack pack)
+      throws SQLException {
+    return new OpenedRequest.Stop(
+        pack.stillAsked().size() - 1,
+        SettingValues.period(connection, Setting.UNSIGNED_REQUEST_KEPT).getDays());
   }
 
   /**

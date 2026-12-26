@@ -31,6 +31,8 @@ class SettingsTest {
           Map.entry(Settings.DB_URL, "jdbc:postgresql://127.0.0.1:5432/filesacross"),
           Map.entry(Settings.DB_USER, "filesacross_app"),
           Map.entry(Settings.DB_PASSWORD, "invented-value-for-this-test"),
+          Map.entry(Settings.DISPOSAL_DB_USER, "filesacross_disposal"),
+          Map.entry(Settings.DISPOSAL_DB_PASSWORD, "invented-value-for-this-test"),
           Map.entry(Settings.MIGRATION_DB_USER, "filesacross_migrator"),
           Map.entry(Settings.MIGRATION_DB_PASSWORD, "invented-value-for-this-test"));
 
@@ -41,6 +43,7 @@ class SettingsTest {
     assertThatCode(settings::checkForServer).doesNotThrowAnyException();
     assertThatCode(settings::checkForMigration).doesNotThrowAnyException();
     assertThatCode(settings::checkForAccount).doesNotThrowAnyException();
+    assertThatCode(settings::checkForDisposal).doesNotThrowAnyException();
   }
 
   @ParameterizedTest
@@ -101,6 +104,18 @@ class SettingsTest {
     assertThatThrownBy(() -> with(name, null, "prod").checkForMigration())
         .hasMessageContaining(name + " is missing");
     assertThatCode(() -> with(name, null, "prod").checkForServer()).doesNotThrowAnyException();
+  }
+
+  /** The server neither has them nor misses them. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {Settings.DB_URL, Settings.DISPOSAL_DB_USER, Settings.DISPOSAL_DB_PASSWORD})
+  void namesASettingMissingForTheDeletion(String name) {
+    assertThatThrownBy(() -> with(name, null, "prod").checkForDisposal())
+        .hasMessageContaining(name + " is missing");
+    if (!name.equals(Settings.DB_URL)) {
+      assertThatCode(() -> with(name, null, "prod").checkForServer()).doesNotThrowAnyException();
+    }
   }
 
   @ParameterizedTest
@@ -173,6 +188,8 @@ class SettingsTest {
     assertThatThrownBy(
             () -> with(Settings.MIGRATION_DB_USER, user + "x", "prod").checkForMigration())
         .hasMessageContaining(Settings.MIGRATION_DB_USER + " must be filesacross_migrator");
+    assertThatThrownBy(() -> with(Settings.DISPOSAL_DB_USER, user, "prod").checkForDisposal())
+        .hasMessageContaining(Settings.DISPOSAL_DB_USER + " must be filesacross_disposal");
   }
 
   @ParameterizedTest
@@ -269,6 +286,10 @@ class SettingsTest {
     assertThatThrownBy(
             () -> with(Settings.MIGRATION_DB_PASSWORD, password, "prod").checkForMigration())
         .hasMessageContaining(Settings.MIGRATION_DB_PASSWORD);
+    assertThatThrownBy(
+            () -> with(Settings.DISPOSAL_DB_PASSWORD, password, "prod").checkForDisposal())
+        .hasMessageContaining(Settings.DISPOSAL_DB_PASSWORD)
+        .hasMessageNotContaining(password);
   }
 
   @ParameterizedTest

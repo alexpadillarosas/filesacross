@@ -792,7 +792,9 @@ class TeamTest {
     CHANGE_REQUEST,
     CHANGE_APPOINTMENT,
     SHOW_FORM_CODE,
-    CHECK_SIGNER
+    CHECK_SIGNER,
+    WITHDRAW_REQUEST,
+    CLOSE_REQUEST
   }
 
   /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
@@ -961,6 +963,22 @@ class TeamTest {
                   session,
                   own + "/signing-packs/%s/signer-check".formatted(both.one().signingPack()),
                   Map.of("typedBy", admin.email(), "version", 1, "seen", "Another licence"));
+          case WITHDRAW_REQUEST ->
+              postIn(
+                  session,
+                  own + "/requests/%s/withdraw".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "status", "WAITING_FOR_SIGNATURE"));
+          case CLOSE_REQUEST ->
+              postIn(
+                  session,
+                  own + "/requests/%s/close".formatted(both.one().request()),
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "status",
+                      "WAITING_FOR_SIGNATURE",
+                      "choice",
+                      "NOT_NEEDED"));
         };
   }
 
@@ -1015,7 +1033,9 @@ class TeamTest {
         "CHANGE_REQUEST",
         "CHANGE_APPOINTMENT",
         "CHECK_SIGNER",
-        "SHOW_FORM_CODE"
+        "SHOW_FORM_CODE",
+        "WITHDRAW_REQUEST",
+        "CLOSE_REQUEST"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");

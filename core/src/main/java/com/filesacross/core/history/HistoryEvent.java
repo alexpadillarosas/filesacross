@@ -116,6 +116,11 @@ public enum HistoryEvent {
    * of its Requests has entries of its own.
    */
   SIGNING_FINISHED,
+  /**
+   * One that was never signed, some time after it was closed, with everything about it and its own
+   * History. This says only that there was one: it has no subject.
+   */
+  REQUEST_DELETED,
   /** The file, by a person of the practice, who got it. */
   SIGNED_FORM_OPENED,
   /**

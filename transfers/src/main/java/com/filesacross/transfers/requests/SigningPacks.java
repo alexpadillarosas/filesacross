@@ -125,7 +125,11 @@ public class SigningPacks {
           if (PackRows.read(connection, id).isEmpty()) {
             return new PackResult.NotFound();
           }
-          var before = hold(connection, who, id);
+          var held = hold(connection, who, id);
+          if (held.isEmpty()) {
+            return new PackResult.NotFound();
+          }
+          var before = held.get();
           // A lower limit since then doesn't keep anybody from correcting the rest.
           var most =
               Math.max(
@@ -187,6 +191,8 @@ public class SigningPacks {
             // Whoever reads the form gave the other one, and this can be another Patient.
             Grants.askAgain(connection, id);
           }
+          // Before the others end, because a form that is open ends with the last one that waits.
+          lifecycle.start(connection, actor, id, added, Status.WAITING_FOR_SIGNATURE);
           for (var request : before.requests()) {
             if (request.status() == Status.WAITING_FOR_SIGNATURE
                 && !chosen.contains(request.oldPractice().id())) {
@@ -194,7 +200,6 @@ public class SigningPacks {
                   connection, actor, request.id(), Status.CLOSED, ClosedReason.CLOSED_BY_STAFF);
             }
           }
-          lifecycle.start(connection, actor, id, added, Status.WAITING_FOR_SIGNATURE);
           return new PackResult.Done(PackRows.read(connection, id).orElseThrow());
         });
   }
@@ -215,7 +220,11 @@ public class SigningPacks {
           if (PackRows.read(connection, id).isEmpty()) {
             return new PackResult.NotFound();
           }
-          var before = hold(connection, who, id);
+          var held = hold(connection, who, id);
+          if (held.isEmpty()) {
+            return new PackResult.NotFound();
+          }
+          var before = held.get();
           var wrong =
               PatientDetails.appointmentProblem(
                   typed, appointment, today(connection), before.appointment());
@@ -248,11 +257,12 @@ public class SigningPacks {
         .orElseGet(() -> new PackResult.Done(pack));
   }
 
-  /** The practice, then the pack. Nobody ever removes a pack, so it is still there. */
-  private SigningPack hold(Connection connection, SignedIn who, UUID id) throws SQLException {
+  /** The practice, then the pack. Nothing when it was deleted meanwhile. */
+  private Optional<SigningPack> hold(Connection connection, SignedIn who, UUID id)
+      throws SQLException {
     PracticeLock.hold(connection, clock, who, Action.CHANGE_REQUEST);
     PackRows.hold(connection, id);
-    return PackRows.read(connection, id).orElseThrow();
+    return PackRows.read(connection, id);
   }
 
   private static Optional<PackResult> refusalOf(SigningPack pack, int version) {

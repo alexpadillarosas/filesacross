@@ -52,6 +52,7 @@ start_server() {
   answer="$work/$1/answer" first_answer="$work/$1/first"
   printf '%s\n' "$app_password" >"$parameters/db-password"
   printf '%s\n' "$migration_password" >"$parameters/migration-db-password"
+  printf '%s\n' "$disposal_password" >"$parameters/disposal-db-password"
   [ -z "${backup_passphrase:-}" ] || printf '%s\n' "$backup_passphrase" >"$parameters/backup-passphrase"
   chmod -R go+rX "$work/$1"
   # Systemd needs these rights. Its network has no way out, so no certificate is asked for.

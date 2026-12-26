@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.Period;
 import java.time.ZoneId;
 import java.util.List;
 
@@ -47,6 +48,15 @@ public final class TimeZones {
         var answer = question.executeQuery()) {
       return ZoneId.of(inUse(answer.next() ? answer.getString(1) : null));
     }
+  }
+
+  /**
+   * So many days or months later by the calendar of the practice of the transaction, at the same
+   * time of day. A day that a month doesn't have is its last one.
+   */
+  public static Instant after(Connection connection, Instant start, Period time)
+      throws SQLException {
+    return start.atZone(zone(connection)).plus(time).toInstant();
   }
 
   /**

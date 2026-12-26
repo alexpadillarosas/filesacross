@@ -9,6 +9,7 @@ services:
       POSTGRES_PASSWORD: dev-only-administrator-password
       FILESACROSS_DB_PASSWORD: ${FILESACROSS_DB_PASSWORD:?use ./start.sh}
       FILESACROSS_MIGRATION_DB_PASSWORD: ${FILESACROSS_MIGRATION_DB_PASSWORD:?use ./start.sh}
+      FILESACROSS_DISPOSAL_DB_PASSWORD: ${FILESACROSS_DISPOSAL_DB_PASSWORD:?use ./start.sh}
       TZ: UTC
     ports:
       - '127.0.0.1:${FILESACROSS_DB_PORT:?use ./start.sh}:5432'

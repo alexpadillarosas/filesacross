@@ -20,6 +20,10 @@ public enum Field {
   MINUTES(Audience.PEOPLE_OF_A_PRACTICE),
   /** The ID of a stored file. */
   FILE(Audience.SUPER_ADMIN),
+  /** Of a request. It says nothing about whom the request is for. */
+  REFERENCE(Audience.REPLY_INBOX),
+  /** A day, in words of ours. */
+  DATE(Audience.REPLY_INBOX),
   /** Never stored readable. It is filled in when the email is sent. */
   LINK(Audience.PEOPLE_OF_A_PRACTICE),
   /** Like a link: whoever has it can use it. */
