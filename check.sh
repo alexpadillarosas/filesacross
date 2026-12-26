@@ -8,7 +8,7 @@ cd "$(dirname "$0")" || exit 1
 
 # The slow ones first, so that they don't wait for a free place. Java comes last of these, because it
 # needs the most, and pages in a browser would then answer too late.
-ALL="browsers release backup start website java app-tests proxy format lint types css colours modules versions size java-format api secrets libraries infra migrations"
+ALL="browsers release backup start website java app-tests proxy upload format lint types css colours modules versions size java-format api secrets libraries infra migrations"
 CHECKS=${*:-$ALL}
 
 for check in $CHECKS; do
@@ -41,6 +41,7 @@ run_check() {
     infra) scripts/check-infra.sh ;;
     migrations) node scripts/check-migrations.mjs ;;
     proxy) node --test infra/tests/proxy.check.mjs ;;
+    upload) node --test infra/tests/upload-test.check.mjs ;;
     backup) infra/tests/check-backup.sh target/checked/quarkus-app ;;
     release) infra/tests/check-release.sh target/checked/quarkus-app ;;
     website) scripts/website.sh ;;
@@ -51,14 +52,14 @@ run_check() {
 needs() {
   case $1 in
     java-format) echo java ;;
-    java) echo java docker ;;
+    java) echo java node docker ;;
     api) echo java node packages server ;;
     browsers) echo java node docker packages server ;;
     start) echo java node docker packages ;;
     size) echo node packages pages ;;
     infra) echo docker ;;
     migrations) echo node packages ;;
-    proxy) echo node packages docker ;;
+    proxy | upload) echo node packages docker ;;
     release | backup) echo java node docker packages server pages ;;
     secrets) echo docker ;;
     libraries) echo java node docker ;;
@@ -147,7 +148,7 @@ say "Running: $CHECKS"
 # How many run at the same time. All at once would overload the computer, and then pages answer so
 # late that tests with a real browser or server fail. So of those with containers, browsers or a
 # server of their own only two run together, with a few small ones beside them.
-BIG=" release backup java browsers start website "
+BIG=" release backup java browsers start website upload "
 CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 SMALL_PLACES=${FILESACROSS_CHECKS_AT_ONCE:-$((CORES > 8 ? CORES / 8 : 2))}
 BIG_PLACES=$((SMALL_PLACES > 1 ? 2 : 1))
