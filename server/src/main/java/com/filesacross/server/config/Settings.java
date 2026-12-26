@@ -43,6 +43,14 @@ public class Settings {
 
   public static final String AWS_SES = "aws-ses";
 
+  /**
+   * Where files such as signed forms lie: {@link #AWS_S3}, or a folder on this computer. As above,
+   * production accepts only the first, and development only the second.
+   */
+  public static final String FILES = "FILESACROSS_FILES";
+
+  public static final String AWS_S3 = "aws-s3";
+
   /** The one address that every email comes from (AD-9). */
   public static final String SENDING_ADDRESS = "FILESACROSS_SENDING_ADDRESS";
 
@@ -116,10 +124,24 @@ public class Settings {
     return email.equals(AWS_SES);
   }
 
+  /** Whether files really go to AWS. Asked again, as above. */
+  public static boolean keepsFilesAtAws(String files, String profile) {
+    if (files.equals(AWS_S3) != isProduction(profile)) {
+      throw new UnsafeSettingsException(List.of(whyWrongFiles(files)));
+    }
+    return files.equals(AWS_S3);
+  }
+
   private static String whyWrong(String email) {
     return email.equals(AWS_SES)
         ? EMAIL + " must be a folder: development can never send an email"
         : EMAIL + " must be " + AWS_SES + ": a folder is only for development";
+  }
+
+  private static String whyWrongFiles(String files) {
+    return files.equals(AWS_S3)
+        ? FILES + " must be a folder: development can never reach the files of production"
+        : FILES + " must be " + AWS_S3 + ": a folder is only for development";
   }
 
   /** The files that Quarkus reads by itself in the folder where the server is started. */
@@ -151,6 +173,9 @@ public class Settings {
     checkDatabase(DB_USER, APPLICATION_ROLE, DB_PASSWORD, problems);
     checkAuthenticatorKey(problems);
     checkEmail(problems);
+    if (!missing(FILES, problems) && get(FILES).equals(AWS_S3) != production) {
+      problems.add(whyWrongFiles(get(FILES)));
+    }
     for (var name :
         List.of(
             STAFF_ORIGIN,
@@ -160,7 +185,8 @@ public class Settings {
             DB_PASSWORD,
             AUTHENTICATOR_KEY,
             EMAIL,
-            SENDING_ADDRESS)) {
+            SENDING_ADDRESS,
+            FILES)) {
       if (get(name).contains("${")) {
         problems.add(name + " must not contain ${, which Quarkus would try to fill in");
       }

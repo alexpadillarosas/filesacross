@@ -80,7 +80,8 @@ class RequestListTest {
     admin = practices.person(both.one(), ADMIN);
     signInAgain();
     helper.asAdministrator(
-        "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signing_pack");
+        "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signed_form,"
+            + " transfers.signing_pack");
   }
 
   @AfterEach

@@ -1,0 +1,48 @@
+package com.filesacross.transfers.requests;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Which file is the Signed Form of a SigningPack. */
+final class SignedFormRows {
+
+  private SignedFormRows() {}
+
+  static void add(
+      Connection connection,
+      UUID pack,
+      UUID file,
+      SigningMethod method,
+      int words,
+      Instant signedAt)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO transfers.signed_form (pack_id, file_id, method, words, signed_at)
+            VALUES (?, ?, ?, ?, ?)\
+            """)) {
+      change.setObject(1, pack);
+      change.setObject(2, file);
+      change.setString(3, method.name());
+      change.setInt(4, words);
+      change.setObject(5, signedAt.atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
+  }
+
+  static Optional<UUID> fileOf(Connection connection, UUID pack) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT file_id FROM transfers.signed_form WHERE pack_id = ?")) {
+      question.setObject(1, pack);
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? Optional.of(answer.getObject(1, UUID.class)) : Optional.empty();
+      }
+    }
+  }
+}

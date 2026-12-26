@@ -92,7 +92,7 @@ class RequestsTest {
     hill = entry("Invented Hill Clinic", "0370109876");
     valley = entry("Valley Rooms", "0755502222");
     helper.asAdministrator(
-        "TRUNCATE core.history, transfers.request_opening, transfers.request,"
+        "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signed_form,"
             + " transfers.signing_pack");
   }
 

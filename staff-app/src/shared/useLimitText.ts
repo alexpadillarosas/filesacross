@@ -11,7 +11,8 @@ export function useLimitText(
     | 'directory.limit'
     | 'request.limit'
     | 'requests.limit'
-    | 'tablet.limit',
+    | 'tablet.limit'
+    | 'signedForm.limit',
 ) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);

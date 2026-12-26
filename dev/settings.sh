@@ -16,6 +16,8 @@ export FILESACROSS_DB_PASSWORD=dev-only-app-password
 export FILESACROSS_AUTHENTICATOR_KEY=dev-only-authenticator-key
 # No email leaves this computer: each one becomes a file in this folder.
 export FILESACROSS_EMAIL=${FILESACROSS_EMAIL:-$PWD/target/emails}
+# Files such as signed forms lie in a folder, too.
+export FILESACROSS_FILES=${FILESACROSS_FILES:-$PWD/target/files}
 export FILESACROSS_SENDING_ADDRESS=no-reply@filesacross.com
 export FILESACROSS_MIGRATION_DB_USER=filesacross_migrator
 export FILESACROSS_MIGRATION_DB_PASSWORD=dev-only-migrator-password

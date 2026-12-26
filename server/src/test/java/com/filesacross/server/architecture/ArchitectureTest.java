@@ -52,6 +52,7 @@ class ArchitectureTest {
     assertViolations(ArchitectureRules.oneWayFromTheWeb(BROKEN), 2);
     assertViolations(ArchitectureRules.noOtherKindOfEndpoint(BROKEN), 4);
     assertViolations(ArchitectureRules.oneWayToSendEmail(BROKEN), 2);
+    assertViolations(ArchitectureRules.oneWayToFiles(BROKEN), 3);
     assertViolations(ArchitectureRules.oneWriterOfRequests(BROKEN), 10);
   }
 

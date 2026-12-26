@@ -3,8 +3,10 @@ package com.filesacross.transfers.requests;
 import com.filesacross.transfers.directory.Directory;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.SigningPack.Request;
+import com.filesacross.transfers.requests.SigningPack.SignedForm;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -59,7 +61,11 @@ final class PackRows {
         connection.prepareStatement(
             "SELECT "
                 + DETAILS
-                + ", version, prepared_at, signed_at IS NOT NULL FROM transfers.signing_pack WHERE id = ?")) {
+                + """
+                , version, prepared_at, p.signed_at IS NOT NULL, f.signed_at, f.method
+                FROM transfers.signing_pack p LEFT JOIN transfers.signed_form f ON f.pack_id = p.id
+                WHERE p.id = ?\
+                """)) {
       question.setObject(1, pack);
       try (var answer = question.executeQuery()) {
         if (!answer.next()) {
@@ -79,7 +85,30 @@ final class PackRows {
                 answer.getObject(7, LocalDate.class),
                 answer.getObject(9, OffsetDateTime.class).toInstant(),
                 answer.getBoolean(10),
+                signedForm(answer),
                 requestsOf(connection, pack)));
+      }
+    }
+  }
+
+  private static SignedForm signedForm(ResultSet answer) throws SQLException {
+    var at = answer.getObject(11, OffsetDateTime.class);
+    return at == null
+        ? null
+        : new SignedForm(at.toInstant(), SigningMethod.valueOf(answer.getString(12)));
+  }
+
+  /** Whether a typed name is the Patient's. Capitals, accents, signs and spaces don't matter. */
+  static boolean isName(Connection connection, UUID pack, String typed) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT transfers.words_of(?) = name_words FROM transfers.signing_pack WHERE id = ?\
+            """)) {
+      question.setString(1, typed);
+      question.setObject(2, pack);
+      try (var answer = question.executeQuery()) {
+        return answer.next() && answer.getBoolean(1);
       }
     }
   }

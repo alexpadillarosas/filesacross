@@ -7,6 +7,7 @@ import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
+import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
 import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
@@ -26,6 +27,7 @@ import com.filesacross.transfers.requests.RequestPage;
 import com.filesacross.transfers.requests.RequestPage.OpenOrFinished;
 import com.filesacross.transfers.requests.RequestPage.Place;
 import com.filesacross.transfers.requests.Requests;
+import com.filesacross.transfers.requests.SigningMethod;
 import com.filesacross.transfers.requests.Status;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
@@ -203,6 +205,7 @@ public class RequestResource {
    * @param problem what the Patient said is wrong with the form. Left out without one
    * @param formEnded why the form was closed unsigned. Left out for everything else
    * @param wrongDates how many wrong dates of birth were given before that, never which. As above
+   * @param method how it was signed. Left out for everything else
    * @param changed only which parts, never what they say
    */
   @Schema(
@@ -220,6 +223,7 @@ public class RequestResource {
       FormProblem problem,
       EndReason formEnded,
       Integer wrongDates,
+      SigningMethod method,
       List<PackPart> changed) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
@@ -235,6 +239,7 @@ public class RequestResource {
           entry.problem(),
           entry.ended(),
           entry.wrongDates(),
+          entry.method(),
           entry.changed());
     }
   }
@@ -246,6 +251,7 @@ public class RequestResource {
    * @param status left out when this version doesn't know it
    * @param patient the name
    * @param days since it got its status, by the calendar of the practice
+   * @param signedForm left out when nobody signed it here
    * @param history the newest first
    * @param moreHistory whether there are entries before these
    */
@@ -280,6 +286,7 @@ public class RequestResource {
       String phone,
       boolean someoneElseSigns,
       LocalDate appointment,
+      SignedFormAnswer signedForm,
       List<HistoryEntryAnswer> history,
       boolean moreHistory) {
 
@@ -302,6 +309,7 @@ public class RequestResource {
           patient.phone(),
           patient.someoneElseSigns(),
           opened.pack().appointment(),
+          SignedFormAnswer.of(opened.pack().signedForm()),
           opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
           opened.history().hasMore());
     }

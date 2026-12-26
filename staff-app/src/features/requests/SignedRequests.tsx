@@ -7,6 +7,7 @@ import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { AppointmentForm } from './AppointmentForm';
+import { SignedFormFile } from './SignedFormFile';
 import { useStatusText } from './useStatusText';
 
 interface SignedRequestsProps {
@@ -48,6 +49,16 @@ export function SignedRequests(props: SignedRequestsProps) {
           <Detail label={t('request.appointment')}>{longDate(appointment, i18n.language)}</Detail>
         )}
       </dl>
+      {pack.signedForm && (
+        <SignedFormFile
+          practice={practice}
+          pack={pack.id}
+          email={email}
+          reference={pack.requests[0]?.reference ?? ''}
+          signed={pack.signedForm}
+          onSessionChanged={onSessionChanged}
+        />
+      )}
       <section className="grid gap-3">
         <h2 className="font-bold">{t('request.oldPractices')}</h2>
         <ul className="grid gap-3">

@@ -24,6 +24,8 @@ export function useTabletForm(
   pack: string,
   email: string,
   onSessionChanged: () => void,
+  /** The Patient has signed, so there is something new to see. */
+  onSigned: () => void,
 ) {
   const [progress, setProgress] = useState<FormProgress>();
   /** Only here, so that it is gone with the page. */
@@ -75,6 +77,9 @@ export function useTabletForm(
         const { shown } = answer;
         setProgress(shown);
         setStopped(undefined);
+        if (shown.stage === 'SIGNED') {
+          onSigned();
+        }
         waits.current = WAITS_FOR_TABLET.includes(shown.stage);
         const endsAt = asked + (shown.secondsLeft ?? 0) * 1000;
         // Used, or another one was shown somewhere else.
@@ -106,7 +111,7 @@ export function useTabletForm(
       clearTimeout(next);
       document.removeEventListener('visibilitychange', onReturn);
     };
-  }, [practice, pack, email, onSessionChanged, round, busy]);
+  }, [practice, pack, email, onSessionChanged, onSigned, round, busy]);
 
   // The time that is left, and its end also without the server.
   useEffect(() => {

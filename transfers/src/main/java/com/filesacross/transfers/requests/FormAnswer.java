@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.access.Grants.TimeLeft;
+import java.util.Set;
 
 /** What a visitor who opened a form with its code gets. */
 public sealed interface FormAnswer {
@@ -10,7 +11,7 @@ public sealed interface FormAnswer {
    *
    * @param form or null until the right date of birth was given
    */
-  record Open(TimeLeft time, SignerForm form) implements FormAnswer {}
+  record Open(TimeLeft time, ShownForm form) implements FormAnswer {}
 
   /** It isn't open any more, whatever the reason. */
   record Closed() implements FormAnswer {}
@@ -25,6 +26,18 @@ public sealed interface FormAnswer {
 
   /** It shows something else now than the visitor has seen. Nothing was changed. */
   record ChangedMeanwhile() implements FormAnswer {}
+
+  /** Somebody else signs for the Patient, which can't be done here yet. Nothing was changed. */
+  record SomeoneElseSigns() implements FormAnswer {}
+
+  /** Not signed. Everything that is missing. */
+  record NotSignedYet(Set<WrongSignature> wrong) implements FormAnswer {}
+
+  /** Not signed, because it couldn't be stored too often. Later it can be tried again. */
+  record TooManyTries() implements FormAnswer {}
+
+  /** It is stored, and every Request that waited for it is ready to be sent. The form is closed. */
+  record Signed() implements FormAnswer {}
 
   /** It is closed unsigned, and the practice sees why. */
   record Returned() implements FormAnswer {}

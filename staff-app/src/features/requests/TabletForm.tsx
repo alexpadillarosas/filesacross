@@ -1,3 +1,4 @@
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { MainButton } from '../../shared/MainButton';
@@ -11,13 +12,20 @@ interface TabletFormProps {
   pack: string;
   email: string;
   onSessionChanged: () => void;
+  /** Says whether the focus was in here. */
+  onSigned: (hadFocus: boolean) => void;
 }
 
 /** The Patient reads the form on the practice's tablet, which needs nobody signed in. */
-export function TabletForm({ practice, pack, email, onSessionChanged }: TabletFormProps) {
+export function TabletForm(props: TabletFormProps) {
+  const { practice, pack, email, onSessionChanged, onSigned } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('tablet.limit');
-  const form = useTabletForm(practice, pack, email, onSessionChanged);
+  const here = useRef<HTMLElement>(null);
+  const tellSigned = useCallback(() => {
+    onSigned(here.current?.contains(document.activeElement) ?? false);
+  }, [onSigned]);
+  const form = useTabletForm(practice, pack, email, onSessionChanged, tellSigned);
   const { progress, code } = form;
   // What was pressed comes first.
   const problem = form.problem ?? form.stopped;
@@ -26,7 +34,7 @@ export function TabletForm({ practice, pack, email, onSessionChanged }: TabletFo
   const correction = progress?.correction && `tablet.correction.${progress.correction}`;
   const isLive = progress?.stage === 'OPENED' || progress?.stage === 'READING';
   return (
-    <section className="grid justify-items-start gap-3">
+    <section ref={here} className="grid justify-items-start gap-3">
       <h2 className="text-lg font-bold">{t('tablet.title')}</h2>
       {correction && (
         <div className="grid gap-1 rounded-xl bg-needbg px-4 py-3 text-need">

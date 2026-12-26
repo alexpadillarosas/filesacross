@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Adds, reads or removes one file in Amazon S3. The server asks for it through
+# filesacross-files.socket, because it can't reach AWS itself. One line comes in:
+#   add evidence <name> <size>    and then the file itself. Gives "ok"
+#   read evidence <name> <most>   gives "ok <size>" and then the file, or its first <most> + 1 bytes,
+#                                 or "missing"
+#   remove evidence <name>        only hides it, because this store keeps older versions. Gives "ok"
+# Every other answer is "failed", and says nothing about whether it happened. What is in a file is only
+# in pipes and in memory, never in an argument, on a disk or in the log.
+set -uo pipefail
+
+failed() { echo "$1" >&2; echo failed; exit 0; }
+
+read -r -t 2 -n 200 what place name number more || failed "nothing was asked"
+case $place in
+  evidence) bucket=$EVIDENCE_BUCKET ;;
+  *) failed "unknown store" ;;
+esac
+[[ $name =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || failed "this is not the name of a file"
+[ -z "$more" ] || failed "unknown question"
+[ "$what" = remove ] || [[ $number =~ ^[1-9][0-9]{0,6}$ ]] || failed "this is not a size"
+
+# In memory, only for this one question, and gone with it.
+file=$RUNTIME_DIRECTORY/file complaints=$RUNTIME_DIRECTORY/complaints
+# One try only, because filesacross-files@.service ends all of it after 11 seconds.
+export AWS_DEFAULT_REGION=$AWS_REGION AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=1
+ask_aws() {
+  aws s3api "$@" --bucket "$bucket" --key "$name" --output text \
+    --cli-connect-timeout 2 --cli-read-timeout 7 >/dev/null 2>"$complaints" && return
+  # What it says can name the store, so only the name of the problem goes to the log.
+  problem=$(grep -oE '\([A-Za-z0-9]{1,60}\)' "$complaints" | head -n 1)
+  return 1
+}
+
+case $what in
+  add)
+    head -c "$number" >"$file"
+    [ "$(stat -c %s "$file")" = "$number" ] || failed "the file didn't arrive whole"
+    sum=$(python3 -I -c '
+import base64, hashlib, sys
+print(base64.b64encode(hashlib.sha256(sys.stdin.buffer.read()).digest()).decode())' <"$file") ||
+      failed "the file could not be read"
+    # S3 checks the sum, and never puts a file in the place of another one.
+    ask_aws put-object --body "$file" --if-none-match '*' --checksum-sha256 "$sum" ||
+      failed "Amazon S3 could not add a file $problem"
+    echo ok
+    ;;
+  read)
+    ask_aws get-object --range "bytes=0-$number" "$file" || case $problem in
+      "(NoSuchKey)") echo missing; exit 0 ;;
+      # An empty file has no first byte.
+      "(InvalidRange)") : >"$file" ;;
+      *) failed "Amazon S3 could not read a file $problem" ;;
+    esac
+    echo "ok $(stat -c %s "$file")"
+    cat "$file"
+    ;;
+  remove)
+    [ -z "$number" ] || failed "unknown question"
+    ask_aws delete-object || failed "Amazon S3 could not remove a file $problem"
+    echo ok
+    ;;
+  *) failed "unknown question" ;;
+esac

@@ -619,6 +619,8 @@ class PracticeTablesTest {
             "DELETE FROM core.recovery_code WHERE practice_id",
             "DELETE FROM core.practice_check WHERE practice_id",
             "DELETE FROM transfers.request WHERE practice_id",
+            "DELETE FROM transfers.signed_form WHERE practice_id",
+            "DELETE FROM core.stored_file WHERE practice_id",
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
             "DELETE FROM core.access_grant WHERE practice_id",

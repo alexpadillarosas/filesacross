@@ -2,16 +2,24 @@ package com.filesacross.server.email;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.files.FilePurpose.Place;
+import com.filesacross.core.files.FileStore;
 import com.filesacross.core.jobs.CleanUp;
+import com.filesacross.server.files.LocalFileStore;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.StoredFiles;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
+import io.quarkus.test.junit.QuarkusMock;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -220,5 +228,157 @@ class CleanUpTest {
     clock.forward(Duration.ofMinutes(5));
     cleanUp.runDue();
     assertThat(rowsOf("session")).containsExactly("0", "0");
+  }
+
+  // Files that nothing belongs to (Story 2.9). What happens to one that is just being linked is in
+  // SignedFormsTest.
+
+  private String unfinishedFile(TwoPractices.Practice practice, String state, String deleteAt) {
+    var name = UUID.randomUUID().toString();
+    StoredFiles.put(name, new byte[] {1});
+    helper.asAdministrator(
+        """
+        INSERT INTO core.stored_file (id, purpose, subject_id, stored_name, hash, size, made_at,
+          state, delete_at, practice_id)
+        VALUES (gen_random_uuid(), 'SIGNED_FORM', gen_random_uuid(), '%s', sha256('a'), 1, now(),
+          '%s', '%s', '%s')\
+        """
+            .formatted(name, state, deleteAt, practice.id()));
+    return name;
+  }
+
+  @Test
+  void filesThatNothingBelongsToAreRemovedInEveryPractice() {
+    practices.nothingIsSigned();
+    unfinishedFile(both.one(), "STORING", "2026-12-24T01:00:00Z");
+    // An earlier run was stopped in between, before or after the file itself was gone.
+    unfinishedFile(both.other(), "REMOVING", "2026-12-24T00:00:00Z");
+    StoredFiles.remove(unfinishedFile(both.other(), "REMOVING", "2026-12-24T00:00:00Z"));
+    var later = unfinishedFile(both.one(), "STORING", "2026-12-24T01:00:01Z");
+    practices.suspend(both.other());
+
+    cleanUp.runDue();
+    assertThat(StoredFiles.names()).containsExactly(later);
+    assertThat(rowsOf("stored_file")).containsExactly("1", "0");
+  }
+
+  @Test
+  void oneFileThatCannotBeRemovedStopsNoOther() {
+    practices.nothingIsSigned();
+    var stuck = unfinishedFile(both.one(), "STORING", "2026-12-24T00:00:00Z");
+    unfinishedFile(both.one(), "STORING", "2026-12-24T00:30:00Z");
+    unfinishedFile(both.other(), "STORING", "2026-12-24T00:30:00Z");
+    var folder = new LocalFileStore(StoredFiles.FOLDER);
+    QuarkusMock.installMockForType(
+        new LocalFileStore(StoredFiles.FOLDER) {
+          @Override
+          public void remove(Place place, UUID name) {
+            if (name.toString().equals(stuck)) {
+              throw new TemporarilyUnavailableException("The invented store is down");
+            }
+            folder.remove(place, name);
+          }
+        },
+        FileStore.class);
+    cleanUp.runDue();
+    assertThat(StoredFiles.names()).containsExactly(stuck);
+    assertThat(rowsOf("stored_file")).containsExactly("1", "0");
+
+    QuarkusMock.installMockForType(folder, FileStore.class);
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    assertThat(StoredFiles.names()).isEmpty();
+  }
+
+  /** Emails use the same thread, so a slow store never holds them up for long. */
+  @Test
+  void aSlowStoreGetsOnlyAMinute() {
+    practices.nothingIsSigned();
+    for (var count = 0; count < 5; count++) {
+      unfinishedFile(both.one(), "STORING", "2026-12-24T00:00:00Z");
+      unfinishedFile(both.other(), "STORING", "2026-12-24T00:00:00Z");
+    }
+    var folder = new LocalFileStore(StoredFiles.FOLDER);
+    QuarkusMock.installMockForType(
+        new LocalFileStore(StoredFiles.FOLDER) {
+          @Override
+          public void remove(Place place, UUID name) {
+            clock.forward(Duration.ofSeconds(25));
+            folder.remove(place, name);
+          }
+        },
+        FileStore.class);
+    cleanUp.runDue();
+    assertThat(StoredFiles.names()).hasSize(7);
+    // The rest of the clean-up is done all the same.
+    assertThat(helper.asAdministrator("SELECT count(done_at) FROM core.job")).containsExactly("2");
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    assertThat(StoredFiles.names()).isEmpty();
+  }
+
+  private int stored(List<String> names) {
+    return (int) StoredFiles.names().stream().filter(names::contains).count();
+  }
+
+  /**
+   * Files that never go, and a store that takes long to say so. The others still have their turn.
+   */
+  @Test
+  void filesThatCannotBeRemovedHoldUpNoOther() {
+    practices.nothingIsSigned();
+    var stuck = new ArrayList<String>();
+    var others = new ArrayList<String>();
+    for (var practice : List.of(both.one(), both.other())) {
+      for (var count = 0; count < 5; count++) {
+        stuck.add(unfinishedFile(practice, "STORING", "2026-12-24T00:00:00Z"));
+      }
+      others.add(unfinishedFile(practice, "STORING", "2026-12-24T00:30:00Z"));
+    }
+    var folder = new LocalFileStore(StoredFiles.FOLDER);
+    QuarkusMock.installMockForType(
+        new LocalFileStore(StoredFiles.FOLDER) {
+          @Override
+          public void remove(Place place, UUID name) {
+            clock.forward(Duration.ofSeconds(25));
+            if (stuck.contains(name.toString())) {
+              throw new TemporarilyUnavailableException("The invented store is down");
+            }
+            folder.remove(place, name);
+          }
+        },
+        FileStore.class);
+    for (var run = 0; run < 8; run++) {
+      cleanUp.runDue();
+      clock.forward(Duration.ofHours(1));
+    }
+    assertThat(stored(others)).isZero();
+    assertThat(stored(stuck)).isEqualTo(10);
+  }
+
+  /** Whatever goes wrong with a file, and not only a store that is down. */
+  @Test
+  void aFileThatFailsInAnotherWayStopsNoOther() {
+    practices.nothingIsSigned();
+    var stuck = unfinishedFile(both.one(), "STORING", "2026-12-24T00:00:00Z");
+    var other = unfinishedFile(both.one(), "STORING", "2026-12-24T00:30:00Z");
+    var folder = new LocalFileStore(StoredFiles.FOLDER);
+    QuarkusMock.installMockForType(
+        new LocalFileStore(StoredFiles.FOLDER) {
+          @Override
+          public void remove(Place place, UUID name) {
+            if (name.toString().equals(stuck)) {
+              throw new IllegalStateException("invented");
+            }
+            folder.remove(place, name);
+          }
+        },
+        FileStore.class);
+    cleanUp.runDue();
+    assertThat(StoredFiles.names()).containsExactly(stuck).doesNotContain(other);
   }
 }

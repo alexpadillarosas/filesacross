@@ -150,6 +150,12 @@ public enum Setting {
   SIGNING_LONGEST(
       "signing.longest", Type.MINUTES, 60, 15, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
+   * Files that were begun for one subject and that nothing belongs to yet, within about an hour.
+   * More only come from a store that doesn't work, or from a program.
+   */
+  UNFINISHED_FILES(
+      "unfinished-file.per-subject", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
    * How long before the end the form warns. Never more than half of the time, or it would warn all
    * the time.
    */

@@ -17,6 +17,7 @@ import java.util.UUID;
  * @param reason why it was closed, or null
  * @param problem what the Patient said is wrong with the form, or null
  * @param ended why the form was closed unsigned, or null
+ * @param method how the form was signed, or null
  * @param wrongDates how many wrong dates of birth were given before that, or null
  */
 public record RequestHistoryEntry(
@@ -30,6 +31,7 @@ public record RequestHistoryEntry(
     ClosedReason reason,
     FormProblem problem,
     EndReason ended,
+    SigningMethod method,
     Integer wrongDates,
     List<PackPart> changed) {
 
@@ -48,6 +50,9 @@ public record RequestHistoryEntry(
         event == RequestEvent.REQUEST_STATUS_CHANGED ? Known.of(ClosedReason.class, reason) : null,
         event == RequestEvent.SIGNING_RETURNED ? Known.of(FormProblem.class, reason) : null,
         event == RequestEvent.SIGNING_ENDED ? Known.of(EndReason.class, reason) : null,
+        event == RequestEvent.SIGNING_FINISHED
+            ? Known.of(SigningMethod.class, entry.method())
+            : null,
         event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
         entry.changed().stream()
             .map(part -> Known.of(PackPart.class, part))

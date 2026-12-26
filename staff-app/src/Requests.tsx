@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
 import { RequestList } from './features/requests/RequestList';
+import { SignedFormFile } from './features/requests/SignedFormFile';
 import { TabletForm } from './features/requests/TabletForm';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { Page } from './layout/Page';
@@ -73,6 +74,13 @@ function Opened(props: OneRequestProps & { request: string }) {
   }));
   const [found, setFound] = useState<Found>();
   const [tries, setTries] = useState(0);
+  /** Signed while this page was open. */
+  const [news, setNews] = useState<{ hadFocus: boolean }>();
+  const [round, setRound] = useState(0);
+  const onSigned = useCallback((hadFocus: boolean) => {
+    setNews({ hadFocus });
+    setRound((before) => before + 1);
+  }, []);
   useEffect(() => {
     const closed = new AbortController();
     async function load() {
@@ -88,14 +96,17 @@ function Opened(props: OneRequestProps & { request: string }) {
         setFound({ result: 'failed' });
         onSessionChanged();
       } else {
-        setFound(answer);
+        // What is there stays when it is only asked for again. The form on the tablet asks later.
+        setFound((before) =>
+          answer.result === 'failed' && before?.result === 'done' ? before : answer,
+        );
       }
     }
     void load();
     return () => {
       closed.abort();
     };
-  }, [practice, request, page, tries, onSessionChanged]);
+  }, [practice, request, page, tries, round, onSessionChanged]);
 
   const problem =
     found && found.result !== 'done'
@@ -104,7 +115,12 @@ function Opened(props: OneRequestProps & { request: string }) {
         : t(`requests.${found.result}`)
       : undefined;
   return (
-    <Page title={t('requests.oneTitle')} step={String(tries)} isWide {...status}>
+    <Page
+      title={t('requests.oneTitle')}
+      step={String(tries)}
+      isWide
+      {...(status.status || !news ? status : { status: t('signedForm.news') })}
+    >
       <p aria-live="polite" className={found && 'sr-only'}>
         {found ? undefined : t('requests.loading')}
       </p>
@@ -130,9 +146,22 @@ function Opened(props: OneRequestProps & { request: string }) {
               pack={found.shown.pack}
               email={email}
               onSessionChanged={onSessionChanged}
+              onSigned={onSigned}
+            />
+          )}
+          {found.shown.signedForm && (
+            <SignedFormFile
+              practice={practice}
+              pack={found.shown.pack}
+              email={email}
+              reference={found.shown.reference}
+              signed={found.shown.signedForm}
+              startsWithFocus={news?.hadFocus ?? false}
+              onSessionChanged={onSessionChanged}
             />
           )}
           <RequestHistory
+            key={found.shown.history[0]?.id}
             practice={practice}
             page={page}
             opened={found.shown}

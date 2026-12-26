@@ -34,6 +34,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/forms/signed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Was Form Signed */
+        post: operations["wasFormSigned"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/forms/{form}": {
         parameters: {
             query?: never;
@@ -102,6 +119,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/forms/{form}/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign Form */
+        post: operations["signForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/status": {
         parameters: {
             query?: never;
@@ -123,10 +157,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @enum {string} */
-        AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
         DateOfBirthRequest: {
             dateOfBirth: string;
+        };
+        FormDetail: {
+            label: string;
+            value: string;
         };
         FormNow: {
             /** Format: int64 */
@@ -140,16 +176,6 @@ export interface components {
         FormProblem: "NAME" | "DATE_OF_BIRTH" | "OLD_PRACTICE" | "SOMETHING_ELSE";
         LeaveFormRequest: {
             form?: components["schemas"]["UUID"];
-        };
-        /**
-         * Format: date
-         * @example 2022-03-10
-         */
-        LocalDate: string;
-        NamedOldPractice: {
-            name: string;
-            suburb: string;
-            state: components["schemas"]["AustralianState"];
         };
         OpenFormRequest: {
             code: string;
@@ -173,19 +199,43 @@ export interface components {
             version: number;
             problem: components["schemas"]["FormProblem"];
         };
+        SignFormRequest: {
+            fingerprint: string;
+            confirmed: boolean;
+            method: components["schemas"]["SigningMethod"];
+            strokes?: number[][];
+            typedName?: string;
+            ticked?: boolean;
+        };
+        SignatureProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongSignature"][];
+        };
         SignerForm: {
             /** Format: int32 */
             version: number;
+            fingerprint: string;
+            canSign: boolean;
             name: string;
-            dateOfBirth: components["schemas"]["LocalDate"];
-            previousName?: string;
-            email?: string;
-            phone?: string;
-            someoneElseSigns: boolean;
-            practice: string;
-            practicePhone: string;
-            oldPractices: components["schemas"]["NamedOldPractice"][];
+            born: string;
+            intro: string;
+            detailsHeading: string;
+            details: components["schemas"]["FormDetail"][];
+            someoneElse?: string;
+            agreeHeading: string;
+            oldPractices: string[];
+            knowHeading: string;
+            know: string[];
+            question: string;
+            yes: string;
+            agreement: string;
+            ownSignature: string;
         };
+        /** @enum {string} */
+        SigningMethod: "DRAWN" | "TYPED";
         /** @enum {string} */
         SystemState: "running";
         SystemStatus: {
@@ -193,6 +243,14 @@ export interface components {
         };
         /** Format: uuid */
         UUID: string;
+        WasSigned: {
+            signed: boolean;
+        };
+        WasSignedRequest: {
+            form: components["schemas"]["UUID"];
+        };
+        /** @enum {string} */
+        WrongSignature: "NOT_CONFIRMED" | "NOT_DRAWN" | "NAME_MISSING" | "OTHER_NAME" | "NOT_TICKED";
     };
     responses: never;
     parameters: never;
@@ -283,6 +341,48 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    wasFormSigned: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WasSignedRequest"];
+            };
+        };
+        responses: {
+            /** @description True when this browser signed it. False means that it didn't, or that this isn't known here any more, for example because it opened another form since then */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WasSigned"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -566,6 +666,102 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    signForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                form: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignFormRequest"];
+            };
+        };
+        responses: {
+            /** @description It is signed and stored, and closed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request, also for a drawing that is no drawing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in, when no form is open any more, whatever the reason. Perhaps it is signed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed before the right date of birth, practice-suspended or practice-not-checked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description pack-changed, when the words aren't those that the visitor saw, or someone-else-signs. Nothing was signed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signature-wrong. Nothing was signed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SignatureProblem"];
+                };
+            };
+            /** @description too-many-tries, when it couldn't be stored too often. Nothing was signed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description temporarily-unavailable, when nothing was signed, or database-unavailable, when nobody knows yet */
             503: {
                 headers: {
                     [name: string]: unknown;

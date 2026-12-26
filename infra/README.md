@@ -8,6 +8,7 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
 | `budget.yaml`              | Step 1: an email when spending gets near a limit                                                 |
 | `backup.yaml`              | Step 3: the store of the encrypted backups, its key, and the server's rights there               |
+| `evidence.yaml`            | Step 3: the store of the signed forms, its key, and the server's rights there                    |
 | `server.yaml`              | Step 4: network, server, disks, address, logs and the store of release packages                  |
 | `github-release.yaml`      | Step 7: lets GitHub install a release, and nothing else                                          |
 | `email.yaml`               | Step 9: emails from our domain, and what happened to them                                        |
@@ -47,14 +48,25 @@ Each needs its own random value of 32 to 128 letters and digits, for example fro
 - **Creates:** three stored values.
 - **To undo:** delete them. Never delete the passphrase while you may still need a backup.
 
-### 3. The store of the backups
+### 3. The stores of the backups and of the signed forms
 
-Upload `backup.yaml` and name the stack `filesacross-backup`. It has no parameters.
+**A. The backups.** Upload `backup.yaml` and name the stack `filesacross-backup`. It has no parameters.
 
 - **Creates:** a private store that keeps older versions, a key that only the backups use, and the rights of the server there. The key costs money each month from here on, and so do the backups.
 - **Can't be undone:** nothing yet. Later, deleting the key makes every backup unreadable. AWS waits 30 days before it really does that.
 - **To undo:** delete the stack `filesacross-server` first, because it uses this one. The store and the key stay on purpose, and are charged until you delete them by hand.
 - **Never delete this stack while you may still need a backup.** A new stack makes a new, empty store. It never uses the one that was kept, so the server could no longer restore from the old backups.
+
+**B. The signed forms.** What a patient signed is stored here as one file, exactly as it was. Upload `evidence.yaml` and name the stack `filesacross-evidence`. It has no parameters.
+
+- **Creates:** a private store that keeps older versions, a key that only this store uses, and the rights of the server there. The server can add a file, read it and hide it. While a file is there, nobody can put another one in its place. The key costs money each month from here on, like the one of the backups. The files are small, so storing them costs next to nothing.
+- **No real patient signs before Story 3.3.** Until then, no file is locked. The server can't delete a file for good itself, but it can hide any file, and the store removes a hidden one for good after 28 days. A hidden name can probably be used again for another file, which nobody has tried on AWS yet. Only the lock of Story 3.3 prevents that what was signed is lost in this way.
+- **Can't be undone: Object Lock.** It is switched on for this store and can never be switched off again, and neither can the older versions. It does nothing by itself, and costs nothing by itself. It only makes it possible to lock a file until a date. **No file is locked yet:** Story 3.3 does that, for about 35 days at a time in the mode "Governance". **Never choose the mode "Compliance" or a "Default retention" in the settings of the store.** A file in the mode "Compliance" can't be deleted before its date by anybody, also not by you or AWS, and it is charged until then.
+- **Never delete the key `FilesAcross signed forms` in KMS.** Without it no signed form can be read again, also not a locked one. AWS waits 30 days before it really deletes a key.
+- **To undo:** delete the stack `filesacross-server` first, because it uses this one. The store and the key stay on purpose, and are charged until you delete them by hand.
+- **Never delete this stack once patients have signed.** A new stack makes a new, empty store, and the server would no longer find what was signed.
+
+Looked up on 26 December 2026: [Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html), [how to manage it](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html), [adding a file only once](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html), [how a store demands that](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html), [the bucket in CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucket.html) and [the command that adds a file](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html). Look again before you start, because AWS changes its terms.
 
 ### 4. The server
 
@@ -317,7 +329,7 @@ The certificate for the old names can take some time after the records are new. 
 4. It switches to the new version and waits until the server answers with exactly that version, and both sites show its pages through Caddy. Before there is a certificate, Caddy must at least send visitors on to HTTPS.
 5. If they don't within 90 seconds, it switches back to the previous version and the workflow fails. The first release has nothing to go back to, so it stops everything. A release that was cut off, for example by a power failure, is undone at the next start of the server or the next release.
 
-Database changes stay when a release goes back. So **each database change must also work with the release before it**: add first, and remove only in a later release. `V1` to `V11` don't all do this, because they are part of the first release: a server from before them must never be installed. A released change is never edited, and `./check.sh migrations` compares them with every version whose changes may have run, also when that release failed afterwards. The workflow marks those with a tag such as `database-v1.0.0-<commit>`, just before it sends the release to the server.
+Database changes stay when a release goes back. So **each database change must also work with the release before it**: add first, and remove only in a later release. `V1` to `V11` don't all do this, because they are part of the first release: a server from before them must never be installed. `V17` allows the release before it only for a while: **once somebody has signed a form, or an email about a changed file waits, that release can't go on**, because it knows neither. From then on, repair such a problem with a newer release, and never go back by hand. A released change is never edited, and `./check.sh migrations` compares them with every version whose changes may have run, also when that release failed afterwards. The workflow marks those with a tag such as `database-v1.0.0-<commit>`, just before it sends the release to the server.
 
 The version is the number in `package.json` with the commit, such as `1.0.0-<commit>`. Only the server itself can see which one runs: the web proxy removes it from the answers. Each successful release gets a tag with a `v` in front.
 
@@ -383,6 +395,27 @@ The list of people shows it beside the name:
 
 A report can get lost: AWS doesn't promise every one. "Sent" therefore proves neither that an email arrived nor that it didn't.
 
+### When a signed form was changed
+
+Whenever the server opens a signed form, it checks that the stored file is exactly what was signed. If it isn't, nobody gets the file, and the Super Admin gets one email about it, which names the ID of the file. If that email can't be sent, there is another one the next time that somebody opens the file. The log of the server also has one line: "A stored file isn't what it was". If the file fits again later, it opens as before, at most a minute later.
+
+This never happens by itself: somebody or something changed the store. **AWS doesn't show who changed or hid a file.** **CloudTrail**, **Event history**, shows only changes of the bucket itself and of the key, such as other rules or rights. Look there first, because such a change can be the reason. In S3 you see when each version was made.
+
+1. Ask the database for the name of the file in the store, with the ID from the email. On the server:
+
+   ```sh
+   sudo runuser -u postgres -- psql filesacross -c "SELECT stored_name, size, made_at, changed_at FROM core.stored_file WHERE id = 'ID_FROM_THE_EMAIL'"
+   ```
+
+2. In **S3**, open the bucket of the stack `filesacross-evidence`, switch on **Show versions**, and search for that name.
+3. If there is a **Delete marker**, delete only that marker, and nothing else. The version below it is there again.
+4. If there is more than one version, the oldest is the one that was signed. Copy it to your computer, delete the newer versions, and open the form again in the app. The server says whether it is right.
+5. If there is only one version, or none, the signed form can't be repaired. The patient can't sign the same one again, because it stays signed. Staff must make a new Request, and the patient signs that one.
+
+A version that isn't the newest is gone after 28 days, unless it is locked. So don't wait.
+
+If the store can't be reached, nobody can sign or open a signed form, and the page says so. `journalctl -t file-one` on the server shows the name of the problem.
+
 ### Replace a database password
 
 1. Change the value in Parameter Store.
@@ -439,7 +472,15 @@ The first backup of this new, empty database fails, because it doesn't fit the b
    It ends with `RESTORED` or `FAILED`. No backup is made meanwhile.
 
 3. The database runs now, but **jobs, email and visitors stay off**, also after a restart. Look at the data with `sudo runuser -u postgres -- psql filesacross`. For another moment, stop PostgreSQL and do step 2 again. The database from before is still in `/data/postgresql.before-restore`.
-4. Open it: `sudo filesacross-restore --open`. This deletes the database from before and makes a new full copy. On a new server, install the release next, with its version and SHA-256 from the summary of its workflow run. **It must be the version that ran last, or a newer one.** The list of installed versions was on the lost disk, so the server can't refuse one that is too old for the database.
+4. **After a restore to an earlier moment, look for signed forms that the database doesn't know.** What was signed after that moment is still in the store, but the database has no row for it, and its Requests wait for a signature again. Get the names from the database:
+
+   ```sh
+   sudo runuser -u postgres -- psql filesacross -At -c "SELECT stored_name FROM core.stored_file WHERE state = 'STORED' ORDER BY stored_name"
+   ```
+
+   Compare them with the names in the bucket of the stack `filesacross-evidence`, in **S3**. **Keep every file that is only in the store, and don't delete or hide it.** Tell the Super Admin the names and when the files were made. The file itself says who signed what and when. A few can also be left over from signatures that failed. A name that is only in the database means that a file is missing: see "When a signed form was changed".
+
+5. Open it: `sudo filesacross-restore --open`. This deletes the database from before and makes a new full copy. On a new server, install the release next, with its version and SHA-256 from the summary of its workflow run. **It must be the version that ran last, or a newer one.** The list of installed versions was on the lost disk, so the server can't refuse one that is too old for the database.
 
 Two more cases:
 
@@ -496,6 +537,7 @@ Tested on a developer's computer, by `./check.sh`:
 - `setup.sh`, the services and the release command on a throwaway Amazon Linux with the real PostgreSQL, Caddy and server: good, crashing, silent, half-working and interrupted releases, a wrong package, bad input, older versions, replaced passwords, a restart and a power failure. AWS is replaced by small stand-ins there, the certificates are invented, and the processor is the computer's own, not always ARM.
 - The command for the Super Admin with the real package: set-up, sign-in, a remembered computer, a recovery code with a new app, and reset, and that the link, email address, passwords, codes and tokens are in no log of the server. The key in AWS KMS is replaced by a small stand-in there. One sign-in also goes through the real AWS command, with a stand-in for the service behind it.
 - Emails with the real package and the real AWS command of Amazon Linux: an invitation goes from the server through `filesacross-email.socket` to stand-ins for Amazon SES and SQS on the same computer, its link works, and a returned email is shown beside the name. Also refused questions, every kind of character, warnings of the command, a service that refuses or doesn't answer, and that addresses and links are in no argument, on no disk and in no log.
+- Files with the real AWS command of Amazon Linux: added, read and removed through `filesacross-files.socket`, with a stand-in for S3 on the same computer. Also refused questions, a file that is there already, one that didn't arrive whole, and a store that refuses.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on, and the search of the Directory after a restore. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
 - The weekly update with stand-ins for the package manager and the restart.
@@ -505,7 +547,7 @@ Tested on a developer's computer, by `./check.sh`:
 **Not tested, because it needs AWS or the live addresses:**
 
 - **The public website:** its stack, its certificate, its real headers and the page for an unknown address. **The old domain:** everything, also whether Cloudflare accepts each record.
-- Creating the six stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
+- Creating the seven stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
 - Connecting, formatting and mounting the real database disk, making it larger, connecting a kept one, and rebuilding the server.
 - Real certificates, and opening the sites from the internet.
 - The release workflow as a whole, GitHub's access to AWS, and the real AWS command for the package, the passwords and Session Manager. For emails, their reports and the key it was tested, but only with stand-ins for the services.
@@ -517,6 +559,7 @@ Tested on a developer's computer, by `./check.sh`:
 - Switching the real server off and on, and what it costs while it is off.
 - **AWS KMS:** that AWS itself encrypts and decrypts the secrets of the authenticator apps, that it accepts the right as written, and how long a sign-in takes with it on the small server.
 - **Emails:** that SES sends at all and accepts the email as the server writes it, that AWS accepts the rights as written, the DNS records, and whether emails land in the inbox. Also that the events really reach the queue in the form that the server reads, with the reason why an email came back and with complaints, and that an automatic "out of the office" is left out. AWS doesn't say where all message data is stored: see step 9.
+- **Signed forms:** everything in the real S3 and with its real key: that AWS accepts the rights and the rules as written, that the store refuses to replace a file, how long a signature takes with it, that hidden files are gone after their time, whether a hidden name can be used again, and everything about Object Lock.
 - Session Manager, the logs in CloudWatch, and the extra memory (zram).
 - A real weekly update with its restart.
 - Whether 2 GB is enough under load.

@@ -299,7 +299,7 @@
       },
       "EndReason" : {
         "type" : "string",
-        "enum" : [ "UNUSED", "REPLACED", "RETURNED", "TIMED_OUT", "WRONG_ANSWERS", "LEFT", "OTHER_CODE", "NOT_POSSIBLE", "ACCESS_ENDED" ]
+        "enum" : [ "UNUSED", "REPLACED", "RETURNED", "TIMED_OUT", "WRONG_ANSWERS", "LEFT", "OTHER_CODE", "NOT_POSSIBLE", "ACCESS_ENDED", "SIGNED" ]
       },
       "EntryExistsProblem" : {
         "required" : [ "type", "status", "code", "entries", "more" ],
@@ -1001,6 +1001,15 @@
           }
         }
       },
+      "OpenSignedFormRequest" : {
+        "required" : [ "openedBy" ],
+        "type" : "object",
+        "properties" : {
+          "openedBy" : {
+            "type" : "string"
+          }
+        }
+      },
       "OpenedNewApp" : {
         "required" : [ "email", "key" ],
         "type" : "object",
@@ -1062,6 +1071,9 @@
           },
           "appointment" : {
             "$ref" : "#/components/schemas/LocalDate"
+          },
+          "signedForm" : {
+            "$ref" : "#/components/schemas/SignedForm"
           },
           "history" : {
             "type" : "array",
@@ -1645,7 +1657,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -1684,6 +1696,9 @@
           "wrongDates" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "method" : {
+            "$ref" : "#/components/schemas/SigningMethod"
           },
           "changed" : {
             "type" : "array",
@@ -1940,6 +1955,22 @@
           }
         }
       },
+      "SignedForm" : {
+        "type" : "object",
+        "required" : [ "at", "method" ],
+        "properties" : {
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "method" : {
+            "$ref" : "#/components/schemas/SigningMethod"
+          }
+        }
+      },
+      "SigningMethod" : {
+        "type" : "string",
+        "enum" : [ "DRAWN", "TYPED" ]
+      },
       "SigningPack" : {
         "required" : [ "id", "version", "state", "name", "dateOfBirth", "someoneElseSigns", "requests" ],
         "type" : "object",
@@ -1975,6 +2006,9 @@
           "appointment" : {
             "$ref" : "#/components/schemas/LocalDate"
           },
+          "signedForm" : {
+            "$ref" : "#/components/schemas/SignedForm"
+          },
           "requests" : {
             "type" : "array",
             "items" : {
@@ -1985,7 +2019,7 @@
       },
       "Stage" : {
         "type" : "string",
-        "enum" : [ "NOT_OPEN", "CODE_SHOWN", "CODE_TOO_OLD", "OPENED", "READING", "TIMED_OUT", "LOCKED", "CLOSED" ]
+        "enum" : [ "NOT_OPEN", "CODE_SHOWN", "CODE_TOO_OLD", "OPENED", "READING", "SIGNED", "TIMED_OUT", "LOCKED", "CLOSED" ]
       },
       "Standing" : {
         "type" : "object",
@@ -6549,6 +6583,123 @@
         },
         "summary" : "Open Signing Pack",
         "tags" : [ "Signing Pack Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs/{pack}/signed-form/open" : {
+      "post" : {
+        "operationId" : "openSignedForm",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OpenSignedFormRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Exactly what was signed. Each time counts as an opening of each Request of the same signature",
+            "content" : {
+              "application/octet-stream" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and when nobody signed it here",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "signed-form-changed, when what is stored isn't what was signed. The Super Admin knows",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "opening-limit, when the person opened too many. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Open Signed Form",
+        "tags" : [ "Signed Form Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

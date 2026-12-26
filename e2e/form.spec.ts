@@ -1,4 +1,4 @@
-/** Staff show a code, and the practice's tablet opens the form with it (Story 2.4). */
+/** Staff show a code, and the practice's tablet opens the form with it (Story 2.4). The Patient signs there (Story 2.9). */
 import {
   expect,
   test,
@@ -8,7 +8,8 @@ import {
   type Page,
 } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { expectAccessible, PROBLEM, setting } from './apps';
+import { readFileSync } from 'node:fs';
+import { expectAccessible, expectNoViolations, PROBLEM, setting } from './apps';
 import { newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, link, MODES, open, type Mode } from './screens';
 import { expectHeading, inDatabase, secret, STAFF } from './steps';
@@ -17,6 +18,8 @@ const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
 const NEUTRAL = 'FilesAcross';
 const BIRTH = 'First, the date of birth';
 const FORM = 'Please read this form';
+const SIGNATURE = 'Your signature';
+const THANKS = 'Thank you. Please return the tablet.';
 const RIGHT = '23/4/1961';
 const PRACTICE_PHONE = '0255509876';
 
@@ -177,6 +180,63 @@ async function tabTo(page: Page, target: Locator) {
     await page.keyboard.press(isSafari ? 'Alt+Tab' : 'Tab');
     await expect(target).toBeFocused({ timeout: 200 });
   }).toPass({ intervals: [50], timeout: 15_000 });
+}
+
+/** A line in the box, from point to point, as parts of its width and height. One point is a dot. */
+async function drawLine(page: Page, line: readonly (readonly [number, number])[]) {
+  const pad = page.getByRole('img', { name: /box/ });
+  await pad.scrollIntoViewIfNeeded();
+  if (page.context().browser()?.browserType().name() === 'webkit') {
+    // The mouse of Playwright's WebKit misses its targets on some Macs.
+    await pad.evaluate((element, points) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      element.setPointerCapture = () => undefined;
+      const send = (type: string, [x, y]: readonly [number, number] = [0, 0]) =>
+        element.dispatchEvent(
+          new PointerEvent(type, {
+            ...{ bubbles: true, pointerId: 1, isPrimary: true, button: 0 },
+            ...{ clientX: left + x * width, clientY: top + y * height },
+          }),
+        );
+      send('pointerdown', points[0]);
+      points.slice(1).forEach((point) => send('pointermove', point));
+      send('pointerup', points.at(-1));
+    }, line);
+    return;
+  }
+  const box = await pad.boundingBox();
+  const move = ([x, y]: readonly [number, number]) =>
+    page.mouse.move((box?.x ?? 0) + x * (box?.width ?? 0), (box?.y ?? 0) + y * (box?.height ?? 0), {
+      steps: 5,
+    });
+  for (const [place, point] of line.entries()) {
+    await move(point);
+    if (place === 0) {
+      await page.mouse.down();
+    }
+  }
+  await page.mouse.up();
+}
+
+/** In two lines. */
+async function draw(page: Page) {
+  await drawLine(page, [
+    [0.1, 0.7],
+    [0.5, 0.2],
+  ]);
+  await drawLine(page, [
+    [0.3, 0.3],
+    [0.8, 0.6],
+  ]);
+}
+
+/** The file that Staff save, as anybody can open it later: without our program. */
+async function saveSigned(staff: Page): Promise<{ name: string; content: string }> {
+  const [file] = await Promise.all([
+    staff.waitForEvent('download'),
+    button(staff, 'Save the signed form').press('Enter'),
+  ]);
+  return { name: file.suggestedFilename(), content: readFileSync(await file.path(), 'utf8') };
 }
 
 /** A practice with one form to sign, its Request in front of Staff, and a tablet. */
@@ -343,7 +403,7 @@ for (const mode of MODES) {
       await expect(button(page, 'I need more time')).toHaveCount(0);
       await expectReadableWhenNarrow(page);
       await expectInside(page, last);
-      await button(page, 'Go on reading').press('Enter');
+      await button(page, 'Go on').press('Enter');
       await expect(last).toHaveCount(0);
       await expect(page.getByText(patient).first()).toBeVisible();
     });
@@ -459,6 +519,25 @@ for (const mode of MODES) {
       expect(page.url()).toBe(`${TABLET}/`);
     });
 
+    await test.step('after a lost "Sign", nobody says that nothing was signed', async () => {
+      await give(page, RIGHT);
+      await button(page, 'Go on to sign').press('Enter');
+      await button(page, 'Yes, this is right').press('Enter');
+      await expectHeading(page, SIGNATURE);
+      await draw(page);
+      await page.route('**/forms/*/sign', (route) => route.abort());
+      await button(page, 'Sign').press('Enter');
+      await expect(page.getByText(/don't know yet whether the form was signed/)).toBeFocused();
+      await page.unroute('**/forms/*/sign');
+      const next = await showCode(staff, 'Show a new code');
+      await expectScreen(page, 'This form is closed', mode);
+      await expect(page.getByText(/^We can't say here whether it is signed/)).toBeVisible();
+      await expect(page.locator('body')).not.toContainText('Nothing was signed');
+      await expectNothingLeft(tablet.context, page, about);
+      await page.goto(next);
+      await expectHeading(page, BIRTH);
+    });
+
     await test.step('a suspended practice shows no form', async () => {
       await give(page, RIGHT);
       await expectHeading(page, FORM);
@@ -466,6 +545,184 @@ for (const mode of MODES) {
       await expectScreen(page, "This form can't be used now", mode);
       await expectNothingLeft(tablet.context, page, about);
       await expectScreen(page, NEUTRAL, mode);
+    });
+
+    await end();
+  });
+
+  test(`a drawn signature on the tablet in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, patient, platypus, lorikeet, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Drawn',
+    );
+    check(practice);
+
+    await test.step('comes after a yes to the name and the date of birth', async () => {
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      await button(page, 'Go on to sign').press('Enter');
+      await expectScreen(page, 'Is this right?', mode);
+      await expect(page.getByText(patient)).toBeVisible();
+      await expect(page.getByText('23 April 1961')).toBeVisible();
+      await expectReadableWhenNarrow(page);
+      await button(page, "No, something isn't right").press('Enter');
+      await expectHeading(page, "What isn't right?");
+      await button(page, 'Go back to the form').press('Enter');
+      await expectHeading(page, FORM);
+      await button(page, 'Go on to sign').press('Enter');
+      await button(page, 'Yes, this is right').press('Enter');
+      await expectScreen(page, SIGNATURE, mode);
+      await expect(page.getByText(/^I agree to what this form says/)).toBeVisible();
+    });
+
+    await test.step('a dot is no signature', async () => {
+      await drawLine(page, [[0.5, 0.5]]);
+      await button(page, 'Sign').press('Enter');
+      await expect(page.getByText('Please draw your signature in the box.')).toBeFocused();
+      await button(page, 'Clear the box').press('Enter');
+      await expect(page.getByRole('img', { name: 'The box is empty' })).toBeVisible();
+    });
+
+    await test.step('a lost "Sign" never says that nothing is signed, also at 200% zoom', async () => {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 640, height: 400 });
+      await draw(page);
+      await page.route('**/forms/*/sign', (route) => route.abort());
+      await button(page, 'Sign').press('Enter');
+      await expect(page.getByText(/don't know yet whether the form was signed/)).toBeFocused();
+      await expect(page.getByRole('img', { name: 'There is a drawing in the box' })).toBeVisible();
+      await expectReadableWhenNarrow(page);
+      await page.unroute('**/forms/*/sign');
+      if (size) {
+        await page.setViewportSize(size);
+      }
+    });
+
+    await test.step('Sign ends the form also when only the answer is lost, and nothing stays', async () => {
+      let status = 0;
+      await page.route('**/forms/*/sign', async (route) => {
+        status = (await route.fetch()).status();
+        await route.abort();
+      });
+      await button(page, 'Sign').press('Enter');
+      await expectScreen(page, THANKS, mode);
+      expect(status).toBe(204);
+      await page.unroute('**/forms/*/sign');
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await test.step('Staff see it at once, and save exactly what was signed', async () => {
+      await expect(staff.getByRole('heading', { name: 'Signed form' })).toBeVisible();
+      await expect(staff.getByText('Ready to send', { exact: true })).toBeVisible();
+      await expect(staff.getByText(/^Signed with a drawn signature on /)).toBeVisible();
+      await expect(staff.getByText('The patient signed the form, with a drawn')).toBeVisible();
+      await expectScreen(staff, 'Request', mode);
+      await expectReadableWhenNarrow(staff);
+      const { name, content } = await saveSigned(staff);
+      expect(name).toMatch(/^signed-form-[A-Z\d]{3}-[A-Z\d]{3}\.html$/);
+      for (const fact of [patient, platypus, lorikeet, practice.name, '23 April 1961']) {
+        expect(content).toContain(fact);
+      }
+      expect(content).toMatch(/<path d="M\d+ \d+L[^"]+M\d+ \d+L[^"]+"/);
+      expect(content).not.toMatch(/<script|\bon\w+=/i);
+      await expect(staff.getByText('Your browser saves the file now.')).toBeVisible();
+
+      const reader = await tablet.context.newPage();
+      await reader.setContent(content);
+      await expectNoViolations(reader);
+      await expect(reader.getByRole('img', { name: 'The drawn signature' })).toBeVisible();
+      await reader.close();
+    });
+
+    await end();
+  });
+
+  test(`a typed signature on the tablet in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, pack, patient, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Typed',
+    );
+    check(practice);
+
+    await test.step('needs only the keyboard, also at 200% zoom', async () => {
+      await page.setViewportSize({ width: 640, height: 400 });
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await expectHeading(page, BIRTH);
+      await tabTo(page, birth(page));
+      await page.keyboard.type(RIGHT);
+      await page.keyboard.press('Enter');
+      await expectHeading(page, FORM);
+      await tabTo(page, button(page, 'Go on to sign'));
+      await page.keyboard.press('Enter');
+      await expectHeading(page, 'Is this right?');
+      await tabTo(page, button(page, 'Yes, this is right'));
+      await page.keyboard.press('Enter');
+      await expectHeading(page, SIGNATURE);
+      const typing = page.getByRole('radio', { name: 'Type my name' });
+      await tabTo(page, page.getByRole('radio', { name: 'Draw my signature' }));
+      await page.keyboard.press('ArrowDown');
+      await expect(typing).toBeChecked();
+    });
+
+    const name = page.getByRole('textbox', { name: 'Your full name, as it is on this form' });
+    const mine = page.getByRole('checkbox', { name: 'This is my signature' });
+
+    await test.step('everything that is missing is said at once', async () => {
+      await tabTo(page, name);
+      await page.keyboard.type('Somebody Else');
+      await page.keyboard.press('Enter');
+      const news = page.getByText(/isn't the name on the form.*Please tick the box/);
+      await expect(news).toBeFocused();
+      await expect(name).toHaveValue('Somebody Else');
+      await expectReadableWhenNarrow(page);
+      await expectAccessible(page);
+      await name.fill(secret(patient));
+      await tabTo(page, mine);
+      await page.keyboard.press('Space');
+      await expect(mine).toBeChecked();
+    });
+
+    await test.step('a change by Staff leads back to the form', async () => {
+      inDatabase(
+        'UPDATE transfers.signing_pack SET version = version + 1, patient_phone = ' +
+          `'0491570157' WHERE id = '${pack.id}'`,
+      );
+      await expect(page.getByText(/changed something on this form/)).toBeFocused();
+      await tabTo(page, button(page, 'Go on to sign'));
+      await page.keyboard.press('Enter');
+      await tabTo(page, button(page, 'Yes, this is right'));
+      await page.keyboard.press('Enter');
+      await expectHeading(page, SIGNATURE);
+      await tabTo(page, page.getByRole('radio', { name: 'Draw my signature' }));
+      await page.keyboard.press('ArrowDown');
+      await tabTo(page, name);
+      await page.keyboard.type(patient);
+      await tabTo(page, mine);
+      await page.keyboard.press('Space');
+      await tabTo(page, button(page, 'Sign'));
+      await page.keyboard.press('Enter');
+      await expectHeading(page, THANKS);
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+      await expectReadableWhenNarrow(page);
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await test.step('Staff read it with the details of that moment', async () => {
+      await expect(staff.getByText(/^Signed with a typed name on /)).toBeVisible();
+      const { content } = await saveSigned(staff);
+      expect(content).toContain('0491 570 157');
+      expect(content).toContain(`<b>Typed name</b><br />${patient}</p>`);
+      expect(content).not.toContain('<svg');
+      await staff.goto(`${STAFF}/prepare/${pack.id}`);
+      await expect(staff.getByRole('heading', { name: 'Signed form' })).toBeVisible();
+      await expectAccessible(staff);
     });
 
     await end();

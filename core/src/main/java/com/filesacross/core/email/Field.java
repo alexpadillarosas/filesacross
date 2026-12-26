@@ -18,6 +18,8 @@ public enum Field {
   HOURS(Audience.PEOPLE_OF_A_PRACTICE),
   /** How long the code works. */
   MINUTES(Audience.PEOPLE_OF_A_PRACTICE),
+  /** The ID of a stored file. */
+  FILE(Audience.SUPER_ADMIN),
   /** Never stored readable. It is filled in when the email is sent. */
   LINK(Audience.PEOPLE_OF_A_PRACTICE),
   /** Like a link: whoever has it can use it. */

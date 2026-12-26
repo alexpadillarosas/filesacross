@@ -58,7 +58,9 @@ public class Grants {
     /** What it was for can't be done any more. */
     NOT_POSSIBLE,
     /** Whoever made it was removed or reset, or has another role. */
-    ACCESS_ENDED
+    ACCESS_ENDED,
+    /** By the visitor, who did what it was for. */
+    SIGNED
   }
 
   /**
@@ -489,7 +491,7 @@ public class Grants {
 
   /**
    * False when it had ended already. Whoever ends it with {@link EndReason#RETURNED} records what
-   * is wrong.
+   * is wrong, and with {@link EndReason#SIGNED} what was done.
    */
   public boolean end(Connection connection, Held held, EndReason reason) throws SQLException {
     var live = liveGrant(connection, held.grant());
@@ -519,6 +521,58 @@ public class Grants {
                   }
                   return null;
                 }));
+  }
+
+  /**
+   * Whether this browser did what the grant was for, also when the grant has ended. It waits for
+   * whoever is about to do it. Only yes is sure. No also means that nobody knows any more: another
+   * code has replaced the cookie of this browser, or the grant was removed a day after its end.
+   *
+   * @param token or null
+   */
+  public boolean wasSigned(String token, UUID grant) {
+    return scopeOf(token)
+        .map(scope ->
+            run(
+                scope,
+                connection -> {
+                  var before = endOf(connection, token, grant);
+                  if (before.isEmpty() || before.get().reason() != null) {
+                    return isSigned(before);
+                  }
+                  var live = liveGrant(connection, grant);
+                  if (live.isPresent()) {
+                    endWhenOver(connection, live.get());
+                  }
+                  return isSigned(endOf(connection, token, grant));
+                }))
+        .orElse(false);
+  }
+
+  /**
+   * @param reason or null while it hasn't ended
+   */
+  private record End(String reason) {}
+
+  private static boolean isSigned(Optional<End> end) {
+    return end.isPresent() && EndReason.SIGNED.name().equals(end.get().reason());
+  }
+
+  /** Nothing when this session never had it. */
+  private static Optional<End> endOf(Connection connection, String token, UUID grant)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT g.end_reason FROM core.visitor_session s JOIN core.access_grant g ON g.id = s.grant_id
+            WHERE s.token_hash = ? AND g.id = ?\
+            """)) {
+      question.setBytes(1, SecretToken.hash(token));
+      question.setObject(2, grant);
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? Optional.of(new End(answer.getString(1))) : Optional.empty();
+      }
+    }
   }
 
   /**
@@ -672,13 +726,16 @@ public class Grants {
         wrong = answer.getInt(1);
       }
     }
-    try (var change =
-        connection.prepareStatement("DELETE FROM core.visitor_session WHERE grant_id = ?")) {
-      change.setObject(1, grant.id());
-      change.executeUpdate();
+    // The one that signed can still ask whether it did, and nothing else (see wasSigned).
+    if (reason != EndReason.SIGNED) {
+      try (var change =
+          connection.prepareStatement("DELETE FROM core.visitor_session WHERE grant_id = ?")) {
+        change.setObject(1, grant.id());
+        change.executeUpdate();
+      }
     }
-    // A code that nobody used says nothing, and what is wrong is said by whoever knows it.
-    if (grant.isOpened() && reason != EndReason.RETURNED) {
+    // A code that nobody used says nothing, and the rest is said by whoever knows it.
+    if (grant.isOpened() && reason != EndReason.RETURNED && reason != EndReason.SIGNED) {
       history.recordAt(
           connection,
           moment,

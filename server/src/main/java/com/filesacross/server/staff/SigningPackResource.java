@@ -6,6 +6,7 @@ import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.staff.RequestResource.OpenRequest;
+import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
@@ -70,6 +71,7 @@ public class SigningPackResource {
    *
    * @param version to send with a change, so that nobody overwrites what somebody else saved
    * @param appointment on no form, in no email, and never for an Old Practice
+   * @param signedForm left out when nobody signed it here
    */
   @Schema(
       name = "SigningPack",
@@ -93,6 +95,7 @@ public class SigningPackResource {
       String phone,
       boolean someoneElseSigns,
       LocalDate appointment,
+      SignedFormAnswer signedForm,
       List<RequestAnswer> requests) {
 
     static SigningPackAnswer of(SigningPack pack) {
@@ -108,6 +111,7 @@ public class SigningPackResource {
           patient.phone(),
           patient.someoneElseSigns(),
           pack.appointment(),
+          SignedFormAnswer.of(pack.signedForm()),
           pack.requests().stream()
               .map(request ->
                   new RequestAnswer(

@@ -25,6 +25,8 @@ public enum Template {
   /** A checked practice has other details now, so it can't send until it is checked again. */
   PRACTICE_CHANGED(
       Audience.SUPER_ADMIN, Action.EMAIL_PRACTICE_CHANGED, EnumSet.of(Field.PRACTICE_NAME)),
+  /** A stored file isn't what it was. Its ID says nothing about whom it concerns. */
+  FILE_CHANGED(Audience.SUPER_ADMIN, Action.EMAIL_FILE_CHANGED, EnumSet.of(Field.FILE)),
   /** To whoever was reset. Of all the emails about a reset, only this one has a link. */
   SIGN_IN_RESET(
       Audience.PEOPLE_OF_A_PRACTICE,

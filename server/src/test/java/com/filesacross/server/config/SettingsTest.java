@@ -23,6 +23,7 @@ class SettingsTest {
       Map.ofEntries(
           Map.entry(Settings.EMAIL, Settings.AWS_SES),
           Map.entry(Settings.SENDING_ADDRESS, "no-reply@filesacross.com"),
+          Map.entry(Settings.FILES, Settings.AWS_S3),
           Map.entry(Settings.AUTHENTICATOR_KEY, Settings.AWS_KMS),
           Map.entry(Settings.VERSION, "1.0.0-0123456789abcdef0123456789abcdef01234567"),
           Map.entry(Settings.STAFF_ORIGIN, "https://app.filesacross.com"),
@@ -52,7 +53,8 @@ class SettingsTest {
         Settings.DB_PASSWORD,
         Settings.AUTHENTICATOR_KEY,
         Settings.EMAIL,
-        Settings.SENDING_ADDRESS
+        Settings.SENDING_ADDRESS,
+        Settings.FILES
       })
   void namesAMissingSettingInEveryProfile(String name) {
     for (var profile : List.of("prod", "dev", "test")) {
@@ -319,6 +321,26 @@ class SettingsTest {
     }
   }
 
+  /** Signed forms of real people never lie on the disk of a server, nor invented ones at AWS. */
+  @Test
+  void onlyProductionKeepsFilesAtAws() {
+    assertThatThrownBy(() -> with(Settings.FILES, "/tmp/files", "prod").checkForServer())
+        .hasMessageContaining(Settings.FILES + " must be aws-s3")
+        .hasMessageNotContaining("/tmp/files");
+    for (var profile : List.of("dev", "test")) {
+      assertThatThrownBy(() -> with(Settings.FILES, "aws-s3", profile).checkForServer())
+          .hasMessageContaining("development can never reach the files of production");
+      assertThatThrownBy(() -> Settings.keepsFilesAtAws("aws-s3", profile))
+          .isInstanceOf(UnsafeSettingsException.class);
+      assertThat(Settings.keepsFilesAtAws("/tmp/files", profile)).isFalse();
+    }
+    for (var profile : List.of("prod", "dev,prod", "other")) {
+      assertThatThrownBy(() -> Settings.keepsFilesAtAws("/tmp/files", profile))
+          .isInstanceOf(UnsafeSettingsException.class);
+      assertThat(Settings.keepsFilesAtAws("aws-s3", profile)).isTrue();
+    }
+  }
+
   @Test
   void theSendingAddressIsOursInEveryProfile() {
     for (var profile : List.of("prod", "dev", "test")) {
@@ -343,6 +365,7 @@ class SettingsTest {
   private static HashMap<String, String> inDevelopment() {
     var values = new HashMap<>(GOOD);
     values.put(Settings.EMAIL, "/invented/emails");
+    values.put(Settings.FILES, "/invented/files");
     return values;
   }
 

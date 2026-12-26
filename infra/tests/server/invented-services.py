@@ -1,10 +1,12 @@
-"""Takes the place of Amazon SES, Amazon SQS and AWS KMS in the test, for the real AWS command.
+"""Takes the place of Amazon SES, SQS and S3 and of AWS KMS in the test, for the real AWS command.
 
 It keeps what it gets in /run/invented, and the test puts there what it answers:
   email      the last request to SES, as JSON
   emails     a line for each request to SES, with the ID of the email. As in SES, no ID comes twice
   problem    "<HTTP status> <name>", then the message, with which SES refuses. {} becomes the address
   queue      a line "<text> <receipt>" for each report, separated by a tab
+  files      a folder with each file of the store of signed forms
+  files-problem   "<HTTP status> <name>" with which S3 refuses
 """
 
 import base64
@@ -35,6 +37,60 @@ class Services(BaseHTTPRequestHandler):
             "Decrypt": self.decrypt,
         }
         known.get(operation, lambda _: self.problem(400, "UnknownOperation", ""))(content)
+
+    # Amazon S3, as far as the server uses it.
+    def file(self):
+        """The file that is asked for, or None after a refusal."""
+        if refusal := read("files-problem"):
+            status, name = refusal.split()
+            return self.xml_problem(int(status), name)
+        (HERE / "files").mkdir(exist_ok=True)
+        found = re.fullmatch(r"/invented-evidence/([0-9a-f-]{36})(\?x-id=\w+)?", self.path)
+        return HERE / "files" / found[1] if found else self.xml_problem(400, "InvalidRequest")
+
+    def do_PUT(self):
+        content = self.rfile.read(int(self.headers["Content-Length"]))
+        if file := self.file():
+            sum_ = base64.b64encode(hashlib.sha256(content).digest()).decode()
+            # As the rule of the store demands.
+            if self.headers.get("If-None-Match") != "*":
+                self.xml_problem(403, "AccessDenied")
+            elif self.headers.get("x-amz-checksum-sha256") != sum_:
+                self.xml_problem(400, "BadDigest")
+            elif file.exists():
+                self.xml_problem(412, "PreconditionFailed")
+            else:
+                file.write_bytes(content)
+                self.send(200, b"", [("ETag", '"invented"')])
+
+    def do_GET(self):
+        if file := self.file():
+            last = int(re.fullmatch(r"bytes=0-(\d+)", self.headers["Range"])[1])
+            if not file.exists():
+                self.xml_problem(404, "NoSuchKey")
+            elif not (content := file.read_bytes()):
+                self.xml_problem(416, "InvalidRange")
+            else:
+                part = content[: last + 1]
+                told = f"bytes 0-{len(part) - 1}/{len(content)}"
+                self.send(206, part, [("ETag", '"invented"'), ("Content-Range", told)])
+
+    def do_DELETE(self):
+        if file := self.file():
+            file.unlink(missing_ok=True)
+            self.send(204, b"")
+
+    def xml_problem(self, status, name):
+        words = f"<Error><Code>{name}</Code><Message>About invented-evidence</Message></Error>"
+        self.send(status, words.encode(), [("Content-Type", "application/xml")])
+
+    def send(self, status, body, headers=()):
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def answer(self, content, status=200, headers=()):
         body = json.dumps(content).encode()

@@ -2,73 +2,63 @@ import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SignerForm } from '../../api/forms';
 import { Page } from '../../layout/Page';
-import { TextButton } from '../../shared/Buttons';
+import { MainButton, TextButton } from '../../shared/Buttons';
 import { Notice } from '../../shared/Notice';
-import { groupPhone, longDate } from '../../shared/texts';
 
 interface ReadFormProps {
   says: SignerForm;
   /** How often Staff changed it while it was open. */
   changes: number;
+  /** Whether that is why the form is shown again. */
+  isNews: boolean;
   status: string | undefined;
+  onNext: () => void;
   onWrong: () => void;
 }
 
-/** All of the form. Its words are under "wording", and each change of them needs a new version. */
-export function ReadForm({ says, changes, status, onWrong }: ReadFormProps) {
-  const { t, i18n } = useTranslation();
-  const { name, practice } = says;
-  const born = longDate(says.dateOfBirth, i18n.language);
-  const facts: [string, string | undefined][] = [
-    [t('wording.name'), name],
-    [t('wording.previousName'), says.previousName],
-    [t('wording.dateOfBirth'), born],
-    [t('wording.phone'), says.phone && groupPhone(says.phone)],
-    [t('wording.email'), says.email],
-  ];
+/** All of the form, in the words that the server signs. Nothing here may add to them. */
+export function ReadForm({ says, changes, isNews, status, onNext, onWrong }: ReadFormProps) {
+  const { t } = useTranslation();
   return (
-    <Page title={t('read.title')} status={status}>
+    <Page title={t('read.title')} status={status} startsAtNotice={isNews}>
       <Notice text={changes > 0 ? t('read.changed') : undefined} time={changes} takesFocus />
-      <p>{t('wording.intro', { name, practice })}</p>
-      <Part title={t('wording.detailsHeading')}>
+      <p className="break-words">{says.intro}</p>
+      <Part title={says.detailsHeading}>
         <dl className="grid gap-3">
-          {facts.map(
-            ([label, value]) =>
-              value && (
-                <div key={label} className="grid sm:grid-cols-[12rem_1fr]">
-                  <dt className="font-semibold">{label}</dt>
-                  <dd className="min-w-0 break-words">{value}</dd>
-                </div>
-              ),
-          )}
+          {says.details.map(({ label, value }) => (
+            <div key={label} className="grid sm:grid-cols-[12rem_1fr]">
+              <dt className="font-semibold">{label}</dt>
+              <dd className="min-w-0 break-words">{value}</dd>
+            </div>
+          ))}
         </dl>
-        {says.someoneElseSigns && <p>{t('wording.someoneElse', { name })}</p>}
+        {says.someoneElse && <p className="break-words">{says.someoneElse}</p>}
       </Part>
-      <Part title={t('wording.agreeHeading')}>
-        {says.oldPractices.map((one, place) => (
-          <p key={place} className="break-words">
-            {t('wording.oldPractice', {
-              name,
-              born,
-              practice,
-              oldPractice: one.name,
-              suburb: one.suburb,
-              state: one.state,
-            })}
-          </p>
-        ))}
+      <Part title={says.agreeHeading}>
+        <Paragraphs texts={says.oldPractices} />
       </Part>
-      <Part title={t('wording.knowHeading')}>
-        <p>{t('wording.filesAcross', { practice })}</p>
-        <p>{t('wording.money')}</p>
-        <p>{t('wording.child')}</p>
-        <p>{t('wording.withdraw', { practice, phone: groupPhone(says.practicePhone) })}</p>
+      <Part title={says.knowHeading}>
+        <Paragraphs texts={says.know} />
       </Part>
+      {says.canSign ? (
+        <>
+          <p>{t('read.unwilling')}</p>
+          <MainButton label={t('read.next')} onClick={onNext} />
+        </>
+      ) : (
+        <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t('read.someoneElse')}</p>
+      )}
       <TextButton label={t('read.wrong')} onClick={onWrong} />
-      <p>{t('read.finished')}</p>
     </Page>
   );
 }
+
+const Paragraphs = ({ texts }: { texts: readonly string[] }) =>
+  texts.map((text, place) => (
+    <p key={place} className="break-words">
+      {text}
+    </p>
+  ));
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();

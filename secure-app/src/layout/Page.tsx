@@ -5,17 +5,21 @@ interface PageProps {
   title: string;
   /** What everybody must know at once. Its place is always there, so screen readers notice it. */
   status?: string | undefined;
+  /** Whether a notice on it is the news, and takes the focus instead of the title. */
+  startsAtNotice?: boolean;
   children?: ReactNode;
 }
 
 /** One card under the product name. The title of the window never changes, because the browser keeps it. */
-export function Page({ title, status, children }: PageProps) {
+export function Page({ title, status, startsAtNotice = false, children }: PageProps) {
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   // Another screen: the keyboard and a screen reader go on at its beginning.
   useLayoutEffect(() => {
-    heading.current?.focus();
-  }, [title]);
+    if (!startsAtNotice) {
+      heading.current?.focus();
+    }
+  }, [title, startsAtNotice]);
   return (
     <main className="grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink">
       <p className="text-lg font-bold">{t('product')}</p>

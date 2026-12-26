@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
  * @param appointment or null. Only for the practice itself: never on a form, in an email or for an
  *     Old Practice
  * @param isSigned from the first signature on, whatever happens to the Requests afterwards
+ * @param signedForm or null when nobody signed it here
  * @param requests one for each Old Practice, also those that ended
  */
 public record SigningPack(
@@ -28,7 +29,11 @@ public record SigningPack(
     LocalDate appointment,
     Instant preparedAt,
     boolean isSigned,
+    SignedForm signedForm,
     List<Request> requests) {
+
+  /** The file that {@link SignedForms} opens. */
+  public record SignedForm(Instant at, SigningMethod method) {}
 
   /**
    * @param reference for people, such as 7KQ-4TX

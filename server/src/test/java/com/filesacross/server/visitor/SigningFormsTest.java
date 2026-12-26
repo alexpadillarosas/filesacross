@@ -7,9 +7,12 @@ import static com.filesacross.server.testing.Sites.VISITOR_HOST;
 import static com.filesacross.server.testing.Sites.VISITOR_ORIGIN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.startsWith;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
@@ -53,7 +56,7 @@ class SigningFormsTest {
   private static final String PREVIOUS_NAME = remember("Zoë Formerly-Reader");
   private static final String EMAIL = remember("zoe.reader@patient.example");
   private static final String PHONE = remember("0491570156");
-  private static final String BORN = "1961-04-23";
+  private static final String BORN = "23 April 1961";
   private static final String RIGHT = "23/4/1961";
   private static final String WRONG = "24/4/1961";
   private static final String PRACTICE_PHONE = remember("0255501199");
@@ -400,10 +403,15 @@ class SigningFormsTest {
     helper.asAdministrator(
         "UPDATE core.practice SET name = 'Changed Since' WHERE id = '%s'"
             .formatted(both.one().id()));
-    look(read())
+    assertNamesThePractice(look(read()));
+  }
+
+  private void assertNamesThePractice(Response answer) {
+    answer
         .then()
-        .body("says.practice", equalTo(both.one().name()))
-        .body("says.practicePhone", equalTo(PRACTICE_PHONE));
+        .body("says.intro", startsWith(both.one().name() + " would like to have"))
+        .body(
+            "says.know[3]", endsWith("Please phone " + both.one().name() + " on (02) 5550 1199."));
   }
 
   /** Also the number: a new one that nobody has called yet is never on a form. */
@@ -416,10 +424,7 @@ class SigningFormsTest {
           practice_id FROM core.practice_identity WHERE phone = '%s'\
         """
             .formatted(PRACTICE_PHONE));
-    look(read())
-        .then()
-        .body("says.practice", equalTo(both.one().name()))
-        .body("says.practicePhone", equalTo(PRACTICE_PHONE));
+    assertNamesThePractice(look(read()));
   }
 
   @Test
@@ -785,19 +790,27 @@ class SigningFormsTest {
         .body("secondsLeft", equalTo(300))
         .body("says.version", equalTo(1))
         .body("says.name", equalTo(NAME))
-        .body("says.previousName", equalTo(PREVIOUS_NAME))
-        .body("says.dateOfBirth", equalTo(BORN))
-        .body("says.email", equalTo(EMAIL))
-        .body("says.phone", equalTo(PHONE))
-        .body("says.someoneElseSigns", equalTo(false))
-        .body("says.practice", equalTo(both.one().name()))
-        .body("says.practicePhone", equalTo(PRACTICE_PHONE));
-    assertThat(answer.jsonPath().getList("says.oldPractices.name", String.class))
-        .containsExactlyInAnyOrder(
-            "Shared Invention " + both.one().directoryEntry(),
-            "Shared Invention " + both.other().directoryEntry());
-    // What only the practice knows.
-    assertThat(answer.asString())
+        .body("says.born", equalTo(BORN))
+        .body("says.canSign", equalTo(true))
+        .body("says.someoneElse", nullValue())
+        .body(
+            "says.details.label",
+            contains("Name", "Previous name", "Date of birth", "Phone", "Email"))
+        .body("says.details.value", contains(NAME, PREVIOUS_NAME, BORN, "0491 570 156", EMAIL));
+    assertNamesThePractice(answer);
+    // Each names only its own Old Practice.
+    assertThat(answer.jsonPath().getList("says.oldPractices", String.class))
+        .satisfiesExactlyInAnyOrder(
+            one ->
+                assertThat(one)
+                    .contains("Shared Invention " + both.one().directoryEntry(), NAME, BORN)
+                    .doesNotContain(both.other().directoryEntry().toString()),
+            other ->
+                assertThat(other)
+                    .contains("Shared Invention " + both.other().directoryEntry(), NAME, BORN)
+                    .doesNotContain(both.one().directoryEntry().toString()));
+    // What only the practice knows. The fingerprint can have any digits.
+    assertThat(answer.asString().replace(answer.jsonPath().getString("says.fingerprint"), ""))
         .doesNotContainIgnoringCase("appointment")
         .doesNotContain("2027", "QQQ-QQQ", second);
     look(visitor).then().body("says", equalTo(answer.jsonPath().getMap("says")));
@@ -825,7 +838,8 @@ class SigningFormsTest {
     look(read())
         .then()
         .body(
-            "says.oldPractices.name", contains("Shared Invention " + both.one().directoryEntry()));
+            "says.oldPractices",
+            contains(containsString("Shared Invention " + both.one().directoryEntry())));
   }
 
   @Test

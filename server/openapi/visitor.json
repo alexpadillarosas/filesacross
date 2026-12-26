@@ -2,15 +2,23 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
-      "AustralianState" : {
-        "type" : "string",
-        "enum" : [ "NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT" ]
-      },
       "DateOfBirthRequest" : {
         "required" : [ "dateOfBirth" ],
         "type" : "object",
         "properties" : {
           "dateOfBirth" : {
+            "type" : "string"
+          }
+        }
+      },
+      "FormDetail" : {
+        "required" : [ "label", "value" ],
+        "type" : "object",
+        "properties" : {
+          "label" : {
+            "type" : "string"
+          },
+          "value" : {
             "type" : "string"
           }
         }
@@ -44,26 +52,6 @@
         "properties" : {
           "form" : {
             "$ref" : "#/components/schemas/UUID"
-          }
-        }
-      },
-      "LocalDate" : {
-        "type" : "string",
-        "format" : "date",
-        "examples" : [ "2022-03-10" ]
-      },
-      "NamedOldPractice" : {
-        "type" : "object",
-        "required" : [ "name", "suburb", "state" ],
-        "properties" : {
-          "name" : {
-            "type" : "string"
-          },
-          "suburb" : {
-            "type" : "string"
-          },
-          "state" : {
-            "$ref" : "#/components/schemas/AustralianState"
           }
         }
       },
@@ -125,45 +113,130 @@
           }
         }
       },
+      "SignFormRequest" : {
+        "required" : [ "fingerprint", "confirmed", "method" ],
+        "type" : "object",
+        "properties" : {
+          "fingerprint" : {
+            "type" : "string"
+          },
+          "confirmed" : {
+            "type" : "boolean"
+          },
+          "method" : {
+            "$ref" : "#/components/schemas/SigningMethod"
+          },
+          "strokes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "array",
+              "items" : {
+                "type" : "integer",
+                "format" : "int32"
+              }
+            }
+          },
+          "typedName" : {
+            "type" : "string"
+          },
+          "ticked" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "SignatureProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/WrongSignature"
+            }
+          }
+        }
+      },
       "SignerForm" : {
         "type" : "object",
-        "required" : [ "version", "name", "dateOfBirth", "someoneElseSigns", "practice", "practicePhone", "oldPractices" ],
+        "required" : [ "version", "fingerprint", "canSign", "name", "born", "intro", "detailsHeading", "details", "agreeHeading", "oldPractices", "knowHeading", "know", "question", "yes", "agreement", "ownSignature" ],
         "properties" : {
           "version" : {
             "type" : "integer",
             "format" : "int32"
           },
+          "fingerprint" : {
+            "type" : "string"
+          },
+          "canSign" : {
+            "type" : "boolean"
+          },
           "name" : {
             "type" : "string"
           },
-          "dateOfBirth" : {
-            "$ref" : "#/components/schemas/LocalDate"
-          },
-          "previousName" : {
+          "born" : {
             "type" : "string"
           },
-          "email" : {
+          "intro" : {
             "type" : "string"
           },
-          "phone" : {
+          "detailsHeading" : {
             "type" : "string"
           },
-          "someoneElseSigns" : {
-            "type" : "boolean"
+          "details" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FormDetail"
+            }
           },
-          "practice" : {
+          "someoneElse" : {
             "type" : "string"
           },
-          "practicePhone" : {
+          "agreeHeading" : {
             "type" : "string"
           },
           "oldPractices" : {
             "type" : "array",
             "items" : {
-              "$ref" : "#/components/schemas/NamedOldPractice"
+              "type" : "string"
             }
+          },
+          "knowHeading" : {
+            "type" : "string"
+          },
+          "know" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "question" : {
+            "type" : "string"
+          },
+          "yes" : {
+            "type" : "string"
+          },
+          "agreement" : {
+            "type" : "string"
+          },
+          "ownSignature" : {
+            "type" : "string"
           }
         }
+      },
+      "SigningMethod" : {
+        "type" : "string",
+        "enum" : [ "DRAWN", "TYPED" ]
       },
       "SystemState" : {
         "type" : "string",
@@ -182,6 +255,28 @@
         "type" : "string",
         "format" : "uuid",
         "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+      },
+      "WasSigned" : {
+        "required" : [ "signed" ],
+        "type" : "object",
+        "properties" : {
+          "signed" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "WasSignedRequest" : {
+        "required" : [ "form" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "WrongSignature" : {
+        "type" : "string",
+        "enum" : [ "NOT_CONFIRMED", "NOT_DRAWN", "NAME_MISSING", "OTHER_NAME", "NOT_TICKED" ]
       }
     }
   },
@@ -286,6 +381,57 @@
           }
         },
         "summary" : "Open Form",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/signed" : {
+      "post" : {
+        "operationId" : "wasFormSigned",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WasSignedRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "True when this browser signed it. False means that it didn't, or that this isn't known here any more, for example because it opened another form since then",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WasSigned"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Was Form Signed",
         "tags" : [ "Form Resource" ],
         "x-sign-in" : "NONE",
         "x-roles" : [ ]
@@ -625,6 +771,118 @@
           }
         },
         "summary" : "Return Form",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "CONFIRMED_SIGNER",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/{form}/sign" : {
+      "post" : {
+        "operationId" : "signForm",
+        "parameters" : [ {
+          "name" : "form",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignFormRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It is signed and stored, and closed"
+          },
+          "400" : {
+            "description" : "bad-request, also for a drawing that is no drawing",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when no form is open any more, whatever the reason. Perhaps it is signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed before the right date of birth, practice-suspended or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-changed, when the words aren't those that the visitor saw, or someone-else-signs. Nothing was signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "signature-wrong. Nothing was signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SignatureProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries, when it couldn't be stored too often. Nothing was signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "temporarily-unavailable, when nothing was signed, or database-unavailable, when nobody knows yet",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Sign Form",
         "tags" : [ "Form Resource" ],
         "x-sign-in" : "CONFIRMED_SIGNER",
         "x-roles" : [ ]

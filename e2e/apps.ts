@@ -35,14 +35,19 @@ export const LAVENDER = { light: 'rgb(233, 228, 248)', dark: 'rgb(23, 17, 41)' }
 
 export const PROBLEM = 'There is a problem. Please try again soon.';
 
-/** WCAG 2.2 AA, which includes a contrast of 4.5:1 for text (Q-27). */
-export async function expectAccessible(page: Page) {
+/** WCAG 2.2 AA. For a page with the colours of the browser, such as a file that somebody saved. */
+export async function expectNoViolations(page: Page) {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze();
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.html).join()}`)).toEqual(
     [],
   );
+}
+
+/** The same for a screen of ours, with a contrast of 4.5:1 for text (Q-27). */
+export async function expectAccessible(page: Page) {
+  await expectNoViolations(page);
   await expectReadable(page);
   await noteHeadings(page);
 }

@@ -69,8 +69,10 @@ final class EndpointRegistry {
           "day",
           "email",
           "endsOldWay",
+          "fingerprint",
           "list",
           "listing",
+          "method",
           "mode",
           "name",
           "newPassword",
@@ -94,13 +96,16 @@ final class EndpointRegistry {
           "software",
           "someoneElseSigns",
           "state",
+          "strokes",
           "suburb",
           "text",
+          "ticked",
           "timeZone",
           "timesRecorded",
           "timesSent",
           "token",
           "typedBy",
+          "typedName",
           "userHandle",
           "version");
 
@@ -234,6 +239,11 @@ final class EndpointRegistry {
               new Id("pack", Practice::signingPack)),
           openWorkOfPractice(
               "GET", "signing-packs/{pack}/form", new Id("pack", Practice::signingPack)),
+          // The same is tried in SignedFormsTest.
+          openWorkOfPractice(
+              "POST",
+              "signing-packs/{pack}/signed-form/open",
+              new Id("pack", Practice::signingPack)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           openWorkOfPractice(
@@ -279,6 +289,13 @@ final class EndpointRegistry {
           openForm("POST", "/active", SignIn.SIGNER),
           openForm("POST", "/date-of-birth", SignIn.SIGNER),
           openForm("POST", "/return", SignIn.CONFIRMED_SIGNER),
+          openForm("POST", "/sign", SignIn.CONFIRMED_SIGNER),
+          // It says "no" for everything that this browser didn't sign.
+          entry(
+              "POST",
+              "/api/visitor/forms/signed",
+              SignIn.NONE,
+              new Names(List.of(new Id("form", Practice::openForm)), 200)),
           entry("GET", "/api/visitor/status", SignIn.NONE, NOTHING),
           entry("GET", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
           entry("POST", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),

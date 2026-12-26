@@ -44,6 +44,8 @@ public enum ProblemCode {
   /** It can't be read as a day, so it was no try. */
   NOT_A_DATE(422, "not-a-date"),
   BIRTH_DATE_WRONG(422, "birth-date-wrong"),
+  /** The form can't be signed like this. The answer names everything that is missing. */
+  SIGNATURE_WRONG(422, "signature-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
@@ -87,6 +89,10 @@ public enum ProblemCode {
   FORM_USED(409, "form-used"),
   /** After too many wrong dates of birth. Only another code from the practice helps. */
   FORM_LOCKED(409, "form-locked"),
+  /** Somebody else signs the form for the Patient, which can't be done on the tablet yet. */
+  SOMEONE_ELSE_SIGNS(409, "someone-else-signs"),
+  /** What is stored isn't what was signed. Nobody is shown it. */
+  SIGNED_FORM_CHANGED(409, "signed-form-changed"),
   /** There are as many passkeys as there can be. One must be removed first. */
   PASSKEYS_FULL(409, "passkeys-full"),
   /** Never fewer than two: a replacement must be added and used before one is removed. */

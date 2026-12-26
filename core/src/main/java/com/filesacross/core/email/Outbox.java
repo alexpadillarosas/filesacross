@@ -34,6 +34,7 @@ public class Outbox {
       INVITATION(Template.INVITATION, "invitation_id"),
       ACCESS_CODE(Template.REPLY_INBOX_CODE, "access_code_id"),
       CHECKED_DETAILS(Template.PRACTICE_CHANGED, "practice_identity_id"),
+      CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
 
       private final Template template;
@@ -61,6 +62,11 @@ public class Outbox {
     /** The details of a practice as they were checked. */
     public static Subject checkedDetails(UUID id) {
       return new Subject(Kind.CHECKED_DETAILS, id);
+    }
+
+    /** A stored file that isn't what it was. */
+    public static Subject changedFile(UUID id) {
+      return new Subject(Kind.CHANGED_FILE, id);
     }
   }
 
@@ -211,6 +217,22 @@ public class Outbox {
             "DELETE FROM core.email WHERE reader_id = ? AND person_id <> reader_id")) {
       change.setObject(1, reader);
       change.executeUpdate();
+    }
+  }
+
+  /** Whether there is one that reached the provider, or still can. */
+  public static boolean isWaitingOrSent(Connection connection, Subject subject)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT count(*) FROM core.email WHERE %s = ? AND template = ? AND state <> 'FAILED'"
+                .formatted(subject.kind().column))) {
+      question.setObject(1, subject.id());
+      question.setString(2, subject.kind().template.name());
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getInt(1) > 0;
+      }
     }
   }
 

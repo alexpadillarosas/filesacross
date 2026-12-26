@@ -279,11 +279,13 @@ class RightsTest {
             "core.set_up_link DELETE SELECT",
             "core.setting SELECT",
             "core.sign_in_try DELETE INSERT SELECT UPDATE",
+            "core.stored_file DELETE INSERT SELECT",
             "core.visitor_session DELETE INSERT SELECT",
             "transfers.directory_addition INSERT SELECT",
             "transfers.directory_entry INSERT SELECT",
             "transfers.request INSERT SELECT",
             "transfers.request_opening INSERT SELECT",
+            "transfers.signed_form INSERT SELECT",
             "transfers.signing_pack INSERT SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
@@ -311,6 +313,7 @@ class RightsTest {
             "core.session new_authenticator_secret",
             "core.set_up_link authenticator_secret browser_hash used_at",
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
+            "core.stored_file changed_at delete_at looked_at state",
             "core.visitor_session ends_at",
             "transfers.request closed_reason status status_since",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"

@@ -28,6 +28,8 @@ export FILESACROSS_AUTHENTICATOR_KEY=aws-kms
 # Emails go out with Amazon SES: see filesacross-email.socket, which has the same address.
 export FILESACROSS_EMAIL=aws-ses
 export FILESACROSS_SENDING_ADDRESS="$SENDING_ADDRESS"
+# Files go to Amazon S3: see filesacross-files.socket.
+export FILESACROSS_FILES=aws-s3
 
 # A folder without settings files. The limits together stay below MemoryMax of the unit.
 cd "$release/server"

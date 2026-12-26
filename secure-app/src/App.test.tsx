@@ -8,18 +8,29 @@ const FORM = '0190c1a0-0000-7000-8000-00000000000f';
 const CODE = 'invented-code_1';
 const SAYS = {
   version: 3,
+  fingerprint: 'print-one',
+  canSign: true,
   name: 'Zoë Invented',
-  dateOfBirth: '1961-04-03',
-  previousName: 'Zoë Before',
-  email: 'zoe@patient.example',
-  phone: '0491570006',
-  someoneElseSigns: false,
-  practice: 'Red Gum Clinic',
-  practicePhone: '0255501234',
-  oldPractices: [
-    { name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
-    { name: 'Hill Rooms', suburb: 'Dubbo', state: 'NSW' },
+  born: '3 April 1961',
+  intro: 'Red Gum Clinic would like a copy of the records of Zoë Invented.',
+  detailsHeading: 'Her details',
+  details: [
+    { label: 'Name of hers', value: 'Zoë Invented' },
+    { label: 'Another name', value: 'Zoë Before' },
   ],
+  agreeHeading: 'Who is asked',
+  oldPractices: ['Red Gum Clinic asks Harbour Medical.', 'Red Gum Clinic asks Hill Rooms.'],
+  knowHeading: 'Good to know',
+  know: ['Nobody asks you for money.', 'Please phone (02) 5550 1234.'],
+  question: 'Is it right?',
+  yes: 'Yes, it is',
+  agreement: 'Zoë Invented agrees to all of this.',
+  ownSignature: 'That is how I sign',
+};
+/** As the staff corrected it. */
+const CORRECTED = {
+  ...(JSON.parse(JSON.stringify(SAYS).replaceAll('Zoë Invented', 'Zoë Corrected')) as typeof SAYS),
+  ...{ version: 4, fingerprint: 'print-two' },
 };
 const nothing = () => new Response(null, { status: 204 });
 const problem = (status: number, code: string) => () =>
@@ -74,6 +85,8 @@ const LOOK = `GET forms/${FORM}`;
 const STAY = `POST forms/${FORM}/active`;
 const DATE = `POST forms/${FORM}/date-of-birth`;
 const RETURN = `POST forms/${FORM}/return`;
+const SIGN = `POST forms/${FORM}/sign`;
+const SIGNED = 'POST forms/signed';
 
 const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
@@ -351,53 +364,42 @@ describe('the date of birth', () => {
 });
 
 describe('the form', () => {
-  it('says everything before anybody signs', async () => {
+  it('shows every word that the server signs, and in its order', async () => {
     await read();
-    for (const fact of [
-      ...['Zoë Invented', 'Zoë Before', '3 April 1961', '0491 570 006', 'zoe@patient.example'],
-      ...['separate company', 'viruses', 'then deletes them', 'never asks you for money'],
-      ...['child lives now', 'Please phone Red Gum Clinic on (02) 5550 1234'],
-    ]) {
-      expect(text()).toContain(fact);
-    }
-    expect(screen.queryByRole('button', { name: /sign/i })).toBeNull();
+    const said = [
+      ...[SAYS.intro, SAYS.detailsHeading, 'Name of hers', 'Zoë Invented', 'Another name'],
+      ...['Zoë Before', SAYS.agreeHeading, ...SAYS.oldPractices, SAYS.knowHeading, ...SAYS.know],
+    ].join('');
+    expect(text()).toContain(said);
+    // The rest of the page is only what can be pressed, and what to do for whoever won't sign.
+    expect(document.querySelector('section')?.textContent).toBe(
+      `Please read this form${said}If you don't want to sign, please give the tablet back to the staff.Go on to signSomething isn't right`,
+    );
     expect(screen.queryByRole('link')).toBeNull();
     expect(document.title).not.toMatch(/Zo/);
   });
 
-  it('has one whole paragraph for each Old Practice, which names no other', async () => {
+  it('has each paragraph of its own', async () => {
     await read();
-    const paragraphs = screen
-      .getAllByText(/may charge a fee/)
-      .map((paragraph) => paragraph.textContent);
-    expect(paragraphs).toHaveLength(2);
-    const [harbour = '', hill = ''] = paragraphs;
-    expect(harbour).toContain('Harbour Medical in Nowra, NSW');
-    expect(harbour).not.toMatch(/Hill|Dubbo/);
-    expect(hill).not.toMatch(/Harbour|Nowra/);
-    for (const fact of ['Red Gum Clinic', 'Zoë Invented', '3 April 1961', 'pay them directly']) {
-      expect(harbour).toContain(fact);
-      expect(hill).toContain(fact);
+    for (const paragraph of [SAYS.intro, ...SAYS.oldPractices, ...SAYS.know]) {
+      expect(screen.getByText(paragraph).tagName).toBe('P');
     }
+    expect(screen.getByRole('region', { name: SAYS.knowHeading }).textContent).not.toMatch(
+      /Harbour|Hill/,
+    );
   });
 
-  it('says the rest in the same words for one Old Practice and for several', async () => {
-    const rest = () => screen.getByRole('region', { name: 'What you should know' }).textContent;
+  it("can't be signed here when somebody else signs", async () => {
     await read();
-    const several = rest();
-    expect(several).not.toMatch(/Harbour|Hill/);
-    form({ ...SAYS, oldPractices: SAYS.oldPractices.slice(0, 1) });
+    form({
+      ...{ ...SAYS, fingerprint: 'print-other', canSign: false },
+      someoneElse: 'Somebody else signs for Zoë.',
+    });
     await pass(5000);
-    expect(screen.getAllByText(/may charge a fee/)).toHaveLength(1);
-    expect(rest()).toBe(several);
-  });
-
-  it('leaves out what nobody filled in, and says who signs', async () => {
-    await read();
-    form({ ...SAYS, previousName: null, email: null, someoneElseSigns: true });
-    await pass(5000);
-    expect(text()).not.toContain('Previous name');
-    expect(text()).toContain('Someone else signs this form for Zoë Invented.');
+    expect(text()).toContain('Somebody else signs for Zoë.');
+    expect(text()).toContain("that can't be done on this tablet yet");
+    expect(screen.queryByRole('button', { name: 'Go on to sign' })).toBeNull();
+    expect(screen.getByRole('button', { name: "Something isn't right" })).toBeTruthy();
   });
 
   it('says when Staff changed something, and nothing about a new appointment', async () => {
@@ -405,7 +407,7 @@ describe('the form', () => {
     form({ ...SAYS, version: 4 });
     await pass(5000);
     expect(alerts()).toBe('');
-    form({ ...SAYS, version: 5, name: 'Zoë Corrected' });
+    form({ ...CORRECTED, version: 5 });
     await pass(5000);
     expect(alerts()).toMatch(/changed something on this form/);
     expect(document.activeElement?.textContent).toMatch(/changed something/);
@@ -432,7 +434,7 @@ describe('a change by Staff', () => {
     await pass(300_000);
     expect(heading()).toBe('One moment');
     again();
-    form({ ...SAYS, version: 4, name: 'Zoë Corrected' });
+    form(CORRECTED);
     await pass(5000);
     expect(heading()).toBe('Please read this form');
     expect(alerts()).toMatch(/changed something on this form/);
@@ -441,7 +443,7 @@ describe('a change by Staff', () => {
   it('is said also when the page was covered', async () => {
     await read();
     await look('hidden');
-    form({ ...SAYS, version: 4, name: 'Zoë Corrected' });
+    form(CORRECTED);
     await pass(5000);
     await look('visible');
     expect(alerts()).toMatch(/changed something on this form/);
@@ -501,7 +503,7 @@ describe('something that is not right', () => {
 
   it('is asked again when the form changed', async () => {
     await read();
-    form({ ...SAYS, version: 4, name: 'Zoë Corrected' });
+    form(CORRECTED);
     answers[RETURN] = problem(409, 'pack-changed');
     await press("Something isn't right");
     fireEvent.click(screen.getByLabelText('A name'));
@@ -516,7 +518,7 @@ describe('something that is not right', () => {
   it('is about what was read, and not about what the page has heard since then', async () => {
     await read();
     await press("Something isn't right");
-    form({ ...SAYS, version: 4, name: 'Zoë Corrected' });
+    form(CORRECTED);
     await pass(5000);
     expect(alerts()).toMatch(/go back and read it again/);
     answers[RETURN] = problem(409, 'pack-changed');
@@ -559,6 +561,441 @@ describe('something that is not right', () => {
     await press('Close the form and tell the staff');
     expect(alerts()).toMatch(/couldn't tell the staff/);
     expect(screen.getByLabelText<HTMLInputElement>('Something else').checked).toBe(true);
+  });
+});
+
+describe('the signature', () => {
+  const UNKNOWN = 'This form is closed';
+  /** Somebody pressed "Sign", so only the staff can know. */
+  function expectUnknown() {
+    expect(heading()).toBe(UNKNOWN);
+    expect(text()).toMatch(/can't say here whether it is signed.*ask the staff/);
+    expect(text()).not.toContain('Nothing was signed');
+  }
+  const missing =
+    (...wrong: string[]) =>
+    () =>
+      Response.json(
+        { type: 'about:blank', status: 422, code: 'signature-wrong', wrong },
+        { status: 422 },
+      );
+  const typed = () =>
+    screen.getByLabelText<HTMLInputElement>('Your full name, as it is on this form');
+  const tick = () => screen.getByLabelText<HTMLInputElement>(SAYS.ownSignature);
+  const pad = () => screen.getByRole('img');
+  const drawn = () => pad().querySelector('path')?.getAttribute('d');
+
+  async function toSign() {
+    await read();
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    expect(heading()).toBe('Your signature');
+  }
+  function draw() {
+    // Not known to this imitation of a browser.
+    pad().setPointerCapture = () => undefined;
+    pad().getBoundingClientRect = () => new DOMRect(0, 0, 500, 200);
+    const pen = { pointerId: 1, button: 0 };
+    fireEvent.pointerDown(pad(), { ...pen, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(pad(), { ...pen, clientX: 200, clientY: 100 });
+    // The hand rests on the glass.
+    fireEvent.pointerDown(pad(), { ...pen, pointerId: 2, clientX: 400, clientY: 190 });
+    fireEvent.pointerMove(pad(), { ...pen, pointerId: 2, clientX: 410, clientY: 190 });
+    fireEvent.pointerUp(pad(), pen);
+    fireEvent.pointerMove(pad(), { ...pen, clientX: 300, clientY: 100 });
+  }
+  function type() {
+    fireEvent.click(screen.getByLabelText('Type my name'));
+    fireEvent.change(typed(), { target: { value: 'Zoë Invented' } });
+    fireEvent.click(tick());
+  }
+
+  it('comes after a yes to the name and the date of birth', async () => {
+    await read();
+    await press('Go on to sign');
+    expect(heading()).toBe(SAYS.question);
+    expect(document.activeElement?.textContent).toBe(SAYS.question);
+    expect(screen.getByText('Zoë Invented').parentElement?.className).toContain('text-3xl');
+    expect(text()).toContain('3 April 1961');
+    await press('Go back to the form');
+    expect(heading()).toBe('Please read this form');
+    await press('Go on to sign');
+    await press("No, something isn't right");
+    expect(heading()).toBe("What isn't right?");
+    fireEvent.click(screen.getByLabelText('A name'));
+    await press('Close the form and tell the staff');
+    expect(bodies(RETURN)).toEqual([{ version: 3, problem: 'NAME' }]);
+    expect(times(SIGN)).toBe(0);
+  });
+
+  it('can be drawn', async () => {
+    answers[SIGN] = nothing;
+    await toSign();
+    expect(text()).toContain(SAYS.agreement);
+    expect(pad().getAttribute('aria-label')).toBe('The box is empty');
+    draw();
+    expect(pad().getAttribute('aria-label')).toBe('There is a drawing in the box');
+    expect(drawn()).toBe('M100 100L400 200');
+    await press('Clear the box');
+    expect(drawn()).toBe('');
+    draw();
+    await press('Sign');
+    expect(bodies(SIGN)).toEqual([
+      {
+        ...{ fingerprint: 'print-one', confirmed: true, method: 'DRAWN' },
+        strokes: [[100, 100, 400, 200]],
+      },
+    ]);
+    expect(heading()).toBe('Thank you. Please return the tablet.');
+    expect(document.body.innerHTML).not.toContain('Zoë');
+    const before = asked.length;
+    await pass(60_000);
+    expect(asked).toHaveLength(before);
+  });
+
+  it('can be typed', async () => {
+    answers[SIGN] = nothing;
+    await toSign();
+    type();
+    expect(typed().autocomplete).toBe('off');
+    await press('Sign');
+    expect(bodies(SIGN)).toEqual([
+      {
+        ...{ fingerprint: 'print-one', confirmed: true, method: 'TYPED' },
+        ...{ typedName: 'Zoë Invented', ticked: true },
+      },
+    ]);
+    expect(heading()).toBe('Thank you. Please return the tablet.');
+  });
+
+  it('says everything that is missing at once, and keeps the rest', async () => {
+    answers[SIGN] = missing('OTHER_NAME', 'NOT_TICKED');
+    await toSign();
+    fireEvent.click(screen.getByLabelText('Type my name'));
+    fireEvent.change(typed(), { target: { value: 'Zoë' } });
+    await press('Sign');
+    expect(alerts()).toMatch(/isn't the name on the form.*tick the box/);
+    expect(document.activeElement?.getAttribute('role')).toBe('alert');
+    expect(typed().value).toBe('Zoë');
+    expect(typed().getAttribute('aria-invalid')).toBe('true');
+    expect(tick().getAttribute('aria-invalid')).toBe('true');
+    // Nobody is asked for what the other way needs.
+    fireEvent.click(screen.getByLabelText('Draw my signature'));
+    expect(alerts()).toBe('');
+    answers[SIGN] = missing('NOT_DRAWN');
+    await press('Sign');
+    expect(alerts()).toBe('Please draw your signature in the box.');
+  });
+
+  it('is sent once, however often it is pressed', async () => {
+    answers[SIGN] = never;
+    await toSign();
+    type();
+    await press('Sign');
+    fireEvent.submit(typed());
+    await pass(0);
+    expect(times(SIGN)).toBe(1);
+  });
+
+  it('says that nothing is signed when it could not be saved, and keeps the drawing', async () => {
+    answers[SIGN] = problem(503, 'temporarily-unavailable');
+    await toSign();
+    draw();
+    await press('Sign');
+    expect(alerts()).toMatch(/isn't signed yet/);
+    expect(drawn()).toBe('M100 100L400 200');
+    answers[SIGN] = nothing;
+    await press('Sign');
+    expect(heading()).toBe('Thank you. Please return the tablet.');
+  });
+
+  it('says so when it could not be saved too often', async () => {
+    answers[SIGN] = problem(429, 'too-many-tries');
+    await toSign();
+    draw();
+    await press('Sign');
+    expect(alerts()).toMatch(/give the tablet back to the staff/);
+  });
+
+  it('never says that nothing is signed while nobody knows', async () => {
+    answers[SIGN] = problem(503, 'database-unavailable');
+    await toSign();
+    draw();
+    await press('Sign');
+    expect(alerts()).toMatch(/don't know yet whether the form was signed/);
+    // This one surely signed nothing, but the one before still may have.
+    answers[SIGN] = problem(503, 'temporarily-unavailable');
+    await press('Sign');
+    expect(alerts()).toMatch(/don't know yet whether the form was signed/);
+  });
+
+  it.each([
+    [true, 'Thank you. Please return the tablet.'],
+    [false, UNKNOWN],
+  ])('asks after a lost answer whether it was signed (%s)', async (signed, title) => {
+    answers[SIGN] = unreachable;
+    await toSign();
+    draw();
+    await press('Sign');
+    answers[LOOK] = closed;
+    answers[STAY] = closed;
+    answers[SIGNED] = unreachable;
+    await pass(5000);
+    expect(heading()).toBe('One moment');
+    expect(text()).toContain('whether the form was signed');
+    expect(screen.getByRole('status').textContent).toMatch(/^There is a problem/);
+    expect(document.body.innerHTML).not.toContain('Zoë');
+    answers[SIGNED] = () => Response.json({ signed });
+    await pass(5000);
+    expect(heading()).toBe(title);
+    if (!signed) {
+      expectUnknown();
+    }
+    expect(bodies(SIGNED).at(-1)).toEqual({ form: FORM });
+    const before = asked.length;
+    await pass(60_000);
+    expect(asked).toHaveLength(before);
+  });
+
+  it('that is pressed again after it had worked is still signed', async () => {
+    answers[SIGN] = unreachable;
+    await toSign();
+    draw();
+    await press('Sign');
+    answers[SIGN] = closed;
+    answers[SIGNED] = () => Response.json({ signed: true });
+    await press('Sign');
+    expect(heading()).toBe('Thank you. Please return the tablet.');
+  });
+
+  it('that comes after the time is over never says that nothing is signed', async () => {
+    await toSign();
+    draw();
+    const arrived = waiting(SIGN);
+    await pass(285_000);
+    await press('Sign');
+    await pass(25_000);
+    expect(heading()).toBe('One moment');
+    answers[SIGNED] = () => Response.json({ signed: false });
+    arrived[0]?.(closed());
+    await pass(0);
+    expectUnknown();
+  });
+
+  it('of a practice that stops meanwhile first closes the form, and then says how it is', async () => {
+    answers[SIGN] = unreachable;
+    await toSign();
+    draw();
+    await press('Sign');
+    answers[LOOK] = problem(403, 'practice-suspended');
+    answers[STAY] = answers[LOOK];
+    answers[SIGNED] = () => Response.json({ signed: false });
+    await pass(5000);
+    expectUnknown();
+    expect(asked.slice(-2).map(({ what }) => what)).toEqual([LEAVE, SIGNED]);
+  });
+
+  it('is asked for only once the form is surely closed', async () => {
+    answers[SIGN] = unreachable;
+    await toSign();
+    draw();
+    await press('Sign');
+    answers[LOOK] = closed;
+    answers[STAY] = closed;
+    answers[LEAVE] = problem(503, 'database-unavailable');
+    const before = times(LEAVE);
+    await pass(5000);
+    expect(heading()).toBe('One moment');
+    expect(times(LEAVE)).toBe(before + 1);
+    await pass(5000);
+    expect(times(LEAVE)).toBe(before + 2);
+    // Until then, it could still be signed.
+    expect(times(SIGNED)).toBe(0);
+    expect(heading()).toBe('One moment');
+    answers[LEAVE] = nothing;
+    answers[SIGNED] = () => Response.json({ signed: true });
+    await pass(5000);
+    expect(heading()).toBe('Thank you. Please return the tablet.');
+  });
+
+  const visible = () => screen.getAllByRole('heading', { level: 1 }).map((one) => one.textContent);
+
+  it.each<[string, Answer, RegExp]>([
+    ['is not saved', problem(503, 'temporarily-unavailable'), /isn't signed yet/],
+    ['has something missing', missing('NOT_DRAWN'), /Please draw your signature/],
+    ['is lost', unreachable, /don't know yet whether the form was signed/],
+  ])('keeps the drawing and says so when the time ends and it %s', async (_, answer, says) => {
+    await toSign();
+    draw();
+    await pass(285_000);
+    const arrived = waiting(SIGN);
+    await press('Sign');
+    // The server gives more time, but this device doesn't know that yet.
+    again();
+    await pass(25_000);
+    expect(visible()).toEqual(['One moment']);
+    const looks = waiting(LOOK);
+    const stays = waiting(STAY);
+    const response = await Promise.resolve(answer()).catch(() => undefined);
+    arrived[0]?.(response ?? Response.error());
+    await pass(3000);
+    // Nobody sees anything of it before the server has said that the form is still open.
+    expect(visible()).toEqual(['One moment']);
+    form(SAYS);
+    for (const look of [...looks, ...stays]) {
+      look(await now(SAYS)());
+    }
+    await pass(0);
+    expect(visible()).toEqual(['Your signature']);
+    expect(alerts()).toMatch(says);
+    expect(drawn()).toBe('M100 100L400 200');
+  });
+
+  it('whose answer comes late changes nothing in the next form', async () => {
+    await toSign();
+    draw();
+    const arrived = waiting(SIGN);
+    await press('Sign');
+    form();
+    await scan('second');
+    form(SAYS);
+    await give('3/4/1961');
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    draw();
+    answers[SIGN] = unreachable;
+    await press('Sign');
+    expect(alerts()).toMatch(/don't know yet whether the form was signed/);
+    // The one of the form before.
+    arrived[0]?.(problem(503, 'temporarily-unavailable')());
+    await pass(0);
+    answers[SIGN] = problem(503, 'temporarily-unavailable');
+    await press('Sign');
+    expect(alerts()).toMatch(/don't know yet whether the form was signed/);
+  });
+
+  it('shows its answer at once to whoever comes back to the page meanwhile', async () => {
+    await toSign();
+    draw();
+    const arrived = waiting(SIGN);
+    await press('Sign');
+    await look('hidden');
+    await look('visible');
+    expect(visible()).toEqual(['One moment']);
+    arrived[0]?.(problem(503, 'temporarily-unavailable')());
+    await pass(0);
+    expect(visible()).toEqual(['Your signature']);
+    expect(alerts()).toMatch(/isn't signed yet/);
+    expect(drawn()).toBe('M100 100L400 200');
+  });
+
+  it('leads to the date of birth when that must be given again', async () => {
+    await toSign();
+    draw();
+    form();
+    answers[SIGN] = problem(403, 'not-allowed');
+    await press('Sign');
+    expect(heading()).toBe('First, the date of birth');
+    expect(document.body.innerHTML).not.toContain('Zoë');
+  });
+
+  it.each<[string, Answer, Answer]>([
+    ['the form changed and cannot be read again', problem(409, 'pack-changed'), unreachable],
+    ['the server does not accept it', problem(400, 'bad-request'), now(SAYS, true)],
+  ])('says that nothing is signed yet when %s', async (_, answer, reread) => {
+    await toSign();
+    draw();
+    answers[SIGN] = answer;
+    answers[STAY] = reread;
+    await press('Sign');
+    expect(heading()).toBe('Your signature');
+    expect(alerts()).toMatch(/isn't signed yet/);
+    expect(drawn()).toBe('M100 100L400 200');
+  });
+
+  it('draws nothing more once there is far more than any signature', async () => {
+    await toSign();
+    draw();
+    const pen = { pointerId: 1, button: 0 };
+    for (let count = 1; count < 200; count++) {
+      fireEvent.pointerDown(pad(), { ...pen, clientX: count, clientY: 10 });
+      fireEvent.pointerUp(pad(), pen);
+    }
+    const most = drawn();
+    expect(most?.match(/M/g)).toHaveLength(200);
+    fireEvent.pointerDown(pad(), { ...pen, clientX: 300, clientY: 150 });
+    fireEvent.pointerMove(pad(), { ...pen, clientX: 400, clientY: 180 });
+    expect(drawn()).toBe(most);
+    fireEvent.pointerUp(pad(), pen);
+    await press('Clear the box');
+    draw();
+    expect(drawn()).toBe('M100 100L400 200');
+  });
+
+  it('draws nothing more after as many points as the server takes', async () => {
+    await toSign();
+    pad().setPointerCapture = () => undefined;
+    pad().getBoundingClientRect = () => new DOMRect(0, 0, 500, 200);
+    const pen = { pointerId: 1, button: 0 };
+    fireEvent.pointerDown(pad(), { ...pen, clientX: 0, clientY: 0 });
+    // Many at once, because each one is drawn anew.
+    act(() => {
+      for (let count = 1; count < 5000; count++) {
+        fireEvent.pointerMove(pad(), { ...pen, clientX: count % 2 ? 500 : 0, clientY: 0 });
+      }
+    });
+    const most = drawn();
+    expect(most?.match(/\d+ \d+/g)).toHaveLength(5000);
+    fireEvent.pointerMove(pad(), { ...pen, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(pad(), pen);
+    fireEvent.pointerDown(pad(), { ...pen, clientX: 300, clientY: 150 });
+    fireEvent.pointerMove(pad(), { ...pen, clientX: 400, clientY: 180 });
+    expect(drawn()).toBe(most);
+  });
+
+  it('is for the words that were read, so a change by Staff leads back to them', async () => {
+    await toSign();
+    draw();
+    form(CORRECTED);
+    await pass(5000);
+    expect(heading()).toBe('Please read this form');
+    expect(alerts()).toMatch(/changed something on this form/);
+    expect(document.activeElement?.textContent).toMatch(/changed something/);
+    await press('Go on to sign');
+    expect(text()).toContain('Zoë Corrected');
+    await press(SAYS.yes);
+    // Whoever signs now has read something else.
+    expect(drawn()).toBe('');
+    answers[SIGN] = nothing;
+    draw();
+    await press('Sign');
+    expect(bodies(SIGN)).toMatchObject([{ fingerprint: 'print-two' }]);
+  });
+
+  it.each(['pack-changed', 'someone-else-signs'])(
+    'is not accepted for other words (%s), which are then shown',
+    async (code) => {
+      await toSign();
+      draw();
+      form(CORRECTED);
+      answers[SIGN] = problem(409, code);
+      await press('Sign');
+      expect(heading()).toBe('Please read this form');
+      expect(alerts()).toMatch(/changed something on this form/);
+      expect(times(SIGN)).toBe(1);
+    },
+  );
+
+  it('does not take the drawing of whoever comes with the next code', async () => {
+    await toSign();
+    draw();
+    form();
+    await scan('second');
+    form(SAYS);
+    await give('3/4/1961');
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    expect(drawn()).toBe('');
   });
 });
 
@@ -647,7 +1084,7 @@ describe('the time', () => {
     const last = () => screen.queryByRole('dialog', { name: 'This form will close soon' });
     expect(last()?.textContent).toContain('close in less than 1 minute');
     expect(screen.queryByRole('button', { name: 'I need more time' })).toBeNull();
-    await press('Go on reading');
+    await press('Go on');
     await pass(10_000);
     expect(last()).toBeNull();
     expect(text()).toContain('Zoë Invented');

@@ -21,6 +21,7 @@ const ofType = (content, type) =>
 
 const budget = template('budget');
 const backup = template('backup');
+const evidence = template('evidence');
 const server = template('server');
 const release = template('github-release');
 const email = template('email');
@@ -112,6 +113,7 @@ describe('the server', () => {
     // None of the ready-made ones of AWS, which allow more.
     expect(server.Resources.ServerRole.Properties.ManagedPolicyArns).toEqual([
       'ImportValue:filesacross-backup-rights',
+      'ImportValue:filesacross-evidence-rights',
     ]);
   });
 
@@ -245,6 +247,104 @@ describe('the backups', () => {
   });
 });
 
+describe('the signed forms', () => {
+  const { Evidence, EvidenceKey, EvidencePolicy, EvidenceRights } = evidence.Resources;
+  const rights = EvidenceRights.Properties.PolicyDocument.Statement;
+
+  it('are private, encrypted with their own key, and can be locked', () => {
+    const { Properties } = Evidence;
+    expect(evidence.Rules.OnlySydney.Assertions[0].Assert).toContain('ap-southeast-2');
+    expect(ofType(evidence, 'AWS::S3::Bucket')).toEqual([Evidence]);
+    expect(Properties.VersioningConfiguration).toEqual({ Status: 'Enabled' });
+    expect(Properties.ObjectLockEnabled).toBe(true);
+    // A rule for every file would also lock those that nobody signed (Story 3.3 locks the others).
+    expect(Properties).not.toHaveProperty('ObjectLockConfiguration');
+    expect(new Set(Object.values(Properties.PublicAccessBlockConfiguration))).toEqual(
+      new Set([true]),
+    );
+    const [encryption] = Properties.BucketEncryption.ServerSideEncryptionConfiguration;
+    expect(encryption.ServerSideEncryptionByDefault).toEqual({
+      SSEAlgorithm: 'aws:kms',
+      KMSMasterKeyID: 'GetAtt:EvidenceKey.Arn',
+    });
+    for (const kept of [Evidence, EvidenceKey]) {
+      expect(kept).toMatchObject({
+        DeletionPolicy: 'RetainExceptOnCreate',
+        UpdateReplacePolicy: 'Retain',
+      });
+    }
+  });
+
+  it('never disappear by their age, and are gone within 30 days once they are removed', () => {
+    const rules = Evidence.Properties.LifecycleConfiguration.Rules;
+    for (const rule of rules) {
+      expect(rule.Status).toBe('Enabled');
+      expect(rule).not.toHaveProperty('Expiration');
+      expect(rule).not.toHaveProperty('ExpirationInDays');
+    }
+    expect(Number(rules[0].NoncurrentVersionExpiration.NoncurrentDays) + 1).toBeLessThanOrEqual(30);
+  });
+
+  it('never take the place of another one', () => {
+    const [encrypted, once, ...others] = EvidencePolicy.Properties.PolicyDocument.Statement;
+    expect(others).toEqual([]);
+    expect(encrypted.Condition).toEqual({ Bool: { 'aws:SecureTransport': 'false' } });
+    expect(once).toMatchObject({
+      Effect: 'Deny',
+      Principal: '*',
+      Action: 's3:PutObject',
+      Resource: 'Sub:${Evidence.Arn}/*',
+      Condition: {
+        Null: { 's3:if-none-match': 'true' },
+        Bool: { 's3:ObjectCreationOperation': 'true' },
+      },
+    });
+    expect(read('infra/server/bin/file-one')).toContain("--if-none-match '*'");
+  });
+
+  it('can never be deleted for good or unlocked by the server', () => {
+    /** @param {string} effect */
+    const withEffect = (effect) =>
+      rights.filter((/** @type {Loose} */ { Effect }) => Effect === effect);
+    expect(
+      withEffect('Allow').flatMap((/** @type {Loose} */ { Action }) => [Action].flat()),
+    ).toEqual([
+      's3:ListBucket',
+      's3:GetObject',
+      's3:PutObject',
+      's3:DeleteObject',
+      'kms:Decrypt',
+      'kms:GenerateDataKey',
+    ]);
+    const [refused, ...others] = withEffect('Deny');
+    expect(others).toEqual([]);
+    expect(refused).not.toHaveProperty('Condition');
+    expect(refused.Resource).toEqual(['GetAtt:Evidence.Arn', 'Sub:${Evidence.Arn}/*']);
+    expect(refused.NotAction).toEqual([
+      's3:ListBucket',
+      's3:GetObject',
+      's3:PutObject',
+      's3:DeleteObject',
+    ]);
+  });
+
+  it('go to the store that the server is told about', () => {
+    const [script, values] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nEVIDENCE_BUCKET=${EvidenceBucket}\n');
+    expect(values.EvidenceBucket).toBe('ImportValue:filesacross-evidence-bucket');
+    expect(evidence.Outputs.EvidenceBucket.Export.Name).toBe('filesacross-evidence-bucket');
+    expect(evidence.Outputs.EvidenceRightsArn.Export.Name).toBe('filesacross-evidence-rights');
+  });
+
+  it('are waited for by the server for longer than the program behind it may take', () => {
+    const store = read('server/src/main/java/com/filesacross/server/aws/S3FileStore.java');
+    const [, most] =
+      /RuntimeMaxSec=(\d+)/.exec(read('infra/server/units/filesacross-files@.service')) ?? [];
+    const [, waits] = /Duration\.ofSeconds\(\d+\), Duration\.ofSeconds\((\d+)\)/.exec(store) ?? [];
+    expect(Number(most)).toBeLessThan(Number(waits));
+  });
+});
+
 describe('the emails', () => {
   const { Domain, Sending, SendingEvents, Reports, ReportsPolicy, EmailRights } = email.Resources;
   const { ReportsRule, ReturnedRule } = email.Resources;
@@ -363,7 +463,7 @@ describe('the emails', () => {
 
 describe('the files for AWS', () => {
   it('have no default for an account, address, email or amount', () => {
-    for (const { Parameters = {} } of [budget, backup, server, release, email]) {
+    for (const { Parameters = {} } of [budget, backup, evidence, server, release, email]) {
       const withDefault = Object.keys(Parameters).filter((name) => 'Default' in Parameters[name]);
       expect([
         'CreateServer',

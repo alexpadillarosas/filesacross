@@ -801,7 +801,8 @@ class TeamTest {
     HISTORY,
     FORM,
     VIEWED_BY,
-    FORM_PROGRESS
+    FORM_PROGRESS,
+    SIGNED_FORM
   }
 
   private Callable<Response> shows(Showing what) {
@@ -826,6 +827,11 @@ class TeamTest {
           case VIEWED_BY -> getIn(session, request + "/viewed-by");
           case FORM_PROGRESS ->
               getIn(session, own + "/signing-packs/%s/form".formatted(both.one().signingPack()));
+          case SIGNED_FORM ->
+              postIn(
+                  session,
+                  own + "/signing-packs/%s/signed-form/open".formatted(both.one().signingPack()),
+                  Map.of("openedBy", admin.email()));
         };
   }
 

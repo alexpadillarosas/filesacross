@@ -241,8 +241,10 @@ Resources:
           - Effect: Allow
             Principal: { Service: ec2.amazonaws.com }
             Action: sts:AssumeRole
-      # Our own, from infra/backup.yaml.
-      ManagedPolicyArns: [!ImportValue filesacross-backup-rights]
+      # Our own, from infra/backup.yaml and infra/evidence.yaml.
+      ManagedPolicyArns:
+        - !ImportValue filesacross-backup-rights
+        - !ImportValue filesacross-evidence-rights
       Policies:
         - PolicyName: server
           PolicyDocument:
@@ -377,6 +379,7 @@ Resources:
               VISITOR_HOST=${VisitorHost}
               RELEASES_BUCKET=${Releases}
               BACKUPS_BUCKET=${BackupsBucket}
+              EVIDENCE_BUCKET=${EvidenceBucket}
               AWS_REGION=${AWS::Region}
               DATA_VOLUME_ID=${DataDiskId}
               AUTHENTICATOR_KEY=${AuthenticatorKey.Arn}
@@ -391,6 +394,7 @@ Resources:
               /root/filesacross/infra/server/setup.sh all
             - DataDiskId: !If [NewDataDisk, !Ref DataDisk, !Ref ExistingDataDisk]
               BackupsBucket: !ImportValue filesacross-backups-bucket
+              EvidenceBucket: !ImportValue filesacross-evidence-bucket
   DataDiskConnection:
     Type: AWS::EC2::VolumeAttachment
     Condition: HasServer

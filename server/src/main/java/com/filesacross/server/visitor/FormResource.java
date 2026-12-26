@@ -1,7 +1,6 @@
 package com.filesacross.server.visitor;
 
 import com.filesacross.core.access.Grants.TimeLeft;
-import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.gate.Action;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentVisitor;
@@ -10,11 +9,15 @@ import com.filesacross.server.access.TokenCookie;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
-import com.filesacross.transfers.directory.DirectoryEntry;
+import com.filesacross.transfers.requests.DrawnSignature;
 import com.filesacross.transfers.requests.FormAnswer;
 import com.filesacross.transfers.requests.FormProblem;
-import com.filesacross.transfers.requests.SignerForm;
+import com.filesacross.transfers.requests.FormText;
+import com.filesacross.transfers.requests.GivenSignature;
+import com.filesacross.transfers.requests.ShownForm;
 import com.filesacross.transfers.requests.SigningForms;
+import com.filesacross.transfers.requests.SigningMethod;
+import com.filesacross.transfers.requests.WrongSignature;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
@@ -25,8 +28,8 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
@@ -66,63 +69,90 @@ public class FormResource {
    */
   public record LeaveFormRequest(UUID form) {}
 
-  /** An Old Practice that is asked for the records. */
+  /** One of the details, each with its name. */
   @Schema(
-      name = "NamedOldPractice",
-      requiredProperties = {"name", "suburb", "state"})
-  public record NamedOldPracticeAnswer(String name, String suburb, AustralianState state) {
-
-    static NamedOldPracticeAnswer of(DirectoryEntry entry) {
-      return new NamedOldPracticeAnswer(entry.name(), entry.suburb(), entry.state());
-    }
-  }
+      name = "FormDetail",
+      requiredProperties = {"label", "value"})
+  public record FormDetailAnswer(String label, String value) {}
 
   /**
-   * What the form says.
+   * What the form says, word for word. The page only shows it, because exactly this is signed.
    *
    * @param version of these details, to send with an answer to them
-   * @param practice the name of the New Practice, as it was checked
-   * @param practicePhone as it is dialled within Australia
+   * @param fingerprint of all of these words, to send with a signature
+   * @param canSign false when somebody else signs for the Patient, which can't be done here yet
+   * @param name of the Patient
+   * @param born the date of birth, as people write it
+   * @param someoneElse left out when the Patient signs
+   * @param oldPractices one paragraph for each
+   * @param question before the signature, with the answer that it needs
+   * @param agreement what the signature says
+   * @param ownSignature what is ticked beside a typed name
    */
   @Schema(
       name = "SignerForm",
       requiredProperties = {
         "version",
+        "fingerprint",
+        "canSign",
         "name",
-        "dateOfBirth",
-        "someoneElseSigns",
-        "practice",
-        "practicePhone",
-        "oldPractices"
+        "born",
+        "intro",
+        "detailsHeading",
+        "details",
+        "agreeHeading",
+        "oldPractices",
+        "knowHeading",
+        "know",
+        "question",
+        "yes",
+        "agreement",
+        "ownSignature"
       })
   public record SignerFormAnswer(
       int version,
+      String fingerprint,
+      boolean canSign,
       String name,
-      LocalDate dateOfBirth,
-      String previousName,
-      String email,
-      String phone,
-      boolean someoneElseSigns,
-      String practice,
-      String practicePhone,
-      List<NamedOldPracticeAnswer> oldPractices) {
+      String born,
+      String intro,
+      String detailsHeading,
+      List<FormDetailAnswer> details,
+      String someoneElse,
+      String agreeHeading,
+      List<String> oldPractices,
+      String knowHeading,
+      List<String> know,
+      String question,
+      String yes,
+      String agreement,
+      String ownSignature) {
 
-    static SignerFormAnswer of(SignerForm form) {
+    static SignerFormAnswer of(ShownForm form) {
       if (form == null) {
         return null;
       }
-      var patient = form.patient();
+      var text = form.text();
       return new SignerFormAnswer(
           form.version(),
-          patient.name(),
-          patient.dateOfBirth(),
-          patient.previousName(),
-          patient.email(),
-          patient.phone(),
-          patient.someoneElseSigns(),
-          form.practice(),
-          form.phone(),
-          form.oldPractices().stream().map(NamedOldPracticeAnswer::of).toList());
+          text.fingerprint(),
+          form.canSign(),
+          text.name(),
+          text.born(),
+          text.intro(),
+          text.detailsHeading(),
+          text.details().stream()
+              .map(detail -> new FormDetailAnswer(detail.label(), detail.value()))
+              .toList(),
+          text.someoneElse(),
+          text.agreeHeading(),
+          text.oldPractices().stream().map(FormText.Paragraph::text).toList(),
+          text.knowHeading(),
+          text.know(),
+          text.question(),
+          text.yes(),
+          text.agreement(),
+          text.ownSignature());
     }
   }
 
@@ -147,6 +177,55 @@ public class FormResource {
    */
   @Schema(requiredProperties = {"version", "problem"})
   public record ReturnedFormRequest(Integer version, FormProblem problem) {}
+
+  /**
+   * A signature, and nothing else about the form.
+   *
+   * @param fingerprint of the words that were on the screen
+   * @param confirmed whether "Is this right?" was answered with yes
+   * @param strokes only of a drawn one: each is x, y, x, y and so on, in a field that is 1000 wide
+   *     and 400 high
+   * @param typedName only of a typed one
+   * @param ticked whether the typed name is said to be the signature. As above
+   */
+  @Schema(requiredProperties = {"fingerprint", "confirmed", "method"})
+  public record SignFormRequest(
+      String fingerprint,
+      Boolean confirmed,
+      SigningMethod method,
+      List<List<Integer>> strokes,
+      String typedName,
+      Boolean ticked) {
+
+    private GivenSignature signature() {
+      var isDrawn = ProblemException.unlessPresent(method) == SigningMethod.DRAWN;
+      try {
+        return new GivenSignature(
+            ProblemException.unlessPresent(fingerprint),
+            ProblemException.unlessPresent(confirmed),
+            method,
+            isDrawn ? new DrawnSignature(ProblemException.unlessPresent(strokes)) : null,
+            isDrawn ? null : ProblemException.unlessPresent(typedName),
+            !isDrawn && ProblemException.unlessPresent(ticked));
+      } catch (IllegalArgumentException _) {
+        // Our own page never sends such a drawing.
+        throw new ProblemException(ProblemCode.BAD_REQUEST);
+      }
+    }
+  }
+
+  /** As RFC 9457 allows, with everything that is missing. */
+  @Schema(requiredProperties = {"type", "status", "code", "wrong"})
+  public record SignatureProblem(String type, int status, String code, Set<WrongSignature> wrong) {}
+
+  /**
+   * @param form that the page had open
+   */
+  @Schema(requiredProperties = "form")
+  public record WasSignedRequest(UUID form) {}
+
+  @Schema(name = "WasSigned", requiredProperties = "signed")
+  public record WasSignedAnswer(boolean signed) {}
 
   private final SigningForms forms;
   private final CurrentVisitor visitor;
@@ -455,6 +534,127 @@ public class FormResource {
     }
   }
 
+  /**
+   * Signs the form. The words that are stored come from the server. When the answer is lost, the
+   * same can be sent again, and then asked with the next one.
+   */
+  @POST
+  @Path("{form}/sign")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SIGN, signIn = SignIn.CONFIRMED_SIGNER)
+  @APIResponse(responseCode = "204", description = "It is signed and stored, and closed")
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request, also for a drawing that is no drawing",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when no form is open any more, whatever the reason. Perhaps it is signed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description =
+          "not-allowed before the right date of birth, practice-suspended or practice-not-checked",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description =
+          "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "pack-changed, when the words aren't those that the visitor saw, or someone-else-signs. Nothing was signed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "422",
+      description = "signature-wrong. Nothing was signed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = SignatureProblem.class)))
+  @APIResponse(
+      responseCode = "429",
+      description = "too-many-tries, when it couldn't be stored too often. Nothing was signed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "temporarily-unavailable, when nothing was signed, or database-unavailable, when nobody knows yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response signForm(@PathParam("form") UUID form, SignFormRequest request) {
+    onlyOpened(form);
+    var given = ProblemException.unlessPresent(request).signature();
+    return switch (forms.sign(visitor.visit(), visitor.token(), given)) {
+      case FormAnswer.Signed() -> Response.noContent().build();
+      case FormAnswer.NotSignedYet(var wrong) -> {
+        var problem = ProblemCode.SIGNATURE_WRONG;
+        yield Response.status(problem.status())
+            .type(Problem.MEDIA_TYPE)
+            .entity(new SignatureProblem("about:blank", problem.status(), problem.code(), wrong))
+            .build();
+      }
+      case FormAnswer answer -> throw new ProblemException(problemOf(answer));
+    };
+  }
+
+  /**
+   * For a page whose form is closed, and that doesn't know whether it was signed before. It says
+   * nothing else, also not whether there was such a form.
+   */
+  @POST
+  @Path("signed")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_WHETHER_SIGNED, signIn = SignIn.NONE)
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "True when this browser signed it. False means that it didn't, or that this isn't known"
+              + " here any more, for example because it opened another form since then",
+      content = @Content(schema = @Schema(implementation = WasSignedAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public WasSignedAnswer wasFormSigned(@Context HttpHeaders headers, WasSignedRequest request) {
+    var form = ProblemException.unlessPresent(ProblemException.unlessPresent(request).form());
+    return new WasSignedAnswer(
+        forms.wasSigned(TokenCookie.VISITOR.tokenIn(headers.getCookies()), form));
+  }
+
   private void onlyOpened(UUID form) {
     if (!visitor.visit().caller().grant().equals(form)) {
       throw new ProblemException(ProblemCode.NOT_FOUND);
@@ -476,7 +676,12 @@ public class FormResource {
       case FormAnswer.WrongDate() -> ProblemCode.BIRTH_DATE_WRONG;
       case FormAnswer.Locked() -> ProblemCode.FORM_LOCKED;
       case FormAnswer.ChangedMeanwhile() -> ProblemCode.PACK_CHANGED;
-      case FormAnswer.Open _, FormAnswer.Returned _ ->
+      case FormAnswer.SomeoneElseSigns() -> ProblemCode.SOMEONE_ELSE_SIGNS;
+      case FormAnswer.TooManyTries() -> ProblemCode.TOO_MANY_TRIES;
+      case FormAnswer.Open _,
+          FormAnswer.Returned _,
+          FormAnswer.NotSignedYet _,
+          FormAnswer.Signed _ ->
           throw new IllegalArgumentException("This is no problem");
     };
   }

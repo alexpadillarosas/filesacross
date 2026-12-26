@@ -5820,6 +5820,7 @@ describe('the Requests', () => {
     history: [entry('newest', { event: 'SIGNING_PACK_PREPARED' })],
     moreHistory: false,
   };
+  const SIGNED_FORM = { at: '2026-12-23T13:30:00Z', method: 'DRAWN' };
   const one =
     (more: object = {}) =>
     () =>
@@ -6051,10 +6052,13 @@ describe('the Requests', () => {
     expect(Object.keys(words.history.event).toSorted()).toEqual(known('RequestEvent'));
     expect(Object.keys(words.history.part).toSorted()).toEqual(known('PackPart'));
     expect(Object.keys(words.history.actor).toSorted()).toEqual(known('HistoryActor'));
-    // The page that gives a form back records why with it.
+    // The page that gives a form back records why with it, and a signature is an event of its own.
     expect(Object.keys(words.history.formEnded).toSorted()).toEqual(
-      known('EndReason')?.filter((one) => one !== 'RETURNED' && one !== 'UNUSED'),
+      known('EndReason')?.filter(
+        (one) => one !== 'SIGNED' && one !== 'RETURNED' && one !== 'UNUSED',
+      ),
     );
+    expect(Object.keys(words.history.signed).toSorted()).toEqual(known('SigningMethod'));
     expect(Object.keys(words.tablet.correction).toSorted()).toEqual(known('FormProblem'));
     // Nothing to say when none was shown, or somebody sent it back.
     expect(Object.keys(words.tablet.stage).toSorted()).toEqual(
@@ -6169,6 +6173,82 @@ describe('the Requests', () => {
     expect(text()).not.toMatch(/viewed by|Lee Invented/i);
   });
 
+  describe('and the signed form', () => {
+    const SAVE = `POST practices/${PRACTICE}/signing-packs/pack-of-one/signed-form/open`;
+    let saved: { name: string; content: Blob | undefined }[];
+
+    beforeEach(() => {
+      answers[OPEN] = one({ status: 'READY_TO_SEND', signedForm: SIGNED_FORM });
+      saved = [];
+      let content: Blob | undefined;
+      vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+        content = blob as Blob;
+        return 'blob:invented';
+      });
+      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue();
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        saved.push({ name: this.download, content });
+      });
+    });
+
+    it('say when and how it was signed, and save it as it is', async () => {
+      answers[SAVE] = () =>
+        new Response('<p>Signed</p>', { headers: { 'Content-Type': 'application/octet-stream' } });
+      await open('/requests/one');
+      expect(text()).toContain('Signed with a drawn signature on 24 December 2026, 12:30 am.');
+      await press('Save the signed form');
+      expect(asked.find(({ what }) => what === SAVE)?.body).toEqual({ openedBy: EMAIL });
+      expect(saved.map(({ name }) => name)).toEqual(['signed-form-7KQ-4TX.html']);
+      expect(await saved[0]?.content?.text()).toBe('<p>Signed</p>');
+      expect(text()).toContain('Your browser saves the file now.');
+      expect(reason()).toBe('');
+    });
+
+    it.each<[string, Answer, RegExp]>([
+      ['it changed', problem(409, 'signed-form-changed'), /isn't what the patient signed any more/],
+      ['the server is unreachable', unreachable, /server didn't answer/],
+      ['the store is away', problem(503, 'temporarily-unavailable'), /server didn't answer/],
+      ['it is not there', problem(404, 'not-found'), /wasn't found in your practice/],
+      ['the practice is suspended', problem(403, 'practice-suspended'), /is suspended/],
+      [
+        'there were too many',
+        () =>
+          Response.json(
+            { status: 429, code: 'opening-limit', nextAt: '2026-12-24T13:30:00Z' },
+            { status: 429 },
+          ),
+        /opened too many Requests within 24 hours/,
+      ],
+    ])('say why it is not opened: %s', async (_, answer, words) => {
+      answers[SAVE] = answer;
+      await open('/requests/one');
+      await press('Save the signed form');
+      await pass(0);
+      expect(reason()).toMatch(words);
+      expect(saved).toEqual([]);
+      expect(text()).not.toContain('Your browser saves');
+      expect(screen.getByRole('button', { name: 'Save the signed form' })).toBeTruthy();
+    });
+
+    it('lead to the sign-in when the session has ended', async () => {
+      await open('/requests/one');
+      answers[SAVE] = problem(401, 'not-signed-in');
+      answers['GET session'] = signedOut;
+      await press('Save the signed form');
+      await pass(0);
+      expect(heading()).toBe('Sign in');
+      expect(saved).toEqual([]);
+    });
+
+    it('say nothing about a form that nobody signed', async () => {
+      answers[OPEN] = one();
+      await open('/requests/one');
+      expect(text()).not.toContain('Signed form');
+    });
+  });
+
   describe('and the form on the tablet', () => {
     const FORM = `GET practices/${PRACTICE}/signing-packs/pack-of-one/form`;
     const CODE = `POST practices/${PRACTICE}/signing-packs/pack-of-one/form/code`;
@@ -6243,6 +6323,32 @@ describe('the Requests', () => {
       answers[FORM] = stage('LATER');
       await pass(30_000);
       expect(text()).not.toContain('LATER');
+    });
+
+    it('leads to what was signed, without another press', async () => {
+      await show();
+      screen.getByRole('button', { name: 'Show a new code' }).focus();
+      answers[FORM] = stage('SIGNED');
+      answers[OPEN] = unreachable;
+      await pass(5000);
+      expect(text()).toContain('The patient has signed the form.');
+      expect(heading()).toBe('Request');
+      answers[OPEN] = one({
+        ...{ status: 'READY_TO_SEND', signedForm: SIGNED_FORM },
+        history: [
+          entry('signed', { event: 'SIGNING_FINISHED', method: 'DRAWN', actor: 'VISITOR' }),
+          entry('newest', { event: 'SIGNING_PACK_PREPARED' }),
+        ],
+      });
+      await pass(30_000);
+      expect(screen.getByRole('status').textContent).toBe('The patient has signed the form.');
+      expect(screen.queryByRole('button', { name: /code|Practice tablet/ })).toBeNull();
+      expect(document.activeElement?.textContent).toBe('Save the signed form');
+      expect(text()).toContain('The patient signed the form, with a drawn signature.');
+      expect(pages().size).toBe(1);
+      const before = times(FORM);
+      await pass(60_000);
+      expect(times(FORM)).toBe(before);
     });
 
     it('takes the code away that another page has replaced', async () => {

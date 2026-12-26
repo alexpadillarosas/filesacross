@@ -61,11 +61,13 @@ public class SignInHelper {
             + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
             + " core.practice_identity, core.practice_check, core.reset_call,"
             + " core.practice_setting, core.access_grant, core.visitor_session,"
-            + " core.passkey, core.passkey_challenge,"
+            + " core.passkey, core.passkey_challenge, core.stored_file,"
             + " transfers.directory_entry, transfers.directory_addition,"
-            + " transfers.signing_pack, transfers.request, transfers.request_opening");
+            + " transfers.signing_pack, transfers.request, transfers.request_opening,"
+            + " transfers.signed_form");
     asAdministrator("TRUNCATE core.history");
     SentEmails.clear();
+    StoredFiles.clear();
     clock.stopAt(START);
   }
 

@@ -5,6 +5,12 @@ type Schemas = components['schemas'];
 
 /** What the form says about the Patient, the practice and each Old Practice. */
 export type SignerForm = Schemas['SignerForm'];
+/** What is missing before the form can be signed. */
+export type WrongSignature = Schemas['WrongSignature'];
+/** Drawn in a field of a fixed size, or a typed name with a tick. */
+export type Signature =
+  | { method: 'DRAWN'; strokes: number[][] }
+  | { method: 'TYPED'; typedName: string; ticked: boolean };
 /** What the Patient can say is wrong. */
 export type FormProblem = Schemas['ReturnedFormRequest']['problem'];
 
@@ -23,6 +29,8 @@ export type Over = { result: 'closed' } | { result: 'stopped' };
 
 const LOOK = 4000;
 const SEND = 20_000;
+/** The server first stores a file, which can be slow. */
+const SIGN = 30_000;
 
 /** Rejects when the server didn't decide. */
 function overOr(error: { code: string } | undefined): Over {
@@ -62,13 +70,16 @@ export async function openForm(
 
 /**
  * Closes the form that this page had open, and never a newer one of another page. A page that knows
- * of none closes whatever this browser still has open.
+ * of none closes whatever this browser still has open. Rejects when that isn't sure.
  */
 export async function leaveForm(form: string | undefined): Promise<void> {
-  await api.POST('/api/visitor/forms/leave', {
+  const { response } = await api.POST('/api/visitor/forms/leave', {
     body: form === undefined ? {} : { form },
     signal: AbortSignal.timeout(SEND),
   });
+  if (response.status !== 204) {
+    throw new Error('No useful answer');
+  }
 }
 
 /**
@@ -138,4 +149,58 @@ export async function returnForm(
     return { result: 'changed' };
   }
   return overOr(error);
+}
+
+/**
+ * Signs the form. Rejects when nobody knows whether it was signed.
+ *
+ * @param fingerprint of the words that were on the screen
+ */
+export async function signForm(
+  form: string,
+  fingerprint: string,
+  signature: Signature,
+): Promise<
+  | Over
+  | { result: 'signed' | 'changed' | 'not-saved' | 'too-often' }
+  | { result: 'wrong'; wrong: WrongSignature[] }
+> {
+  const { error, response } = await api.POST('/api/visitor/forms/{form}/sign', {
+    params: { path: { form } },
+    // Nobody comes to the signature without having said yes.
+    body: { fingerprint, confirmed: true, ...signature },
+    signal: AbortSignal.timeout(SIGN),
+  });
+  if (response.status === 204) {
+    return { result: 'signed' };
+  }
+  if (error && 'wrong' in error) {
+    return { result: 'wrong', wrong: error.wrong };
+  }
+  switch (error?.code) {
+    // Other words, another date of birth, or somebody else signs now.
+    case 'pack-changed':
+    case 'not-allowed':
+    case 'someone-else-signs':
+      return { result: 'changed' };
+    case 'temporarily-unavailable':
+    case 'bad-request':
+      return { result: 'not-saved' };
+    case 'too-many-tries':
+      return { result: 'too-often' };
+    default:
+      return overOr(error);
+  }
+}
+
+/** Whether this browser signed a form that is closed now. Rejects when the server didn't answer. */
+export async function wasSigned(form: string): Promise<boolean> {
+  const { data } = await api.POST('/api/visitor/forms/signed', {
+    body: { form },
+    signal: AbortSignal.timeout(SEND),
+  });
+  if (data === undefined) {
+    throw new Error('No useful answer');
+  }
+  return data.signed;
 }

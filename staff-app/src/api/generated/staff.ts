@@ -701,6 +701,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/signing-packs/{pack}/signed-form/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Signed Form */
+        post: operations["openSignedForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/team": {
         parameters: {
             query?: never;
@@ -1170,7 +1187,7 @@ export interface components {
         /** @enum {string} */
         EmailState: "NOT_SENT" | "TRYING_AGAIN" | "SENT" | "DELIVERED" | "DELAYED" | "RETURNED" | "NO_MAILBOX" | "COMPLAINT" | "FAILED";
         /** @enum {string} */
-        EndReason: "UNUSED" | "REPLACED" | "RETURNED" | "TIMED_OUT" | "WRONG_ANSWERS" | "LEFT" | "OTHER_CODE" | "NOT_POSSIBLE" | "ACCESS_ENDED";
+        EndReason: "UNUSED" | "REPLACED" | "RETURNED" | "TIMED_OUT" | "WRONG_ANSWERS" | "LEFT" | "OTHER_CODE" | "NOT_POSSIBLE" | "ACCESS_ENDED" | "SIGNED";
         EntryExistsProblem: {
             type: string;
             /** Format: int32 */
@@ -1410,6 +1427,9 @@ export interface components {
         OpenSetUpRequest: {
             token: string;
         };
+        OpenSignedFormRequest: {
+            openedBy: string;
+        };
         OpenedNewApp: {
             email: string;
             key: string;
@@ -1431,6 +1451,7 @@ export interface components {
             phone?: string;
             someoneElseSigns: boolean;
             appointment?: components["schemas"]["LocalDate"];
+            signedForm?: components["schemas"]["SignedForm"];
             history: components["schemas"]["RequestHistoryEntry"][];
             moreHistory: boolean;
         };
@@ -1623,7 +1644,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -1637,6 +1658,7 @@ export interface components {
             formEnded?: components["schemas"]["EndReason"];
             /** Format: int32 */
             wrongDates?: number;
+            method?: components["schemas"]["SigningMethod"];
             changed: components["schemas"]["PackPart"][];
         };
         RequestLimitProblem: {
@@ -1726,6 +1748,12 @@ export interface components {
             recoveryCode?: string;
             remember?: boolean;
         };
+        SignedForm: {
+            at: components["schemas"]["Instant"];
+            method: components["schemas"]["SigningMethod"];
+        };
+        /** @enum {string} */
+        SigningMethod: "DRAWN" | "TYPED";
         SigningPack: {
             id: components["schemas"]["UUID"];
             /** Format: int32 */
@@ -1738,10 +1766,11 @@ export interface components {
             phone?: string;
             someoneElseSigns: boolean;
             appointment?: components["schemas"]["LocalDate"];
+            signedForm?: components["schemas"]["SignedForm"];
             requests: components["schemas"]["PreparedRequest"][];
         };
         /** @enum {string} */
-        Stage: "NOT_OPEN" | "CODE_SHOWN" | "CODE_TOO_OLD" | "OPENED" | "READING" | "TIMED_OUT" | "LOCKED" | "CLOSED";
+        Stage: "NOT_OPEN" | "CODE_SHOWN" | "CODE_TOO_OLD" | "OPENED" | "READING" | "SIGNED" | "TIMED_OUT" | "LOCKED" | "CLOSED";
         Standing: {
             /** Format: int32 */
             version: number;
@@ -5349,6 +5378,96 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openSignedForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenSignedFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Exactly what was signed. Each time counts as an opening of each Request of the same signature */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and when nobody signed it here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signed-form-changed, when what is stored isn't what was signed. The Super Admin knows */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description opening-limit, when the person opened too many. Nothing was recorded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Nothing was recorded */
             503: {
                 headers: {
                     [name: string]: unknown;

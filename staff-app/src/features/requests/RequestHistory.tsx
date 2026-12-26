@@ -79,7 +79,7 @@ function useWho() {
 function useSentence() {
   const { t, i18n } = useTranslation();
   return (entry: HistoryEntry): string => {
-    const { event, from, to, closedReason, changed, problem, formEnded } = entry;
+    const { event, from, to, closedReason, changed, problem, formEnded, method } = entry;
     const nameOf = (status: typeof from) =>
       status && i18n.exists(`request.status.${status}`) ? t(`request.status.${status}`) : undefined;
     if (event === 'REQUEST_STATUS_CHANGED') {
@@ -111,6 +111,9 @@ function useSentence() {
       return entry.wrongDates
         ? t('history.withWrongDates', { ended, count: entry.wrongDates })
         : ended;
+    }
+    if (event === 'SIGNING_FINISHED' && method && i18n.exists(`history.signed.${method}`)) {
+      return t(`history.signed.${method}`);
     }
     return event && i18n.exists(`history.event.${event}`)
       ? t(`history.event.${event}`)

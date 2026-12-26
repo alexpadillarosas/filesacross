@@ -61,6 +61,16 @@ final class OpeningRows {
     return wait;
   }
 
+  /**
+   * Whether the person can open so many more now, as {@link #record} says it. Nobody is held, so
+   * that is only good for refusing early.
+   */
+  static Optional<Instant> waitUntil(Connection connection, Clock clock, SignedIn who, int more)
+      throws SQLException {
+    var limit = SettingValues.count(connection, Setting.REQUEST_OPENINGS_PER_DAY);
+    return waitUntil(connection, who.person(), clock.instant(), limit, more);
+  }
+
   /** Always the last one that a transaction holds. */
   private static void holdPerson(Connection connection, UUID person) throws SQLException {
     try (var question =

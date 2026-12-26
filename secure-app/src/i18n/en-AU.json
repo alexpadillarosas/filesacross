@@ -13,7 +13,8 @@
   },
   "check": {
     "title": "One moment",
-    "text": "We're checking whether the form is still open."
+    "text": "We're checking whether the form is still open.",
+    "signed": "We're checking whether the form was signed."
   },
   "birth": {
     "title": "First, the date of birth",
@@ -30,24 +31,37 @@
     "title": "Please read this form",
     "changed": "The staff changed something on this form. Please read it again.",
     "wrong": "Something isn't right",
-    "finished": "When you've finished reading, please give the tablet back to the staff. You haven't signed anything."
+    "next": "Go on to sign",
+    "unwilling": "If you don't want to sign, please give the tablet back to the staff.",
+    "someoneElse": "Somebody else signs this form, and that can't be done on this tablet yet. Please give the tablet back to the staff. Nothing was signed."
   },
-  "wording": {
-    "intro": "{{practice}} would like to have a copy of the medical records of {{name}}. This form says who will be asked, and what happens then.",
-    "detailsHeading": "The details",
-    "name": "Name",
-    "previousName": "Previous name",
-    "dateOfBirth": "Date of birth",
-    "phone": "Phone",
-    "email": "Email",
-    "someoneElse": "Someone else signs this form for {{name}}.",
-    "agreeHeading": "Who will be asked",
-    "oldPractice": "{{practice}} will ask {{oldPractice}} in {{suburb}}, {{state}}, for a copy of the medical records of {{name}}, born {{born}}. {{oldPractice}} will learn that {{name}} now goes to {{practice}}, and will see the details on this form, also the phone number and email address. {{oldPractice}} may charge a fee for the copy. If so, they will contact you about it, and you pay them directly.",
-    "knowHeading": "What you should know",
-    "filesAcross": "The records are sent through FilesAcross. FilesAcross is a separate company. It receives the records, checks the files for viruses, and checks that the name and date of birth are right. It keeps the records only for a short time, until {{practice}} has them, and then deletes them.",
-    "money": "FilesAcross never asks you for money.",
-    "child": "If this form is about a child, whoever is asked for the records may learn from it where the child lives now.",
-    "withdraw": "You can change your mind until the records have been sent. Please phone {{practice}} on {{phone}}."
+  "confirm": {
+    "no": "No, something isn't right",
+    "back": "Go back to the form"
+  },
+  "sign": {
+    "title": "Your signature",
+    "label": "How would you like to sign?",
+    "DRAWN": "Draw my signature",
+    "TYPED": "Type my name",
+    "pad": "Draw your signature in this box with a finger, a pen or a mouse. If that's hard for you, type your name instead.",
+    "empty": "The box is empty",
+    "drawn": "There is a drawing in the box",
+    "clear": "Clear the box",
+    "name": "Your full name, as it is on this form",
+    "send": "Sign",
+    "busy": "Signing",
+    "back": "Go back to the form",
+    "wrong": {
+      "NOT_CONFIRMED": "Please go back and say whether the name and the date of birth are right.",
+      "NOT_DRAWN": "Please draw your signature in the box.",
+      "NAME_MISSING": "Please type your full name.",
+      "OTHER_NAME": "This isn't the name on the form. Please type the full name as it is there. If that one is wrong, go back and choose \"Something isn't right\".",
+      "NOT_TICKED": "Please tick the box beside your name."
+    },
+    "not-saved": "The form couldn't be saved, so it isn't signed yet. Please press \"Sign\" again.",
+    "unsure": "We don't know yet whether the form was signed. Please press \"Sign\" again. It will only be signed once.",
+    "too-often": "We tried to save it too many times. Please give the tablet back to the staff. They can see whether the form is signed."
   },
   "wrong": {
     "title": "What isn't right?",
@@ -71,14 +85,18 @@
     "stay": "I need more time",
     "notSent": "The system doesn't answer, so the form can still close. Please try again.",
     "lastTitle": "This form will close soon",
-    "last_one": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minute, and nothing will be signed. If you'd like to go on then, please ask the staff for a new code.",
-    "last_other": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minutes, and nothing will be signed. If you'd like to go on then, please ask the staff for a new code.",
-    "goOn": "Go on reading"
+    "last_one": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minute. After that, nobody can sign it. If you'd like to go on then, please ask the staff for a new code.",
+    "last_other": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minutes. After that, nobody can sign it. If you'd like to go on then, please ask the staff for a new code.",
+    "goOn": "Go on"
   },
   "end": {
     "bad-code": {
       "title": "This code doesn't work",
       "text": "Please ask the staff to show a new code, and scan that one."
+    },
+    "signed": {
+      "title": "Thank you. Please return the tablet.",
+      "text": "The form is signed. The staff can see it, and there is nothing else to do here."
     },
     "returned": {
       "title": "Thank you",
@@ -99,6 +117,10 @@
     "stopped": {
       "title": "This form can't be used now",
       "text": "Nothing was signed. Please speak to the staff."
+    },
+    "unknown": {
+      "title": "This form is closed",
+      "text": "We can't say here whether it is signed. Please ask the staff. They can see it."
     }
   }
 }

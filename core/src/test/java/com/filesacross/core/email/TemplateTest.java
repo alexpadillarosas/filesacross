@@ -185,6 +185,18 @@ class TemplateTest {
         .contains("The practice can't send anything until you check it again.");
   }
 
+  /** Nobody outside the practice learns whom the file is about, so it holds only an ID. */
+  @Test
+  void theEmailAboutAChangedFileReadsWell() {
+    var file = UUID.randomUUID().toString();
+    var letter = Letter.of(Template.FILE_CHANGED, java.util.Map.of(Field.FILE, file));
+
+    assertThat(Template.FILE_CHANGED.fields()).containsExactly(Field.FILE);
+    assertThat(Template.FILE_CHANGED.audience()).isEqualTo(Audience.SUPER_ADMIN);
+    assertThat(letter.subject()).isEqualTo("A stored file isn't what it was");
+    assertThat(letter.body()).contains(file);
+  }
+
   /** Of all the emails about a reset, only the one to the account holder has a link. */
   @Test
   void theEmailsAboutAResetReadWell() {

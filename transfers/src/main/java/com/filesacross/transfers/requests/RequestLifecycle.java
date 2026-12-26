@@ -9,6 +9,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -132,7 +133,7 @@ public class RequestLifecycle {
     if (before.status() == Status.WAITING_FOR_SIGNATURE
         && to == Status.READY_TO_SEND
         && !isSigned) {
-      sign(connection, pack);
+      sign(connection, pack, clock.instant());
     }
     // One that stays where it is has been there since then.
     var since = before.status() == to ? before.since() : clock.instant().atOffset(ZoneOffset.UTC);
@@ -162,6 +163,46 @@ public class RequestLifecycle {
         actor,
         request,
         details.toArray(Detail[]::new));
+  }
+
+  /**
+   * Holds those of a SigningPack that wait for its signature. Whoever signs does this before the
+   * form of the visitor is held. The pack is held already.
+   */
+  List<UUID> holdWaiting(Connection connection, UUID pack) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id FROM transfers.request WHERE pack_id = ? AND status = 'WAITING_FOR_SIGNATURE'
+            ORDER BY id FOR NO KEY UPDATE\
+            """)) {
+      question.setObject(1, pack);
+      try (var answer = question.executeQuery()) {
+        var waiting = new ArrayList<UUID>();
+        while (answer.next()) {
+          waiting.add(answer.getObject(1, UUID.class));
+        }
+        return waiting;
+      }
+    }
+  }
+
+  /**
+   * The pack was signed, so all of these are ready to be sent. The others of it have ended, and
+   * stay as they are.
+   *
+   * @param waiting as {@link #holdWaiting} found them
+   * @param signedAt as the Signed Form says it
+   */
+  void sign(Connection connection, Actor actor, UUID pack, List<UUID> waiting, Instant signedAt)
+      throws SQLException {
+    if (waiting.isEmpty() || isSigned(connection, pack)) {
+      throw new IllegalStateException("Nothing waits for this signature");
+    }
+    sign(connection, pack, signedAt);
+    for (var request : waiting) {
+      change(connection, actor, request, Status.READY_TO_SEND, null);
+    }
   }
 
   /** It never changes, so it can be read before anything is held. */
@@ -205,11 +246,11 @@ public class RequestLifecycle {
   }
 
   /** Once. From then on, the database refuses every change of what was signed. */
-  private void sign(Connection connection, UUID pack) throws SQLException {
+  private static void sign(Connection connection, UUID pack, Instant at) throws SQLException {
     try (var change =
         connection.prepareStatement(
             "UPDATE transfers.signing_pack SET signed_at = ? WHERE id = ?")) {
-      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setObject(1, at.atOffset(ZoneOffset.UTC));
       change.setObject(2, pack);
       change.executeUpdate();
     }

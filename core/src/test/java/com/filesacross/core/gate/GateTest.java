@@ -246,6 +246,7 @@ class GateTest {
           entry(Action.RESET_STAFF, PRACTICE_ADMIN),
           entry(Action.EMAIL_REPLY_INBOX_CODE, WORKER),
           entry(Action.EMAIL_PRACTICE_CHANGED, WORKER),
+          entry(Action.EMAIL_FILE_CHANGED, WORKER),
           entry(Action.FIND_SHARED_ENTRY, PERSON_OF_PRACTICE),
           entry(Action.ADD_SHARED_ENTRY, PERSON_OF_PRACTICE),
           entry(Action.PREPARE_REQUEST, PERSON_OF_PRACTICE),
@@ -259,9 +260,12 @@ class GateTest {
           entry(Action.GO_ON_SIGNING, SIGNER),
           entry(Action.SEE_WHAT_IS_SIGNED, CONFIRMED_SIGNER),
           entry(Action.RETURN_UNSIGNED, CONFIRMED_SIGNER),
+          entry(Action.SIGN, CONFIRMED_SIGNER),
+          entry(Action.SEE_WHETHER_SIGNED, ANYONE),
           entry(Action.EMAIL_INVITATION, WORKER),
           entry(Action.EMAIL_ABOUT_SIGN_IN, WORKER),
           entry(Action.REMOVE_EXPIRED_SIGN_INS, WORKER),
+          entry(Action.REMOVE_UNFINISHED_FILES, WORKER),
           entry(Action.CREATE_SUPER_ADMIN, COMMAND),
           entry(Action.RESET_SUPER_ADMIN, COMMAND),
           entry(Action.SEE_OWN_PASSKEYS, SUPER_ADMIN),
@@ -467,6 +471,7 @@ class GateTest {
             Action.GO_ON_SIGNING,
             Action.SEE_WHAT_IS_SIGNED,
             Action.RETURN_UNSIGNED,
+            Action.SIGN,
             Action.SHOW_SIGNING_CODE)) {
       assertThat(gate.decide(whoDoes(action, changedSince), action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(whoDoes(action, partly), action)).isEqualTo(PRACTICE_NOT_CHECKED);

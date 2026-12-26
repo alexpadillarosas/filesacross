@@ -957,7 +957,8 @@
       "READING": "The form is open on the tablet, and the patient is reading it.",
       "TIMED_OUT": "The form was closed without a signature, because its time was over.",
       "LOCKED": "The form is locked, after too many wrong dates of birth. Check the date of birth above with the patient, and then show a new code.",
-      "CLOSED": "The form was closed on the tablet without a signature."
+      "CLOSED": "The form was closed on the tablet without a signature.",
+      "SIGNED": "The patient has signed the form."
     },
     "needsCorrecting": "Needs correcting",
     "correct": "Correct the details",
@@ -976,6 +977,25 @@
       "pack-ended": "This Request has ended, so there is nothing to sign."
     }
   },
+  "signedForm": {
+    "heading": "Signed form",
+    "news": "The patient has signed the form.",
+    "DRAWN": "Signed with a drawn signature on {{moment}}.",
+    "TYPED": "Signed with a typed name on {{moment}}.",
+    "OTHER": "Signed on {{moment}}.",
+    "help": "The file shows exactly what the patient read and signed. Any browser can open it. Keep it as safe as a patient's records.",
+    "save": "Save the signed form",
+    "busy": "Please wait",
+    "saved": "Your browser saves the file now. It is usually in the folder \"Downloads\".",
+    "file": "signed-form-{{reference}}.html",
+    "limit": "The signed form can't be opened now, because you opened too many Requests within 24 hours. You can open the next one at {{time}} on {{date}}.",
+    "refused": {
+      "failed": "The signed form can't be opened now, because the server didn't answer. Please try again.",
+      "changed": "The stored file isn't what the patient signed any more, so we don't show it. This has been recorded for FilesAcross.",
+      "not-found": "The signed form wasn't found in your practice.",
+      "practice-suspended": "The signed form can't be opened, because your practice is suspended."
+    }
+  },
   "history": {
     "title": "History",
     "more": "Show earlier entries",
@@ -987,7 +1007,14 @@
       "SIGNING_CODE_SHOWN": "A code for the practice's tablet was shown.",
       "SIGNING_OPENED": "The form was opened on the tablet, with the right date of birth.",
       "SIGNING_RETURNED": "The patient sent the form back, because something isn't right.",
-      "SIGNING_ENDED": "The form was closed on the tablet without a signature."
+      "SIGNING_ENDED": "The form was closed on the tablet without a signature.",
+      "SIGNING_FINISHED": "The patient signed the form.",
+      "SIGNED_FORM_OPENED": "The signed form was opened.",
+      "SIGNED_FORM_CHANGED": "The stored file of the signed form wasn't what the patient had signed, so it wasn't shown."
+    },
+    "signed": {
+      "DRAWN": "The patient signed the form, with a drawn signature.",
+      "TYPED": "The patient signed the form, with a typed name."
     },
     "statusTo": "The status is now: {{to}}.",
     "statusFromTo": "The status changed from \"{{from}}\" to \"{{to}}\".",

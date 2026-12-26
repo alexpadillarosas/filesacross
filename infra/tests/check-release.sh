@@ -128,7 +128,7 @@ new_app_password=$(random) new_migration_password=$(random)
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
-  QUARKUS_PROFILE=dev >"$work/settings"
+  EVIDENCE_BUCKET=invented-evidence QUARKUS_PROFILE=dev >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -157,10 +157,11 @@ part_1() {
     /etc/systemd/system/filesacross-secret@server.service \
     /etc/systemd/system/filesacross-return.service /etc/systemd/system/filesacross-updates.timer \
     /etc/systemd/system/filesacross-kms.socket /etc/systemd/system/filesacross-kms@1.service \
-    /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service
+    /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
+    /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service
   check "the size of the logs is looked at every hour" box sh -c \
     'systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* *:00:00" &&
-      ! systemctl show -p TimersCalendar logrotate.timer | grep -F "00:00:00"'
+      ! systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* 00:00:00"'
   check "an empty disk is formatted" box sh -c 'truncate -s 400M /tmp/disk &&
     /setup/setup.sh format-if-empty /tmp/disk && blkid /tmp/disk | tee /tmp/first | grep xfs'
   check "a disk with data is never formatted" box sh -c '/setup/setup.sh format-if-empty /tmp/disk &&
@@ -669,6 +670,67 @@ END
     took=$((($(date +%s%N) - began) / 1000000))
     echo "$took ms" && [ "$took" -ge 15000 ] && [ "$took" -lt 18000 ]'
   box sh -c 'rm -r /run/systemd/system/filesacross-email@.service.d && systemctl daemon-reload'
+
+  say "" "Files"
+  check "only the server can ask for files" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-files.sock)" = "filesacross 600" ]'
+  # As the server asks: one question on the socket, and then whatever comes back.
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-files.py' <<'END'
+import socket, sys
+with socket.socket(socket.AF_UNIX) as files:
+    files.connect("/run/filesacross-files.sock")
+    files.sendall(sys.stdin.buffer.read())
+    while part := files.recv(65536):
+        sys.stdout.buffer.write(part)
+END
+  files_one() {
+    docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-files.py
+  }
+  local form=0190c1a0-0000-7000-8000-0000000000f1 size
+  # Every kind of byte, also line breaks and zeros, and what looks like another question.
+  printf 'Invented \000\001\377\r\n\nremove evidence %s\n' "$form" >"$work/form"
+  head -c 60000 /dev/urandom >>"$work/form"
+  size=$(wc -c <"$work/form" | tr -d ' ')
+  adding() { { echo "add evidence $form $size"; cat "$work/form"; } | files_one; }
+  check "a file goes to the store, through the narrow way and the real AWS command" test "$(adding)" = ok
+  check "exactly as it was" sh -c "docker exec '$BOX' cat /run/invented/files/$form | cmp - '$work/form'"
+  echo "read evidence $form 100000" | files_one >"$work/came-back"
+  check "it comes back in the same way" sh -c \
+    "head -n 1 '$work/came-back' | grep -aqx 'ok $size' && tail -c +$((${#size} + 5)) '$work/came-back' | cmp - '$work/form'"
+  echo "read evidence $form 9" | files_one >"$answer"
+  check "and no more of it than was asked for, and one byte" test "$(tr -d '\0' <"$answer")" = "ok 10
+Invented "
+  check "nothing takes the place of a file" test "$(adding)" = failed
+  box truncate -s 0 "/run/invented/files/$form"
+  check "an empty one is said to be empty" test "$(echo "read evidence $form 9" | files_one)" = "ok 0"
+  check "one is removed" test "$(echo "remove evidence $form" | files_one)" = ok
+  check "then it is missing" test "$(echo "read evidence $form 9" | files_one)" = missing
+  check "a file that didn't arrive whole is not stored" test \
+    "$(printf 'add evidence %s 20\nInvented' "$form" | docker exec -i --env AWS_REGION=invented \
+      --env EVIDENCE_BUCKET=invented-evidence --env RUNTIME_DIRECTORY=/tmp "$BOX" \
+      /usr/local/lib/filesacross/file-one 2>/dev/null)" = failed
+  while IFS= read -r question; do
+    check "it refuses: $question" test "$(echo "$question" | files_one)" = failed
+  done <<END
+
+list evidence $form 1
+read other $form 1
+read evidence ../$form 1
+read evidence $form
+read evidence $form 0
+read evidence $form 99999999
+read evidence $form 1 --debug
+remove evidence $form --version-id=1
+add evidence $form -1
+END
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never a missing file" test "$(echo "read evidence $form 9" | files_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t file-one | grep -q "Amazon S3 could not read a file (AccessDenied)"'
+  box rm /run/invented/files-problem
+  check_not "the log never says the name of the store" box sh -c \
+    'journalctl --no-pager -t file-one | grep invented-evidence'
+  check "nothing of a file is left" box sh -c '! ls -d /run/filesacross-file-* /run/private/filesacross-file-* 2>/dev/null'
 
   check "no password is left in /run" box sh -c '[ -z "$(ls -A /run/filesacross)" ]'
   local known="$email|$password|$invited|$joining|$links|$keys$recovery$tokens|$app_password|$migration_password"

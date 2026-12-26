@@ -109,6 +109,18 @@ public enum HistoryEvent {
    * Unsigned, after somebody opened it. The reason is a detail, and how many answers were wrong.
    */
   SIGNING_ENDED,
+  /**
+   * By the visitor, and kept as a file. How is a detail. What became of its Requests has entries of
+   * its own.
+   */
+  SIGNING_FINISHED,
+  /** The file, by a person of the practice, who got it. */
+  SIGNED_FORM_OPENED,
+  /**
+   * The file isn't what was signed any more, or isn't there. The person who wanted to open it
+   * didn't get it. Recorded once.
+   */
+  SIGNED_FORM_CHANGED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

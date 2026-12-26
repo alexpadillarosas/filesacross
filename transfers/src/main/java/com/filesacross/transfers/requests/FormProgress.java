@@ -26,6 +26,8 @@ public record FormProgress(UUID form, Stage stage, Instant codeUntil, FormProble
     OPENED,
     /** The Patient sees the form. */
     READING,
+    /** What was signed is stored, and nothing waits for this form any more. */
+    SIGNED,
     TIMED_OUT,
     /** After too many wrong dates of birth. */
     LOCKED,
@@ -54,6 +56,7 @@ public record FormProgress(UUID form, Stage stage, Instant codeUntil, FormProble
         }
         yield newest.isOpened() ? Stage.OPENED : Stage.CODE_SHOWN;
       }
+      case SIGNED -> Stage.SIGNED;
       case UNUSED -> Stage.CODE_TOO_OLD;
       case TIMED_OUT -> Stage.TIMED_OUT;
       case WRONG_ANSWERS -> Stage.LOCKED;

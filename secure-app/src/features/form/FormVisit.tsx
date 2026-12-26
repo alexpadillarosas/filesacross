@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next';
 import type { SignerForm } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton } from '../../shared/Buttons';
+import { Confirm } from './Confirm';
 import { DateOfBirth } from './DateOfBirth';
 import { ReadForm } from './ReadForm';
+import { Sign } from './Sign';
 import { SomethingWrong } from './SomethingWrong';
 import type { Place, Visit, VisitStore } from './visit';
 import { Warning } from './Warning';
@@ -39,7 +41,8 @@ export function FormVisit({ visit, place, store }: FormVisitProps) {
         </Page>
       );
     case 'checking':
-      return <Covered visit={visit} />;
+    case 'settling':
+      return <Covered visit={visit} isSettling={place.at === 'settling'} />;
     case 'date':
     case 'form':
       return (
@@ -65,12 +68,12 @@ export function FormVisit({ visit, place, store }: FormVisitProps) {
   }
 }
 
-/** Until the server has said that the form is still open. */
-function Covered({ visit }: { visit: Visit }) {
+/** Until the server has said that the form is still open, or how it was closed. */
+function Covered({ visit, isSettling = false }: { visit: Visit; isSettling?: boolean }) {
   const { t } = useTranslation();
   return (
     <Page title={t('check.title')} status={visit.unreachable ? t('status.problem') : undefined}>
-      <p>{t('check.text')}</p>
+      <p>{t(isSettling ? 'check.signed' : 'check.text')}</p>
     </Page>
   );
 }
@@ -123,30 +126,68 @@ interface DetailsProps {
   store: VisitStore;
 }
 
+type Step =
+  | { at: 'read' | 'confirm' | 'sign'; changes: number }
+  /** What somebody had read when they said that something isn't right. */
+  | { at: 'wrong'; seen: SignerForm };
+
 /** After the date of birth. When that is asked for again, whoever answers begins at the form. */
 function Details({ visit, says, status, store }: DetailsProps) {
-  /** What somebody had read when they said that something isn't right. */
-  const [wrong, setWrong] = useState<SignerForm>();
-  return wrong ? (
-    <SomethingWrong
-      visit={visit}
-      status={status}
-      onSend={(problem) => {
-        store.giveBack(wrong, problem);
-      }}
-      onBack={() => {
-        store.forgetProblem();
-        setWrong(undefined);
-      }}
-    />
-  ) : (
-    <ReadForm
-      says={says}
-      changes={visit.changes}
-      status={status}
-      onWrong={() => {
-        setWrong(says);
-      }}
-    />
-  );
+  const { changes } = visit;
+  const [step, setStep] = useState<Step>({ at: 'read', changes });
+  const go = (at: 'read' | 'confirm' | 'sign') => () => {
+    store.forgetProblem();
+    setStep({ at, changes });
+  };
+  const sayWrong = () => {
+    setStep({ at: 'wrong', seen: says });
+  };
+  if (step.at === 'wrong') {
+    return (
+      <SomethingWrong
+        visit={visit}
+        status={status}
+        onSend={(problem) => {
+          store.giveBack(step.seen, problem);
+        }}
+        onBack={go('read')}
+      />
+    );
+  }
+  // Whatever Staff changed is read again before anybody signs it.
+  switch (step.changes === changes ? step.at : 'read') {
+    case 'confirm':
+      return (
+        <Confirm
+          says={says}
+          status={status}
+          onYes={go('sign')}
+          onNo={sayWrong}
+          onBack={go('read')}
+        />
+      );
+    case 'sign':
+      return (
+        <Sign
+          visit={visit}
+          says={says}
+          status={status}
+          onSign={(signature) => {
+            store.sign(says, signature);
+          }}
+          onBack={go('read')}
+        />
+      );
+    case 'read':
+      return (
+        <ReadForm
+          says={says}
+          changes={changes}
+          isNews={step.changes !== changes}
+          status={status}
+          onNext={go('confirm')}
+          onWrong={sayWrong}
+        />
+      );
+  }
 }

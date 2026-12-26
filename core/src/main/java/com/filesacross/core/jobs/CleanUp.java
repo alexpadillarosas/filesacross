@@ -6,6 +6,7 @@ import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.InboxRows;
+import com.filesacross.core.files.FileVault;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -22,8 +23,8 @@ import java.time.ZoneOffset;
 import org.jboss.logging.Logger;
 
 /**
- * Removes expired links, codes, sessions and remembered computers: one job for each practice
- * (AD-3), a row in the job table (AD-10). It is safe to repeat.
+ * Removes expired links, codes, sessions and remembered computers, and files that nothing belongs
+ * to: one job for each practice (AD-3), a row in the job table (AD-10). It is safe to repeat.
  */
 @ApplicationScoped
 public class CleanUp {
@@ -33,17 +34,27 @@ public class CleanUp {
   static final Duration CLAIM = Duration.ofMinutes(5);
   static final Duration PAUSE = Duration.ofHours(1);
 
+  /** For all practices together, so that emails, which use the same thread, never wait long. */
+  static final Duration LONGEST_FOR_FILES = Duration.ofMinutes(1);
+
   private final Transactions transactions;
   private final ExpiredSignIns expired;
   private final Grants grants;
+  private final FileVault files;
   private final Gate gate;
   private final Clock clock;
 
   public CleanUp(
-      Transactions transactions, ExpiredSignIns expired, Grants grants, Gate gate, Clock clock) {
+      Transactions transactions,
+      ExpiredSignIns expired,
+      Grants grants,
+      FileVault files,
+      Gate gate,
+      Clock clock) {
     this.transactions = transactions;
     this.expired = expired;
     this.grants = grants;
+    this.files = files;
     this.gate = gate;
     this.clock = clock;
   }
@@ -52,10 +63,18 @@ public class CleanUp {
     var due =
         transactions.run(
             PracticeScope.NONE, connection -> Lookups.dueCleanUps(connection, clock.instant()));
+    var end = clock.instant().plus(LONGEST_FOR_FILES);
+    var others = due.size();
     for (var one : due) {
+      var now = clock.instant();
+      // Each one gets its part of what is left. So one whose files take long leaves time to the
+      // others.
+      var part = now.plus(Duration.between(now, end).dividedBy(others--));
       try {
         if (transactions.run(one.scope(), this::claim)) {
           transactions.run(one.scope(), this::work);
+          // Not in the transaction, because the store can be slow. What is left stays due.
+          files.removeUnfinished(one.scope(), part);
         }
       } catch (RuntimeException e) {
         // The other practices don't wait for it. It is due again when its claim runs out.

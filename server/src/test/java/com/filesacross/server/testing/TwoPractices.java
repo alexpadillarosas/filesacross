@@ -4,6 +4,7 @@ import static com.filesacross.server.testing.KnownSecrets.remember;
 
 import com.filesacross.transfers.requests.References;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
@@ -29,7 +30,8 @@ public class TwoPractices {
    *     old call before a reset
    * @param directoryEntry one that the practice added, which every other practice sees too
    * @param entryForm the form that added it
-   * @param signingPack one that waits for its signature, with one Request to the directoryEntry
+   * @param signingPack one that waits for its signature, with one Request to the directoryEntry.
+   *     There is a signed form for it all the same: see {@link #nothingIsSigned}
    * @param packForm the form that prepared it
    * @param openForm the grant with which it is open on a tablet
    * @param opening of that Request, by the Practice Admin
@@ -300,8 +302,41 @@ public class TwoPractices {
         "INSERT INTO core.practice_setting (practice_id, key, value)"
             + " VALUES (?, 'signing-code.length', 10)",
         id);
+    var content = "An invented signed form".getBytes(StandardCharsets.UTF_8);
+    var file = UUID.randomUUID();
+    var stored = UUID.randomUUID();
+    StoredFiles.put(stored.toString(), content);
+    run(
+        """
+        INSERT INTO core.stored_file (id, purpose, subject_id, stored_name, hash, size, made_at,
+          state, practice_id)
+        VALUES (?, 'SIGNED_FORM', ?, ?, sha256(?), ?, ?, 'STORED', ?)\
+        """,
+        file,
+        practice.signingPack(),
+        stored,
+        content,
+        content.length,
+        now,
+        id);
+    run(
+        """
+        INSERT INTO transfers.signed_form (pack_id, file_id, method, words, signed_at, practice_id)
+        VALUES (?, ?, 'TYPED', 1, ?, ?)\
+        """,
+        practice.signingPack(),
+        file,
+        now,
+        id);
     openForm(practice);
     return practice;
+  }
+
+  /** Nobody has signed anything yet, so somebody can. */
+  public void nothingIsSigned() {
+    helper.asAdministrator("DELETE FROM transfers.signed_form");
+    helper.asAdministrator("DELETE FROM core.stored_file");
+    StoredFiles.clear();
   }
 
   /**

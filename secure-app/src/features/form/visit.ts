@@ -4,15 +4,20 @@ import {
   lookAtForm,
   openForm,
   returnForm,
+  signForm,
+  wasSigned,
   type FormProblem,
   type OpenForm,
+  type Signature,
   type SignerForm,
+  type WrongSignature,
 } from '../../api/forms';
 import { takeCode } from './code';
 
 /** Why there is no form any more, or none yet. */
 export type End =
   | 'bad-code'
+  | 'signed'
   | 'returned'
   | 'locked'
   /** Nobody did anything for too long. */
@@ -20,7 +25,9 @@ export type End =
   /** Staff showed another code, or the Request was closed. The server doesn't say which. */
   | 'ended'
   /** The practice can't go on for now. */
-  | 'stopped';
+  | 'stopped'
+  /** "Sign" was pressed, and the server can't say here whether the form is signed. */
+  | 'unknown';
 
 export type Place =
   /** No form, and nothing to say about one. */
@@ -30,9 +37,14 @@ export type Place =
   | { at: 'not-opened' }
   /** Its time is over by the clock of this device. Only the server knows whether it really is. */
   | { at: 'checking' }
+  /** The form is closed, and only the server knows whether it was signed before. */
+  | { at: 'settling' }
   | { at: 'date' }
   | { at: 'form'; says: SignerForm }
   | { at: 'end'; why: End };
+
+/** Unsure is when an answer was lost, so nobody knows whether it was signed. */
+export type SignProblem = 'not-saved' | 'unsure' | 'too-often';
 
 export interface Visit {
   place: Place;
@@ -48,6 +60,8 @@ export interface Visit {
   changes: number;
   /** Why the date of birth or the answer wasn't accepted. */
   problem: 'wrong' | 'not-a-date' | 'not-sent' | undefined;
+  /** Why it isn't signed, or not surely: all that is missing, or what went wrong. */
+  notSigned: readonly WrongSignature[] | SignProblem | undefined;
 }
 
 const NOTHING: Visit = {
@@ -58,6 +72,7 @@ const NOTHING: Visit = {
   warning: undefined,
   changes: 0,
   problem: undefined,
+  notSigned: undefined,
 };
 
 const PAUSE = 5000;
@@ -74,7 +89,7 @@ const DOING = ['pointerdown', 'keydown', 'wheel', 'input'] as const;
 
 /** The version also goes up for what isn't on the form, such as an appointment. */
 const isSame = (one: SignerForm, other: SignerForm) =>
-  JSON.stringify({ ...one, version: 0 }) === JSON.stringify({ ...other, version: 0 });
+  one.fingerprint === other.fingerprint && one.canSign === other.canSign;
 
 /** By both clocks of this device: somebody can set the one, and the other can stop while it sleeps. */
 interface Moment {
@@ -111,6 +126,8 @@ export function createVisit() {
   let read: SignerForm | undefined;
   let answeredAt = moment();
   let hasSeenLast = false;
+  /** Its time is over by the clock of this device, and the server hasn't said anything since. */
+  let isOver = false;
   let round = 0;
   let asking: AbortController | undefined;
   let next: ReturnType<typeof setTimeout> | undefined;
@@ -119,6 +136,10 @@ export function createVisit() {
   let isTelling = false;
   let toldAt = moment();
   let isOpening = false;
+  /** Whether "Sign" was pressed, so the form can be closed because it is signed. */
+  let hasPressed = false;
+  /** Whether an answer to that was lost. A later one says nothing about it. */
+  let isUnsure = false;
 
   /** From now on, the answers to everything before count for nothing. */
   function begin(): number {
@@ -136,6 +157,9 @@ export function createVisit() {
     read = undefined;
     isActive = false;
     hasSeenLast = false;
+    isOver = false;
+    hasPressed = false;
+    isUnsure = false;
   }
 
   const left = () => (times ? times.untilEnd - since(times.asked) : Infinity);
@@ -146,15 +170,49 @@ export function createVisit() {
   }
 
   function closed() {
-    const isLate = visit.place.at === 'checking' || left() < NEARLY;
-    end(isLate ? 'timed-out' : 'ended');
+    void settle(isOver || left() < NEARLY ? 'timed-out' : 'ended');
+  }
+
+  /**
+   * Whoever pressed "Sign" hears that the form is signed, also when that answer was lost. When the
+   * server doesn't say yes, nobody knows: this browser may have another form open by now.
+   *
+   * @param why when "Sign" was never pressed
+   */
+  async function settle(why: End) {
+    const was = form;
+    if (!hasPressed || was === undefined) {
+      end(why);
+      return;
+    }
+    forget();
+    set({ ...NOTHING, place: { at: 'settling' } });
+    const mine = round;
+    while (mine === round) {
+      try {
+        // Afterwards, nothing that is still on its way can sign it.
+        await leaveForm(was);
+        const isSigned = await wasSigned(was);
+        if (mine === round) {
+          end(isSigned ? 'signed' : 'unknown');
+        }
+      } catch {
+        if (mine === round) {
+          set({ unreachable: true });
+          await new Promise((resolve) => setTimeout(resolve, PAUSE));
+        }
+      }
+    }
   }
 
   function stopped() {
     const was = form;
-    end('stopped');
-    // It would otherwise be there again as soon as the practice can go on, whoever holds the tablet.
-    void leaveForm(was).catch(() => undefined);
+    const isLeaving = hasPressed;
+    void settle('stopped');
+    if (!isLeaving) {
+      // It would otherwise be there again as soon as the practice can go on, whoever holds the tablet.
+      void leaveForm(was).catch(() => undefined);
+    }
   }
 
   function show(now: OpenForm, asked: Moment) {
@@ -165,6 +223,7 @@ export function createVisit() {
       canStay: now.canStay,
     };
     answeredAt = moment();
+    isOver = false;
     const { changes } = visit;
     const isOther = read !== undefined && (!now.says || !isSame(read, now.says));
     read = now.says ?? undefined;
@@ -173,7 +232,7 @@ export function createVisit() {
       unreachable: false,
       covered: document.visibilityState === 'hidden',
       changes: isOther ? changes + 1 : changes,
-      ...(isOther && { problem: undefined }),
+      ...(isOther && { problem: undefined, notSigned: undefined }),
     });
     tick();
   }
@@ -222,6 +281,7 @@ export function createVisit() {
   async function send<T>(
     work: (form: string) => Promise<T>,
     then: (answer: T, asked: Moment) => void,
+    lost: Partial<Visit> = { problem: 'not-sent' },
   ) {
     if (form === undefined || visit.busy) {
       return;
@@ -229,7 +289,7 @@ export function createVisit() {
     const mine = begin();
     // This says it too.
     isActive = false;
-    set({ busy: true, problem: undefined });
+    set({ busy: true, problem: undefined, notSigned: undefined });
     const asked = moment();
     const answer = await work(form).catch(() => undefined);
     if (mine !== round) {
@@ -239,13 +299,14 @@ export function createVisit() {
     if (answer === undefined) {
       // Perhaps the server doesn't know that somebody is there.
       isActive = true;
-      set({ problem: 'not-sent' });
+      set(lost);
     } else {
       then(answer, asked);
     }
     // Not when that was the end.
     if (mine === round) {
-      later();
+      // Whoever still holds the tablet doesn't wait to see what was said.
+      later(visit.covered ? 0 : PAUSE);
     }
   }
 
@@ -326,6 +387,13 @@ export function createVisit() {
     }
     if (left() <= 0) {
       times = undefined;
+      isOver = true;
+      if (visit.busy) {
+        // What was pressed can have given more time, so nothing is thrown away. Its answer comes
+        // first, and then the next question.
+        set({ covered: true, warning: undefined });
+        return;
+      }
       set({ place: { at: 'checking' }, warning: undefined });
       void ask();
       return;
@@ -343,7 +411,7 @@ export function createVisit() {
   }
 
   function onDoing() {
-    if (form === undefined || visit.place.at === 'checking') {
+    if (form === undefined || isOver) {
       return;
     }
     isActive = true;
@@ -414,7 +482,7 @@ export function createVisit() {
     },
     /** Whoever goes to another screen has read it. */
     forgetProblem: () => {
-      set({ problem: undefined });
+      set({ problem: undefined, notSigned: undefined });
     },
     giveDate: (typed: string) => {
       void send(
@@ -487,6 +555,62 @@ export function createVisit() {
               stopped();
           }
         },
+      );
+    },
+    /**
+     * Pressed again after an answer was lost, it still signs only once.
+     *
+     * @param seen what somebody read before they signed
+     */
+    sign: (seen: SignerForm, signature: Signature) => {
+      void send(
+        async (form) => {
+          hasPressed = true;
+          const mine = round;
+          const wasUnsure = isUnsure;
+          isUnsure = true;
+          const answer = await signForm(form, seen.fingerprint, signature);
+          // The next form has its own.
+          if (mine === round) {
+            isUnsure = wasUnsure;
+          }
+          return answer.result === 'changed'
+            ? lookAtForm(form, true, new AbortController().signal).catch(() => answer)
+            : answer;
+        },
+        (answer, asked) => {
+          switch (answer.result) {
+            case 'signed':
+              end('signed');
+              break;
+            case 'open': {
+              const { changes } = visit;
+              show(answer, asked);
+              // Read again before anybody signs, also when the page had shown it before.
+              set({ changes: changes + 1 });
+              break;
+            }
+            case 'changed':
+              isActive = true;
+              set({ notSigned: isUnsure ? 'unsure' : 'not-saved' });
+              break;
+            case 'wrong':
+              set({ notSigned: answer.wrong });
+              break;
+            case 'not-saved':
+              set({ notSigned: isUnsure ? 'unsure' : answer.result });
+              break;
+            case 'too-often':
+              set({ notSigned: answer.result });
+              break;
+            case 'closed':
+              closed();
+              break;
+            case 'stopped':
+              stopped();
+          }
+        },
+        { notSigned: 'unsure' },
       );
     },
   };

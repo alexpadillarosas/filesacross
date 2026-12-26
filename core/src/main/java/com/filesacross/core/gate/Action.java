@@ -80,6 +80,9 @@ public enum Action implements Gate.Rule {
   SEE_WHAT_IS_SIGNED(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
   /** Because something in it is wrong. */
   RETURN_UNSIGNED(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
+  SIGN(Who.CONFIRMED_SIGNER, Work.SHOWN_TO_VISITORS),
+  /** Only the browser that did it hears that it did, and nothing else. It has nothing open then. */
+  SEE_WHETHER_SIGNED(Who.ANYONE),
   /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** By the platform to somebody of a practice, whatever its condition. */
@@ -88,10 +91,14 @@ public enum Action implements Gate.Rule {
   EMAIL_REPLY_INBOX_CODE(Who.WORKER, Work.OPEN),
   /** To the Super Admin, whatever the condition of the practice. */
   EMAIL_PRACTICE_CHANGED(Who.WORKER),
+  /** As above. A stored file isn't what it was. */
+  EMAIL_FILE_CHANGED(Who.WORKER),
   /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */
   EMAIL_ABOUT_SIGN_IN(Who.WORKER),
   /** Also codes, and what visitors opened with them. */
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
+  /** That nothing belongs to, because what they were made for didn't succeed. */
+  REMOVE_UNFINISHED_FILES(Who.WORKER, Work.CLEAN_UP),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),
   RESET_SUPER_ADMIN(Who.SERVER_COMMAND),
   /** Nobody else has any. */

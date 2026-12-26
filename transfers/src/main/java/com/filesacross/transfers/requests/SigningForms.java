@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.access.Grants;
 import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.access.Grants.Held;
@@ -8,6 +9,10 @@ import com.filesacross.core.access.Grants.Visit;
 import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.TimeZones;
+import com.filesacross.core.files.FilePurpose;
+import com.filesacross.core.files.FileVault;
+import com.filesacross.core.files.FileVault.NewFile;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -27,13 +32,16 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
  * The form of a SigningPack on the practice's tablet: Staff show a code, the tablet opens the form
- * with it once, and the Patient reads it after giving the date of birth. Whoever holds more than
- * one thing takes the practice first, then the pack, then the grant.
+ * with it once, and the Patient reads it after giving the date of birth, and signs it. Whoever
+ * holds more than one thing takes the practice first, then the pack, its Requests, the grant, and
+ * its session.
  */
 @ApplicationScoped
 public class SigningForms {
@@ -42,14 +50,27 @@ public class SigningForms {
   private final Grants grants;
   private final Gate gate;
   private final History history;
+  private final FileVault files;
+  private final RequestLifecycle lifecycle;
+  private final FormWords words;
   private final Clock clock;
 
   public SigningForms(
-      Transactions transactions, Grants grants, Gate gate, History history, Clock clock) {
+      Transactions transactions,
+      Grants grants,
+      Gate gate,
+      History history,
+      FileVault files,
+      RequestLifecycle lifecycle,
+      FormWords words,
+      Clock clock) {
     this.transactions = transactions;
     this.grants = grants;
     this.gate = gate;
     this.history = history;
+    this.files = files;
+    this.lifecycle = lifecycle;
+    this.words = words;
     this.clock = clock;
   }
 
@@ -298,6 +319,113 @@ public class SigningForms {
         });
   }
 
+  /**
+   * What is stored outside of any transaction.
+   *
+   * @param at the moment of the signature, as the file says it
+   */
+  private record Prepared(NewFile file, Instant at) {}
+
+  /**
+   * Signs the form. The file is stored first, and outside of any transaction, because the store can
+   * be slow. Only then one transaction checks everything again, and says that it is the Signed
+   * Form, together with everything that follows from it. When that doesn't happen, whatever the
+   * reason, nobody signed anything, and the clean-up removes the file.
+   *
+   * @throws com.filesacross.core.TemporarilyUnavailableException when it couldn't be stored. Then
+   *     nothing was signed, and it can be tried again
+   */
+  public FormAnswer sign(Visit visit, String session, GivenSignature given) {
+    var prepared = new Prepared[1];
+    var refused =
+        answer(
+            visit,
+            session,
+            Action.SIGN,
+            true,
+            (connection, held, current) -> {
+              var text = textOf(connection, current);
+              var refusal = refusal(connection, current, text, given);
+              if (refusal != null) {
+                return refusal;
+              }
+              if (grants.stay(connection, held, session).isEmpty()) {
+                return new FormAnswer.Closed();
+              }
+              var now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+              var pack = visit.subject();
+              var content = SignedFormFile.of(text, given, pack, now, TimeZones.zone(connection));
+              var file = files.begin(connection, FilePurpose.SIGNED_FORM, pack, content);
+              if (file.isEmpty()) {
+                return new FormAnswer.TooManyTries();
+              }
+              prepared[0] = new Prepared(file.get(), now);
+              return null;
+            });
+    if (refused != null) {
+      return refused;
+    }
+    files.store(prepared[0].file());
+    return answer(
+        visit,
+        session,
+        Action.SIGN,
+        true,
+        (connection, held, current) -> {
+          var text = textOf(connection, current);
+          var refusal = refusal(connection, current, text, given);
+          return refusal == null
+              ? finish(connection, held, prepared[0], text.words(), given.method())
+              : refusal;
+        });
+  }
+
+  /** The practice and the pack are held. Then come the Requests, the grant, and the file. */
+  private FormAnswer finish(
+      Connection connection, Held held, Prepared prepared, int version, SigningMethod method)
+      throws SQLException {
+    var pack = held.subject();
+    var waiting = lifecycle.holdWaiting(connection, pack);
+    if (!grants.end(connection, held, EndReason.SIGNED)) {
+      return new FormAnswer.Closed();
+    }
+    if (!files.keep(connection, prepared.file())) {
+      // Everything is undone.
+      throw new TemporarilyUnavailableException("A signed form came too late to be kept");
+    }
+    SignedFormRows.add(connection, pack, prepared.file().id(), method, version, prepared.at());
+    history.record(
+        connection,
+        HistoryEvent.SIGNING_FINISHED,
+        Actor.VISITOR,
+        pack,
+        Detail.of(Detail.Name.METHOD, method));
+    lifecycle.sign(connection, Actor.VISITOR, pack, waiting, prepared.at());
+    return new FormAnswer.Signed();
+  }
+
+  /** Why it can't be signed like this, or null. */
+  private static FormAnswer refusal(
+      Connection connection, SigningPack pack, FormText text, GivenSignature given)
+      throws SQLException {
+    if (!text.fingerprint().equals(given.fingerprint())) {
+      return new FormAnswer.ChangedMeanwhile();
+    }
+    if (pack.patient().someoneElseSigns()) {
+      return new FormAnswer.SomeoneElseSigns();
+    }
+    var wrong = given.wrong(typed -> PackRows.isName(connection, pack.id(), typed));
+    return wrong.isEmpty() ? null : new FormAnswer.NotSignedYet(wrong);
+  }
+
+  /**
+   * Whether this browser signed the form that it had open, for one whose answer was lost. Only yes
+   * is sure. No can also mean that this isn't known here any more (see {@link Grants#wasSigned}).
+   */
+  public boolean wasSigned(String session, UUID form) {
+    return grants.wasSigned(session, form);
+  }
+
   /** Something for a visitor whose session is still there, and who may do it. */
   @FunctionalInterface
   private interface Work {
@@ -347,12 +475,17 @@ public class SigningForms {
     if (gate.decide(held.caller(), Action.SEE_WHAT_IS_SIGNED) != Decision.ALLOWED) {
       return new FormAnswer.Open(time, null);
     }
-    // The gate lets nobody in here before a practice was checked.
-    var practice = Identities.standing(connection).lastChecked().identity();
     return new FormAnswer.Open(
         time,
-        new SignerForm(
-            pack.version(), pack.patient(), practice.name(), practice.phone(), pack.stillAsked()));
+        new ShownForm(
+            pack.version(), textOf(connection, pack), !pack.patient().someoneElseSigns()));
+  }
+
+  private FormText textOf(Connection connection, SigningPack pack) throws SQLException {
+    // The gate lets nobody in here before a practice was checked.
+    var practice = Identities.standing(connection).lastChecked().identity();
+    return words.with(
+        new FormFacts(pack.patient(), practice.name(), practice.phone(), pack.stillAsked()));
   }
 
   private <T> T run(PracticeScope scope, Transactions.Work<T> work) {

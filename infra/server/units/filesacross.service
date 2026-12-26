@@ -1,7 +1,7 @@
 [Unit]
 Description=FilesAcross server
-Wants=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket
-After=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket data.mount
+Wants=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket filesacross-files.socket
+After=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket filesacross-files.socket data.mount
 ConditionPathExists=/opt/filesacross/current/VERSION
 # A restored database stays closed until "filesacross-restore --open": no jobs, email or visitors.
 ConditionPathExists=!/data/filesacross/restored

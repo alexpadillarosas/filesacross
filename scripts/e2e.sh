@@ -10,6 +10,7 @@ export FILESACROSS_HTTP_PORT=18081 FILESACROSS_DB_PORT=24330
 export FILESACROSS_STAFF_ORIGIN=https://app.localhost:15183
 export FILESACROSS_VISITOR_ORIGIN=https://secure.localhost:15184
 export FILESACROSS_EMAIL=$PWD/target/e2e/emails
+export FILESACROSS_FILES=$PWD/target/e2e/files
 . dev/settings.sh
 
 SERVER=${1:-server/target/quarkus-app}

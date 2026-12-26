@@ -7,6 +7,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.filesacross.core.email.EmailSender;
+import com.filesacross.core.files.FileStore;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
@@ -70,6 +71,7 @@ final class ArchitectureRules {
         oneWayFromTheWeb(root),
         noOtherKindOfEndpoint(root),
         oneWayToSendEmail(root),
+        oneWayToFiles(root),
         oneWriterOfRequests(root));
   }
 
@@ -172,6 +174,21 @@ final class ArchitectureRules {
                 access ->
                     access.getTargetOwner().isAssignableTo(EmailSender.class)
                         && access.getTarget().getName().equals("send")))
+        .allowEmptyShould(true);
+  }
+
+  /** Whoever wants to store or read a file asks the vault, which knows what it must be (AD-7). */
+  static ArchRule oneWayToFiles(String root) {
+    return noClasses()
+        .that()
+        .doNotHaveFullyQualifiedName(root + ".core.files.FileVault")
+        .should()
+        .accessTargetWhere(
+            DescribedPredicate.describe(
+                "reach files without the vault",
+                access ->
+                    access.getTargetOwner().isAssignableTo(FileStore.class)
+                        && Set.of("add", "read", "remove").contains(access.getTarget().getName())))
         .allowEmptyShould(true);
   }
 
