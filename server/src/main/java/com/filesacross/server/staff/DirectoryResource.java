@@ -39,15 +39,17 @@ public class DirectoryResource {
 
   private static final String ABOUT = "about:blank";
 
-  /** Whether the practice behind an entry has confirmed its email address. Until 3.1, none has. */
+  /** Whether somebody called the Old Practice, and it gave its email address. */
   public enum OldPracticeEmail {
+    CONFIRMED,
     NOT_CONFIRMED
   }
 
   /**
-   * It holds no email address, and nothing about who added it.
+   * It says nothing about who added it or confirmed its address, or when.
    *
    * @param listing the public web page that shows the phone number. Only a link for a person
+   * @param email missing unless it is confirmed
    */
   @Schema(
       name = "OldPractice",
@@ -59,7 +61,8 @@ public class DirectoryResource {
       AustralianState state,
       String phone,
       String listing,
-      OldPracticeEmail emailState) {
+      OldPracticeEmail emailState,
+      String email) {
 
     static OldPracticeAnswer of(DirectoryEntry entry) {
       return new OldPracticeAnswer(
@@ -69,7 +72,8 @@ public class DirectoryResource {
           entry.state(),
           entry.phone(),
           entry.listing(),
-          OldPracticeEmail.NOT_CONFIRMED);
+          entry.email() == null ? OldPracticeEmail.NOT_CONFIRMED : OldPracticeEmail.CONFIRMED,
+          entry.email());
     }
 
     static List<OldPracticeAnswer> all(List<DirectoryEntry> entries) {

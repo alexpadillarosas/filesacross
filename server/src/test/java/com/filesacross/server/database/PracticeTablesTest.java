@@ -413,7 +413,10 @@ class PracticeTablesTest {
             "core.list_practices() -> TABLE(found_practice_id uuid, found_name text, found_abn text,"
                 + " found_products text[], found_created_at timestamp with time zone)",
             "transfers.find_due_deletions(timestamp with time zone)"
-                + " -> TABLE(found_id uuid, found_practice_id uuid)");
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.list_directory_calls(boolean,uuid,integer)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.was_added_by(uuid,uuid) -> boolean");
     assertThat(
             helper.asAdministrator(
                 FUNCTIONS.formatted(
@@ -437,7 +440,9 @@ class PracticeTablesTest {
             "core.last_checked_identity(uuid)",
             "core.refuse_link_for_super_admin()",
             "transfers.allows_status(text,text,text)",
+            "transfers.check_address_call()",
             "transfers.check_status()",
+            "transfers.keep_ended_call()",
             "transfers.keep_signed()",
             "transfers.may_be_forgotten(uuid)",
             "transfers.note_status()",
@@ -491,6 +496,9 @@ class PracticeTablesTest {
             "core.session SELECT expires_at id person_id practice_id step token_hash",
             "core.set_up_link SELECT id practice_id token_hash",
             "core.visitor_session SELECT id practice_id token_hash",
+            "transfers.directory_addition SELECT added_by entry_id",
+            "transfers.directory_address SELECT entry_id",
+            "transfers.directory_call SELECT called_at entry_id id practice_id state",
             "transfers.request SELECT delete_at id practice_id status");
     assertThat(
             helper.asAdministrator(
@@ -634,6 +642,7 @@ class PracticeTablesTest {
             "DELETE FROM core.stored_file WHERE practice_id",
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
+            "DELETE FROM transfers.directory_call WHERE practice_id",
             "DELETE FROM core.access_grant WHERE practice_id",
             "DELETE FROM core.person WHERE practice_id",
             "DELETE FROM core.history WHERE practice_id",

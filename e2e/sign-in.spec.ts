@@ -774,6 +774,12 @@ for (const [colorScheme, option, abn] of [
     await press(page, 'Back to Home', 'link');
     await expectHeading(page, 'Home');
     await page.unroute('**/api/staff/practices');
+    await press(page, 'Addresses of Old Practices', 'link');
+    await expect(page.getByText('All other calls')).toBeVisible();
+    await expectHeading(page, 'Addresses of Old Practices');
+    await expectAccessible(page);
+    await press(page, 'Back to Home', 'link');
+    await expectHeading(page, 'Home');
     await addPractices(page, colorScheme, abn);
     await inviteAndJoin(page, browser, colorScheme);
 

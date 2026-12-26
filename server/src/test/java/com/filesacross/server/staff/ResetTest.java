@@ -165,9 +165,20 @@ class ResetTest {
               (SELECT string_agg(t::text, ' ' ORDER BY identity_id, kind)
                  FROM core.practice_check t),
               (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.session t),
+              (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.directory_call t),
+              (SELECT string_agg(t::text, ' ' ORDER BY entry_id) FROM transfers.directory_address t),
               (SELECT count(*) FROM core.history))\
             """)
         .getFirst();
+  }
+
+  /** The first practice called an Old Practice and waits for a second person. */
+  private Response confirmEntryCall(String superAdmin) {
+    return postIn(
+        superAdmin,
+        "/api/staff/directory/calls/%s/%s/decide"
+            .formatted(both.one().id(), both.one().directoryCall()),
+        Map.of("listed", true, "pressedBy", SignInHelper.EMAIL));
   }
 
   private static void assertRefused(Response answer, int status, String code) {
@@ -819,7 +830,8 @@ class ResetTest {
     CANCEL,
     RECORD_CHECK,
     RECORD_CALL,
-    RESET
+    RESET,
+    DECIDE_ENTRY_CALL
   }
 
   /** The private command reset the Super Admin after the gate had let the request in. */
@@ -880,6 +892,7 @@ class ResetTest {
                               true));
                   case RECORD_CALL -> recordCall(superAdmin, admin.id(), PHONE, true);
                   case RESET -> resetAdmin(superAdmin, admin.id(), 0, false);
+                  case DECIDE_ENTRY_CALL -> confirmEntryCall(superAdmin);
                 },
             () -> {
               helper.reset();
@@ -1152,17 +1165,20 @@ class ResetTest {
 
   /** The time of the session ends while the request waits, for each kind of person. */
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void whoseSessionEndsWhileWaitingChangesNothing(boolean isSuperAdmin) throws Exception {
+  @ValueSource(strings = {"SUPER_ADMIN", "SUPER_ADMIN_ABOUT_A_CALL", "PRACTICE_ADMIN"})
+  void whoseSessionEndsWhileWaitingChangesNothing(String who) throws Exception {
     var superAdmin = superAdmin();
     var before = new String[1];
     var answer =
         helper.whileOneWaits(
             LOCK,
             () ->
-                isSuperAdmin
-                    ? deleteIn(superAdmin, "/api/staff/invitations/" + both.one().invitation())
-                    : changeRole(session, staff.id(), ADMIN),
+                switch (who) {
+                  case "SUPER_ADMIN" ->
+                      deleteIn(superAdmin, "/api/staff/invitations/" + both.one().invitation());
+                  case "SUPER_ADMIN_ABOUT_A_CALL" -> confirmEntryCall(superAdmin);
+                  default -> changeRole(session, staff.id(), ADMIN);
+                },
             () -> {
               before[0] = everything();
               clock.forward(Duration.ofHours(8));

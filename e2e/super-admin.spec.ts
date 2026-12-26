@@ -1,6 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { expectAccessible } from './apps';
-import { invite, linkFor, newPerson, newPractice, signInAs } from './people';
+import {
+  checkCompletely,
+  invite,
+  linkFor,
+  newOldPractice,
+  newPerson,
+  newPractice,
+  newWaitingCall,
+  signInAs,
+} from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, secret, STAFF, SUPER_ADMIN } from './steps';
 
@@ -64,6 +73,27 @@ for (const mode of MODES) {
     await button(page, `Reset the sign-in: ${admin.name}`).press('Enter');
     await expectHeading(page, 'Reset the sign-in of a Practice Admin');
     await expectScreen(page, 'Reset the sign-in of a Practice Admin', mode);
+
+    // The second person for an address that somebody of this practice was given.
+    checkCompletely(practice, admin);
+    const place = secret(`Called ${label} Rooms`);
+    const digit = Object.keys(ABNS).indexOf(label);
+    const entry = newOldPractice(practice, admin, place, `025550885${String(digit)}`);
+    const address = `records.${label.replace(' ', '.')}@old.example`;
+    newWaitingCall(practice, admin, entry, address);
+    await page.goto(STAFF);
+    await link(page, 'Addresses of Old Practices').press('Enter');
+    const waiting = page.getByRole('listitem').filter({ hasText: place });
+    await expect(waiting).toContainText(practice.name);
+    await expectScreen(page, 'Addresses of Old Practices', mode);
+    await waiting.getByRole('button', { name: /^Yes, such a page shows/ }).press('Enter');
+    await expect(waiting.getByText("You can't undo this.")).toBeFocused();
+    await expectAccessible(page);
+    await waiting.getByRole('button', { name: /^Yes, confirm the address of/ }).press('Enter');
+    await expect(page.getByText('The address is confirmed.')).toBeFocused();
+    await expect(waiting).toContainText('Web page looked at by');
+    await expect(waiting).toContainText(address);
+    await expectAccessible(page);
 
     // Neither browser has a device for passkeys here, so the list is an invented one, and only the
     // screens and their words are checked. e2e/passkeys.spec.ts uses real ones in Chrome.

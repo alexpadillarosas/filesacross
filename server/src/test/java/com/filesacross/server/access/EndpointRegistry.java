@@ -60,6 +60,7 @@ final class EndpointRegistry {
           "attestation",
           "authenticatorData",
           "authority",
+          "called",
           "choice",
           "clientData",
           "code",
@@ -75,6 +76,7 @@ final class EndpointRegistry {
           "fingerprint",
           "helper",
           "list",
+          "listed",
           "listing",
           "method",
           "mode",
@@ -179,6 +181,51 @@ final class EndpointRegistry {
               "directory/entries",
               new Id("form", Practice::entryForm),
               new Id("shown", practice -> List.of(practice.directoryEntry()))),
+          // Of an entry that another practice added, every practice sees the same. That no answer
+          // says who confirmed its address is in DirectoryCallTest.
+          workOfPractice(
+              "GET",
+              "directory/entries/{entry}",
+              Work.NEW,
+              new Id("entry", Practice::directoryEntry)),
+          workOfPractice(
+              "GET",
+              "directory/calls/waiting",
+              Work.NEW,
+              new Id("before", Practice::directoryCall)),
+          workOfPractice(
+              "POST",
+              "directory/entries/{entry}/calls/check",
+              Work.SENDING,
+              new Id("entry", Practice::directoryEntry)),
+          workOfPractice(
+              "POST",
+              "directory/entries/{entry}/calls",
+              Work.SENDING,
+              new Id("entry", Practice::directoryEntry),
+              new Id("form", Practice::callForm)),
+          // In the own practice, a call of the other one is tried in DirectoryCallTest.
+          newWorkOfPractice(
+              "directory/calls/{call}/decide", new Id("call", Practice::directoryCall)),
+          // Only the role is proved in the next three. What the IDs do is in DirectoryCallTest.
+          entry(
+              "GET",
+              "/api/staff/directory/calls/waiting",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("before", Practice::directoryCall)), 403)),
+          entry(
+              "GET",
+              "/api/staff/directory/calls",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("before", Practice::directoryCall)), 403)),
+          entry(
+              "POST",
+              "/api/staff/directory/calls/{practice}/{call}/decide",
+              SignIn.SUPER_ADMIN,
+              new Names(
+                  List.of(
+                      new Id("practice", Practice::id), new Id("call", Practice::directoryCall)),
+                  403)),
           // In the own practice, an ID of the other one is tried in ReplyInboxTest.
           changeOfPractice("reply-inbox", new Id("seen", Practice::replyInbox)),
           changeOfPractice("reply-inbox/another-code", new Id("inbox", Practice::replyInbox)),

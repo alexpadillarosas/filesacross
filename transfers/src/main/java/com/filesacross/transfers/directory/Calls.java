@@ -1,0 +1,384 @@
+package com.filesacross.transfers.directory;
+
+import com.filesacross.core.database.LimitedTime;
+import com.filesacross.core.database.Lookups;
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Decision;
+import com.filesacross.core.gate.Gate;
+import com.filesacross.core.gate.RefusedException;
+import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.History;
+import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.identity.Identities;
+import com.filesacross.core.ids.Ids;
+import com.filesacross.core.people.SamePerson;
+import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.practices.PracticeStates;
+import com.filesacross.core.signin.SignedIn;
+import com.filesacross.transfers.directory.CallRows.Found;
+import com.filesacross.transfers.directory.CallRows.Row;
+import com.filesacross.transfers.directory.RecordedCall.CallState;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * How the address of an Old Practice is confirmed: somebody of a checked practice calls its listed
+ * number. Whoever added that number needs a second person, who finds it on the web page. The gate
+ * has already said that this is allowed. Another practice learns only the address, and never who
+ * confirmed it.
+ */
+@ApplicationScoped
+public class Calls {
+
+  /** Of one list. */
+  private static final int MOST = 50;
+
+  /**
+   * @param more whether others wait too
+   */
+  public record Waiting(List<RecordedCall> calls, boolean more) {}
+
+  /** For the Super Admin, who sees which practice it was. */
+  public record OfPractice(UUID practice, String practiceName, RecordedCall call) {}
+
+  /**
+   * @param more whether there are others after these
+   */
+  public record OfEveryPractice(List<OfPractice> calls, boolean more) {}
+
+  private final Transactions transactions;
+  private final Gate gate;
+  private final History history;
+  private final Clock clock;
+
+  public Calls(Transactions transactions, Gate gate, History history, Clock clock) {
+    this.transactions = transactions;
+    this.gate = gate;
+    this.history = history;
+    this.clock = clock;
+  }
+
+  /** Nothing when there is no such entry. */
+  public Optional<OldPractice> find(PracticeScope scope, UUID person, UUID entry) {
+    return run(
+        scope,
+        connection -> {
+          var found = DirectoryRows.withIds(connection, List.of(entry)).get(entry);
+          return found == null
+              ? Optional.empty()
+              : Optional.of(overview(connection, found, person));
+        });
+  }
+
+  /**
+   * What waits for a second person in the own practice, the oldest first.
+   *
+   * @param before the call after which to go on, or null for the oldest ones
+   */
+  public Waiting waiting(PracticeScope scope, UUID person, UUID before) {
+    return run(
+        scope,
+        connection -> {
+          var rows = CallRows.waiting(connection, before, MOST + 1);
+          return new Waiting(
+              CallRows.shown(connection, rows.stream().limit(MOST).toList(), Optional.of(person)),
+              rows.size() > MOST);
+        });
+  }
+
+  /** What would be saved. It saves nothing. */
+  public CallResult check(PracticeScope scope, UUID entry, NewCall.Typed typed) {
+    var checked = NewCall.check(typed);
+    if (!checked.wrong().isEmpty()) {
+      return new CallResult.Wrong(checked.wrong());
+    }
+    return run(
+        scope,
+        connection -> {
+          if (DirectoryRows.withIds(connection, List.of(entry)).isEmpty()) {
+            return new CallResult.NotFound();
+          }
+          return isDoubtful(connection, entry)
+              ? new CallResult.Doubtful()
+              : new CallResult.CanBeRecorded(checked.call());
+        });
+  }
+
+  /**
+   * The address is the one of the entry at once, unless the caller added the number too. A call of
+   * the same practice that waited before is over, so nobody is stuck with a wrong address.
+   *
+   * @param form the same each time that this form is sent
+   */
+  public CallResult record(
+      PracticeScope scope, SignedIn who, UUID form, UUID entry, NewCall.Typed typed) {
+    var checked = NewCall.check(typed);
+    if (!checked.wrong().isEmpty()) {
+      return new CallResult.Wrong(checked.wrong());
+    }
+    return run(scope, connection -> record(connection, who, form, entry, checked.call()));
+  }
+
+  private CallResult record(
+      Connection connection, SignedIn who, UUID form, UUID wanted, NewCall call)
+      throws SQLException {
+    PracticeLock.hold(connection, clock, who, Action.RECORD_SHARED_ENTRY_CALL);
+    var entry = DirectoryRows.withIds(connection, List.of(wanted)).get(wanted);
+    if (entry == null) {
+      return new CallResult.NotFound();
+    }
+    var earlier = CallRows.ofForm(connection, form);
+    if (earlier.isPresent()) {
+      return earlier.get().entry().equals(wanted) && earlier.get().call().equals(call)
+          ? done(connection, earlier.get().id(), who.person())
+          : new CallResult.FormUsed();
+    }
+    if (isDoubtful(connection, wanted)) {
+      return new CallResult.Doubtful();
+    }
+    var wait = CallRows.waitUntil(connection, clock.instant());
+    if (wait.isPresent()) {
+      return new CallResult.Limit(wait.get());
+    }
+    var needsSecond = Additions.isBy(connection, wanted, who.person());
+    var before = CallRows.waitingFor(connection, wanted);
+    Additions.holdPerson(connection, who.person());
+    Addresses.hold(connection, wanted);
+    PracticeLock.check(connection, clock, who, Action.RECORD_SHARED_ENTRY_CALL);
+    // It can have been marked while this waited.
+    if (isDoubtful(connection, wanted)) {
+      return new CallResult.Doubtful();
+    }
+    var now = clock.instant();
+    if (before.isPresent()) {
+      CallRows.end(connection, before.get().id(), CallState.OVERTAKEN, now, null, null);
+      record(connection, HistoryEvent.SHARED_ENTRY_CALL_OVERTAKEN, who, wanted);
+    }
+    var state = CallState.OVERTAKEN;
+    if (!(Addresses.of(connection, wanted) instanceof SendingAddress.Confirmed)) {
+      state = needsSecond ? CallState.WAITING : confirm(connection, wanted, call);
+    }
+    var id = Ids.next(now);
+    CallRows.add(connection, id, form, entry, call, who.person(), now, needsSecond, state);
+    record(connection, HistoryEvent.SHARED_ENTRY_CALLED, who, wanted);
+    recordEnd(connection, state, who, wanted);
+    return done(connection, id, who.person());
+  }
+
+  /**
+   * By a second person of the own practice, who opened the web page.
+   *
+   * @param isListed whether it shows the number. Otherwise the address is dropped
+   */
+  public CallResult decide(PracticeScope scope, SignedIn who, UUID call, boolean isListed) {
+    return run(
+        scope,
+        connection ->
+            decide(connection, who, Action.DECIDE_SHARED_ENTRY_CALL, false, call, isListed));
+  }
+
+  /** The same by the Super Admin, for a call of any practice. */
+  public CallResult decideAsSuperAdmin(
+      SignedIn superAdmin, UUID practice, UUID call, boolean isListed) {
+    var scope =
+        transactions.run(PracticeScope.NONE, connection -> Lookups.practice(connection, practice));
+    if (scope.isEmpty()) {
+      return new CallResult.NotFound();
+    }
+    return run(
+        scope.get(),
+        connection ->
+            decide(
+                connection,
+                superAdmin,
+                Action.DECIDE_SHARED_ENTRY_CALL_OF_PRACTICE,
+                true,
+                call,
+                isListed));
+  }
+
+  private CallResult decide(
+      Connection connection,
+      SignedIn who,
+      Action action,
+      boolean isSuperAdmin,
+      UUID wanted,
+      boolean isListed)
+      throws SQLException {
+    PracticeLock.hold(connection, clock, who, action);
+    var found = CallRows.withId(connection, wanted);
+    if (found.isEmpty()) {
+      return new CallResult.NotFound();
+    }
+    var call = found.get();
+    if (SamePerson.is(connection, call.calledBy(), who.person())) {
+      return new CallResult.SecondPersonNeeded();
+    }
+    if (call.state() != CallState.WAITING) {
+      return isSameDecision(call, who.person(), isListed)
+          ? done(connection, wanted, who.person())
+          : new CallResult.DecidedBefore();
+    }
+    if (isListed) {
+      onlyWhenPracticeMayConfirm(connection);
+      if (isDoubtful(connection, call.entry())) {
+        return new CallResult.Doubtful();
+      }
+    }
+    if (!isSuperAdmin) {
+      Additions.holdPerson(connection, who.person());
+    }
+    Addresses.hold(connection, call.entry());
+    PracticeLock.check(connection, clock, who, action);
+    var state = CallState.NOT_LISTED;
+    if (isListed) {
+      onlyWhenPracticeMayConfirm(connection);
+      if (isDoubtful(connection, call.entry())) {
+        return new CallResult.Doubtful();
+      }
+      state = confirm(connection, call.entry(), call.call());
+    }
+    CallRows.end(
+        connection,
+        wanted,
+        state,
+        clock.instant(),
+        isSuperAdmin ? null : who.person(),
+        isSuperAdmin ? who.person() : null);
+    recordEnd(connection, state, who, call.entry());
+    return done(connection, wanted, who.person());
+  }
+
+  /** By a try whose answer was lost, or in another window. */
+  private static boolean isSameDecision(Row call, UUID person, boolean isListed) {
+    var isOfPerson = person.equals(call.decidedBy()) || person.equals(call.decidedByPlatform());
+    return isOfPerson && isListed == (call.state() != CallState.NOT_LISTED);
+  }
+
+  /** The checks of the practice can have ended since the call, whoever decides about it. */
+  private void onlyWhenPracticeMayConfirm(Connection connection) throws SQLException {
+    var decision =
+        gate.decide(
+            new Caller.Worker(PracticeStates.current(connection)), Action.CONFIRM_SHARED_ENTRY);
+    if (decision != Decision.ALLOWED) {
+      throw new RefusedException(decision);
+    }
+  }
+
+  private static CallState confirm(Connection connection, UUID entry, NewCall call)
+      throws SQLException {
+    return Addresses.confirm(connection, entry, call.email())
+        ? CallState.CONFIRMED
+        : CallState.OVERTAKEN;
+  }
+
+  private static boolean isDoubtful(Connection connection, UUID entry) throws SQLException {
+    return Addresses.of(connection, entry) == SendingAddress.None.POSSIBLE_DUPLICATE;
+  }
+
+  private void recordEnd(Connection connection, CallState state, SignedIn who, UUID entry)
+      throws SQLException {
+    switch (state) {
+      case CONFIRMED -> record(connection, HistoryEvent.SHARED_ENTRY_CONFIRMED, who, entry);
+      case NOT_LISTED -> record(connection, HistoryEvent.SHARED_ENTRY_NOT_LISTED, who, entry);
+      case OVERTAKEN -> record(connection, HistoryEvent.SHARED_ENTRY_CALL_OVERTAKEN, who, entry);
+      case WAITING -> {
+        // The call has its own entry in the History.
+      }
+    }
+  }
+
+  private void record(Connection connection, HistoryEvent event, SignedIn who, UUID entry)
+      throws SQLException {
+    history.record(connection, event, Actor.person(who.person()), entry);
+  }
+
+  /** What became of exactly this call, whatever the practice did besides. */
+  private static CallResult done(Connection connection, UUID call, UUID person)
+      throws SQLException {
+    var row = CallRows.withId(connection, call).orElseThrow();
+    var shown = CallRows.shown(connection, List.of(row), Optional.of(person)).getFirst();
+    return new CallResult.Done(overview(connection, shown.entry(), person, shown), shown);
+  }
+
+  private static OldPractice overview(Connection connection, DirectoryEntry entry, UUID person)
+      throws SQLException {
+    var last = CallRows.lastFor(connection, entry.id());
+    var shown = CallRows.shown(connection, last.stream().toList(), Optional.of(person));
+    return overview(connection, entry, person, shown.isEmpty() ? null : shown.getFirst());
+  }
+
+  private static OldPractice overview(
+      Connection connection, DirectoryEntry entry, UUID person, RecordedCall call)
+      throws SQLException {
+    return new OldPractice(
+        entry,
+        Addresses.of(connection, entry.id()),
+        PracticeStates.current(connection).missingChecks(),
+        Additions.typedEmail(connection, entry.id()).orElse(null),
+        Additions.isBy(connection, entry.id(), person),
+        call);
+  }
+
+  /**
+   * For the Super Admin: what waits for a second person in any practice, the oldest first.
+   *
+   * @param before the call after which to go on, or null for the oldest ones
+   */
+  public OfEveryPractice waitingOfEveryPractice(UUID before) {
+    return ofEveryPractice(true, before);
+  }
+
+  /**
+   * For the Super Admin: every other call of every practice, the newest first.
+   *
+   * @param before the call after which to go on, or null for the newest ones
+   */
+  public OfEveryPractice endedOfEveryPractice(UUID before) {
+    return ofEveryPractice(false, before);
+  }
+
+  /** The lookup gives only IDs. Each practice is read in a transaction of its own (AD-3). */
+  private OfEveryPractice ofEveryPractice(boolean waiting, UUID before) {
+    var found =
+        run(
+            PracticeScope.PLATFORM,
+            connection -> CallRows.ofEveryPractice(connection, waiting, before, MOST + 1));
+    var wanted = found.stream().limit(MOST).toList();
+    var calls = new HashMap<UUID, OfPractice>();
+    wanted.stream()
+        .collect(Collectors.groupingBy(Found::practice))
+        .forEach((practice, ofPractice) ->
+            read(practice, ofPractice).forEach(one -> calls.put(one.call().id(), one)));
+    return new OfEveryPractice(
+        wanted.stream().map(one -> calls.get(one.id())).flatMap(Stream::ofNullable).toList(),
+        found.size() > MOST);
+  }
+
+  private List<OfPractice> read(UUID practice, List<Found> wanted) {
+    return run(
+        PracticeScope.of(practice),
+        connection -> {
+          var name = Identities.standing(connection).now().name();
+          var rows = CallRows.withIds(connection, wanted.stream().map(Found::id).toList());
+          return CallRows.shown(connection, rows, Optional.empty()).stream()
+              .map(call -> new OfPractice(practice, name, call))
+              .toList();
+        });
+  }
+
+  private <T> T run(PracticeScope scope, Transactions.Work<T> work) {
+    return LimitedTime.run(transactions, scope, "The Directory", work);
+  }
+}

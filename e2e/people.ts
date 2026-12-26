@@ -36,6 +36,52 @@ export function newPerson(practice: Practice, name: string, role: string, more =
   return { name, email };
 }
 
+/** All three checks of a practice count, after a call to this Practice Admin of it. */
+export function checkCompletely({ id }: Practice, { email }: Person) {
+  const identity = randomUUID();
+  const inbox = secret(`inbox.${id}@clinic.example`);
+  const check = (kind: string, field: string, value: string) =>
+    ` INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at, ${field}, practice_id)` +
+    ` SELECT '${identity}', '${kind}', '${randomUUID()}', now(), ${value}, '${id}'` +
+    ` FROM core.person WHERE email = '${email}';`;
+  inDatabase(
+    `UPDATE core.practice SET phone = '0255501999' WHERE id = '${id}';` +
+      ' INSERT INTO core.reply_inbox (id, address, state, saved_at, confirmed_at, practice_id)' +
+      ` VALUES ('${randomUUID()}', '${inbox}', 'CONFIRMED', now(), now(), '${id}');` +
+      ' INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)' +
+      ` SELECT '${identity}', identity_version, name, abn, phone, '${inbox}', id` +
+      ` FROM core.practice WHERE id = '${id}';` +
+      check('ABN', 'register_name', "'Invented Register Name'") +
+      check('LISTING', 'listing', "'https://listing.example/invented'") +
+      check('CALL', 'practice_admin_id, admin_name, admin_email', 'id, name, email'),
+  );
+}
+
+/** One that somebody added to the Directory. */
+export function newOldPractice(practice: Practice, { email }: Person, name: string, phone: string) {
+  const id = randomUUID();
+  inDatabase(
+    'INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)' +
+      ` VALUES ('${id}', '${name}', 'Dubbo', 'NSW', '${phone}', 'https://listing.example/added', false);` +
+      ' INSERT INTO transfers.directory_addition (entry_id, practice_id, added_by, added_at, form_id)' +
+      ` SELECT '${id}', '${practice.id}', id, now(), '${randomUUID()}'` +
+      ` FROM core.person WHERE email = '${email}'`,
+  );
+  return id;
+}
+
+/** A call by whoever added the Old Practice, so it waits for a second person. */
+export function newWaitingCall(practice: Practice, caller: Person, entry: string, address: string) {
+  inDatabase(
+    'INSERT INTO transfers.directory_call (id, practice_id, entry_id, form_id, phone, listing, address,' +
+      ' called_by, called_at, needs_second, state)' +
+      ` SELECT '${randomUUID()}', '${practice.id}', '${entry}', '${randomUUID()}', e.phone,` +
+      ` 'https://listing.example/called', '${secret(address)}', p.id, now(), true, 'WAITING'` +
+      ` FROM core.person p, transfers.directory_entry e WHERE p.email = '${caller.email}'` +
+      ` AND e.id = '${entry}'`,
+  );
+}
+
 /** A random text as the server makes them, and its hash in SQL. The server never logs it. */
 function newToken() {
   const token = secret(randomBytes(32).toString('base64url'));

@@ -63,10 +63,10 @@ wait_for "$FILESACROSS_VISITOR_ORIGIN/api/visitor/status" 60
 
 # Several runs, each also when an earlier one failed. The first one makes the only Super Admin, whom
 # the second one needs. The third one ends that password, and the last one stops the database.
-# Their limits are 47 minutes together. The job on GitHub has more, or it would end before the traces
+# Their limits are 67 minutes together. The job on GitHub has more, or it would end before the traces
 # of a failure are kept.
 result=0
-npx playwright test --project running --project firefox --project webkit --global-timeout 1500000 || result=1
+npx playwright test --project running --project firefox --project webkit --global-timeout 2700000 || result=1
 npx playwright test --project 'firefox afterwards' --project 'webkit afterwards' \
   --global-timeout 900000 || result=1
 npx playwright test --project passkeys --global-timeout 300000 || result=1

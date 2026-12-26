@@ -90,6 +90,20 @@ public enum HistoryEvent {
    * that added it has this, so no other one learns who did.
    */
   SHARED_ENTRY_ADDED,
+  /**
+   * To whoever an entry is about, which gave an address. Its subject is the entry, as in the next
+   * three, and as above only this practice has them. The address itself isn't in the History.
+   */
+  SHARED_ENTRY_CALLED,
+  /**
+   * The address of such a call is the one that every practice uses from now on. By the caller, or
+   * by the second person when the caller had added the number.
+   */
+  SHARED_ENTRY_CONFIRMED,
+  /** The second person didn't find the number on the web page, so the address was dropped. */
+  SHARED_ENTRY_NOT_LISTED,
+  /** The address of a call wasn't used, because of another call. */
+  SHARED_ENTRY_CALL_OVERTAKEN,
   /** What one signature is for, with its Requests. Its subject is the pack, as in the next one. */
   SIGNING_PACK_PREPARED,
   /** Which parts changed is a detail. What they say isn't in the History. */

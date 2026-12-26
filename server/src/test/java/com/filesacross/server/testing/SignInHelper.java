@@ -63,6 +63,7 @@ public class SignInHelper {
             + " core.practice_setting, core.access_grant, core.visitor_session,"
             + " core.passkey, core.passkey_challenge, core.stored_file,"
             + " transfers.directory_entry, transfers.directory_addition,"
+            + " transfers.directory_address, transfers.directory_call,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
             + " transfers.signed_form, transfers.signer, transfers.signer_check");
     asAdministrator("TRUNCATE core.history");

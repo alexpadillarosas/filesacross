@@ -81,6 +81,12 @@ public enum Setting {
    */
   SHARED_ENTRIES_PER_DAY(
       "shared-entry.per-day", Type.COUNT, 30, 5, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * Calls about entries of such a list that the people of one practice record. Far more than
+   * anybody makes, so it stops only programs.
+   */
+  SHARED_ENTRY_CALLS_PER_DAY(
+      "shared-entry-call.per-day", Type.COUNT, 50, 10, 500, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** That one form to sign may name. */
   RECIPIENTS_PER_FORM(
       "form.recipients", Type.COUNT, 10, 1, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),

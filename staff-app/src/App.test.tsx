@@ -4202,6 +4202,8 @@ describe('the Old Practices', () => {
   const SEARCH = `POST ${BASE}/search`;
   const CHECK = `POST ${BASE}/entries/check`;
   const ADD = `POST ${BASE}/entries`;
+  const WAITING = `GET ${BASE}/calls/waiting`;
+  const ENTRY = `GET ${BASE}/entries/harbour`;
   const FIELD = 'Name, suburb or phone number';
   const LISTING = 'Web page that shows the phone number';
   const EMAIL = 'kim@clinic.example';
@@ -4214,6 +4216,22 @@ describe('the Old Practices', () => {
     listing: 'https://harbour.example/contact',
     emailState: 'NOT_CONFIRMED',
   };
+  const overview = {
+    oldPractice: HARBOUR,
+    address: 'NOT_CONFIRMED',
+    missingChecks: [] as string[],
+    typedEmail: null,
+    needsSecond: false,
+    call: null,
+  };
+  const seen =
+    (more: object = {}) =>
+    () =>
+      Response.json({ ...overview, ...more });
+  const waitingCalls =
+    (calls: object[] = [], more = false) =>
+    () =>
+      Response.json({ calls, more });
   const HILL = { ...HARBOUR, id: 'hill', name: 'Invented Hill Clinic', phone: '0255509876' };
   const DETAILS = {
     name: 'Harbour Medical',
@@ -4270,6 +4288,8 @@ describe('the Old Practices', () => {
     answers['GET session'] = person('STAFF', EMAIL);
     answers[`GET practices/${PRACTICE}`] = () =>
       Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
+    answers[WAITING] = waitingCalls();
+    answers[ENTRY] = seen();
   });
 
   it.each(['STAFF', 'PRACTICE_ADMIN'])('are one step from Home for %s', async (role) => {
@@ -4626,6 +4646,637 @@ describe('the Old Practices', () => {
     }
     await pass(0);
     expect(heading()).toBe('Sign in');
+  });
+
+  describe('and the call that confirms an address', () => {
+    const CALL_CHECK = `POST ${BASE}/entries/harbour/calls/check`;
+    const RECORD = `POST ${BASE}/entries/harbour/calls`;
+    const DECIDE = `POST ${BASE}/calls/call-1/decide`;
+    const PAGE = 'Web page where you found this number';
+    const GIVEN = 'Email address that they gave you';
+    const ADDRESS = 'records@harbour.example';
+    const CHECKED = { listing: 'https://harbour.example/contact', email: ADDRESS };
+    const CONFIRMED = { ...HARBOUR, emailState: 'CONFIRMED', email: ADDRESS };
+    const call = (more: object = {}) => ({
+      id: 'call-1',
+      oldPractice: HARBOUR,
+      phone: '0255501234',
+      ...CHECKED,
+      calledBy: 'Bo Invented',
+      calledAt: '2026-12-24T01:00:00Z',
+      own: false,
+      state: 'WAITING',
+      endedAt: null,
+      decidedBy: null,
+      decidedBySuperAdmin: false,
+      possibleDuplicate: false,
+      ...more,
+    });
+    const YES = 'Yes, such a page shows (02) 5550 1234 for Harbour Medical in Nowra';
+    const YES_NOW = 'Yes, confirm the address of Harbour Medical in Nowra';
+    const NO = "No, or I'm not sure about Harbour Medical in Nowra";
+    const NO_NOW = 'Drop the call to Harbour Medical in Nowra';
+    const KEEP = 'Go back without deciding about Harbour Medical in Nowra';
+    const waits = (more: object = {}) =>
+      seen({ address: 'WAITS_FOR_SECOND_PERSON', call: call(more) });
+    const isConfirmed = (more: object = {}) =>
+      seen({
+        address: 'CONFIRMED',
+        oldPractice: CONFIRMED,
+        call: call({ state: 'CONFIRMED', endedAt: '2026-12-24T01:00:00Z', ...more }),
+      });
+    const button = (name: string | RegExp) => screen.queryByRole('button', { name });
+
+    async function openEntry() {
+      answers[SEARCH] = found([HARBOUR]);
+      await open('/old-practices');
+      await search('harbour');
+      await press('Harbour Medical, Nowra, NSW');
+      await pass(0);
+    }
+    async function fillInCall() {
+      await openEntry();
+      await press('Confirm its email address');
+      fireEvent.click(screen.getByRole('checkbox', { name: /^I called \(02\) 5550 1234/ }));
+      type(PAGE, 'https://harbour.example/contact');
+      type(GIVEN, ' Records@Harbour.example');
+    }
+    async function reviewCall() {
+      await fillInCall();
+      answers[CALL_CHECK] = () => Response.json(CHECKED);
+      await press('Check before saving');
+    }
+
+    it('is recorded after a look at exactly what is saved', async () => {
+      await reviewCall();
+      expect(bodies(CALL_CHECK)).toEqual([
+        {
+          called: true,
+          listing: 'https://harbour.example/contact',
+          email: ' Records@Harbour.example',
+        },
+      ]);
+      expect(heading()).toBe('Save this address?');
+      expect(times(RECORD)).toBe(0);
+      expect(text()).toContain(ADDRESS);
+      expect(text()).toContain("You can't change it afterwards.");
+
+      answers[RECORD] = unreachable;
+      await press('Confirm this address');
+      expect(reason()).toMatch(/may have been saved although no answer came/);
+      answers[RECORD] = isConfirmed({ own: true });
+      await press('Confirm this address');
+      expect(heading()).toBe('Old Practice');
+      expect(status()).toBe('The address is confirmed.');
+      expect(text()).toContain('Email confirmed');
+      expect(text()).toContain(ADDRESS);
+      expect(text()).toContain('Call: You.');
+      expect(button('Confirm its email address')).toBeNull();
+      const [first, second] = bodies(RECORD);
+      expect(second).toEqual(first);
+      expect(first).toEqual({
+        form: expect.any(String) as string,
+        typedBy: EMAIL,
+        details: { called: true, ...CHECKED },
+      });
+    });
+
+    it('says everything that is missing together, and keeps what was typed', async () => {
+      await fillInCall();
+      answers[CALL_CHECK] = refused(422, 'entry-call-wrong', {
+        wrong: ['CALL_MISSING', 'LISTING_WRONG', 'EMAIL_WRONG'],
+      });
+      await press('Check before saving');
+      expect(text()).toContain('Call the number first, and then tick this.');
+      expect(text()).toContain('It must start with https://.');
+      expect(text()).toContain('This is not a complete email address.');
+      expect(document.activeElement).toBe(screen.getByRole('checkbox'));
+      expect(valueOf(GIVEN)).toBe(' Records@Harbour.example');
+
+      answers[CALL_CHECK] = unreachable;
+      await press('Check before saving');
+      expect(reason()).toMatch(/Nothing was saved/);
+      // Also after a look at the Old Practice.
+      await press('Back to this Old Practice');
+      await press('Confirm its email address');
+      expect(valueOf(GIVEN)).toBe(' Records@Harbour.example');
+      expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
+
+      answers[CALL_CHECK] = () => Response.json(CHECKED);
+      await press('Check before saving');
+      answers[RECORD] = refused(422, 'entry-call-wrong', { wrong: ['EMAIL_WRONG'] });
+      await press('Confirm this address');
+      expect(heading()).toBe('Confirm an email address');
+      expect(status()).toBe('Nothing was saved. Correct what is marked below.');
+      expect(valueOf(GIVEN)).toBe(' Records@Harbour.example');
+    });
+
+    it.each([
+      ['practice-not-checked', 403, /FilesAcross must check your practice first/],
+      ['practice-suspended', 403, /your practice is suspended/],
+      ['product-off', 403, /record transfers are switched off/],
+      ['entry-doubtful', 409, /in the list twice/],
+      ['temporarily-unavailable', 503, /it took too long/],
+    ])('says why it is refused: %s', async (code, number, why) => {
+      await reviewCall();
+      answers[RECORD] = problem(number, code);
+      await press('Confirm this address');
+      expect(reason()).toMatch(why);
+      expect(document.activeElement?.textContent).toBe(reason());
+      await press('Go back and correct it');
+      expect(valueOf(GIVEN)).toBe(' Records@Harbour.example');
+      answers[CALL_CHECK] = problem(number, code);
+      await press('Check before saving');
+      expect(reason()).toMatch(why);
+    });
+
+    it('says when the next one is possible after too many', async () => {
+      await reviewCall();
+      answers[RECORD] = refused(429, 'entry-call-limit', { nextAt: '2026-12-25T01:00:00Z' });
+      await press('Confirm this address');
+      expect(reason()).toMatch(/^Nothing was saved, because your practice recorded too many calls/);
+    });
+
+    it('shows how it stands when an earlier try had worked with other details', async () => {
+      await reviewCall();
+      answers[RECORD] = unreachable;
+      await press('Confirm this address');
+      answers[RECORD] = problem(409, 'form-used');
+      answers[ENTRY] = waits({ own: true });
+      await press('Confirm this address');
+      await pass(0);
+      expect(heading()).toBe('Old Practice');
+      expect(status()).toMatch(/an earlier try had worked with other details/);
+      expect(text()).toContain('You called on');
+      await press('Record another call');
+      expect(valueOf(GIVEN)).toBe(' Records@Harbour.example');
+      // It is another call, so somebody must say that they made it.
+      expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
+      answers[CALL_CHECK] = () => Response.json(CHECKED);
+      await press('Check before saving');
+      answers[RECORD] = waits({ own: true });
+      await press('Confirm this address');
+      const forms = bodies(RECORD).map(({ form }) => form);
+      expect(forms[1]).toBe(forms[0]);
+      expect(forms[2]).not.toBe(forms[0]);
+    });
+
+    it('waits for somebody else when the caller added the number', async () => {
+      answers[ENTRY] = seen({ needsSecond: true, typedEmail: 'rooms@harbour.example' });
+      await openEntry();
+      await press('Confirm its email address');
+      expect(text()).toContain('You added this phone number yourself.');
+      expect(text()).toContain('rooms@harbour.example');
+      expect(valueOf(GIVEN)).toBe('');
+      answers[CALL_CHECK] = () => Response.json(CHECKED);
+      await press('Check before saving');
+      answers[RECORD] = waits({ own: true });
+      await press('Save it for a second person');
+      expect(status()).toBe('The address is saved. It waits for a second person.');
+      expect(text()).toContain(
+        'somebody else in your practice, or FilesAcross, must first look at',
+      );
+      expect(button(/^Yes/)).toBeNull();
+      expect(button('Record another call')).not.toBeNull();
+    });
+
+    it.each([
+      [true, YES, YES_NOW],
+      [false, NO, NO_NOW],
+    ])('is decided by a second person in two presses: %s', async (listed, answer, confirm) => {
+      answers[ENTRY] = waits();
+      await openEntry();
+      expect(text()).toContain('Bo Invented called (02) 5550 1234 on');
+      const page = screen.getByRole('link', { name: /^Open the web page/ });
+      expect(page.getAttribute('href')).toBe('https://harbour.example/contact');
+      expect(page.getAttribute('rel')).toBe('noopener noreferrer');
+
+      await press(answer);
+      expect(document.activeElement?.textContent).toMatch(/You can't undo this\.$/);
+      expect(button('Record another call')).toBeNull();
+      await press(KEEP);
+      expect(document.activeElement).toBe(button(answer));
+      expect(times(DECIDE)).toBe(0);
+
+      await press(answer);
+      answers[DECIDE] = unreachable;
+      await press(confirm);
+      expect(reason()).toMatch(/Try again/);
+      answers[DECIDE] = listed
+        ? isConfirmed({ decidedBy: 'Kim Invented' })
+        : seen({ call: call({ state: 'NOT_LISTED', decidedBy: 'Kim Invented' }) });
+      await press(confirm);
+      expect(bodies(DECIDE)).toEqual([
+        { listed, pressedBy: EMAIL },
+        { listed, pressedBy: EMAIL },
+      ]);
+      expect(status()).toBe(
+        listed
+          ? 'The address is confirmed.'
+          : "The call was dropped. It doesn't confirm the address.",
+      );
+      expect(text()).toContain(listed ? 'Web page looked at by: Kim' : 'Dropped by: Kim');
+      expect(document.activeElement?.textContent).toBe('Old Practice');
+    });
+
+    it.each([
+      ['second-person-needed', /you made this call yourself/],
+      ['entry-call-decided', /this call was decided already/],
+      ['entry-doubtful', /in the list twice/],
+    ])('shows how it stands when nothing can be decided: %s', async (code, why) => {
+      answers[ENTRY] = waits();
+      await openEntry();
+      await press(YES);
+      answers[DECIDE] = problem(409, code);
+      answers[ENTRY] = isConfirmed();
+      await press(YES_NOW);
+      await pass(0);
+      expect(status()).toMatch(why);
+      expect(text()).toContain('Email confirmed');
+      expect(times(ENTRY)).toBeGreaterThan(1);
+    });
+
+    it('keeps the question when the practice may not confirm now', async () => {
+      answers[ENTRY] = waits();
+      await openEntry();
+      await press(YES);
+      answers[DECIDE] = problem(403, 'practice-not-checked');
+      await press(YES_NOW);
+      expect(reason()).toMatch(/FilesAcross must check your practice first/);
+      expect(button(KEEP)).not.toBeNull();
+    });
+
+    it('asks about the page of the caller, and shows the one of the entry too', async () => {
+      answers[ENTRY] = waits({ listing: 'https://made-up.example/numbers' });
+      await openEntry();
+      expect(text()).toContain("this Old Practice's own website or a well-known public directory");
+      expect(text()).toContain("If it is neither, or you aren't sure, the answer is no.");
+      const links = screen.getAllByRole('link').map((one) => one.getAttribute('href'));
+      expect(links).toContain('https://made-up.example/numbers');
+      expect(
+        screen
+          .getByRole('link', { name: /^Web page given when this Old Practice was added/ })
+          .getAttribute('href'),
+      ).toBe(HARBOUR.listing);
+    });
+
+    it.each([
+      [CONFIRMED, 'The address you were given is the confirmed one already.'],
+      [{ ...CONFIRMED, email: 'desk@harbour.example' }, /has another confirmed address\.$/],
+      [HARBOUR, /another call of your practice took its place\.$/],
+    ])('says why an address is not used: %#', async (oldPractice, why) => {
+      const overtaken = (more: object = {}) =>
+        seen({
+          oldPractice,
+          address: oldPractice.emailState,
+          call: call({ state: 'OVERTAKEN', oldPractice, ...more }),
+        });
+      await reviewCall();
+      answers[RECORD] = overtaken({ own: true });
+      await press('Confirm this address');
+      expect(status()).toMatch(why);
+      expect(text()).not.toContain('is confirmed.');
+      expect(text().includes("isn't used")).toBe(why instanceof RegExp);
+
+      answers[ENTRY] = waits();
+      await press('Back to the search');
+      await search('harbour');
+      await press('Harbour Medical, Nowra, NSW');
+      await pass(0);
+      await press(YES);
+      answers[DECIDE] = overtaken({ decidedBy: 'Kim Invented' });
+      await press(YES_NOW);
+      expect(status()).toMatch(why);
+      expect(text().includes("isn't used")).toBe(why instanceof RegExp);
+    });
+
+    it.each([
+      ['practice-suspended', /your practice is suspended/],
+      ['product-off', /record transfers are switched off/],
+    ])('shows only why when nothing can be seen: %s', async (code, why) => {
+      answers[ENTRY] = problem(403, code);
+      answers[WAITING] = problem(403, code);
+      await openEntry();
+      expect(reason()).toMatch(why);
+      expect(button('Try again')).toBeNull();
+      expect(button('Confirm its email address')).toBeNull();
+      await press('Back to the search');
+      expect(text()).not.toContain('Waiting for a second person');
+      expect(button('Try again')).toBeNull();
+    });
+
+    it('names the checks that are missing, and offers no call', async () => {
+      answers[ENTRY] = seen({ missingChecks: ['ABN', 'CALL'] });
+      await openEntry();
+      expect(text()).toContain('Still missing: the ABN check, the call to your listed number.');
+      expect(button('Confirm its email address')).toBeNull();
+    });
+
+    it('offers no call to one that may be in the list twice', async () => {
+      answers[ENTRY] = seen({ address: 'POSSIBLE_DUPLICATE' });
+      await openEntry();
+      expect(text()).toContain('FilesAcross decides about that first.');
+      expect(button('Confirm its email address')).toBeNull();
+    });
+
+    it('can only be dropped when the Old Practice may be in the list twice', async () => {
+      const doubtful = { address: 'POSSIBLE_DUPLICATE' };
+      answers[ENTRY] = seen({ ...doubtful, call: call({ possibleDuplicate: true }) });
+      await openEntry();
+      expect(text()).toContain('You can only drop this call.');
+      expect(button(/^Yes/)).toBeNull();
+      expect(button(/^Record another|^Confirm its/)).toBeNull();
+      await press('Drop this call to Harbour Medical in Nowra');
+      answers[DECIDE] = seen({
+        ...doubtful,
+        call: call({ possibleDuplicate: true, state: 'NOT_LISTED', decidedBy: 'Kim Invented' }),
+      });
+      await press(NO_NOW);
+      expect(bodies(DECIDE)).toEqual([{ listed: false, pressedBy: EMAIL }]);
+      expect(status()).toBe("The call was dropped. It doesn't confirm the address.");
+      expect(text()).toContain('Dropped by: Kim Invented.');
+    });
+
+    it('is not needed when another practice made one, and nothing says who', async () => {
+      answers[ENTRY] = seen({ address: 'CONFIRMED', oldPractice: CONFIRMED });
+      await openEntry();
+      expect(text()).toContain('Email confirmed');
+      expect(text()).toContain(ADDRESS);
+      expect(text()).not.toContain('Call:');
+      expect(button('Confirm its email address')).toBeNull();
+      expect(screen.getByRole('link', { name: 'Prepare a Request to this practice' })).toBeTruthy();
+    });
+
+    it('can be loaded again, and shows the details meanwhile', async () => {
+      answers[ENTRY] = unreachable;
+      await openEntry();
+      expect(text()).toContain('Harbour Medical');
+      expect(reason()).toMatch(/^We can't show what is known about its address/);
+      answers[ENTRY] = seen();
+      await press('Try again');
+      await pass(0);
+      expect(reason()).toBe('');
+      expect(button('Confirm its email address')).not.toBeNull();
+    });
+
+    it('is listed under the search while it waits, and opens the Old Practice', async () => {
+      answers[WAITING] = waitingCalls(
+        [call(), call({ id: 'call-2', own: true, oldPractice: HILL })],
+        true,
+      );
+      answers[ENTRY] = waits();
+      await open('/old-practices');
+      expect(text()).toContain('Waiting for a second person');
+      expect(text()).toContain('Called by Bo Invented on');
+      expect(text()).toContain('You made this call, so somebody else must decide.');
+      // The list goes on, so that nobody's call stays out of reach.
+      answers[`${WAITING}?before=call-2`] = unreachable;
+      await press('Show more waiting calls');
+      expect(reason()).toMatch(/^We can't show what waits for a second person/);
+      answers[`${WAITING}?before=call-2`] = waitingCalls([
+        call({
+          id: 'call-3',
+          oldPractice: { ...HILL, name: 'Invented Last' },
+          possibleDuplicate: true,
+        }),
+      ]);
+      await press('Show more waiting calls');
+      expect(reason()).toBe('');
+      expect(button('Invented Last, Nowra, NSW')).not.toBeNull();
+      expect(text()).toContain('The call can only be dropped.');
+      expect(button('Show more waiting calls')).toBeNull();
+      await press('Harbour Medical, Nowra, NSW');
+      await pass(0);
+      expect(heading()).toBe('Old Practice');
+      expect(
+        screen.getByRole('heading', {
+          level: 2,
+          name: 'Does (02) 5550 1234 belong to Harbour Medical in Nowra?',
+        }),
+      ).toBeTruthy();
+    });
+
+    it('hides nothing silently when the waiting ones can not be loaded', async () => {
+      answers[WAITING] = unreachable;
+      await open('/old-practices');
+      expect(reason()).toMatch(/^We can't show what waits for a second person/);
+      answers[WAITING] = waitingCalls();
+      await press('Try again');
+      expect(reason()).toBe('');
+      expect(text()).not.toContain('Waiting for a second person');
+    });
+
+    it.each(['the page', 'a call', 'a decision'])(
+      'leads to the sign-in when somebody else signed in meanwhile: %s',
+      async (what) => {
+        const gone = problem(404, 'not-found');
+        const leave = () => {
+          answers['GET session'] = signedOut;
+        };
+        if (what === 'the page') {
+          await open('/old-practices');
+          answers[SEARCH] = found([HARBOUR]);
+          await search('harbour');
+          leave();
+          answers[ENTRY] = gone;
+          await press('Harbour Medical, Nowra, NSW');
+        } else if (what === 'a call') {
+          await reviewCall();
+          leave();
+          answers[RECORD] = gone;
+          await press('Confirm this address');
+        } else {
+          answers[ENTRY] = waits();
+          await openEntry();
+          await press(NO);
+          leave();
+          answers[DECIDE] = gone;
+          await press(NO_NOW);
+        }
+        await pass(0);
+        expect(heading()).toBe('Sign in');
+      },
+    );
+
+    describe('for the Super Admin', () => {
+      const ALL_WAITING = 'GET directory/calls/waiting';
+      const OTHERS = 'GET directory/calls';
+      const DECIDE_ANY = 'POST directory/calls/practice-1/call-1/decide';
+      const OWNER = 'owner@filesacross.example';
+      const of = (one: object) => ({
+        practice: 'practice-1',
+        practiceName: 'Calling Clinic',
+        call: one,
+      });
+      const done = call({ id: 'call-0', state: 'CONFIRMED', endedAt: '2026-12-24T02:00:00Z' });
+
+      beforeEach(() => {
+        answers['GET session'] = () =>
+          Response.json({
+            ...{ role: 'SUPER_ADMIN', state: 'SIGNED_IN', email: OWNER, ...MODE },
+            ...{ endsInSeconds: 28_800, warnInSeconds: 28_200 },
+          });
+        answers[ALL_WAITING] = waitingCalls([of(call())]);
+        answers[OTHERS] = waitingCalls([of(done)], true);
+      });
+
+      it('shows which practice called, and older ones', async () => {
+        await open('/');
+        fireEvent.click(screen.getByRole('link', { name: 'Addresses of Old Practices' }));
+        await pass(0);
+        expect(heading()).toBe('Addresses of Old Practices');
+        expect(text()).toContain('Calling Clinic');
+        answers['GET directory/calls?before=call-0'] = unreachable;
+        await press('Show older calls');
+        expect(reason()).toMatch(/can't be shown/);
+        answers['GET directory/calls?before=call-0'] = waitingCalls([
+          of(
+            call({
+              id: 'call-9',
+              state: 'NOT_LISTED',
+              decidedBySuperAdmin: true,
+              endedAt: '2026-12-01T02:00:00Z',
+            }),
+          ),
+        ]);
+        await press('Show older calls');
+        expect(reason()).toBe('');
+        expect(text()).toContain('Dropped without confirming the address');
+        expect(text()).toContain('Confirmed');
+        expect(button('Show older calls')).toBeNull();
+      });
+
+      it('can be the second person', async () => {
+        await open('/old-practice-calls');
+        await press(YES);
+        answers[DECIDE_ANY] = problem(403, 'practice-suspended');
+        await press(YES_NOW);
+        expect(reason()).toMatch(/the practice that called is suspended/);
+        answers[DECIDE_ANY] = () =>
+          Response.json(call({ state: 'CONFIRMED', decidedBySuperAdmin: true }));
+        answers[ALL_WAITING] = waitingCalls();
+        await press(YES_NOW);
+        await pass(0);
+        expect(bodies(DECIDE_ANY)).toHaveLength(2);
+        expect(bodies(DECIDE_ANY)[1]).toEqual({ listed: true, pressedBy: OWNER });
+        expect(document.activeElement?.textContent).toBe('The address is confirmed.');
+        expect(text()).toContain('Nothing is waiting.');
+      });
+
+      it.each([
+        [CONFIRMED, 'the confirmed one already', 'Not needed, because this address was confirmed'],
+        [
+          { ...CONFIRMED, email: 'desk@harbour.example' },
+          'has another confirmed address',
+          'Not used, because this Old Practice has another confirmed address',
+        ],
+      ])('says why an address is not used: %#', async (oldPractice, why, listed) => {
+        await open('/old-practice-calls');
+        await press(YES);
+        const overtaken = call({ state: 'OVERTAKEN', oldPractice, decidedBySuperAdmin: true });
+        answers[DECIDE_ANY] = () => Response.json(overtaken);
+        answers[ALL_WAITING] = waitingCalls();
+        answers[OTHERS] = waitingCalls([of(overtaken)]);
+        await press(YES_NOW);
+        await pass(0);
+        expect(document.activeElement?.textContent).toContain(why);
+        expect(text()).toContain(listed);
+      });
+
+      it('says that a call is gone, and loads the list again', async () => {
+        await open('/old-practice-calls');
+        await press(YES);
+        answers[DECIDE_ANY] = problem(404, 'not-found');
+        answers[ALL_WAITING] = waitingCalls();
+        await press(YES_NOW);
+        await pass(0);
+        expect(reason()).toBe(
+          "This call isn't there any more, so nothing can be decided about it.",
+        );
+        expect(text()).toContain('Nothing is waiting.');
+        expect(heading()).toBe('Addresses of Old Practices');
+      });
+
+      it('can only drop a call when the Old Practice may be in the list twice', async () => {
+        await open('/old-practice-calls');
+        await press(YES);
+        // It was marked while the question was open.
+        answers[DECIDE_ANY] = problem(409, 'entry-doubtful');
+        answers[ALL_WAITING] = waitingCalls([of(call({ possibleDuplicate: true }))]);
+        await press(YES_NOW);
+        await pass(0);
+        expect(reason()).toMatch(/may be in the list twice/);
+        expect(button(/^Yes/)).toBeNull();
+        expect(button('Drop this call to Harbour Medical in Nowra')).not.toBeNull();
+      });
+
+      it('shows more waiting ones, each with names of its own', async () => {
+        answers[ALL_WAITING] = waitingCalls([of(call())], true);
+        answers['GET directory/calls/waiting?before=call-1'] = waitingCalls([
+          of(call({ id: 'call-2', oldPractice: HILL, phone: HILL.phone })),
+        ]);
+        await open('/old-practice-calls');
+        await press('Show more waiting calls');
+        expect(button('Show more waiting calls')).toBeNull();
+        const names = [
+          'Does (02) 5550 1234 belong to Harbour Medical in Nowra?',
+          'Does (02) 5550 9876 belong to Invented Hill Clinic in Nowra?',
+        ];
+        expect(screen.getAllByRole('heading', { level: 3 }).map((one) => one.textContent)).toEqual(
+          names,
+        );
+        const labels = screen.getAllByRole('button').map((one) => one.textContent);
+        expect(new Set(labels).size).toBe(labels.length);
+      });
+
+      it('keeps the newer list when older ones come late', async () => {
+        await open('/old-practice-calls');
+        await press(NO);
+        let reloaded: (answer: Response) => void = () => undefined;
+        let older: (answer: Response) => void = () => undefined;
+        answers[DECIDE_ANY] = () => Response.json(call({ state: 'NOT_LISTED' }));
+        answers[OTHERS] = () =>
+          new Promise((resolve) => {
+            reloaded = resolve;
+          });
+        await press(NO_NOW);
+        answers['GET directory/calls?before=call-0'] = () =>
+          new Promise((resolve) => {
+            older = resolve;
+          });
+        await press('Show older calls');
+        const listed = (id: string, name: string) =>
+          of(call({ id, state: 'NOT_LISTED', oldPractice: { ...HILL, name } }));
+        reloaded(waitingCalls([listed('call-8', 'Invented Newer')], true)());
+        await pass(0);
+        older(waitingCalls([listed('call-9', 'Invented Older')])());
+        await pass(0);
+        expect(text()).toContain('Invented Newer');
+        expect(text()).not.toContain('Invented Older');
+        expect(button('Show older calls')).not.toBeNull();
+      });
+
+      it('says when it was decided meanwhile, and when nothing can be loaded', async () => {
+        await open('/old-practice-calls');
+        await press(NO);
+        answers[DECIDE_ANY] = problem(409, 'entry-call-decided');
+        answers[ALL_WAITING] = unreachable;
+        await press(NO_NOW);
+        await pass(0);
+        expect(reason()).toMatch(/this call was decided already/);
+        expect(reason()).toMatch(/The calls can't be shown/);
+        answers[ALL_WAITING] = waitingCalls();
+        await press('Try again');
+        expect(text()).toContain('Nothing is waiting.');
+      });
+
+      it('is not there for anybody else', async () => {
+        answers['GET session'] = person('PRACTICE_ADMIN', EMAIL);
+        await open('/old-practice-calls');
+        expect(heading()).toBe('Home');
+        expect(screen.queryByRole('link', { name: 'Addresses of Old Practices' })).toBeNull();
+      });
+    });
   });
 });
 

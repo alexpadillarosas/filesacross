@@ -33,7 +33,8 @@ final class Additions {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT e.id, e.name, e.suburb, e.state, e.phone, e.listing, a.unconfirmed_email
+            SELECT e.id, e.name, e.suburb, e.state, e.phone, e.listing, a.unconfirmed_email,
+              (SELECT c.address FROM transfers.directory_address c WHERE c.entry_id = e.id)
             FROM transfers.directory_addition a JOIN transfers.directory_entry e ON e.id = a.entry_id
             WHERE a.form_id = ?\
             """)) {
@@ -48,9 +49,39 @@ final class Additions {
                         answer.getString(3),
                         AustralianState.valueOf(answer.getString(4)),
                         answer.getString(5),
-                        answer.getString(6)),
+                        answer.getString(6),
+                        answer.getString(8)),
                     answer.getString(7)))
             : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * The address that somebody of the own practice typed when they added an entry. Nothing when they
+   * typed none, or when another practice added it, which nobody here may learn.
+   */
+  static Optional<String> typedEmail(Connection connection, UUID entry) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT unconfirmed_email FROM transfers.directory_addition WHERE entry_id = ?")) {
+      question.setObject(1, entry);
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? Optional.ofNullable(answer.getString(1)) : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * Whether this person of the own practice added the entry, also in another practice that they
+   * left. They are recognised by their email address. It never says which practice that was.
+   */
+  static boolean isBy(Connection connection, UUID entry, UUID person) throws SQLException {
+    try (var question = connection.prepareStatement("SELECT transfers.was_added_by(?, ?)")) {
+      question.setObject(1, entry);
+      question.setObject(2, person);
+      try (var answer = question.executeQuery()) {
+        return answer.next() && answer.getBoolean(1);
       }
     }
   }

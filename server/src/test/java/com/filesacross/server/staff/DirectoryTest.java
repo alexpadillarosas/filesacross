@@ -196,17 +196,18 @@ class DirectoryTest {
 
     var answer = search(remember(typed));
     answer.then().statusCode(200).body("more", equalTo(false)).body("tooShort", equalTo(false));
-    assertThat(answer.jsonPath().getList("entries"))
-        .isEqualTo(
-            List.of(
-                Map.of(
-                    "id", id,
-                    "name", "Harbour Medical",
-                    "suburb", "Nowra",
-                    "state", "NSW",
-                    "phone", "0255501234",
-                    "listing", "https://harbour.example/contact",
-                    "emailState", "NOT_CONFIRMED")));
+    var entry =
+        new HashMap<String, Object>(
+            Map.of(
+                "id", id,
+                "name", "Harbour Medical",
+                "suburb", "Nowra",
+                "state", "NSW",
+                "phone", "0255501234",
+                "listing", "https://harbour.example/contact",
+                "emailState", "NOT_CONFIRMED"));
+    entry.put("email", null);
+    assertThat(answer.jsonPath().getList("entries")).isEqualTo(List.of(entry));
   }
 
   /** Digits are a part of a name too, and "and" is written in two ways. */
@@ -817,6 +818,13 @@ class DirectoryTest {
             "name_words",
             "suburb_words",
             "search_words");
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT attname FROM pg_attribute WHERE attrelid = 'transfers.directory_address'::regclass
+                  AND attnum > 0 AND NOT attisdropped ORDER BY attnum\
+                """))
+        .containsExactly("entry_id", "address");
   }
 
   private int countAs(PracticeScope scope, String sql) {

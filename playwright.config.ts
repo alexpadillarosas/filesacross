@@ -9,6 +9,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
+  // More browsers at once brought down the graphics of macOS.
+  workers: 4,
   // Long, because a busy computer is slow. What must be quick has its own limit in the test, and the
   // longest tests have more. scripts/e2e.sh limits each whole run.
   timeout: 90_000,
@@ -32,6 +34,7 @@ export default defineConfig({
         'mode.spec.ts',
         'links.spec.ts',
         'directory.spec.ts',
+        'addresses.spec.ts',
         'palette.spec.ts',
         'paletteCopy.spec.ts',
         'requests.spec.ts',
@@ -47,6 +50,7 @@ export default defineConfig({
           'screens.spec.ts',
           'links.spec.ts',
           'directory.spec.ts',
+          'addresses.spec.ts',
           'requests.spec.ts',
           'form.spec.ts',
           'paletteCopy.spec.ts',
@@ -54,7 +58,7 @@ export default defineConfig({
         outputDir: `test-results/${name}`,
         use: OTHERS[name],
         // More of WebKit at once make each other so slow that the app gives up its questions.
-        ...(name === 'webkit' && { workers: 5 }),
+        ...(name === 'webkit' && { workers: 3 }),
       },
       {
         name: `${name} afterwards`,

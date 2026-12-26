@@ -30,6 +30,9 @@ public class TwoPractices {
    *     old call before a reset
    * @param directoryEntry one that the practice added, which every other practice sees too
    * @param entryForm the form that added it
+   * @param directoryCall to that entry, by the Practice Admin, who added it too. So it waits for a
+   *     second person
+   * @param callForm the form that recorded it
    * @param signingPack one that waits for its signature, with one Request to the directoryEntry.
    *     There is a signed form for it all the same: see {@link #nothingIsSigned}
    * @param packForm the form that prepared it
@@ -49,6 +52,8 @@ public class TwoPractices {
       UUID practiceAdmin,
       UUID directoryEntry,
       UUID entryForm,
+      UUID directoryCall,
+      UUID callForm,
       UUID signingPack,
       UUID packForm,
       UUID openForm,
@@ -84,6 +89,8 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -262,6 +269,19 @@ public class TwoPractices {
         id);
     run(
         """
+        INSERT INTO transfers.directory_call (id, entry_id, form_id, phone, listing, address,
+          called_by, called_at, needs_second, state, practice_id)
+        VALUES (?, ?, ?, '0255501001', 'https://listing.example/called', ?, ?, ?, true, 'WAITING', ?)\
+        """,
+        practice.directoryCall(),
+        practice.directoryEntry(),
+        practice.callForm(),
+        remember("call." + practice.directoryCall() + "@clinic.example"),
+        practice.practiceAdmin(),
+        now,
+        id);
+    run(
+        """
         INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
           someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
         VALUES (?, ?, '1961-04-23', ?, false, ?, ?, ?, ?)\
@@ -400,10 +420,12 @@ public class TwoPractices {
     return token;
   }
 
-  /** All three checks of the details as they are now, with this phone number. */
+  /**
+   * All three checks of the details as they are now, with this phone number. The practice has
+   * neither that number nor a Reply Inbox yet, so it was checked, but nothing counts any more.
+   */
   public void check(Practice practice, String phone) {
     var checked = UUID.randomUUID();
-    var now = clock.instant().atOffset(ZoneOffset.UTC);
     run(
         """
         INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)
@@ -414,6 +436,36 @@ public class TwoPractices {
         checked,
         remember(phone),
         practice.id());
+    addChecks(practice, checked);
+  }
+
+  /** The practice has this phone number and a Reply Inbox, and all three checks of them count. */
+  public void checkCompletely(Practice practice, String phone) {
+    var checked = UUID.randomUUID();
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run("UPDATE core.practice SET phone = ? WHERE id = ?", remember(phone), practice.id());
+    run(
+        """
+        INSERT INTO core.reply_inbox (id, address, state, saved_at, confirmed_at, practice_id)
+        VALUES (?, 'checked@clinic.example', 'CONFIRMED', ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        now,
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)
+        SELECT ?, identity_version, name, abn, phone, 'checked@clinic.example', id
+        FROM core.practice WHERE id = ?\
+        """,
+        checked,
+        practice.id());
+    addChecks(practice, checked);
+  }
+
+  private void addChecks(Practice practice, UUID checked) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
     run(
         """
         INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at, register_name,

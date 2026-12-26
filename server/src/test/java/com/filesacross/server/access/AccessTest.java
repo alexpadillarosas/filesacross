@@ -156,11 +156,20 @@ class AccessTest {
             .body("code", equalTo("practice-not-checked"));
       }
       practices.check(practice, "0255501199");
+      if (entry.work() == Work.SENDING && reachable.contains(entry.signIn())) {
+        // It isn't enough that all checks counted once.
+        call(endpoint, practices.sessionOf(practice, role, null))
+            .then()
+            .statusCode(403)
+            .body("code", equalTo("practice-not-checked"));
+        practices.checkCompletely(practice, "0255501199");
+      }
       assertReaches(endpoint, practices.sessionOf(practice, role, null), reachable);
 
       practices.switchOff(practice);
       var token = practices.sessionOf(practice, role, null);
-      if (reachable.contains(entry.signIn()) && entry.work() == Work.NEW) {
+      if (reachable.contains(entry.signIn())
+          && Set.of(Work.NEW, Work.SENDING).contains(entry.work())) {
         call(endpoint, token).then().statusCode(403).body("code", equalTo("product-off"));
       } else {
         assertReaches(endpoint, token, reachable);
@@ -169,7 +178,8 @@ class AccessTest {
       practices.suspend(practice);
       token = practices.sessionOf(practice, role, null);
       if (reachable.contains(entry.signIn())
-          && Set.of(Work.NEW, Work.OPEN, Work.SHOWN_TO_VISITORS).contains(entry.work())) {
+          && Set.of(Work.NEW, Work.SENDING, Work.OPEN, Work.SHOWN_TO_VISITORS)
+              .contains(entry.work())) {
         call(endpoint, token).then().statusCode(403).body("code", equalTo("practice-suspended"));
       } else {
         assertReaches(endpoint, token, reachable);

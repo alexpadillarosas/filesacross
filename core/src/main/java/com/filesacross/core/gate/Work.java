@@ -9,7 +9,10 @@ public enum Work {
   NOT_OF_A_PRACTICE(Decision.ALLOWED, Decision.ALLOWED),
   /** Starting something new. */
   NEW(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
-  /** Letting it leave the practice, which needs a practice that somebody has checked. */
+  /**
+   * Letting it leave the practice, or telling every other practice what to trust. Both need a
+   * practice that somebody has checked.
+   */
   SENDING(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
   /** Going on with what was started, or changing the practice itself. */
   OPEN(Decision.PRACTICE_SUSPENDED, Decision.ALLOWED),

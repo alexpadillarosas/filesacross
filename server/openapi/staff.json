@@ -71,6 +71,21 @@
         "type" : "string",
         "enum" : [ "PARENT", "GUARDIAN", "ATTORNEY", "OTHER" ]
       },
+      "CallOfPractice" : {
+        "required" : [ "practice", "practiceName", "call" ],
+        "type" : "object",
+        "properties" : {
+          "practice" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "practiceName" : {
+            "type" : "string"
+          },
+          "call" : {
+            "$ref" : "#/components/schemas/OldPracticeCall"
+          }
+        }
+      },
       "CallRequest" : {
         "required" : [ "version", "timesRecorded", "numberCalled", "practiceAdminConfirmed", "replyInboxConfirmed" ],
         "type" : "object",
@@ -93,6 +108,25 @@
             "type" : "boolean"
           },
           "replyInboxConfirmed" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "CallState" : {
+        "type" : "string",
+        "enum" : [ "WAITING", "CONFIRMED", "NOT_LISTED", "OVERTAKEN" ]
+      },
+      "CallsOfPractices" : {
+        "required" : [ "calls", "more" ],
+        "type" : "object",
+        "properties" : {
+          "calls" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CallOfPractice"
+            }
+          },
+          "more" : {
             "type" : "boolean"
           }
         }
@@ -194,6 +228,18 @@
           },
           "more" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "CheckedOldPracticeCall" : {
+        "required" : [ "listing", "email" ],
+        "type" : "object",
+        "properties" : {
+          "listing" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
           }
         }
       },
@@ -766,6 +812,21 @@
           }
         }
       },
+      "NewOldPracticeCallRequest" : {
+        "required" : [ "form", "typedBy", "details" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "typedBy" : {
+            "type" : "string"
+          },
+          "details" : {
+            "$ref" : "#/components/schemas/OldPracticeCallDetails"
+          }
+        }
+      },
       "NewOldPracticeRequest" : {
         "required" : [ "form", "typedBy", "details", "shown" ],
         "type" : "object",
@@ -973,6 +1034,85 @@
           },
           "emailState" : {
             "$ref" : "#/components/schemas/OldPracticeEmail"
+          },
+          "email" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OldPracticeAddress" : {
+        "type" : "string",
+        "enum" : [ "CONFIRMED", "NOT_CONFIRMED", "WAITS_FOR_SECOND_PERSON", "POSSIBLE_DUPLICATE" ]
+      },
+      "OldPracticeCall" : {
+        "required" : [ "id", "oldPractice", "phone", "listing", "email", "calledAt", "own", "state", "possibleDuplicate", "decidedBySuperAdmin" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "oldPractice" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "calledBy" : {
+            "type" : "string"
+          },
+          "calledAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "own" : {
+            "type" : "boolean"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/CallState"
+          },
+          "possibleDuplicate" : {
+            "type" : "boolean"
+          },
+          "endedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "decidedBy" : {
+            "type" : "string"
+          },
+          "decidedBySuperAdmin" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "OldPracticeCallDecision" : {
+        "required" : [ "listed", "pressedBy" ],
+        "type" : "object",
+        "properties" : {
+          "listed" : {
+            "type" : "boolean"
+          },
+          "pressedBy" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OldPracticeCallDetails" : {
+        "required" : [ "called", "listing", "email" ],
+        "type" : "object",
+        "properties" : {
+          "called" : {
+            "type" : "boolean"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
           }
         }
       },
@@ -1002,7 +1142,34 @@
       },
       "OldPracticeEmail" : {
         "type" : "string",
-        "enum" : [ "NOT_CONFIRMED" ]
+        "enum" : [ "CONFIRMED", "NOT_CONFIRMED" ]
+      },
+      "OldPracticeOverview" : {
+        "required" : [ "oldPractice", "address", "missingChecks", "needsSecond" ],
+        "type" : "object",
+        "properties" : {
+          "oldPractice" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "address" : {
+            "$ref" : "#/components/schemas/OldPracticeAddress"
+          },
+          "missingChecks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PracticeCheck"
+            }
+          },
+          "typedEmail" : {
+            "type" : "string"
+          },
+          "needsSecond" : {
+            "type" : "boolean"
+          },
+          "call" : {
+            "$ref" : "#/components/schemas/OldPracticeCall"
+          }
+        }
       },
       "OldPracticeSearch" : {
         "required" : [ "text" ],
@@ -2375,6 +2542,21 @@
         "format" : "uuid",
         "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
       },
+      "WaitingCalls" : {
+        "required" : [ "calls", "more" ],
+        "type" : "object",
+        "properties" : {
+          "calls" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OldPracticeCall"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "WithdrawRequest" : {
         "required" : [ "inbox" ],
         "type" : "object",
@@ -2470,6 +2652,32 @@
         "type" : "string",
         "enum" : [ "NAME_MISSING", "NAME_TOO_LONG", "SUBURB_MISSING", "SUBURB_TOO_LONG", "STATE_MISSING", "PHONE_WRONG", "LISTING_WRONG", "EMAIL_WRONG" ]
       },
+      "WrongEntryCall" : {
+        "type" : "string",
+        "enum" : [ "CALL_MISSING", "LISTING_WRONG", "EMAIL_WRONG" ]
+      },
+      "WrongEntryCallProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongEntryCall"
+            }
+          }
+        }
+      },
       "WrongEntryProblem" : {
         "required" : [ "type", "status", "code", "wrong" ],
         "type" : "object",
@@ -2555,6 +2763,228 @@
     }
   },
   "paths" : {
+    "/api/staff/directory/calls" : {
+      "get" : {
+        "operationId" : "listCallsOfPractices",
+        "parameters" : [ {
+          "name" : "before",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The calls that wait no more, of every practice. With the ID of one in before, those that are older",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CallsOfPractices"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Calls Of Practices",
+        "tags" : [ "Directory Calls Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/calls/waiting" : {
+      "get" : {
+        "operationId" : "listWaitingCallsOfPractices",
+        "parameters" : [ {
+          "name" : "before",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The calls that wait, of every practice. With the ID of one in before, those that came later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CallsOfPractices"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Waiting Calls Of Practices",
+        "tags" : [ "Directory Calls Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/calls/{practice}/{call}/decide" : {
+      "post" : {
+        "operationId" : "decideCallOfPractice",
+        "parameters" : [ {
+          "name" : "call",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeCallDecision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is decided, also when the Super Admin decided the same before. What became of the address, the answer says",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeCall"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed. When the number is listed also practice-not-checked, product-off or practice-suspended, about the practice of the call. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-call-decided when it was decided in another way, or entry-doubtful. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Decide Call Of Practice",
+        "tags" : [ "Directory Calls Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/invitations/{invitation}" : {
       "delete" : {
         "operationId" : "cancelInvitation",
@@ -4503,6 +4933,187 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/directory/calls/waiting" : {
+      "get" : {
+        "operationId" : "listWaitingCalls",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "before",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The calls that wait, also those of whoever asks. With the ID of one in before, those that came later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WaitingCalls"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Waiting Calls",
+        "tags" : [ "Directory Call Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/calls/{call}/decide" : {
+      "post" : {
+        "operationId" : "decideOldPracticeCall",
+        "parameters" : [ {
+          "name" : "call",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeCallDecision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is decided, also when the same person decided the same before. What became of the address, the answer says",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeOverview"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended, or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, or entry-doubtful. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Decide Old Practice Call",
+        "tags" : [ "Directory Call Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/directory/entries" : {
       "post" : {
         "operationId" : "addOldPractice",
@@ -4717,6 +5328,324 @@
         },
         "summary" : "Check Old Practice",
         "tags" : [ "Directory Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/entries/{entry}" : {
+      "get" : {
+        "operationId" : "seeOldPractice",
+        "parameters" : [ {
+          "name" : "entry",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The Old Practice",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeOverview"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "See Old Practice",
+        "tags" : [ "Directory Call Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/entries/{entry}/calls" : {
+      "post" : {
+        "operationId" : "recordOldPracticeCall",
+        "parameters" : [ {
+          "name" : "entry",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewOldPracticeCallRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The call is recorded, also when the same form was sent before. What became of its address, the answer says",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeOverview"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended, or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-doubtful, or form-used when this form recorded a call with other details before. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "entry-call-wrong, with everything that is missing. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongEntryCallProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "entry-call-limit, and nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EntryLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Record Old Practice Call",
+        "tags" : [ "Directory Call Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/entries/{entry}/calls/check" : {
+      "post" : {
+        "operationId" : "checkOldPracticeCall",
+        "parameters" : [ {
+          "name" : "entry",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeCallDetails"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It can be recorded like this. Nothing was saved yet",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CheckedOldPracticeCall"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended, or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-doubtful. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "entry-call-wrong, with everything that is missing. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongEntryCallProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Check Old Practice Call",
+        "tags" : [ "Directory Call Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

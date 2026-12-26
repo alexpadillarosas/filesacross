@@ -1,0 +1,18 @@
+package com.filesacross.transfers.directory;
+
+/** Where a Request to an Old Practice may go, or why it may go nowhere. */
+public sealed interface SendingAddress {
+
+  /** Somebody called the Old Practice, and it gave this address. The only one to send to. */
+  record Confirmed(String email) implements SendingAddress {}
+
+  /** Nothing may be sent. */
+  enum None implements SendingAddress {
+    /** Nobody has called yet. Also when the call of another practice waits, which nobody says. */
+    NOT_CONFIRMED,
+    /** The own practice called, and a second person must still find the number on the web page. */
+    WAITS_FOR_SECOND_PERSON,
+    /** The entry can be there twice, and the Super Admin hasn't decided about it yet. */
+    POSSIBLE_DUPLICATE
+  }
+}

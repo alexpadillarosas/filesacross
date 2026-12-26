@@ -61,6 +61,22 @@ public enum Action implements Gate.Rule {
   FIND_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
   /** For everybody, although only the own practice and the Super Admin may know who did it. */
   ADD_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /**
+   * A call to whoever an entry is about, which gave an address. Every practice can trust the
+   * address then, so only one that was checked itself may do it.
+   */
+  RECORD_SHARED_ENTRY_CALL(Who.PERSON_OF_PRACTICE, Work.SENDING),
+  /** Of somebody else, about a number that this person added: whether it is really listed. */
+  DECIDE_SHARED_ENTRY_CALL(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** The same, for any practice. The Super Admin never records a call. */
+  DECIDE_SHARED_ENTRY_CALL_OF_PRACTICE(Who.SUPER_ADMIN),
+  /** Which practice recorded which call, and what became of it. */
+  SEE_SHARED_ENTRY_CALLS(Who.SUPER_ADMIN),
+  /**
+   * Taking the address of such a call for every practice. Asked about the practice of the call,
+   * whoever decides.
+   */
+  CONFIRM_SHARED_ENTRY(Who.WORKER, Work.SENDING),
   /** Also for a practice that nobody has checked yet (FR-1). */
   PREPARE_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
   /** One that is there. While the practice is suspended, nobody sees whom it is about. */

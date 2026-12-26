@@ -56,8 +56,8 @@ class SeparationTest {
   void twoPractices() {
     helper.startEmpty();
     both = practices.add();
-    // So that the own practice may show itself to visitors.
-    practices.check(both.one(), "0255501199");
+    // So that the own practice may show itself to visitors, and send.
+    practices.checkCompletely(both.one(), "0255501199");
   }
 
   @AfterEach
@@ -106,6 +106,8 @@ class SeparationTest {
             other.replyInbox().toString(),
             other.practiceAdmin().toString(),
             other.entryForm().toString(),
+            other.directoryCall().toString(),
+            other.callForm().toString(),
             other.signingPack().toString(),
             other.packForm().toString(),
             other.openForm().toString(),
@@ -119,6 +121,8 @@ class SeparationTest {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),

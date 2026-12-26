@@ -788,6 +788,8 @@ class TeamTest {
     SEND_ANOTHER_CODE,
     // Staff may do these too.
     ADD_OLD_PRACTICE,
+    RECORD_OLD_PRACTICE_CALL,
+    DECIDE_OLD_PRACTICE_CALL,
     PREPARE_REQUEST,
     CHANGE_REQUEST,
     CHANGE_APPOINTMENT,
@@ -888,6 +890,13 @@ class TeamTest {
 
   private Callable<Response> does(Waiting what) {
     var own = "/api/staff/practices/%s".formatted(both.one().id());
+    if (what == Waiting.RECORD_OLD_PRACTICE_CALL || what == Waiting.DECIDE_OLD_PRACTICE_CALL) {
+      practices.checkCompletely(both.one(), "0255501199");
+      // So that the Practice Admin is the second person.
+      helper.asAdministrator(
+          "UPDATE transfers.directory_call SET called_by = '%s' WHERE id = '%s'"
+              .formatted(staff.id(), both.one().directoryCall()));
+    }
     return () ->
         switch (what) {
           case INVITE -> invite(session, form(NAME, GUEST, STAFF));
@@ -938,6 +947,28 @@ class TeamTest {
                           "state", "QLD",
                           "phone", "0755501234",
                           "listing", "https://listing.example/bay")));
+          case RECORD_OLD_PRACTICE_CALL ->
+              postIn(
+                  session,
+                  own + "/directory/entries/%s/calls".formatted(both.other().directoryEntry()),
+                  Map.of(
+                      "form",
+                      UUID.randomUUID(),
+                      "typedBy",
+                      admin.email(),
+                      "details",
+                      Map.of(
+                          "called",
+                          true,
+                          "listing",
+                          "https://listing.example/bay",
+                          "email",
+                          "records@listing.example")));
+          case DECIDE_OLD_PRACTICE_CALL ->
+              postIn(
+                  session,
+                  own + "/directory/calls/%s/decide".formatted(both.one().directoryCall()),
+                  Map.of("listed", true, "pressedBy", admin.email()));
           case PREPARE_REQUEST -> {
             var form = request(both.one().directoryEntry());
             form.put("form", UUID.randomUUID());
@@ -1029,6 +1060,8 @@ class TeamTest {
       mode = EnumSource.Mode.EXCLUDE,
       names = {
         "ADD_OLD_PRACTICE",
+        "RECORD_OLD_PRACTICE_CALL",
+        "DECIDE_OLD_PRACTICE_CALL",
         "PREPARE_REQUEST",
         "CHANGE_REQUEST",
         "CHANGE_APPOINTMENT",
@@ -1044,13 +1077,14 @@ class TeamTest {
   @ParameterizedTest
   @EnumSource(Waiting.class)
   void inAPracticeSuspendedWhileWaitingNothingChanges(Waiting what) throws Exception {
+    var work = does(what);
     var before = everything();
     var rest = theRest();
     var answer =
         helper.whileItChanges(
             "UPDATE core.practice SET status = 'SUSPENDED' WHERE id = '%s'"
                 .formatted(both.one().id()),
-            does(what));
+            work);
     assertRefused(answer, 403, "practice-suspended");
     assertThat(everything()).isEqualTo(before);
     assertThat(theRest()).contains("SUSPENDED");
@@ -1088,6 +1122,8 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.directory_entry t)
               || (SELECT string_agg(t::text, ' ' ORDER BY entry_id)
                 FROM transfers.directory_addition t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.directory_call t)
+              || coalesce((SELECT string_agg(t::text, ' ') FROM transfers.directory_address t), '')
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.signing_pack t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_opening t)

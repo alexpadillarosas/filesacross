@@ -18,7 +18,10 @@ import java.util.stream.Stream;
 /** The entries in the database, and how they are compared with what somebody typed. */
 final class DirectoryRows {
 
-  private static final String COLUMNS = "id, name, suburb, state, phone, listing";
+  private static final String COLUMNS =
+      "id, name, suburb, state, phone, listing,"
+          + " (SELECT a.address FROM transfers.directory_address a"
+          + " WHERE a.entry_id = directory_entry.id)";
 
   /** Fewer letters and digits than this fit too many entries. */
   private static final int FEWEST = 3;
@@ -200,7 +203,7 @@ final class DirectoryRows {
         while (answer.next()) {
           var one = entryIn(answer);
           if (one.phone().equals(entry.phone())
-              || likeness.isLike(Likeness.of(answer.getString(7), answer.getString(8)))) {
+              || likeness.isLike(Likeness.of(answer.getString(8), answer.getString(9)))) {
             found.add(one);
           }
         }
@@ -275,6 +278,7 @@ final class DirectoryRows {
         answer.getString(3),
         AustralianState.valueOf(answer.getString(4)),
         answer.getString(5),
-        answer.getString(6));
+        answer.getString(6),
+        answer.getString(7));
   }
 }

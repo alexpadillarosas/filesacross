@@ -39,6 +39,8 @@ public enum ProblemCode {
   CALL_WRONG(422, "call-wrong"),
   /** A new entry of the Directory. The answer names everything that must be corrected. */
   ENTRY_WRONG(422, "entry-wrong"),
+  /** A call to an Old Practice. The answer names everything that is missing. */
+  ENTRY_CALL_WRONG(422, "entry-call-wrong"),
   /** A Request. The answer names everything that must be corrected. */
   REQUEST_WRONG(422, "request-wrong"),
   /** It can't be read as a day, so it was no try. */
@@ -83,6 +85,12 @@ public enum ProblemCode {
   ABN_IN_USE(409, "abn-in-use"),
   /** Entries of the Directory that look like the new one, and that the person wasn't shown yet. */
   ENTRY_SIMILAR(409, "entry-similar"),
+  /** FilesAcross must first say whether the entry is there twice, so nobody can confirm it yet. */
+  ENTRY_DOUBTFUL(409, "entry-doubtful"),
+  /** Whoever called, and added the number, can't be the one who says that it is listed. */
+  SECOND_PERSON_NEEDED(409, "second-person-needed"),
+  /** Somebody decided already, or a newer call took the place of this one. */
+  ENTRY_CALL_DECIDED(409, "entry-call-decided"),
   /** Open Requests for the same Patient and Old Practice that the person wasn't shown yet. */
   REQUEST_EXISTS(409, "request-exists"),
   /** Somebody else, or another window, changed what one signature is for, since it was shown. */
@@ -130,6 +138,10 @@ public enum ProblemCode {
   PASSWORD_LIMIT(429, "password-limit"),
   /** The practice can add no more to the Directory for now. The answer says when it can. */
   ENTRY_LIMIT(429, "entry-limit"),
+  /**
+   * The practice can record no more calls to Old Practices for now. The answer says when it can.
+   */
+  ENTRY_CALL_LIMIT(429, "entry-call-limit"),
   /** The practice can start no more Requests for now. The answer says when it can. */
   REQUEST_LIMIT(429, "request-limit"),
   /** The person can open no more Requests for now. The answer says when it is possible again. */

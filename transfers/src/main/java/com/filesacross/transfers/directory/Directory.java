@@ -128,7 +128,13 @@ public class Directory {
               connection, HistoryEvent.SHARED_ENTRY_ADDED, Actor.person(who.person()), id);
           return new EntryResult.Added(
               new DirectoryEntry(
-                  id, entry.name(), entry.suburb(), entry.state(), entry.phone(), entry.listing()));
+                  id,
+                  entry.name(),
+                  entry.suburb(),
+                  entry.state(),
+                  entry.phone(),
+                  entry.listing(),
+                  null));
         });
   }
 

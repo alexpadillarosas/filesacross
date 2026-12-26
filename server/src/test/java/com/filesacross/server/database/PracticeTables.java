@@ -20,10 +20,16 @@ final class PracticeTables {
    *   <li>sign_in_try: counts by hashes of what was typed, also for people who don't exist
    *   <li>directory_entry: the list of Old Practices that every practice sees (AD-14). Who added
    *       one is in directory_addition, which belongs to a practice
+   *   <li>directory_address: their confirmed addresses, as above. Who confirmed one is in
+   *       directory_call, which belongs to a practice
    * </ul>
    */
   static final Set<String> SHARED =
-      Set.of("core.setting", "core.sign_in_try", "transfers.directory_entry");
+      Set.of(
+          "core.setting",
+          "core.sign_in_try",
+          "transfers.directory_entry",
+          "transfers.directory_address");
 
   /**
    * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says
@@ -50,7 +56,8 @@ final class PracticeTables {
    *
    * <ul>
    *   <li>history: an entry stays when what it is about is deleted
-   *   <li>practice_check.checked_by, reset_call.called_by: the Super Admin belongs to no practice
+   *   <li>practice_check.checked_by, reset_call.called_by, directory_call.decided_by_platform: the
+   *       Super Admin belongs to no practice
    *   <li>access_grant.subject_id: what a visitor may see belongs to another module, which looks
    *       for it only in the practice of the grant
    *   <li>stored_file.subject_id: what a file belongs to is in another module, as above
@@ -58,8 +65,8 @@ final class PracticeTables {
    *   <li>email.about_id: what the email is about is in another module, as above
    *   <li>recovery_code.set_id: a set has no row of its own
    *   <li>request_opening.page_id: made by the browser for one page
-   *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, signing_pack.form_id:
-   *       made by the browser for one form
+   *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
+   *       signing_pack.form_id: made by the browser for one form
    * </ul>
    */
   static final Set<String> WITHOUT_LINK =
@@ -77,6 +84,8 @@ final class PracticeTables {
           "core.reset_call.called_by",
           "core.invitation.form_id",
           "transfers.directory_addition.form_id",
+          "transfers.directory_call.decided_by_platform",
+          "transfers.directory_call.form_id",
           "transfers.signing_pack.form_id",
           "transfers.request_opening.page_id");
 

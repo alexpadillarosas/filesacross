@@ -9,7 +9,8 @@ import { SignOut } from './features/home/SignOut';
 import { belongs, isReset, type Person, type Place } from './api/people';
 import { ModeChoice } from './features/appearance/ModeChoice';
 import { PaletteChoice } from './features/appearance/PaletteChoice';
-import { ChosenOldPractice } from './features/directory/ChosenOldPractice';
+import { CallsOfPractices } from './features/old-practice-calls/CallsOfPractices';
+import { WaitingCalls } from './features/old-practice-calls/WaitingCalls';
 import { InvitationForm } from './features/people/InvitationForm';
 import { InviteForm } from './features/people/InviteForm';
 import { PeopleList } from './features/people/PeopleList';
@@ -30,9 +31,10 @@ import { NewApp } from './features/set-up/NewApp';
 import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
 import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
+import { OldPracticePage } from './OldPracticePage';
 import { OldPracticeSteps } from './OldPracticeSteps';
 import { PasskeySecurity } from './PasskeySecurity';
-import { Prepare, type PrepareStart } from './Prepare';
+import { Prepare } from './Prepare';
 import { AllRequests, OneRequest } from './Requests';
 import { LINK } from './shared/link';
 import { forgetOpenedPage } from './shared/openedPage';
@@ -50,6 +52,7 @@ export function App() {
       <Route path="/practice" element={<Start screen="practice" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
       <Route path="/old-practices" element={<Start screen="directory" />} />
+      <Route path="/old-practice-calls" element={<Start screen="calls" />} />
       <Route path="/prepare" element={<Start screen="prepare" />} />
       <Route path="/prepare/:pack" element={<Start screen="prepare" />} />
       <Route path="/requests" element={<Start screen="requests" />} />
@@ -76,6 +79,7 @@ type ScreenName =
   | 'team'
   | 'checks'
   | 'directory'
+  | 'calls'
   | 'prepare'
   | 'requests'
   | 'finished'
@@ -291,12 +295,27 @@ function Screen({ screen, found }: ScreenProps) {
       if (screen === 'checks' && isSuperAdmin) {
         return <Checks status={status} onSessionChanged={checkAgain} />;
       }
+      if (screen === 'calls' && isSuperAdmin && found.email) {
+        return (
+          <Page key="calls" title={t('call.title')} {...status}>
+            <CallsOfPractices email={found.email} onSessionChanged={checkAgain} />
+            <Link to="/" className={LINK}>
+              {t('security.toHome')}
+            </Link>
+          </Page>
+        );
+      }
       return (
         <Page key="home" title={t('home.title')} {...status}>
           {isSuperAdmin ? (
-            <Link to="/practices" className={LINK}>
-              {t('practices.title')}
-            </Link>
+            <>
+              <Link to="/practices" className={LINK}>
+                {t('practices.title')}
+              </Link>
+              <Link to="/old-practice-calls" className={LINK}>
+                {t('call.title')}
+              </Link>
+            </>
           ) : (
             // Another one after signing in as somebody else in another tab: never with the earlier name.
             practice && (
@@ -412,22 +431,17 @@ function OldPractices({ practice, email, status, onSessionChanged }: OldPractice
   const [searched, setSearched] = useState('');
   const [chosen, setChosen] = useState<{ entry: OldPractice; isNew: boolean }>();
   if (chosen) {
-    const { entry, isNew } = chosen;
-    const news = isNew ? { status: t('directory.added', { name: entry.name }) } : {};
-    const start: PrepareStart = { oldPractice: { entry, practice, email } };
     return (
-      <Page key="chosen" title={t('directory.entryTitle')} {...(status.status ? status : news)}>
-        <ChosenOldPractice entry={entry} />
-        <Link to="/prepare" state={start} className={LINK}>
-          {t('request.toThis')}
-        </Link>
-        <TextButton
-          label={t('directory.toSearch')}
-          onClick={() => {
-            setChosen(undefined);
-          }}
-        />
-      </Page>
+      <OldPracticePage
+        {...chosen}
+        practice={practice}
+        email={email}
+        status={status}
+        onBack={() => {
+          setChosen(undefined);
+        }}
+        onSessionChanged={onSessionChanged}
+      />
     );
   }
   return (
@@ -442,6 +456,13 @@ function OldPractices({ practice, email, status, onSessionChanged }: OldPractice
       }}
       onSessionChanged={onSessionChanged}
     >
+      <WaitingCalls
+        practice={practice}
+        onChoose={(entry) => {
+          setChosen({ entry, isNew: false });
+        }}
+        onSessionChanged={onSessionChanged}
+      />
       <Link to="/" className={LINK}>
         {t('security.toHome')}
       </Link>
