@@ -791,7 +791,8 @@ class TeamTest {
     PREPARE_REQUEST,
     CHANGE_REQUEST,
     CHANGE_APPOINTMENT,
-    SHOW_FORM_CODE
+    SHOW_FORM_CODE,
+    CHECK_SIGNER
   }
 
   /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
@@ -955,6 +956,11 @@ class TeamTest {
                   session,
                   own + "/signing-packs/%s/form/code".formatted(both.one().signingPack()),
                   Map.of("typedBy", admin.email(), "device", "PHONE"));
+          case CHECK_SIGNER ->
+              postIn(
+                  session,
+                  own + "/signing-packs/%s/signer-check".formatted(both.one().signingPack()),
+                  Map.of("typedBy", admin.email(), "version", 1, "seen", "Another licence"));
         };
   }
 
@@ -1008,6 +1014,7 @@ class TeamTest {
         "PREPARE_REQUEST",
         "CHANGE_REQUEST",
         "CHANGE_APPOINTMENT",
+        "CHECK_SIGNER",
         "SHOW_FORM_CODE"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
@@ -1064,6 +1071,7 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.signing_pack t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_opening t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.signer_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_grant t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)\
             """)

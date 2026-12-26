@@ -93,7 +93,7 @@ class RequestsTest {
     valley = entry("Valley Rooms", "0755502222");
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signed_form,"
-            + " transfers.signing_pack");
+            + " transfers.signing_pack, transfers.signer, transfers.signer_check");
   }
 
   @AfterEach

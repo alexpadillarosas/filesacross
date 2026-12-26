@@ -5,6 +5,23 @@ type Schemas = components['schemas'];
 
 /** What the form says about the Patient, the practice and each Old Practice. */
 export type SignerForm = Schemas['SignerForm'];
+/** For whom somebody else signs. */
+export type SignsFor = Schemas['SignsFor'];
+/** Parent, guardian, attorney or something else. */
+export type Authority = Schemas['Authority'];
+/** Whoever helps the Patient, or signs for them, as it was typed. */
+export type WhoSigns = { helper: string } | { signer: TypedSigner };
+export interface TypedSigner {
+  name: string;
+  phone: string;
+  email: string;
+  /** Left out as long as nothing is chosen. */
+  authority?: Authority;
+  /** Only for something else. */
+  words?: string;
+}
+/** What is wrong with that. */
+export type WrongSigner = Schemas['WrongSigner'];
 /** What is missing before the form can be signed. */
 export type WrongSignature = Schemas['WrongSignature'];
 /** Drawn in a field of a fixed size, or a typed name with a tick. */
@@ -16,14 +33,27 @@ export type SigningDevice = Schemas['SigningDevice'];
 /** What the Patient can say is wrong. */
 export type FormProblem = Schemas['ReturnedFormRequest']['problem'];
 
-/** The time that is left, and the details once the right date of birth was given. */
+/** What is known about the form once the right date of birth was given. */
+export interface FormDetails {
+  /** Another one whenever something changed that wasn't typed here. */
+  basis: string;
+  /** Goes up with every change, also of what isn't on the form. */
+  version: number;
+  /** Left out as long as whoever signs for the Patient hasn't said who that is. */
+  says: SignerForm | undefined;
+  /** Left out when the Patient signs. */
+  signsFor: SignsFor | undefined;
+}
+
+/** The time that is left, and the details. */
 export interface OpenForm {
   result: 'open';
   secondsLeft: number;
   secondsUntilWarning: number;
   /** Whether it stays open for longer when somebody does something. */
   canStay: boolean;
-  says?: SignerForm | undefined;
+  /** Left out before the right date of birth. */
+  details: FormDetails | undefined;
 }
 
 /** Whatever the reason is, this browser has nothing open any more. */
@@ -53,7 +83,16 @@ function overOr(error: { code: string } | undefined): Over {
   }
 }
 
-const open = (now: Schemas['FormNow']): OpenForm => ({ result: 'open', ...now });
+function open(now: Schemas['FormNow']): OpenForm {
+  const { secondsLeft, secondsUntilWarning, canStay, basis } = now;
+  const says = now.says ?? undefined;
+  const signsFor = now.signsFor ?? undefined;
+  const version = (says ?? signsFor)?.version;
+  return {
+    ...{ result: 'open', secondsLeft, secondsUntilWarning, canStay },
+    details: basis && version !== undefined ? { basis, version, says, signsFor } : undefined,
+  };
+}
 
 /** Uses the code up. Rejects when the server didn't answer, and then perhaps it is used up too. */
 export async function openForm(
@@ -133,6 +172,29 @@ export async function giveDateOfBirth(
   }
 }
 
+/** The words of the form with whoever helps or signs. Nothing is stored before the signature. */
+export async function sayWhoSigns(
+  form: string,
+  who: WhoSigns,
+): Promise<OpenForm | Over | { result: 'changed' } | { result: 'wrong'; wrong: WrongSigner[] }> {
+  const { data, error } = await api.POST('/api/visitor/forms/{form}/who', {
+    params: { path: { form } },
+    body: who,
+    signal: AbortSignal.timeout(SEND),
+  });
+  if (data?.secondsLeft !== undefined) {
+    return open(data);
+  }
+  if (error && 'wrong' in error) {
+    return { result: 'wrong', wrong: error.wrong };
+  }
+  // Staff changed who signs, or the date of birth, which is asked for again then.
+  if (error?.code === 'pack-changed' || error?.code === 'not-allowed') {
+    return { result: 'changed' };
+  }
+  return overOr(error);
+}
+
 /**
  * Closes the form unsigned.
  *
@@ -162,10 +224,12 @@ export async function returnForm(
  * Signs the form. Rejects when nobody knows whether it was signed.
  *
  * @param fingerprint of the words that were on the screen
+ * @param who was sent for those words, when it isn't the Patient alone
  */
 export async function signForm(
   form: string,
   fingerprint: string,
+  who: WhoSigns | undefined,
   signature: Signature,
 ): Promise<
   | Over
@@ -175,7 +239,7 @@ export async function signForm(
   const { error, response } = await api.POST('/api/visitor/forms/{form}/sign', {
     params: { path: { form } },
     // Nobody comes to the signature without having said yes.
-    body: { fingerprint, confirmed: true, ...signature },
+    body: { fingerprint, confirmed: true, ...who, ...signature },
     signal: AbortSignal.timeout(SIGN),
   });
   if (response.status === 204) {
@@ -188,7 +252,6 @@ export async function signForm(
     // Other words, another date of birth, or somebody else signs now.
     case 'pack-changed':
     case 'not-allowed':
-    case 'someone-else-signs':
       return { result: 'changed' };
     case 'temporarily-unavailable':
     case 'bad-request':

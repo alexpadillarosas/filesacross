@@ -8,6 +8,7 @@ import { RequestList } from './features/requests/RequestList';
 import { SignedFormFile } from './features/requests/SignedFormFile';
 import { SigningForm } from './features/requests/SigningForm';
 import { ViewedBy } from './features/requests/ViewedBy';
+import { WhoSigned, type Reload } from './features/requests/WhoSigned';
 import { Page } from './layout/Page';
 import { LINK } from './shared/link';
 import { openedPage } from './shared/openedPage';
@@ -77,10 +78,18 @@ function Opened(props: OneRequestProps & { request: string }) {
   /** Signed while this page was open. */
   const [news, setNews] = useState<{ hadFocus: boolean }>();
   const [round, setRound] = useState(0);
-  const onSigned = useCallback((hadFocus: boolean) => {
-    setNews({ hadFocus });
+  const [reload, setReload] = useState<Reload>();
+  const onChanged = useCallback(() => {
+    setReload('loading');
     setRound((before) => before + 1);
   }, []);
+  const onSigned = useCallback(
+    (hadFocus: boolean) => {
+      setNews({ hadFocus });
+      onChanged();
+    },
+    [onChanged],
+  );
   useEffect(() => {
     const closed = new AbortController();
     async function load() {
@@ -91,6 +100,7 @@ function Opened(props: OneRequestProps & { request: string }) {
       if (closed.signal.aborted) {
         return;
       }
+      setReload(answer.result === 'done' ? undefined : 'failed');
       if (answer.result === 'session-changed') {
         // When the same person is still there, they can try again.
         setFound({ result: 'failed' });
@@ -145,20 +155,34 @@ function Opened(props: OneRequestProps & { request: string }) {
               practice={practice}
               pack={found.shown.pack}
               email={email}
+              dateOfBirth={found.shown.dateOfBirth}
+              someoneElseSigns={found.shown.someoneElseSigns}
               onSessionChanged={onSessionChanged}
               onSigned={onSigned}
             />
           )}
           {found.shown.signedForm && (
-            <SignedFormFile
-              practice={practice}
-              pack={found.shown.pack}
-              email={email}
-              reference={found.shown.reference}
-              signed={found.shown.signedForm}
-              startsWithFocus={news?.hadFocus ?? false}
-              onSessionChanged={onSessionChanged}
-            />
+            <>
+              <SignedFormFile
+                practice={practice}
+                pack={found.shown.pack}
+                email={email}
+                reference={found.shown.reference}
+                signed={found.shown.signedForm}
+                startsWithFocus={news?.hadFocus ?? false}
+                onSessionChanged={onSessionChanged}
+              />
+              <WhoSigned
+                practice={practice}
+                pack={found.shown.pack}
+                email={email}
+                signed={found.shown.signedForm}
+                isEnded={found.shown.status === 'COMPLETE' || found.shown.status === 'CLOSED'}
+                onChanged={onChanged}
+                reload={reload}
+                onSessionChanged={onSessionChanged}
+              />
+            </>
           )}
           <RequestHistory
             key={found.shown.history[0]?.id}

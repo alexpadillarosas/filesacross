@@ -13,13 +13,15 @@ const METHODS = ['DRAWN', 'TYPED'] as const;
 interface SignProps {
   visit: Visit;
   says: SignerForm;
+  /** Whether it isn't the Patient. */
+  isForSomeoneElse: boolean;
   status: string | undefined;
   onSign: (signature: Signature) => void;
   onBack: () => void;
 }
 
 /** Drawn or typed. The server says what is missing, and all of it at once. */
-export function Sign({ visit, says, status, onSign, onBack }: SignProps) {
+export function Sign({ visit, says, isForSomeoneElse, status, onSign, onBack }: SignProps) {
   const { t } = useTranslation();
   const id = useId();
   const [method, setMethod] = useState<Signature['method']>('DRAWN');
@@ -45,7 +47,13 @@ export function Sign({ visit, says, status, onSign, onBack }: SignProps) {
   const texts =
     typeof notSigned === 'string'
       ? [notSigned === 'too-often' ? t(`sign.too-often.${device}`) : t(`sign.${notSigned}`)]
-      : missing.filter(isAbout).map((one) => t(`sign.wrong.${one}`));
+      : missing
+          .filter(isAbout)
+          .map((one) =>
+            one === 'OTHER_NAME' && isForSomeoneElse
+              ? t('sign.wrong.OTHER_SIGNER')
+              : t(`sign.wrong.${one}`),
+          );
   return (
     <Page title={t('sign.title')} status={status}>
       <p>{says.agreement}</p>

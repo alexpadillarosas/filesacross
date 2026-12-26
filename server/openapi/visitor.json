@@ -2,6 +2,10 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
+      "Authority" : {
+        "type" : "string",
+        "enum" : [ "PARENT", "GUARDIAN", "ATTORNEY", "OTHER" ]
+      },
       "DateOfBirthRequest" : {
         "required" : [ "dateOfBirth" ],
         "type" : "object",
@@ -38,14 +42,38 @@
           "canStay" : {
             "type" : "boolean"
           },
+          "basis" : {
+            "type" : "string"
+          },
           "says" : {
             "$ref" : "#/components/schemas/SignerForm"
+          },
+          "signsFor" : {
+            "$ref" : "#/components/schemas/SignsFor"
           }
         }
       },
       "FormProblem" : {
         "type" : "string",
         "enum" : [ "NAME", "DATE_OF_BIRTH", "OLD_PRACTICE", "SOMETHING_ELSE" ]
+      },
+      "FormWho" : {
+        "type" : "object",
+        "required" : [ "heading", "details", "text" ],
+        "properties" : {
+          "heading" : {
+            "type" : "string"
+          },
+          "details" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FormDetail"
+            }
+          },
+          "text" : {
+            "type" : "string"
+          }
+        }
       },
       "LeaveFormRequest" : {
         "type" : "object",
@@ -123,6 +151,12 @@
           "fingerprint" : {
             "type" : "string"
           },
+          "helper" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "$ref" : "#/components/schemas/TypedSignerRequest"
+          },
           "confirmed" : {
             "type" : "boolean"
           },
@@ -172,7 +206,7 @@
       },
       "SignerForm" : {
         "type" : "object",
-        "required" : [ "version", "fingerprint", "canSign", "name", "born", "intro", "detailsHeading", "details", "agreeHeading", "oldPractices", "knowHeading", "know", "question", "yes", "agreement", "ownSignature" ],
+        "required" : [ "version", "fingerprint", "name", "born", "intro", "detailsHeading", "details", "agreeHeading", "oldPractices", "knowHeading", "know", "question", "yes", "agreement", "ownSignature" ],
         "properties" : {
           "version" : {
             "type" : "integer",
@@ -180,9 +214,6 @@
           },
           "fingerprint" : {
             "type" : "string"
-          },
-          "canSign" : {
-            "type" : "boolean"
           },
           "name" : {
             "type" : "string"
@@ -202,8 +233,8 @@
               "$ref" : "#/components/schemas/FormDetail"
             }
           },
-          "someoneElse" : {
-            "type" : "string"
+          "who" : {
+            "$ref" : "#/components/schemas/FormWho"
           },
           "agreeHeading" : {
             "type" : "string"
@@ -237,6 +268,29 @@
           }
         }
       },
+      "SignerProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/WrongSigner"
+            }
+          }
+        }
+      },
       "SigningDevice" : {
         "type" : "string",
         "enum" : [ "TABLET", "PHONE" ]
@@ -244,6 +298,22 @@
       "SigningMethod" : {
         "type" : "string",
         "enum" : [ "DRAWN", "TYPED" ]
+      },
+      "SignsFor" : {
+        "type" : "object",
+        "required" : [ "version", "name", "born" ],
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "born" : {
+            "type" : "string"
+          }
+        }
       },
       "SystemState" : {
         "type" : "string",
@@ -255,6 +325,26 @@
         "properties" : {
           "status" : {
             "$ref" : "#/components/schemas/SystemState"
+          }
+        }
+      },
+      "TypedSignerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "authority" : {
+            "$ref" : "#/components/schemas/Authority"
+          },
+          "words" : {
+            "type" : "string"
           }
         }
       },
@@ -281,9 +371,24 @@
           }
         }
       },
+      "WhoSignsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "helper" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "$ref" : "#/components/schemas/TypedSignerRequest"
+          }
+        }
+      },
       "WrongSignature" : {
         "type" : "string",
         "enum" : [ "NOT_CONFIRMED", "NOT_DRAWN", "NAME_MISSING", "OTHER_NAME", "NOT_TICKED" ]
+      },
+      "WrongSigner" : {
+        "type" : "string",
+        "enum" : [ "HELPER_MISSING", "HELPER_TOO_LONG", "HELPER_LIKE_NUMBER", "HELPER_OTHER_SIGNS", "NAME_MISSING", "NAME_TOO_LONG", "NAME_LIKE_NUMBER", "NAME_OTHER_SIGNS", "EMAIL_WRONG", "PHONE_WRONG", "CONTACT_MISSING", "AUTHORITY_MISSING", "AUTHORITY_WORDS_MISSING", "AUTHORITY_WORDS_TOO_LONG", "AUTHORITY_WORDS_LIKE_NUMBER" ]
       }
     }
   },
@@ -849,7 +954,7 @@
             }
           },
           "409" : {
-            "description" : "pack-changed, when the words aren't those that the visitor saw, or someone-else-signs. Nothing was signed",
+            "description" : "pack-changed, when the words aren't those that the visitor saw. Nothing was signed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -890,6 +995,115 @@
           }
         },
         "summary" : "Sign Form",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "CONFIRMED_SIGNER",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/forms/{form}/who" : {
+      "post" : {
+        "operationId" : "sayWhoSigns",
+        "parameters" : [ {
+          "name" : "form",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WhoSignsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "What the form says with it, and the new time",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormNow"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when no form is open any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed before the right date of birth, practice-suspended or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-changed, when the practice says now that the Patient signs, or that somebody else does",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "signer-wrong, with everything that must be corrected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SignerProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Say Who Signs",
         "tags" : [ "Form Resource" ],
         "x-sign-in" : "CONFIRMED_SIGNER",
         "x-roles" : [ ]

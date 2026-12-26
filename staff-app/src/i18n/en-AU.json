@@ -744,8 +744,8 @@
   "request": {
     "title": "Prepare a Request",
     "detailsTitle": "Request details",
-    "help": "Fill in the details of the patient, and choose the practices that have the records. The patient signs only once.",
-    "waitingHelp": "The patient hasn't signed yet, so you can still change everything.",
+    "help": "Fill in the details of the patient, and choose the practices that have the records. One signature is enough for all of them.",
+    "waitingHelp": "Nobody has signed yet, so you can still change everything.",
     "loading": "Loading the Request",
     "failed": "The Request can't be shown, because the server didn't answer.",
     "not-found": "This Request wasn't found in your practice.",
@@ -765,6 +765,7 @@
     "previousNameHelp": "If an Old Practice knows the patient by another name. It will be on the form.",
     "contactHelp": "Fill in an email address, a phone number, or both.",
     "someoneElseSignsHelp": "For example, a parent signs for a child.",
+    "under18": "This patient is under 18. Follow your clinic's rules about who can sign.",
     "appointmentHelp": "Such as 3/2/2027. Only your practice sees it. It is not on the form, in no email, and no Old Practice sees it.",
     "yes": "Yes",
     "no": "No",
@@ -789,7 +790,7 @@
     "prepared": "The Request is prepared. Nothing was sent yet.",
     "saveAppointment": "Save the appointment",
     "appointmentChanged": "Nothing was saved, because somebody else changed this Request meanwhile. The date of the appointment is there now: {{theirs}}. Save again if yours is right.",
-    "signedHelp": "The patient has signed, so these details can't change any more. If something is wrong, prepare a new Request, which needs a new signature.",
+    "signedHelp": "The form is signed, so these details can't change any more. If something is wrong, prepare a new Request, which needs a new signature.",
     "endedHelp": "This Request has ended, so nothing can change any more.",
     "signedMeanwhile": "Your changes were not saved, because this Request was signed or has ended meanwhile. You can prepare a new Request with what you typed.",
     "prepareSame": "Prepare a new Request with these details",
@@ -941,21 +942,21 @@
     "title": "Signature",
     "show": {
       "TABLET": "Practice tablet",
-      "PHONE": "Patient's phone"
+      "PHONE": "Personal phone"
     },
     "device": {
       "TABLET": "the tablet",
-      "PHONE": "the patient's phone",
+      "PHONE": "a personal phone",
       "OTHER": "another device"
     },
     "busy": "Please wait",
-    "help": "The patient reads and signs the form on the practice's tablet or on their own phone. First they type their date of birth.",
-    "which": "\"Patient's phone\" is only for the patient's own phone. For a device of the practice, press \"Practice tablet\".",
+    "help": "The patient, or whoever signs for them, reads and signs the form on the practice's tablet or on their own phone. First they type the patient's date of birth.",
+    "which": "\"Personal phone\" is only for the own phone of whoever signs. For a device of the practice, press \"Practice tablet\".",
     "endsCode": "A new code for either device ends the last one.",
     "endsForm": "A new code for either device closes the form that is open on {{device}}.",
     "scan": {
       "TABLET": "Scan this code with the camera of the tablet. It opens the form once.",
-      "PHONE": "Ask the patient to scan this code with the camera of their phone. It opens the form once."
+      "PHONE": "Ask whoever signs to scan this code with the camera of their phone. It opens the form once."
     },
     "code": "QR code that opens the form on {{device}}",
     "left_one": "It works for {{count}} more minute at most.",
@@ -963,22 +964,22 @@
     "old": "The server doesn't answer, so this may have changed already.",
     "limit": "This form had too many codes within 24 hours. You can show the next one at {{time}} on {{date}}.",
     "stage": {
-      "CODE_SHOWN": "A code for {{device}} was shown already, and nobody has scanned it yet. If you can't see it, press \"Practice tablet\" or \"Patient's phone\" to show a new one.",
-      "CODE_TOO_OLD": "Nobody scanned the code for {{device}} in time. Press \"Practice tablet\" or \"Patient's phone\" to show a new one.",
+      "CODE_SHOWN": "A code for {{device}} was shown already, and nobody has scanned it yet. If you can't see it, press \"Practice tablet\" or \"Personal phone\" to show a new one.",
+      "CODE_TOO_OLD": "Nobody scanned the code for {{device}} in time. Press \"Practice tablet\" or \"Personal phone\" to show a new one.",
       "OPENED": "The form is open on {{device}}. It waits for the date of birth.",
-      "READING": "The form is open on {{device}}, and the patient is reading it.",
+      "READING": "The form is open on {{device}}, and somebody is reading it.",
       "TIMED_OUT": "The form was closed on {{device}} without a signature, because its time was over.",
-      "LOCKED": "The form is locked on {{device}}, after too many wrong dates of birth. Check the date of birth above with the patient, and then press \"Practice tablet\" or \"Patient's phone\" to show a new code.",
+      "LOCKED": "The form is locked on {{device}}, after too many wrong dates of birth. Check the date of birth above, and then press \"Practice tablet\" or \"Personal phone\" to show a new code.",
       "CLOSED": "The form was closed on {{device}} without a signature.",
-      "SIGNED": "The patient has signed the form."
+      "SIGNED": "The form is signed."
     },
     "needsCorrecting": "Needs correcting",
     "correct": "Correct the details",
     "correction": {
-      "NAME": "The patient says that a name isn't right.",
-      "DATE_OF_BIRTH": "The patient says that the date of birth isn't right.",
-      "OLD_PRACTICE": "The patient says that an Old Practice isn't right.",
-      "SOMETHING_ELSE": "The patient says that something isn't right. Please ask them what it is."
+      "NAME": "Whoever read the form says that a name isn't right.",
+      "DATE_OF_BIRTH": "Whoever read the form says that the date of birth isn't right.",
+      "OLD_PRACTICE": "Whoever read the form says that an Old Practice isn't right.",
+      "SOMETHING_ELSE": "Whoever read the form says that something isn't right. Please ask them what it is."
     },
     "refused": {
       "page-old": "There is no new code, because this page is from before an update. Please load the page again, and then try once more.",
@@ -992,11 +993,11 @@
   },
   "signedForm": {
     "heading": "Signed form",
-    "news": "The patient has signed the form.",
+    "news": "The form is signed.",
     "DRAWN": "Signed with a drawn signature on {{moment}}, on {{device}}.",
     "TYPED": "Signed with a typed name on {{moment}}, on {{device}}.",
     "OTHER": "Signed on {{moment}}, on {{device}}.",
-    "help": "The file shows exactly what the patient read and signed. Any browser can open it. Keep it as safe as a patient's records.",
+    "help": "The file shows exactly what was read and signed. Any browser can open it. Keep it as safe as a patient's records.",
     "save": "Save the signed form",
     "busy": "Please wait",
     "saved": "Your browser saves the file now. It is usually in the folder \"Downloads\".",
@@ -1004,9 +1005,49 @@
     "limit": "The signed form can't be opened now, because you opened too many Requests within 24 hours. You can open the next one at {{time}} on {{date}}.",
     "refused": {
       "failed": "The signed form can't be opened now, because the server didn't answer. Please try again.",
-      "changed": "The stored file isn't what the patient signed any more, so we don't show it. This has been recorded for FilesAcross.",
+      "changed": "The stored file isn't what was signed any more, so we don't show it. This has been recorded for FilesAcross.",
       "not-found": "The signed form wasn't found in your practice.",
       "practice-suspended": "The signed form can't be opened, because your practice is suspended."
+    }
+  },
+  "signer": {
+    "title": "Who signed for the patient",
+    "helpTitle": "Who helped the patient",
+    "helper": "Name of the helper",
+    "name": "Signed by",
+    "as": "Signed as",
+    "authority": {
+      "PARENT": "Parent",
+      "GUARDIAN": "Guardian",
+      "ATTORNEY": "Attorney, under a power of attorney",
+      "OTHER": "Something else"
+    },
+    "ownWords": "Other, in their own words: {{words}}",
+    "sameName": "This is also the patient's name. Make sure that somebody else really signed.",
+    "missing": "Before anything can be sent, check who signed, and that they may sign for the patient. Then write here what you saw.",
+    "seen": "What was checked",
+    "field": "What did you see?",
+    "fieldHelp": "For example: driver licence with the same name, and the patient's Medicare card with both names. Never write the number of a document here, and don't keep a copy.",
+    "record": "Record the check",
+    "busy": "Recording…",
+    "saved": "The check is recorded.",
+    "correct": "Correct the check",
+    "close": "Close without changing it",
+    "notLoaded": "This page couldn't load what is recorded now, so what you see here can be out of date.",
+    "again": "Try again",
+    "loading": "Please wait",
+    "wrong": {
+      "MISSING": "Write what you saw.",
+      "TOO_LONG": "This is too long. Use 500 characters at most.",
+      "LOOKS_LIKE_NUMBER": "Nothing was saved, because this seems to have the number of a document in it. Take out every long number, also a phone number, and write only what you saw."
+    },
+    "refused": {
+      "failed": "We can't say whether the check was recorded, because the server didn't answer. Please try again: it is never recorded twice.",
+      "signer-check-changed": "Nothing was saved, because somebody else wrote something here meanwhile. What you typed is still there. Read what they wrote before you record yours.",
+      "pack-sent": "Nothing was saved, because a Request was sent already with the check as it was.",
+      "pack-ended": "Nothing was saved, because this Request has ended.",
+      "not-found": "This signature wasn't found in your practice.",
+      "practice-suspended": "Nothing was saved, because your practice is suspended."
     }
   },
   "history": {
@@ -1019,15 +1060,27 @@
       "REQUEST_STATUS_CHANGED": "The status was changed.",
       "SIGNING_CODE_SHOWN": "A code for {{device}} was shown.",
       "SIGNING_OPENED": "The form was opened on {{device}}, with the right date of birth.",
-      "SIGNING_RETURNED": "The patient sent the form back from {{device}}, because something isn't right.",
+      "SIGNING_RETURNED": "The form was sent back from {{device}}, because something isn't right.",
       "SIGNING_ENDED": "The form was closed on {{device}} without a signature.",
-      "SIGNING_FINISHED": "The patient signed the form on {{device}}.",
+      "SIGNING_FINISHED": "The form was signed on {{device}}.",
       "SIGNED_FORM_OPENED": "The signed form was opened.",
-      "SIGNED_FORM_CHANGED": "The stored file of the signed form wasn't what the patient had signed, so it wasn't shown."
+      "SIGNED_FORM_CHANGED": "The stored file of the signed form wasn't what had been signed, so it wasn't shown.",
+      "SIGNER_CHECKED": "The check of whoever signed for the patient was recorded.",
+      "SIGNER_CHECK_CORRECTED": "The check of whoever signed for the patient was corrected."
     },
     "signed": {
-      "DRAWN": "The patient signed the form on {{device}}, with a drawn signature.",
-      "TYPED": "The patient signed the form on {{device}}, with a typed name."
+      "PATIENT": {
+        "DRAWN": "The patient signed the form on {{device}}, with a drawn signature.",
+        "TYPED": "The patient signed the form on {{device}}, with a typed name."
+      },
+      "PATIENT_WITH_HELP": {
+        "DRAWN": "The patient signed the form on {{device}}, with a drawn signature. Somebody helped them.",
+        "TYPED": "The patient signed the form on {{device}}, with a typed name. Somebody helped them."
+      },
+      "SOMEONE_ELSE": {
+        "DRAWN": "Somebody else signed the form for the patient on {{device}}, with a drawn signature.",
+        "TYPED": "Somebody else signed the form for the patient on {{device}}, with a typed name."
+      }
     },
     "statusTo": "The status is now: {{to}}.",
     "statusFromTo": "The status changed from \"{{from}}\" to \"{{to}}\".",
@@ -1051,7 +1104,7 @@
       "SERVER_COMMAND": "FilesAcross"
     },
     "somebody": "somebody",
-    "returned": "The patient sent the form back from {{device}}. {{what}}",
+    "returned": "The form was sent back from {{device}}. {{what}}",
     "formEnded": {
       "REPLACED": "The form was closed on {{device}}, because a new code was shown.",
       "TIMED_OUT": "The form was closed on {{device}}, because its time was over.",

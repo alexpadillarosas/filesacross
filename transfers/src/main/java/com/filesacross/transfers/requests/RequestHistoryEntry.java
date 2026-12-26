@@ -19,6 +19,7 @@ import java.util.UUID;
  * @param problem what the Patient said is wrong with the form, or null
  * @param ended why the form was closed unsigned, or null
  * @param method how the form was signed, or null
+ * @param signedBy who signed the form, or null
  * @param device that the code or the form was for, or null
  * @param wrongDates how many wrong dates of birth were given before that, or null
  */
@@ -34,6 +35,7 @@ public record RequestHistoryEntry(
     FormProblem problem,
     EndReason ended,
     SigningMethod method,
+    SignedBy signedBy,
     SigningDevice device,
     Integer wrongDates,
     List<PackPart> changed) {
@@ -56,12 +58,18 @@ public record RequestHistoryEntry(
         event == RequestEvent.SIGNING_FINISHED
             ? Known.of(SigningMethod.class, entry.method())
             : null,
+        event == RequestEvent.SIGNING_FINISHED ? signedBy(entry) : null,
         event != null && event.isOnADevice() ? deviceOf(entry) : null,
         event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
         entry.changed().stream()
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)
             .toList());
+  }
+
+  /** At first only Patients could sign, without help, and the entries didn't say so. */
+  private static SignedBy signedBy(HistoryEntry entry) {
+    return entry.signer() == null ? SignedBy.PATIENT : Known.of(SignedBy.class, entry.signer());
   }
 
   /** At first there were only tablets, and the entries didn't say so. */

@@ -27,8 +27,8 @@ public sealed interface FormAnswer {
   /** It shows something else now than the visitor has seen. Nothing was changed. */
   record ChangedMeanwhile() implements FormAnswer {}
 
-  /** Somebody else signs for the Patient, which can't be done here yet. Nothing was changed. */
-  record SomeoneElseSigns() implements FormAnswer {}
+  /** What was typed about a helper or about whoever signs can't stay so. Nothing was changed. */
+  record WrongDetails(Set<WrongSigner> wrong) implements FormAnswer {}
 
   /** Not signed. Everything that is missing. */
   record NotSignedYet(Set<WrongSignature> wrong) implements FormAnswer {}

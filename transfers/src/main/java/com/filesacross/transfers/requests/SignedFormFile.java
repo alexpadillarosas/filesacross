@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -35,24 +36,27 @@ final class SignedFormFile {
   private SignedFormFile() {}
 
   /**
+   * @param who signed it, as the text says it too
    * @param device that the code was shown for
    * @param at the moment of the signature
    * @param zone of the practice
    */
   static byte[] of(
       FormText text,
+      WhoSigns who,
       GivenSignature signature,
       SigningDevice device,
       UUID pack,
       Instant at,
       ZoneId zone) {
     var file = new SignedFormFile();
-    file.write(text, signature, device, pack, at, zone);
+    file.write(text, who, signature, device, pack, at, zone);
     return file.page.toString().getBytes(StandardCharsets.UTF_8);
   }
 
   private void write(
       FormText text,
+      WhoSigns who,
       GivenSignature signature,
       SigningDevice device,
       UUID pack,
@@ -73,14 +77,11 @@ final class SignedFormFile {
         .append("</style>\n</head>\n<body>\n<main>\n<h1>Signed form</h1>\n<div id=\"text\">\n");
     element("p", text.intro());
     element("h2", text.detailsHeading());
-    page.append("<dl>\n");
-    for (var detail : text.details()) {
-      element("dt", detail.label());
-      element("dd", detail.value());
-    }
-    page.append("</dl>\n");
-    if (text.someoneElse() != null) {
-      element("p", text.someoneElse());
+    list(text.details());
+    if (text.who() != null) {
+      element("h2", text.who().heading());
+      list(text.who().details());
+      element("p", text.who().text());
     }
     element("h2", text.agreeHeading());
     for (var one : text.oldPractices()) {
@@ -90,8 +91,14 @@ final class SignedFormFile {
     element("h2", text.knowHeading());
     text.know().forEach(paragraph -> element("p", paragraph));
     page.append("</div>\n<section id=\"signature\">\n<h2>Signature</h2>\n");
-    fact("Name", text.name());
-    fact("Date of birth", text.born());
+    if (who instanceof WhoSigns.SomeoneElse signer) {
+      fact("Signed by", signer.name());
+      fact("Signed for", text.name());
+      fact("Date of birth of " + text.name(), text.born());
+    } else {
+      fact("Name", text.name());
+      fact("Date of birth", text.born());
+    }
     fact(text.question(), text.yes());
     element("p", text.agreement());
     if (signature.method() == SigningMethod.DRAWN) {
@@ -111,7 +118,13 @@ final class SignedFormFile {
         "Device",
         switch (device) {
           case TABLET -> "The tablet of the practice";
-          case PHONE -> "The patient's own phone";
+          case PHONE ->
+              switch (who.kind()) {
+                case PATIENT -> "The patient's own phone";
+                // Nobody checked whose it was.
+                case PATIENT_WITH_HELP, SOMEONE_ELSE ->
+                    "A phone, and not the tablet of the practice";
+              };
         });
     var local = at.atZone(zone);
     fact(
@@ -125,6 +138,15 @@ final class SignedFormFile {
     fact("Version of the words", Integer.toString(text.words()));
     fact("Number of this form", pack.toString());
     page.append("</section>\n</main>\n</body>\n</html>\n");
+  }
+
+  private void list(List<FormText.Detail> details) {
+    page.append("<dl>\n");
+    for (var detail : details) {
+      element("dt", detail.label());
+      element("dd", detail.value());
+    }
+    page.append("</dl>\n");
   }
 
   private void fact(String label, String value) {

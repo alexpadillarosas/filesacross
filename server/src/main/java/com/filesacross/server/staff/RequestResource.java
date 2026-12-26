@@ -28,6 +28,7 @@ import com.filesacross.transfers.requests.RequestPage;
 import com.filesacross.transfers.requests.RequestPage.OpenOrFinished;
 import com.filesacross.transfers.requests.RequestPage.Place;
 import com.filesacross.transfers.requests.Requests;
+import com.filesacross.transfers.requests.SignedBy;
 import com.filesacross.transfers.requests.SigningMethod;
 import com.filesacross.transfers.requests.Status;
 import jakarta.ws.rs.Consumes;
@@ -207,6 +208,7 @@ public class RequestResource {
    * @param formEnded why the form was closed unsigned. Left out for everything else
    * @param wrongDates how many wrong dates of birth were given before that, never which. As above
    * @param method how it was signed. Left out for everything else
+   * @param signedBy whether the Patient signed it. As above
    * @param device that a code or a form was for. As above, and when this version doesn't know it
    * @param changed only which parts, never what they say
    */
@@ -226,6 +228,7 @@ public class RequestResource {
       EndReason formEnded,
       Integer wrongDates,
       SigningMethod method,
+      SignedBy signedBy,
       SigningDevice device,
       List<PackPart> changed) {
 
@@ -243,6 +246,7 @@ public class RequestResource {
           entry.ended(),
           entry.wrongDates(),
           entry.method(),
+          entry.signedBy(),
           entry.device(),
           entry.changed());
     }
@@ -313,7 +317,7 @@ public class RequestResource {
           patient.phone(),
           patient.someoneElseSigns(),
           opened.pack().appointment(),
-          SignedFormAnswer.of(opened.pack().signedForm()),
+          SignedFormAnswer.of(opened.pack()),
           opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
           opened.history().hasMore());
     }

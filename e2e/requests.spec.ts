@@ -106,7 +106,7 @@ for (const mode of MODES) {
     );
     inDatabase(`UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack}'`);
     await page.goto(address);
-    await expect(page.getByText('The patient has signed')).toBeVisible();
+    await expect(page.getByText('The form is signed, so these')).toBeVisible();
     await expect(page.getByText('Ready to send')).toBeVisible();
     await expect(page.getByText('Closed by your practice', { exact: true })).toBeVisible();
     await expect(field(page, 'Full name')).toHaveCount(0);

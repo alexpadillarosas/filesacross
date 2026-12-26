@@ -136,6 +136,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/forms/{form}/who": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say Who Signs */
+        post: operations["sayWhoSigns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/status": {
         parameters: {
             query?: never;
@@ -157,6 +174,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        Authority: "PARENT" | "GUARDIAN" | "ATTORNEY" | "OTHER";
         DateOfBirthRequest: {
             dateOfBirth: string;
         };
@@ -170,10 +189,17 @@ export interface components {
             /** Format: int64 */
             secondsUntilWarning: number;
             canStay: boolean;
+            basis?: string;
             says?: components["schemas"]["SignerForm"];
+            signsFor?: components["schemas"]["SignsFor"];
         };
         /** @enum {string} */
         FormProblem: "NAME" | "DATE_OF_BIRTH" | "OLD_PRACTICE" | "SOMETHING_ELSE";
+        FormWho: {
+            heading: string;
+            details: components["schemas"]["FormDetail"][];
+            text: string;
+        };
         LeaveFormRequest: {
             form?: components["schemas"]["UUID"];
         };
@@ -202,6 +228,8 @@ export interface components {
         };
         SignFormRequest: {
             fingerprint: string;
+            helper?: string;
+            signer?: components["schemas"]["TypedSignerRequest"];
             confirmed: boolean;
             method: components["schemas"]["SigningMethod"];
             strokes?: number[][];
@@ -219,13 +247,12 @@ export interface components {
             /** Format: int32 */
             version: number;
             fingerprint: string;
-            canSign: boolean;
             name: string;
             born: string;
             intro: string;
             detailsHeading: string;
             details: components["schemas"]["FormDetail"][];
-            someoneElse?: string;
+            who?: components["schemas"]["FormWho"];
             agreeHeading: string;
             oldPractices: string[];
             knowHeading: string;
@@ -235,14 +262,34 @@ export interface components {
             agreement: string;
             ownSignature: string;
         };
+        SignerProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongSigner"][];
+        };
         /** @enum {string} */
         SigningDevice: "TABLET" | "PHONE";
         /** @enum {string} */
         SigningMethod: "DRAWN" | "TYPED";
+        SignsFor: {
+            /** Format: int32 */
+            version: number;
+            name: string;
+            born: string;
+        };
         /** @enum {string} */
         SystemState: "running";
         SystemStatus: {
             status: components["schemas"]["SystemState"];
+        };
+        TypedSignerRequest: {
+            name?: string;
+            email?: string;
+            phone?: string;
+            authority?: components["schemas"]["Authority"];
+            words?: string;
         };
         /** Format: uuid */
         UUID: string;
@@ -252,8 +299,14 @@ export interface components {
         WasSignedRequest: {
             form: components["schemas"]["UUID"];
         };
+        WhoSignsRequest: {
+            helper?: string;
+            signer?: components["schemas"]["TypedSignerRequest"];
+        };
         /** @enum {string} */
         WrongSignature: "NOT_CONFIRMED" | "NOT_DRAWN" | "NAME_MISSING" | "OTHER_NAME" | "NOT_TICKED";
+        /** @enum {string} */
+        WrongSigner: "HELPER_MISSING" | "HELPER_TOO_LONG" | "HELPER_LIKE_NUMBER" | "HELPER_OTHER_SIGNS" | "NAME_MISSING" | "NAME_TOO_LONG" | "NAME_LIKE_NUMBER" | "NAME_OTHER_SIGNS" | "EMAIL_WRONG" | "PHONE_WRONG" | "CONTACT_MISSING" | "AUTHORITY_MISSING" | "AUTHORITY_WORDS_MISSING" | "AUTHORITY_WORDS_TOO_LONG" | "AUTHORITY_WORDS_LIKE_NUMBER";
     };
     responses: never;
     parameters: never;
@@ -737,7 +790,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description pack-changed, when the words aren't those that the visitor saw, or someone-else-signs. Nothing was signed */
+            /** @description pack-changed, when the words aren't those that the visitor saw. Nothing was signed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -765,6 +818,95 @@ export interface operations {
                 };
             };
             /** @description temporarily-unavailable, when nothing was signed, or database-unavailable, when nobody knows yet */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sayWhoSigns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                form: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WhoSignsRequest"];
+            };
+        };
+        responses: {
+            /** @description What the form says with it, and the new time */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormNow"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in, when no form is open any more, whatever the reason */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed before the right date of birth, practice-suspended or practice-not-checked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, when this browser opened another one since then, also of the same form, or for one that doesn't exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description pack-changed, when the practice says now that the Patient signs, or that somebody else does */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signer-wrong, with everything that must be corrected */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SignerProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
             503: {
                 headers: {
                     [name: string]: unknown;

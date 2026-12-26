@@ -46,6 +46,10 @@ public enum ProblemCode {
   BIRTH_DATE_WRONG(422, "birth-date-wrong"),
   /** The form can't be signed like this. The answer names everything that is missing. */
   SIGNATURE_WRONG(422, "signature-wrong"),
+  /** Who helps or who signs. The answer names everything that must be corrected. */
+  SIGNER_WRONG(422, "signer-wrong"),
+  /** What Staff saw of whoever signed. The answer says why it can't be recorded. */
+  SIGNER_CHECK_WRONG(422, "signer-check-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
@@ -89,10 +93,10 @@ public enum ProblemCode {
   FORM_USED(409, "form-used"),
   /** After too many wrong dates of birth. Only another code from the practice helps. */
   FORM_LOCKED(409, "form-locked"),
-  /**
-   * Somebody else signs the form for the Patient, which can't be done on a tablet or a phone yet.
-   */
-  SOMEONE_ELSE_SIGNS(409, "someone-else-signs"),
+  /** Somebody, or another window, recorded or corrected the check of whoever signed since then. */
+  SIGNER_CHECK_CHANGED(409, "signer-check-changed"),
+  /** Something was sent because of what was to be changed, so it stays. */
+  PACK_SENT(409, "pack-sent"),
   /** What is stored isn't what was signed. Nobody is shown it. */
   SIGNED_FORM_CHANGED(409, "signed-form-changed"),
   /** There are as many passkeys as there can be. One must be removed first. */

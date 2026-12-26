@@ -111,7 +111,7 @@ public class SigningPackResource {
           patient.phone(),
           patient.someoneElseSigns(),
           pack.appointment(),
-          SignedFormAnswer.of(pack.signedForm()),
+          SignedFormAnswer.of(pack),
           pack.requests().stream()
               .map(request ->
                   new RequestAnswer(

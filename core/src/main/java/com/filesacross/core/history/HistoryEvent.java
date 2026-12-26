@@ -111,8 +111,9 @@ public enum HistoryEvent {
    */
   SIGNING_ENDED,
   /**
-   * By the visitor, and kept as a file. How is a detail. What became of its Requests has entries of
-   * its own.
+   * By the visitor, and kept as a file. How is a detail, and whether the person signed whom it is
+   * about, or somebody else. An entry without that is from before anybody else could. What became
+   * of its Requests has entries of its own.
    */
   SIGNING_FINISHED,
   /** The file, by a person of the practice, who got it. */
@@ -122,6 +123,13 @@ public enum HistoryEvent {
    * didn't get it. Recorded once.
    */
   SIGNED_FORM_CHANGED,
+  /**
+   * By a person of the practice, who saw what shows that whoever signed for somebody else is that
+   * person and may sign. What it was isn't in the History, because that is about a private person.
+   */
+  SIGNER_CHECKED,
+  /** What was seen is described in other words now. As above. */
+  SIGNER_CHECK_CORRECTED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

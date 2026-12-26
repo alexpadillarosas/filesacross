@@ -1,14 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SigningPack } from '../../api/requests';
+import { findRequests, type SigningPack } from '../../api/requests';
 import { Detail } from '../../shared/Detail';
 import { longDate } from '../../shared/dates';
 import { groupPhone } from '../../shared/phone';
+import { openedPage } from '../../shared/openedPage';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { AppointmentForm } from './AppointmentForm';
 import { SignedFormFile } from './SignedFormFile';
 import { useStatusText } from './useStatusText';
+import { WhoSigned, type Reload } from './WhoSigned';
 
 interface SignedRequestsProps {
   practice: string;
@@ -30,6 +32,34 @@ export function SignedRequests(props: SignedRequestsProps) {
   const isEnded = pack.state === 'ENDED';
   /** It ended while somebody changed the appointment, so the form for it is gone. */
   const [tooLate, setTooLate] = useState(false);
+  const [reload, setReload] = useState<Reload>();
+  /** Only the last question counts, and none after the page is gone. */
+  const asking = useRef<AbortController>(undefined);
+  useEffect(
+    () => () => {
+      asking.current?.abort();
+    },
+    [],
+  );
+  /** Without an answer, what is there stays. */
+  async function showChanges() {
+    asking.current?.abort();
+    const mine = new AbortController();
+    asking.current = mine;
+    setReload('loading');
+    const opened = { page: openedPage(pack.id), openedBy: email };
+    const signal = AbortSignal.any([mine.signal, AbortSignal.timeout(20_000)]);
+    const found = await findRequests(practice, pack.id, opened, signal).catch(() => undefined);
+    if (mine.signal.aborted) {
+      return;
+    }
+    setReload(found?.result === 'done' ? undefined : 'failed');
+    if (found?.result === 'done') {
+      onChanged(found.shown, false);
+    } else if (found?.result === 'session-changed') {
+      onSessionChanged();
+    }
+  }
   return (
     <>
       <Problem takesFocus text={tooLate ? t('request.pack-ended') : undefined} />
@@ -50,14 +80,26 @@ export function SignedRequests(props: SignedRequestsProps) {
         )}
       </dl>
       {pack.signedForm && (
-        <SignedFormFile
-          practice={practice}
-          pack={pack.id}
-          email={email}
-          reference={pack.requests[0]?.reference ?? ''}
-          signed={pack.signedForm}
-          onSessionChanged={onSessionChanged}
-        />
+        <>
+          <SignedFormFile
+            practice={practice}
+            pack={pack.id}
+            email={email}
+            reference={pack.requests[0]?.reference ?? ''}
+            signed={pack.signedForm}
+            onSessionChanged={onSessionChanged}
+          />
+          <WhoSigned
+            practice={practice}
+            pack={pack.id}
+            email={email}
+            signed={pack.signedForm}
+            isEnded={isEnded}
+            reload={reload}
+            onChanged={() => void showChanges()}
+            onSessionChanged={onSessionChanged}
+          />
+        </>
       )}
       <section className="grid gap-3">
         <h2 className="font-bold">{t('request.oldPractices')}</h2>
@@ -86,6 +128,9 @@ export function SignedRequests(props: SignedRequestsProps) {
           email={email}
           pack={pack}
           onChanged={(now, isSaved) => {
+            // This is newer than what is still on its way.
+            asking.current?.abort();
+            setReload(undefined);
             setTooLate(!isSaved && now.state === 'ENDED');
             onChanged(now, isSaved);
           }}

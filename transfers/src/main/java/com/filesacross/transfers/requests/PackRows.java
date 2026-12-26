@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.gate.SigningDevice;
+import com.filesacross.core.history.History;
 import com.filesacross.transfers.directory.Directory;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.SigningPack.Request;
@@ -63,8 +64,8 @@ final class PackRows {
             "SELECT "
                 + DETAILS
                 + """
-                , version, prepared_at, p.signed_at IS NOT NULL, f.signed_at, f.method,
-                  f.device
+                , p.version, prepared_at, p.signed_at IS NOT NULL, f.signed_at, f.method,
+                  f.device, f.helper_name
                 FROM transfers.signing_pack p LEFT JOIN transfers.signed_form f ON f.pack_id = p.id
                 WHERE p.id = ?\
                 """)) {
@@ -73,49 +74,60 @@ final class PackRows {
         if (!answer.next()) {
           return Optional.empty();
         }
+        var patient =
+            new PatientDetails(
+                answer.getString(1),
+                answer.getObject(2, LocalDate.class),
+                answer.getString(3),
+                answer.getString(4),
+                answer.getString(5),
+                answer.getBoolean(6));
+        var requests = requestsOf(connection, pack);
         return Optional.of(
             new SigningPack(
                 pack,
                 answer.getInt(8),
-                new PatientDetails(
-                    answer.getString(1),
-                    answer.getObject(2, LocalDate.class),
-                    answer.getString(3),
-                    answer.getString(4),
-                    answer.getString(5),
-                    answer.getBoolean(6)),
+                patient,
                 answer.getObject(7, LocalDate.class),
                 answer.getObject(9, OffsetDateTime.class).toInstant(),
                 answer.getBoolean(10),
-                signedForm(answer),
-                requestsOf(connection, pack)));
+                signedForm(connection, pack, patient, requests, answer),
+                requests));
       }
     }
   }
 
-  private static SignedForm signedForm(ResultSet answer) throws SQLException {
+  private static SignedForm signedForm(
+      Connection connection,
+      UUID pack,
+      PatientDetails patient,
+      List<Request> requests,
+      ResultSet answer)
+      throws SQLException {
     var at = answer.getObject(11, OffsetDateTime.class);
-    return at == null
-        ? null
-        : new SignedForm(
-            at.toInstant(),
-            SigningMethod.valueOf(answer.getString(12)),
-            SigningDevice.valueOf(answer.getString(13)));
+    if (at == null) {
+      return null;
+    }
+    var signer = SignerRows.of(connection, pack).orElse(null);
+    var check = SignerRows.check(connection, pack).orElse(null);
+    return new SignedForm(
+        at.toInstant(),
+        SigningMethod.valueOf(answer.getString(12)),
+        SigningDevice.valueOf(answer.getString(13)),
+        patient.someoneElseSigns() ? signer : new WhoSigns.Patient(answer.getString(14)),
+        check,
+        check != null && wasSent(connection, requests),
+        signer != null && isSameName(connection, signer.name(), patient.name()));
   }
 
-  /** Whether a typed name is the Patient's. Capitals, accents, signs and spaces don't matter. */
-  static boolean isName(Connection connection, UUID pack, String typed) throws SQLException {
-    try (var question =
-        connection.prepareStatement(
-            """
-            SELECT transfers.words_of(?) = name_words FROM transfers.signing_pack WHERE id = ?\
-            """)) {
-      question.setString(1, typed);
-      question.setObject(2, pack);
-      try (var answer = question.executeQuery()) {
-        return answer.next() && answer.getBoolean(1);
-      }
-    }
+  private static boolean wasSent(Connection connection, List<Request> requests)
+      throws SQLException {
+    return History.everHad(connection, requests.stream().map(Request::id).toList(), Status.SENT);
+  }
+
+  /** Whether two names are the same. Capitals, accents, signs and spaces don't matter. */
+  static boolean isSameName(Connection connection, String one, String other) throws SQLException {
+    return Directory.wordsOf(connection, one).equals(Directory.wordsOf(connection, other));
   }
 
   private record Row(

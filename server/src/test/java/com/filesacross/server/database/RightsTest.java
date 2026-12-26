@@ -122,6 +122,12 @@ class RightsTest {
         "UPDATE core.access_grant SET purpose = 'SIGN_ON_TABLET'",
         "UPDATE core.access_grant SET purpose = 'SIGN_ON_PHONE'",
         "UPDATE transfers.signed_form SET device = 'PHONE'",
+        "UPDATE transfers.signed_form SET helper_name = 'A'",
+        "UPDATE transfers.signer SET name = 'A'",
+        "UPDATE transfers.signer SET authority = 'GUARDIAN'",
+        "DELETE FROM transfers.signer",
+        "UPDATE transfers.signer_check SET pack_id = gen_random_uuid()",
+        "DELETE FROM transfers.signer_check",
         "UPDATE core.visitor_session SET grant_id = gen_random_uuid()",
         "UPDATE core.visitor_session SET token_hash = ''",
         "INSERT INTO core.practice_setting (key, value) VALUES ('signing-code.length', 30)",
@@ -288,6 +294,8 @@ class RightsTest {
             "transfers.request INSERT SELECT",
             "transfers.request_opening INSERT SELECT",
             "transfers.signed_form INSERT SELECT",
+            "transfers.signer INSERT SELECT",
+            "transfers.signer_check INSERT SELECT",
             "transfers.signing_pack INSERT SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
@@ -318,6 +326,7 @@ class RightsTest {
             "core.stored_file changed_at delete_at looked_at state",
             "core.visitor_session ends_at",
             "transfers.request closed_reason status status_since",
+            "transfers.signer_check checked_at checked_by seen version",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
   }
@@ -586,6 +595,19 @@ class RightsTest {
         "signing_pack | patient_name = repeat(U&'\\FDFA', 12) | signing_pack_name_words_check",
         "signing_pack | version = 0 | signing_pack_version_check",
         "signing_pack | correction = 'Not our words' | signing_pack_correction_check",
+        "signed_form | helper_name = '' | signed_form_helper_name_check",
+        "signed_form | helper_name = ' A' | signed_form_helper_name_check",
+        "signer | name = '' | signer_name_check",
+        "signer | email = 'Not one' | signer_email_check",
+        "signer | phone = '5550 1234' | signer_phone_check",
+        "signer | email = NULL | signer_contact_check",
+        "signer | authority = 'FRIEND' | signer_authority_check",
+        "signer | authority = 'OTHER' | signer_other_check",
+        "signer | authority_words = 'Friend' | signer_other_check",
+        "signer | authority = 'OTHER', authority_words = ' ' | signer_authority_words_check",
+        "signer_check | seen = '' | signer_check_seen_check",
+        "signer_check | seen = repeat('a', 501) | signer_check_seen_check",
+        "signer_check | version = 0 | signer_check_version_check",
         "request | reference = '7KQ4TX' | request_reference_check",
         "request | reference = 'AEI-OU0' | request_reference_check",
         "request | reference = '222-222' | request_reference_key",

@@ -10,6 +10,13 @@ import java.util.List;
  * @param practice the name of the New Practice that was checked last, whatever it calls itself now
  * @param phone as above, the number to call
  * @param oldPractices those that are asked
+ * @param who signs it, as the form says it too
+ * @param isUnder18 whether the Patient is, on this day at the practice
  */
 public record FormFacts(
-    PatientDetails patient, String practice, String phone, List<DirectoryEntry> oldPractices) {}
+    PatientDetails patient,
+    String practice,
+    String phone,
+    List<DirectoryEntry> oldPractices,
+    WhoSigns who,
+    boolean isUnder18) {}

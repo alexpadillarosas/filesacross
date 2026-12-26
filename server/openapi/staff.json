@@ -67,6 +67,10 @@
         "type" : "string",
         "enum" : [ "NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT" ]
       },
+      "Authority" : {
+        "type" : "string",
+        "enum" : [ "PARENT", "GUARDIAN", "ATTORNEY", "OTHER" ]
+      },
       "CallRequest" : {
         "required" : [ "version", "timesRecorded", "numberCalled", "practiceAdminConfirmed", "replyInboxConfirmed" ],
         "type" : "object",
@@ -687,6 +691,10 @@
             "$ref" : "#/components/schemas/Instant"
           }
         }
+      },
+      "MissingForSending" : {
+        "type" : "string",
+        "enum" : [ "SIGNER_CHECK" ]
       },
       "Mode" : {
         "type" : "string",
@@ -1663,7 +1671,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -1705,6 +1713,9 @@
           },
           "method" : {
             "$ref" : "#/components/schemas/SigningMethod"
+          },
+          "signedBy" : {
+            "$ref" : "#/components/schemas/SignedBy"
           },
           "device" : {
             "$ref" : "#/components/schemas/SigningDevice"
@@ -1964,9 +1975,13 @@
           }
         }
       },
+      "SignedBy" : {
+        "type" : "string",
+        "enum" : [ "PATIENT", "PATIENT_WITH_HELP", "SOMEONE_ELSE" ]
+      },
       "SignedForm" : {
         "type" : "object",
-        "required" : [ "at", "method", "device" ],
+        "required" : [ "at", "method", "device", "canCheck", "missing" ],
         "properties" : {
           "at" : {
             "$ref" : "#/components/schemas/Instant"
@@ -1976,6 +1991,103 @@
           },
           "device" : {
             "$ref" : "#/components/schemas/SigningDevice"
+          },
+          "helper" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "$ref" : "#/components/schemas/Signer"
+          },
+          "check" : {
+            "$ref" : "#/components/schemas/SignerCheck"
+          },
+          "canCheck" : {
+            "type" : "boolean"
+          },
+          "missing" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/MissingForSending"
+            }
+          }
+        }
+      },
+      "Signer" : {
+        "type" : "object",
+        "required" : [ "name", "authority", "isNamedLikePatient" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "authority" : {
+            "$ref" : "#/components/schemas/Authority"
+          },
+          "words" : {
+            "type" : "string"
+          },
+          "isNamedLikePatient" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "SignerCheck" : {
+        "type" : "object",
+        "required" : [ "version", "seen", "at" ],
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "seen" : {
+            "type" : "string"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "SignerCheckProblem" : {
+        "required" : [ "type", "status", "code", "why" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "why" : {
+            "$ref" : "#/components/schemas/WrongSignerCheck"
+          }
+        }
+      },
+      "SignerCheckRequest" : {
+        "required" : [ "version", "typedBy", "seen" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "typedBy" : {
+            "type" : "string"
+          },
+          "seen" : {
+            "type" : "string"
           }
         }
       },
@@ -2352,6 +2464,10 @@
             "format" : "int32"
           }
         }
+      },
+      "WrongSignerCheck" : {
+        "type" : "string",
+        "enum" : [ "MISSING", "TOO_LONG", "LOOKS_LIKE_NUMBER" ]
       }
     }
   },
@@ -6716,6 +6832,122 @@
         },
         "summary" : "Open Signed Form",
         "tags" : [ "Signed Form Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs/{pack}/signer-check" : {
+      "post" : {
+        "operationId" : "recordSignerCheck",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignerCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is recorded. Also when the same person said the same before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SignerCheck"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and when nobody signed it for the Patient",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "signer-check-changed, when somebody recorded something since the page was loaded, pack-sent or pack-ended. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "signer-check-wrong. Nothing was saved, and what was typed is written nowhere",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SignerCheckProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Record Signer Check",
+        "tags" : [ "Signer Check Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

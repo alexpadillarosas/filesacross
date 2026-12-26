@@ -1,15 +1,16 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SignerForm } from '../../api/forms';
+import type { FormDetails, TypedSigner } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton } from '../../shared/Buttons';
 import { Confirm } from './Confirm';
 import { DateOfBirth } from './DateOfBirth';
-import { ReadForm } from './ReadForm';
+import { ReadForm, type Help } from './ReadForm';
 import { Sign } from './Sign';
 import { SomethingWrong } from './SomethingWrong';
-import type { Place, Visit, VisitStore } from './visit';
+import type { Place, Said, Visit, VisitStore } from './visit';
 import { Warning } from './Warning';
+import { WhoSigns } from './WhoSigns';
 
 interface FormVisitProps {
   visit: Visit;
@@ -62,7 +63,13 @@ export function FormVisit({ visit, place, store }: FormVisitProps) {
             {place.at === 'date' ? (
               <DateOfBirth visit={visit} status={status} onGive={store.giveDate} />
             ) : (
-              <Details visit={visit} says={place.says} status={status} store={store} />
+              <Details
+                visit={visit}
+                details={place.details}
+                said={place.said}
+                status={status}
+                store={store}
+              />
             )}
           </Kept>
           {visit.warning !== undefined && !visit.covered && (
@@ -131,26 +138,48 @@ function Kept({ covered, changes, children }: KeptProps) {
 
 interface DetailsProps {
   visit: Visit;
-  says: SignerForm;
+  details: FormDetails;
+  said: Said | undefined;
   status: string | undefined;
   store: VisitStore;
 }
 
 type Step =
-  | { at: 'read' | 'confirm' | 'sign'; changes: number }
+  | {
+      at: 'read' | 'confirm' | 'sign';
+      changes: number;
+      /** Whoever helps was put on the form just before, and nothing was pressed or typed since. */
+      hasNewHelp?: boolean;
+    }
   /** What somebody had read when they said that something isn't right. */
-  | { at: 'wrong'; seen: SignerForm };
+  | { at: 'wrong'; seen: FormDetails };
 
-/** After the date of birth. When that is asked for again, whoever answers begins at the form. */
-function Details({ visit, says, status, store }: DetailsProps) {
+const NOBODY: TypedSigner = { name: '', phone: '', email: '' };
+
+/**
+ * After the date of birth. When that is asked for again, whoever answers begins at the form. What is
+ * typed about whoever helps or signs is kept here until then, and nowhere before the signature.
+ */
+function Details({ visit, details, said, status, store }: DetailsProps) {
   const { changes } = visit;
+  const { signsFor } = details;
   const [step, setStep] = useState<Step>({ at: 'read', changes });
+  // This device can have thought for a moment that the time was over.
+  const [help, setHelp] = useState<Help>(() =>
+    said && 'helper' in said.who
+      ? { ticked: true, name: said.who.helper }
+      : { ticked: false, name: '' },
+  );
+  const [signer, setSigner] = useState(() =>
+    said && 'signer' in said.who ? said.who.signer : NOBODY,
+  );
   const go = (at: 'read' | 'confirm' | 'sign') => () => {
     store.forgetProblem();
     setStep({ at, changes });
   };
   const sayWrong = () => {
-    setStep({ at: 'wrong', seen: says });
+    store.forgetProblem();
+    setStep({ at: 'wrong', seen: details });
   };
   if (step.at === 'wrong') {
     return (
@@ -164,12 +193,46 @@ function Details({ visit, says, status, store }: DetailsProps) {
       />
     );
   }
+  const isHelpShown =
+    !signsFor &&
+    help.ticked &&
+    said !== undefined &&
+    'helper' in said.who &&
+    said.who.helper === help.name;
+  // Nobody reads or signs words that don't say who signs, or who helps.
+  const words =
+    signsFor || isHelpShown ? said : details.says && { says: details.says, who: undefined };
+  if (!words) {
+    return (
+      signsFor && (
+        <WhoSigns
+          visit={visit}
+          signsFor={signsFor}
+          typed={signer}
+          isNews={step.changes !== changes}
+          status={status}
+          onType={setSigner}
+          onNext={() => {
+            setStep({ at: 'read', changes });
+            const { words: typedWords, ...others } = signer;
+            store.sayWho({
+              signer:
+                signer.authority === 'OTHER' ? { ...others, words: typedWords ?? '' } : others,
+            });
+          }}
+          onWrong={sayWrong}
+        />
+      )
+    );
+  }
+  const { says, who } = words;
   // Whatever Staff changed is read again before anybody signs it.
   switch (step.changes === changes ? step.at : 'read') {
     case 'confirm':
       return (
         <Confirm
           says={says}
+          isForSomeoneElse={signsFor !== undefined}
           status={status}
           onYes={go('sign')}
           onNo={sayWrong}
@@ -181,9 +244,10 @@ function Details({ visit, says, status, store }: DetailsProps) {
         <Sign
           visit={visit}
           says={says}
+          isForSomeoneElse={signsFor !== undefined}
           status={status}
           onSign={(signature) => {
-            store.sign(says, signature);
+            store.sign(says, who, signature);
           }}
           onBack={go('read')}
         />
@@ -191,12 +255,26 @@ function Details({ visit, says, status, store }: DetailsProps) {
     case 'read':
       return (
         <ReadForm
+          visit={visit}
           says={says}
-          device={visit.device}
-          changes={changes}
+          help={signsFor ? undefined : help}
+          isHelpShown={isHelpShown}
+          isHelpNew={isHelpShown && step.hasNewHelp === true}
           isNews={step.changes !== changes}
           status={status}
-          onNext={go('confirm')}
+          onHelp={(now) => {
+            setHelp(now);
+            setStep({ at: 'read', changes: step.changes });
+          }}
+          onNext={() => {
+            if (help.ticked && !isHelpShown && !signsFor) {
+              setStep({ at: 'read', changes, hasNewHelp: true });
+              store.sayWho({ helper: help.name });
+            } else {
+              go('confirm')();
+            }
+          }}
+          onOther={store.changeWho}
           onWrong={sayWrong}
         />
       );

@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -82,6 +83,23 @@ public class History {
     }
   }
 
+  /** Whether any of these ever got this status, also when it has another one now. */
+  public static boolean everHad(Connection connection, Collection<UUID> subjects, Enum<?> status)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.history
+            WHERE subject_id = ANY (?) AND details #>> '{STATUS,NEW}' = ? LIMIT 1\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", subjects.toArray()));
+      question.setString(2, status.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
   /** When the last entry about this was written, not after a moment. */
   public static Optional<Instant> lastUntil(Connection connection, UUID subject, Instant moment)
       throws SQLException {
@@ -143,7 +161,8 @@ public class History {
                 THEN ARRAY(SELECT jsonb_array_elements_text(h.details -> 'CHANGED')) END,
               CASE jsonb_typeof(h.details -> 'WRONG_TRIES') WHEN 'number'
                 THEN (h.details ->> 'WRONG_TRIES')::integer END,
-              h.details ->> 'METHOD', h.details ->> 'DEVICE'
+              h.details ->> 'METHOD', h.details ->> 'DEVICE',
+              h.details ->> 'SIGNER'
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -174,6 +193,7 @@ public class History {
                   answer.getString(9),
                   answer.getString(12),
                   answer.getString(13),
+                  answer.getString(14),
                   answer.getObject(11, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }

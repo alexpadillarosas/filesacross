@@ -328,12 +328,33 @@ public class TwoPractices {
         file,
         now,
         id);
+    run(
+        """
+        INSERT INTO transfers.signer (pack_id, name, email, authority, practice_id)
+        VALUES (?, ?, ?, 'PARENT', ?)\
+        """,
+        practice.signingPack(),
+        remember("Invented Signer " + practice.signingPack()),
+        remember(practice.signingPack() + "@signer.example"),
+        id);
+    run(
+        """
+        INSERT INTO transfers.signer_check (pack_id, seen, checked_by, checked_at, practice_id)
+        VALUES (?, ?, ?, ?, ?)\
+        """,
+        practice.signingPack(),
+        remember("Invented licence seen for " + practice.signingPack()),
+        practice.practiceAdmin(),
+        now,
+        id);
     openForm(practice);
     return practice;
   }
 
   /** Nobody has signed anything yet, so somebody can. */
   public void nothingIsSigned() {
+    helper.asAdministrator("DELETE FROM transfers.signer_check");
+    helper.asAdministrator("DELETE FROM transfers.signer");
     helper.asAdministrator("DELETE FROM transfers.signed_form");
     helper.asAdministrator("DELETE FROM core.stored_file");
     StoredFiles.clear();

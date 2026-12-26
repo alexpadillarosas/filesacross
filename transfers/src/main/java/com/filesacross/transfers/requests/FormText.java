@@ -19,7 +19,7 @@ import java.util.UUID;
  * @param name of the Patient, to be shown large with the next one
  * @param born as people write it
  * @param details each with its name
- * @param someoneElse or null when the Patient signs
+ * @param who signs or helps, or null when the Patient signs without help
  * @param oldPractices one whole paragraph for each, which names no other one, so that it can be
  *     copied alone
  * @param know what is the same whoever is asked
@@ -34,7 +34,7 @@ public record FormText(
     String intro,
     String detailsHeading,
     List<Detail> details,
-    String someoneElse,
+    WhoPart who,
     String agreeHeading,
     List<Paragraph> oldPractices,
     String knowHeading,
@@ -45,6 +45,13 @@ public record FormText(
     String ownSignature) {
 
   public record Detail(String label, String value) {}
+
+  /**
+   * Whoever isn't the Patient.
+   *
+   * @param text the whole sentence that says who signs, and for whom
+   */
+  public record WhoPart(String heading, List<Detail> details, String text) {}
 
   /**
    * @param entry of the Directory
@@ -58,7 +65,12 @@ public record FormText(
   public String fingerprint() {
     var all = new ArrayList<>(List.of(Integer.toString(words), name, born, intro, detailsHeading));
     details.forEach(detail -> all.addAll(List.of(detail.label(), detail.value())));
-    all.addAll(List.of(someoneElse == null ? "" : someoneElse, agreeHeading));
+    if (who != null) {
+      all.add(who.heading());
+      who.details().forEach(detail -> all.addAll(List.of(detail.label(), detail.value())));
+      all.add(who.text());
+    }
+    all.add(agreeHeading);
     oldPractices.forEach(one -> all.addAll(List.of(one.entry().toString(), one.text())));
     all.add(knowHeading);
     all.addAll(know);

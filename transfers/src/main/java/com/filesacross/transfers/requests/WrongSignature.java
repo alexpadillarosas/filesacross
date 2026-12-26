@@ -7,7 +7,7 @@ public enum WrongSignature {
   /** Nothing, or less than anybody's signature, such as a dot. */
   NOT_DRAWN,
   NAME_MISSING,
-  /** Not the full name on the form. */
+  /** Not the full name of whoever signs, as it is on the form. */
   OTHER_NAME,
   /** Nobody said that the typed name is the signature. */
   NOT_TICKED

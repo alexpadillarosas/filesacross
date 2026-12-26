@@ -9,7 +9,6 @@ const CODE = 'invented-code_1';
 const SAYS = {
   version: 3,
   fingerprint: 'print-one',
-  canSign: true,
   name: 'Zoë Invented',
   born: '3 April 1961',
   intro: 'Red Gum Clinic would like a copy of the records of Zoë Invented.',
@@ -31,6 +30,28 @@ const SAYS = {
 const CORRECTED = {
   ...(JSON.parse(JSON.stringify(SAYS).replaceAll('Zoë Invented', 'Zoë Corrected')) as typeof SAYS),
   ...{ version: 4, fingerprint: 'print-two' },
+};
+/** With somebody who helps. */
+const HELPED = {
+  ...{ ...SAYS, fingerprint: 'print-helped', agreement: 'Zoë agrees, with help.' },
+  who: {
+    heading: 'Who helps',
+    details: [{ label: 'Helper', value: 'Bo Invented' }],
+    text: 'Bo Invented is helping Zoë Invented.',
+  },
+};
+/** Somebody else signs, and hasn't said who that is. */
+const FOR = { signsFor: { version: 3, name: 'Zoë Invented', born: '3 April 2015' } };
+const SIGNED_BY_ADA = {
+  ...{ ...SAYS, fingerprint: 'print-ada', born: '3 April 2015', agreement: 'I sign for Zoë.' },
+  who: {
+    heading: 'Who signs here',
+    details: [
+      { label: 'Name of the signer', value: 'Ada Invented' },
+      { label: 'Phone of the signer', value: '0491 570 156' },
+    ],
+    text: 'Ada Invented signs for Zoë Invented, as a parent.',
+  },
 };
 const nothing = () => new Response(null, { status: 204 });
 const problem = (status: number, code: string) => () =>
@@ -58,9 +79,12 @@ let idle: number;
 const again = () => {
   endsAt = Date.now() + idle * 1000;
 };
+/** As the server says it: another one for other details, but not for whoever helps or signs. */
+const basisOf = (says: object) =>
+  `basis of ${'signsFor' in says ? JSON.stringify(says.signsFor) : 'fingerprint' in says ? String(says.fingerprint) : ''}`;
 /** What the form says now, or nothing before the right date of birth. */
 const now =
-  (says?: object, isActivity = false): Answer =>
+  (says?: object, isActivity = false, basis = says && basisOf(says)): Answer =>
   () => {
     // Too late, as the server says it too.
     if (isActivity && Date.now() < endsAt) {
@@ -73,7 +97,8 @@ const now =
           secondsLeft,
           secondsUntilWarning: Math.max(0, secondsLeft - 60),
           canStay,
-          says: says ?? null,
+          basis: basis ?? null,
+          ...(says && 'signsFor' in says ? { says: null, ...says } : { says, signsFor: null }),
         });
   };
 /** Every answer about the form says this from now on. */
@@ -92,6 +117,7 @@ const LOOK = `GET forms/${FORM}`;
 const STAY = `POST forms/${FORM}/active`;
 const DATE = `POST forms/${FORM}/date-of-birth`;
 const RETURN = `POST forms/${FORM}/return`;
+const WHO = `POST forms/${FORM}/who`;
 const SIGN = `POST forms/${FORM}/sign`;
 const SIGNED = 'POST forms/signed';
 
@@ -423,7 +449,7 @@ describe('the form', () => {
     expect(text()).toContain(said);
     // The rest of the page is only what can be pressed, and what to do for whoever won't sign.
     expect(document.querySelector('section')?.textContent).toBe(
-      `Please read this form${said}If you don't want to sign, please give the tablet back to the staff.Go on to signSomething isn't right`,
+      `Please read this form${said}Someone is helping meIf you don't want to sign, please give the tablet back to the staff.Go on to signSomething isn't right`,
     );
     expect(screen.queryByRole('link')).toBeNull();
     expect(document.title).not.toMatch(/Zo/);
@@ -437,19 +463,6 @@ describe('the form', () => {
     expect(screen.getByRole('region', { name: SAYS.knowHeading }).textContent).not.toMatch(
       /Harbour|Hill/,
     );
-  });
-
-  it("can't be signed here when somebody else signs", async () => {
-    await read();
-    form({
-      ...{ ...SAYS, fingerprint: 'print-other', canSign: false },
-      someoneElse: 'Somebody else signs for Zoë.',
-    });
-    await pass(5000);
-    expect(text()).toContain('Somebody else signs for Zoë.');
-    expect(text()).toContain("that can't be done on this tablet yet");
-    expect(screen.queryByRole('button', { name: 'Go on to sign' })).toBeNull();
-    expect(screen.getByRole('button', { name: "Something isn't right" })).toBeTruthy();
   });
 
   it('says when Staff changed something, and nothing about a new appointment', async () => {
@@ -1022,19 +1035,16 @@ describe('the signature', () => {
     expect(bodies(SIGN)).toMatchObject([{ fingerprint: 'print-two' }]);
   });
 
-  it.each(['pack-changed', 'someone-else-signs'])(
-    'is not accepted for other words (%s), which are then shown',
-    async (code) => {
-      await toSign();
-      draw();
-      form(CORRECTED);
-      answers[SIGN] = problem(409, code);
-      await press('Sign');
-      expect(heading()).toBe('Please read this form');
-      expect(alerts()).toMatch(/changed something on this form/);
-      expect(times(SIGN)).toBe(1);
-    },
-  );
+  it('is not accepted for other words, which are then shown', async () => {
+    await toSign();
+    draw();
+    form(CORRECTED);
+    answers[SIGN] = problem(409, 'pack-changed');
+    await press('Sign');
+    expect(heading()).toBe('Please read this form');
+    expect(alerts()).toMatch(/changed something on this form/);
+    expect(times(SIGN)).toBe(1);
+  });
 
   it('does not take the drawing of whoever comes with the next code', async () => {
     await toSign();
@@ -1046,6 +1056,489 @@ describe('the signature', () => {
     await press('Go on to sign');
     await press(SAYS.yes);
     expect(drawn()).toBe('');
+  });
+});
+
+const type = (label: string, value: string) => {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+};
+const typed = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+const wrong =
+  (...these: string[]): Answer =>
+  () =>
+    Response.json(
+      { type: 'about:blank', status: 422, code: 'signer-wrong', wrong: these },
+      { status: 422 },
+    );
+const signs = async (name: string) => {
+  fireEvent.click(screen.getByLabelText('Type my name'));
+  type('Your full name, as it is on this form', name);
+  fireEvent.click(screen.getByLabelText(SAYS.ownSignature));
+  await press('Sign');
+};
+
+/** Every answer says this from now on, with the basis of what was there before. */
+const sameBasis = (says: object, before: object) => {
+  answers[LOOK] = now(says, false, basisOf(before));
+  answers[STAY] = now(says, true, basisOf(before));
+};
+
+describe('somebody who helps', () => {
+  const TICK = 'Someone is helping me';
+  const NAME = 'The full name of the person who helps you';
+  const PUT = 'Put this name on the form';
+  const tick = () => {
+    fireEvent.click(screen.getByLabelText(TICK));
+  };
+  async function helped() {
+    await read();
+    tick();
+    type(NAME, 'Bo Invented');
+    answers[WHO] = now(HELPED, true, basisOf(SAYS));
+    await press(PUT);
+  }
+
+  it('is on the form before the patient signs it', async () => {
+    await helped();
+    expect(bodies(WHO)).toEqual([{ helper: 'Bo Invented' }]);
+    expect(heading()).toBe('Please read this form');
+    expect(document.activeElement?.textContent).toBe(
+      'The form now says who is helping you. Please read it again.',
+    );
+    expect(screen.getByRole('region', { name: 'Who helps' }).textContent).toBe(
+      'Who helpsHelperBo InventedBo Invented is helping Zoë Invented.',
+    );
+    // The page asks what is new, and the server doesn't know what was typed.
+    await pass(20_000);
+    expect(text()).toContain('Bo Invented is helping Zoë Invented.');
+    await press('Go on to sign');
+    expect(text()).toContain('Bo Invented is helping Zoë Invented.');
+    await press(SAYS.yes);
+    expect(text()).toContain('Zoë agrees, with help.');
+    answers[SIGN] = nothing;
+    await signs('Zoë Invented');
+    expect(bodies(SIGN)).toMatchObject([{ fingerprint: 'print-helped', helper: 'Bo Invented' }]);
+  });
+
+  it.each([
+    ['HELPER_MISSING', 'Please type the full name of the person who helps you'],
+    ['HELPER_TOO_LONG', 'This name is too long.'],
+    ['HELPER_LIKE_NUMBER', 'Please take out the number, and type only the name.'],
+    ['HELPER_OTHER_SIGNS', 'without any of these signs: @ : ; ! ? /'],
+  ])('must have a name: %s', async (why, words) => {
+    await read();
+    tick();
+    answers[WHO] = wrong(why);
+    await press(PUT);
+    expect(bodies(WHO)).toEqual([{ helper: '' }]);
+    expect(alerts()).toContain(words);
+    expect(document.activeElement).toBe(screen.getByLabelText(NAME));
+    expect(screen.queryByRole('button', { name: 'Go on to sign' })).toBeNull();
+    // Nobody helps after all.
+    tick();
+    await press('Go on to sign');
+    expect(heading()).toBe(SAYS.question);
+  });
+
+  const NEWS = 'The form now says who is helping you. Please read it again.';
+
+  it('is said once, and not again to whoever comes back', async () => {
+    await helped();
+    expect(alerts()).toBe(NEWS);
+    await press('Go on to sign');
+    await press('Go back to the form');
+    expect(text()).toContain('Bo Invented is helping');
+    expect(alerts()).toBe('');
+    expect(document.activeElement?.textContent).toBe('Please read this form');
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    await press('Go back to the form');
+    expect(alerts()).toBe('');
+  });
+
+  it('takes no focus from whoever types the same name again', async () => {
+    await helped();
+    const field = screen.getByLabelText(NAME);
+    field.focus();
+    type(NAME, 'Bo Invente');
+    type(NAME, 'Bo Invented');
+    expect(text()).toContain('Bo Invented is helping');
+    expect(alerts()).toBe('');
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('is still on what is signed after the clock jumped', async () => {
+    await helped();
+    const real = endsAt;
+    vi.setSystemTime(Date.now() + 400_000);
+    endsAt = real + 400_000;
+    await pass(1000);
+    expect(heading()).toBe('Please read this form');
+    expect(typed(NAME)).toBe('Bo Invented');
+    expect(text()).toContain('Bo Invented is helping Zoë Invented.');
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    answers[SIGN] = nothing;
+    await signs('Zoë Invented');
+    expect(bodies(SIGN)).toMatchObject([{ fingerprint: 'print-helped', helper: 'Bo Invented' }]);
+  });
+
+  /** The server doesn't count who signs as a part of the basis. */
+  it('is gone when somebody else must sign after all, also from the signature', async () => {
+    await helped();
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    expect(heading()).toBe('Your signature');
+    sameBasis(FOR, SAYS);
+    await pass(5000);
+    expect(heading()).toBe('Who signs this form?');
+    expect(alerts()).toMatch(/changed something on this form/);
+    expect(document.activeElement?.textContent).toMatch(/changed something/);
+    expect(text()).not.toContain('Bo Invented');
+  });
+
+  it('is asked for again after another name, and is gone without the tick', async () => {
+    await helped();
+    type(NAME, 'Bo Other');
+    expect(text()).not.toContain('Bo Invented is helping');
+    expect(screen.getByRole('button', { name: PUT })).toBeTruthy();
+    tick();
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    answers[SIGN] = nothing;
+    await signs('Zoë Invented');
+    expect(bodies(SIGN)[0]).toMatchObject({ fingerprint: 'print-one' });
+    expect(bodies(SIGN)[0]).not.toHaveProperty('helper');
+  });
+
+  it('stays typed after a change by Staff, but must be on the new form', async () => {
+    await helped();
+    await press('Go on to sign');
+    form(CORRECTED);
+    await pass(5000);
+    expect(heading()).toBe('Please read this form');
+    expect(alerts()).toMatch(/changed something on this form/);
+    expect(text()).not.toContain('Bo Invented is helping');
+    expect(typed(NAME)).toBe('Bo Invented');
+    expect(screen.queryByRole('button', { name: 'Go on to sign' })).toBeNull();
+  });
+
+  it('stays typed when the answer was lost', async () => {
+    await read();
+    tick();
+    type(NAME, 'Bo Invented');
+    answers[WHO] = unreachable;
+    await press(PUT);
+    expect(alerts()).toBe("We couldn't send it. Please try again.");
+    expect(typed(NAME)).toBe('Bo Invented');
+  });
+});
+
+describe('somebody else who signs', () => {
+  const NAME = 'Your full name';
+  const PHONE = 'Your phone number';
+  const EMAIL = 'Your email address';
+  const TITLE = 'Who signs this form?';
+  const ADA = { name: 'Ada Invented', phone: '0491 570 156', email: '' };
+
+  async function toWho() {
+    await open(`/#form=${CODE}`);
+    form(FOR);
+    answers[DATE] = now(FOR, true);
+    await give('3/4/2015');
+    expect(heading()).toBe(TITLE);
+  }
+  function fillIn() {
+    type(NAME, ADA.name);
+    type(PHONE, ADA.phone);
+    fireEvent.click(screen.getByLabelText('A parent'));
+  }
+  async function toRead() {
+    await toWho();
+    fillIn();
+    answers[WHO] = now({ ...FOR, says: SIGNED_BY_ADA }, true, basisOf(FOR));
+    await press('Show the form');
+    expect(heading()).toBe('Please read this form');
+  }
+
+  it.each(['TABLET', 'PHONE'] as const)(
+    'says who that is, reads the form and signs in the own name: %s',
+    async (where) => {
+      device = where;
+      await toWho();
+      expect(text()).toContain('medical records of Zoë Invented, born 3 April 2015');
+      expect(screen.queryByRole('button', { name: 'Go on to sign' })).toBeNull();
+      fillIn();
+      answers[WHO] = now({ ...FOR, says: SIGNED_BY_ADA }, true, basisOf(FOR));
+      await press('Show the form');
+      expect(bodies(WHO)).toEqual([{ signer: { ...ADA, authority: 'PARENT' } }]);
+      expect(heading()).toBe('Please read this form');
+      expect(document.activeElement?.textContent).toBe('Please read this form');
+      expect(text()).toContain('Ada Invented signs for Zoë Invented, as a parent.');
+      // Only a patient has somebody who helps.
+      expect(screen.queryByLabelText('Someone is helping me')).toBeNull();
+      await pass(20_000);
+      await press('Go on to sign');
+      expect(text()).toContain('Ada Invented signs for Zoë Invented, as a parent.');
+      await press(SAYS.yes);
+      expect(text()).toContain('I sign for Zoë.');
+      answers[SIGN] = nothing;
+      await signs('Ada Invented');
+      expect(bodies(SIGN)).toMatchObject([
+        { fingerprint: 'print-ada', signer: { ...ADA, authority: 'PARENT' } },
+      ]);
+      expect(document.body.innerHTML).not.toMatch(/Ada|Zoë/);
+    },
+  );
+
+  it('can be something else, in words that are only sent for that', async () => {
+    await toWho();
+    fillIn();
+    expect(screen.queryByLabelText('What should the form say you are?')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Someone else who may sign'));
+    type('What should the form say you are?', 'Aunt');
+    answers[WHO] = wrong('AUTHORITY_WORDS_TOO_LONG');
+    await press('Show the form');
+    expect(bodies(WHO)[0]).toEqual({ signer: { ...ADA, authority: 'OTHER', words: 'Aunt' } });
+    expect(alerts()).toContain('This is too long.');
+    fireEvent.click(screen.getByLabelText('A guardian'));
+    await press('Show the form');
+    expect(bodies(WHO)[1]).toEqual({ signer: { ...ADA, authority: 'GUARDIAN' } });
+  });
+
+  it('hears everything that is wrong at once, and begins at the first of it', async () => {
+    await toWho();
+    answers[WHO] = wrong('NAME_MISSING', 'EMAIL_WRONG', 'CONTACT_MISSING', 'AUTHORITY_MISSING');
+    await press('Show the form');
+    expect(bodies(WHO)).toEqual([{ signer: { name: '', phone: '', email: '' } }]);
+    for (const words of [
+      'Please type your full name.',
+      'Please type a phone number or an email address.',
+      "This isn't a complete email address.",
+      'Please choose as what you sign.',
+    ]) {
+      expect(alerts()).toContain(words);
+    }
+    expect(document.activeElement).toBe(screen.getByLabelText(NAME));
+    answers[WHO] = wrong('PHONE_WRONG');
+    await press('Show the form');
+    expect(document.activeElement).toBe(screen.getByLabelText(PHONE));
+  });
+
+  it('must give a phone number or an email address, which is said once for both', async () => {
+    await toWho();
+    const says = (label: string) =>
+      (screen.getByLabelText(label).getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent)
+        .join('');
+    const hint =
+      'Please fill in a phone number, an email address, or both. Messages about these records go to you.';
+    const missing = 'Please type a phone number or an email address.';
+    const isWrong = (label: string) => screen.getByLabelText(label).getAttribute('aria-invalid');
+    expect([says(PHONE), says(EMAIL)]).toEqual([hint, hint]);
+    answers[WHO] = wrong('CONTACT_MISSING');
+    await press('Show the form');
+    expect([says(PHONE), says(EMAIL)]).toEqual([hint + missing, hint + missing]);
+    expect([isWrong(PHONE), isWrong(EMAIL), isWrong(NAME)]).toEqual(['true', 'true', 'false']);
+    expect(alerts()).toBe(missing);
+    expect(document.activeElement).toBe(screen.getByLabelText(PHONE));
+    answers[WHO] = wrong('EMAIL_WRONG');
+    await press('Show the form');
+    expect([isWrong(PHONE), isWrong(EMAIL)]).toEqual(['false', 'true']);
+  });
+
+  it.each([
+    ['NAME_LIKE_NUMBER', NAME, 'Please take out the number, and type only your name.'],
+    ['NAME_OTHER_SIGNS', NAME, 'without any of these signs: @ : ; ! ? /'],
+    [
+      'AUTHORITY_WORDS_LIKE_NUMBER',
+      'What should the form say you are?',
+      'Please take out every long number, also a phone number.',
+    ],
+  ])('hears what to take out: %s', async (why, label, words) => {
+    await toWho();
+    fireEvent.click(screen.getByLabelText('Someone else who may sign'));
+    answers[WHO] = wrong(why);
+    await press('Show the form');
+    expect(alerts()).toContain(words);
+    expect(document.activeElement).toBe(screen.getByLabelText(label));
+  });
+
+  it('is sent once, however often Enter is pressed', async () => {
+    await toWho();
+    fillIn();
+    const arrived = waiting(WHO);
+    const enter = () => fireEvent.submit(screen.getByLabelText(NAME));
+    enter();
+    enter();
+    await pass(0);
+    expect(times(WHO)).toBe(1);
+    arrived[0]?.(await now({ ...FOR, says: SIGNED_BY_ADA }, true, basisOf(FOR))());
+    await pass(0);
+    expect(heading()).toBe('Please read this form');
+  });
+
+  it('sees where messages will go before saying that it is right', async () => {
+    await toRead();
+    await press('Go on to sign');
+    expect(heading()).toBe(SAYS.question);
+    expect(text()).toContain('Name of the signerAda InventedPhone of the signer0491 570 156');
+  });
+
+  it('loses nothing when the clock jumped after the form was read', async () => {
+    await toRead();
+    const real = endsAt;
+    vi.setSystemTime(Date.now() + 400_000);
+    endsAt = real + 400_000;
+    await pass(1000);
+    expect(heading()).toBe('Please read this form');
+    expect(text()).toContain('Ada Invented signs for Zoë Invented');
+    await press('Change who signs');
+    expect([typed(NAME), typed(PHONE)]).toEqual([ADA.name, ADA.phone]);
+    await press('Show the form');
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    answers[SIGN] = nothing;
+    await signs('Ada Invented');
+    expect(bodies(SIGN)).toMatchObject([
+      { fingerprint: 'print-ada', signer: { ...ADA, authority: 'PARENT' } },
+    ]);
+  });
+
+  it('can be corrected after the form was read, and nothing typed is lost', async () => {
+    await toRead();
+    await press('Change who signs');
+    expect(heading()).toBe(TITLE);
+    expect(typed(NAME)).toBe('Ada Invented');
+    expect(screen.getByLabelText<HTMLInputElement>('A parent').checked).toBe(true);
+    type(NAME, 'Ada Other');
+    await press('Show the form');
+    expect(bodies(WHO)[1]).toMatchObject({ signer: { name: 'Ada Other' } });
+  });
+
+  it('hears whose name is asked for when another one was typed', async () => {
+    await toRead();
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    answers[SIGN] = () =>
+      Response.json(
+        { type: 'about:blank', status: 422, code: 'signature-wrong', wrong: ['OTHER_NAME'] },
+        { status: 422 },
+      );
+    await signs('Zoë Invented');
+    expect(alerts()).toContain("This isn't the name of whoever signs this form.");
+  });
+
+  it('keeps what was typed while it is covered and when an answer is lost', async () => {
+    await toWho();
+    fillIn();
+    type(EMAIL, 'ada@home');
+    await look('hidden');
+    await look('visible');
+    expect(typed(NAME)).toBe('Ada Invented');
+    answers[WHO] = unreachable;
+    await press('Show the form');
+    expect(alerts()).toBe("We couldn't send it. Please try again.");
+    expect(typed(EMAIL)).toBe('ada@home');
+  });
+
+  it('reads the form again after a change by Staff, with what was typed', async () => {
+    await toRead();
+    await press('Go on to sign');
+    form({ signsFor: { version: 4, name: 'Zoë Corrected', born: '3 April 2015' } });
+    await pass(5000);
+    expect(heading()).toBe(TITLE);
+    expect(alerts()).toMatch(/changed something on this form/);
+    expect(document.activeElement?.textContent).toMatch(/changed something/);
+    expect(text()).toContain('Zoë Corrected');
+    expect(typed(NAME)).toBe('Ada Invented');
+  });
+
+  it.each<[string, () => void]>([
+    [
+      'the words are of other details',
+      () => {
+        answers[WHO] = now({ ...FOR, says: SIGNED_BY_ADA }, true, 'another basis');
+      },
+    ],
+    [
+      'the server refuses it',
+      () => {
+        answers[WHO] = problem(409, 'pack-changed');
+      },
+    ],
+  ])('sees first what Staff changed when %s', async (_, change) => {
+    await toWho();
+    fillIn();
+    change();
+    form({ signsFor: { version: 4, name: 'Zoë Corrected', born: '3 April 2015' } });
+    await press('Show the form');
+    expect(heading()).toBe(TITLE);
+    expect(alerts()).toMatch(/changed something on this form/);
+    expect(text()).toContain('Zoë Corrected');
+    expect(typed(NAME)).toBe('Ada Invented');
+  });
+
+  it('is the patient after all when Staff change that', async () => {
+    await toRead();
+    form(SAYS);
+    await pass(5000);
+    expect(heading()).toBe('Please read this form');
+    expect(text()).not.toContain('Ada');
+    expect(alerts()).toMatch(/changed something on this form/);
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    answers[SIGN] = nothing;
+    await signs('Zoë Invented');
+    expect(bodies(SIGN)[0]).not.toHaveProperty('signer');
+  });
+
+  /** The server doesn't count who signs as a part of the basis. */
+  it('is the patient after all, also from the signature', async () => {
+    await toRead();
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    expect(heading()).toBe('Your signature');
+    sameBasis(SAYS, FOR);
+    await pass(5000);
+    expect(heading()).toBe('Please read this form');
+    expect(alerts()).toMatch(/changed something on this form/);
+    expect(document.activeElement?.textContent).toMatch(/changed something/);
+    expect(text()).not.toContain('Ada');
+  });
+
+  it('can say that something is wrong before anything else', async () => {
+    await toWho();
+    fillIn();
+    await press("Something isn't right");
+    fireEvent.click(screen.getByLabelText('A name'));
+    await press('Close the form and tell the staff');
+    expect(bodies(RETURN)).toEqual([{ version: 3, problem: 'NAME' }]);
+    expect(heading()).toBe('Thank you');
+  });
+
+  it('leaves nothing for whoever comes next', async () => {
+    await toWho();
+    fillIn();
+    form(undefined);
+    await scan('second');
+    form(FOR);
+    await give('3/4/2015');
+    expect(heading()).toBe(TITLE);
+    expect(typed(NAME)).toBe('');
+    expect(document.body.innerHTML).not.toContain('Ada');
+  });
+
+  it('types everything again when the date of birth is asked for again', async () => {
+    await toRead();
+    form();
+    await pass(5000);
+    expect(heading()).toBe('First, the date of birth');
+    form(FOR);
+    await give('3/4/2015');
+    expect(heading()).toBe(TITLE);
+    expect(typed(NAME)).toBe('');
   });
 });
 
@@ -1305,9 +1798,9 @@ describe("the patient's own phone", () => {
   it('is never told to give a tablet back', async () => {
     await read();
     expect(text()).toContain("If you don't want to sign, please tell the staff.");
-    form({ ...SAYS, fingerprint: 'print-other', canSign: false });
+    form(FOR);
     await pass(5000);
-    expect(text()).toContain("that can't be done on a phone yet");
+    expect(heading()).toBe('Who signs this form?');
     expect(text()).not.toMatch(/tablet/i);
     await press("Something isn't right");
     fireEvent.click(screen.getByLabelText('A name'));

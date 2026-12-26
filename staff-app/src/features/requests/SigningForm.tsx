@@ -6,6 +6,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { QrCode } from '../../shared/QrCode';
 import { useLimitText } from '../../shared/useLimitText';
+import { Under18Reminder } from './Under18Reminder';
 import { useDeviceText } from './useDeviceText';
 import { useSigningForm } from './useSigningForm';
 
@@ -15,14 +16,18 @@ interface SigningFormProps {
   practice: string;
   pack: string;
   email: string;
+  /** Of the Patient, such as 1961-04-23. */
+  dateOfBirth: string;
+  someoneElseSigns: boolean;
   onSessionChanged: () => void;
   /** Says whether the focus was in here. */
   onSigned: (hadFocus: boolean) => void;
 }
 
-/** The Patient signs on the practice's tablet or their own phone, where nobody is signed in. */
+/** Whoever signs does so on the practice's tablet or their own phone, where nobody is signed in. */
 export function SigningForm(props: SigningFormProps) {
-  const { practice, pack, email, onSessionChanged, onSigned } = props;
+  const { practice, pack, email, dateOfBirth, someoneElseSigns } = props;
+  const { onSessionChanged, onSigned } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('signing.limit');
   const deviceText = useDeviceText();
@@ -59,6 +64,7 @@ export function SigningForm(props: SigningFormProps) {
           </Link>
         </div>
       )}
+      <Under18Reminder dateOfBirth={dateOfBirth} someoneElseSigns={someoneElseSigns} />
       <p aria-live="polite">
         {code
           ? t(`signing.scan.${code.device}`)

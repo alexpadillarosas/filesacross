@@ -33,8 +33,22 @@ public record SigningPack(
     SignedForm signedForm,
     List<Request> requests) {
 
-  /** The file that {@link SignedForms} opens. */
-  public record SignedForm(Instant at, SigningMethod method, SigningDevice device) {}
+  /**
+   * The file that {@link SignedForms} opens.
+   *
+   * @param who null when somebody signed for the Patient and nothing says who that was
+   * @param check of whoever signed for the Patient, or null when Staff haven't recorded one
+   * @param isCheckUsed whether something was sent because of that check, so that it stays as it is
+   * @param isNamedLikePatient whether whoever signed for the Patient has the same name
+   */
+  public record SignedForm(
+      Instant at,
+      SigningMethod method,
+      SigningDevice device,
+      WhoSigns who,
+      SignerCheck check,
+      boolean isCheckUsed,
+      boolean isNamedLikePatient) {}
 
   /**
    * @param reference for people, such as 7KQ-4TX
@@ -64,6 +78,27 @@ public record SigningPack(
       return State.ENDED;
     }
     return isSigned ? State.SIGNED : State.WAITING_FOR_SIGNATURE;
+  }
+
+  /** Whoever signed for the Patient, or null when that isn't known, or nobody did. */
+  WhoSigns.SomeoneElse signer() {
+    return signedForm != null && signedForm.who() instanceof WhoSigns.SomeoneElse one ? one : null;
+  }
+
+  /**
+   * What Staff must still do before anything of it can be sent. This is the one rule for it. It
+   * asks what the pack says, so that a signature about which something is missing here is never
+   * taken for the Patient's own. Empty doesn't mean that anybody has signed.
+   */
+  public Set<MissingForSending> missing() {
+    return patient.someoneElseSigns() && (signer() == null || signedForm.check() == null)
+        ? Set.of(MissingForSending.SIGNER_CHECK)
+        : Set.of();
+  }
+
+  /** Whether Staff can record now whom they checked, or correct it. */
+  public boolean canCheckSigner() {
+    return signer() != null && state() != State.ENDED && !signedForm.isCheckUsed();
   }
 
   /** The Old Practices that the form names. A Request that has ended isn't on it. */

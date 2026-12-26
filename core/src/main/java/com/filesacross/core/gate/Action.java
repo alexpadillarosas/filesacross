@@ -69,6 +69,8 @@ public enum Action implements Gate.Rule {
   SEE_WHO_OPENED_REQUEST(Who.PRACTICE_ADMIN, Work.OPEN),
   /** What it says. Adding another recipient is preparing one, too. */
   CHANGE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** Of whoever signed something for somebody else: that Staff saw who it is, and why they may. */
+  CHECK_SIGNER(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** The code with which another device opens the form. The last one, and its form, end. */
   SHOW_SIGNING_CODE(Who.PERSON_OF_PRACTICE, Work.SHOWN_TO_VISITORS),
   /** With the code, which is checked too. What it opens is asked about once it is found. */

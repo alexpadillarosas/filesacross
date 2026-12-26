@@ -107,6 +107,7 @@ public class RequestLifecycle {
    * @param reason for closing it, or null
    * @throws StatusRefusedException when the status table doesn't have this change. Then nothing was
    *     changed
+   * @throws NotReadyToSendException when something must be done before it can be sent. As above
    * @throws NewerRequestException when a closed one would be the second to its Old Practice. As
    *     above
    */
@@ -126,6 +127,12 @@ public class RequestLifecycle {
         || isReopened && to == Status.READY_TO_SEND && !isSigned
         || before.status() == Status.COMPLETE && !isSigned) {
       throw new StatusRefusedException(before.status(), to);
+    }
+    if (to == Status.SENT) {
+      var missing = MissingForSending.of(connection, pack);
+      if (!missing.isEmpty()) {
+        throw new NotReadyToSendException(missing);
+      }
     }
     if (isReopened && hasAnother(connection, request)) {
       throw new NewerRequestException();

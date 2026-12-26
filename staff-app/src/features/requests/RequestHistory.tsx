@@ -81,7 +81,7 @@ function useSentence() {
   const { t, i18n } = useTranslation();
   const deviceText = useDeviceText();
   return (entry: HistoryEntry): string => {
-    const { event, from, to, closedReason, changed, problem, formEnded, method } = entry;
+    const { event, from, to, closedReason, changed, problem, formEnded, signedBy } = entry;
     const device = deviceText(entry.device);
     const nameOf = (status: typeof from) =>
       status && i18n.exists(`request.status.${status}`) ? t(`request.status.${status}`) : undefined;
@@ -115,8 +115,9 @@ function useSentence() {
         ? t('history.withWrongDates', { ended, count: entry.wrongDates })
         : ended;
     }
-    if (event === 'SIGNING_FINISHED' && method && i18n.exists(`history.signed.${method}`)) {
-      return t(`history.signed.${method}`, { device });
+    const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
+    if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {
+      return t(signed as 'history.signed.PATIENT.DRAWN', { device });
     }
     return event && i18n.exists(`history.event.${event}`)
       ? t(`history.event.${event}`, { device })

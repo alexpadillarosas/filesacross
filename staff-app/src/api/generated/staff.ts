@@ -718,6 +718,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/signing-packs/{pack}/signer-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Signer Check */
+        post: operations["recordSignerCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/team": {
         parameters: {
             query?: never;
@@ -1107,6 +1124,8 @@ export interface components {
         };
         /** @enum {string} */
         AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
+        /** @enum {string} */
+        Authority: "PARENT" | "GUARDIAN" | "ATTORNEY" | "OTHER";
         CallRequest: {
             /** Format: int32 */
             version: number;
@@ -1327,6 +1346,8 @@ export interface components {
             email: string;
             madeAt: components["schemas"]["Instant"];
         };
+        /** @enum {string} */
+        MissingForSending: "SIGNER_CHECK";
         /** @enum {string} */
         Mode: "SYSTEM" | "LIGHT" | "DARK";
         ModeRequest: {
@@ -1646,7 +1667,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -1661,6 +1682,7 @@ export interface components {
             /** Format: int32 */
             wrongDates?: number;
             method?: components["schemas"]["SigningMethod"];
+            signedBy?: components["schemas"]["SignedBy"];
             device?: components["schemas"]["SigningDevice"];
             changed: components["schemas"]["PackPart"][];
         };
@@ -1751,10 +1773,45 @@ export interface components {
             recoveryCode?: string;
             remember?: boolean;
         };
+        /** @enum {string} */
+        SignedBy: "PATIENT" | "PATIENT_WITH_HELP" | "SOMEONE_ELSE";
         SignedForm: {
             at: components["schemas"]["Instant"];
             method: components["schemas"]["SigningMethod"];
             device: components["schemas"]["SigningDevice"];
+            helper?: string;
+            signer?: components["schemas"]["Signer"];
+            check?: components["schemas"]["SignerCheck"];
+            canCheck: boolean;
+            missing: components["schemas"]["MissingForSending"][];
+        };
+        Signer: {
+            name: string;
+            email?: string;
+            phone?: string;
+            authority: components["schemas"]["Authority"];
+            words?: string;
+            isNamedLikePatient: boolean;
+        };
+        SignerCheck: {
+            /** Format: int32 */
+            version: number;
+            seen: string;
+            by?: string;
+            at: components["schemas"]["Instant"];
+        };
+        SignerCheckProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            why: components["schemas"]["WrongSignerCheck"];
+        };
+        SignerCheckRequest: {
+            /** Format: int32 */
+            version: number;
+            typedBy: string;
+            seen: string;
         };
         /** @enum {string} */
         SigningDevice: "TABLET" | "PHONE";
@@ -1888,6 +1945,8 @@ export interface components {
             /** Format: int32 */
             most: number;
         };
+        /** @enum {string} */
+        WrongSignerCheck: "MISSING" | "TOO_LONG" | "LOOKS_LIKE_NUMBER";
     };
     responses: never;
     parameters: never;
@@ -5474,6 +5533,96 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Nothing was recorded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordSignerCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignerCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description It is recorded. Also when the same person said the same before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignerCheck"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and when nobody signed it for the Patient */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signer-check-changed, when somebody recorded something since the page was loaded, pack-sent or pack-ended. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signer-check-wrong. Nothing was saved, and what was typed is written nowhere */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SignerCheckProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
             503: {
                 headers: {
                     [name: string]: unknown;

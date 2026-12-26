@@ -64,7 +64,7 @@ public class SignInHelper {
             + " core.passkey, core.passkey_challenge, core.stored_file,"
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
-            + " transfers.signed_form");
+            + " transfers.signed_form, transfers.signer, transfers.signer_check");
     asAdministrator("TRUNCATE core.history");
     SentEmails.clear();
     StoredFiles.clear();

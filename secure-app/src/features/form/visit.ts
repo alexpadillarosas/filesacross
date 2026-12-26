@@ -4,14 +4,18 @@ import {
   lookAtForm,
   openForm,
   returnForm,
+  sayWhoSigns,
   signForm,
   wasSigned,
+  type FormDetails,
   type FormProblem,
   type OpenForm,
   type Signature,
   type SignerForm,
   type SigningDevice,
+  type WhoSigns,
   type WrongSignature,
+  type WrongSigner,
 } from '../../api/forms';
 import { takeCode } from './code';
 
@@ -34,6 +38,12 @@ export type End =
   /** "Sign" was pressed, and the server can't say here whether the form is signed. */
   | 'unknown';
 
+/** The words of the form for whoever helps or signs, as it was typed for them. */
+export interface Said {
+  who: WhoSigns;
+  says: SignerForm;
+}
+
 export type Place =
   /** No form, and nothing to say about one. */
   | { at: 'nowhere' }
@@ -45,7 +55,7 @@ export type Place =
   /** The form is closed, and only the server knows whether it was signed before. */
   | { at: 'settling' }
   | { at: 'date' }
-  | { at: 'form'; says: SignerForm }
+  | { at: 'form'; details: FormDetails; said: Said | undefined }
   | { at: 'end'; why: End };
 
 /** Unsure is when an answer was lost, so nobody knows whether it was signed. */
@@ -67,6 +77,8 @@ export interface Visit {
   changes: number;
   /** Why the date of birth or the answer wasn't accepted. */
   problem: 'wrong' | 'not-a-date' | 'not-sent' | undefined;
+  /** What is wrong with whoever helps or signs. */
+  wrongSigner: readonly WrongSigner[];
   /** Why it isn't signed, or not surely: all that is missing, or what went wrong. */
   notSigned: readonly WrongSignature[] | SignProblem | undefined;
 }
@@ -80,6 +92,7 @@ const NOTHING: Omit<Visit, 'device'> = {
   warning: undefined,
   changes: 0,
   problem: undefined,
+  wrongSigner: [],
   notSigned: undefined,
 };
 const START: Visit = { ...NOTHING, device: 'TABLET' };
@@ -96,9 +109,12 @@ const NEARLY = 5000;
 /** What a person does with the page. What the page does by itself is something else. */
 const DOING = ['pointerdown', 'keydown', 'wheel', 'input'] as const;
 
+/** Nothing that somebody pressed or saw before counts any more. */
+const NO_PROBLEM = { problem: undefined, wrongSigner: [], notSigned: undefined } as const;
+
 /** The version also goes up for what isn't on the form, such as an appointment. */
-const isSame = (one: SignerForm, other: SignerForm) =>
-  one.fingerprint === other.fingerprint && one.canSign === other.canSign;
+const isSame = (one: FormDetails, other: FormDetails) =>
+  one.basis === other.basis && !one.signsFor === !other.signsFor;
 
 /** By both clocks of this device: somebody can set the one, and the other can stop while it sleeps. */
 interface Moment {
@@ -132,7 +148,9 @@ export function createVisit() {
   let times:
     { asked: Moment; untilWarning: number; untilEnd: number; canStay: boolean } | undefined;
   /** What somebody has read last, also while it is covered or being checked. */
-  let read: SignerForm | undefined;
+  let read: FormDetails | undefined;
+  /** Only for what was read last. */
+  let said: Said | undefined;
   let answeredAt = moment();
   let hasSeenLast = false;
   /** Whether the server knew this browser again after the code, so that it keeps cookies. */
@@ -166,6 +184,7 @@ export function createVisit() {
     form = undefined;
     times = undefined;
     read = undefined;
+    said = undefined;
     isActive = false;
     hasSeenLast = false;
     isKept = false;
@@ -238,16 +257,27 @@ export function createVisit() {
     answeredAt = moment();
     isOver = false;
     const { changes } = visit;
-    const isOther = read !== undefined && (!now.says || !isSame(read, now.says));
-    read = now.says ?? undefined;
+    const isOther = read !== undefined && (!now.details || !isSame(read, now.details));
+    read = now.details;
+    if (isOther) {
+      said = undefined;
+    }
     set({
-      place: read ? { at: 'form', says: read } : { at: 'date' },
+      place: read ? { at: 'form', details: read, said } : { at: 'date' },
       unreachable: false,
       covered: document.visibilityState === 'hidden',
       changes: isOther ? changes + 1 : changes,
-      ...(isOther && { problem: undefined, notSigned: undefined }),
+      ...(isOther && NO_PROBLEM),
     });
     tick();
+  }
+
+  /** Whoever read something else reads it again, also when the page had shown it before. */
+  function showAgain(now: OpenForm, asked: Moment) {
+    const { changes } = visit;
+    said = undefined;
+    show(now, asked);
+    set({ changes: changes + 1 });
   }
 
   function later(time = PAUSE) {
@@ -303,7 +333,7 @@ export function createVisit() {
     const mine = begin();
     // This says it too.
     isActive = false;
-    set({ busy: true, problem: undefined, notSigned: undefined });
+    set({ busy: true, ...NO_PROBLEM });
     const asked = moment();
     const answer = await work(form).catch(() => undefined);
     if (mine !== round) {
@@ -503,7 +533,7 @@ export function createVisit() {
     },
     /** Whoever goes to another screen has read it. */
     forgetProblem: () => {
-      set({ problem: undefined, notSigned: undefined });
+      set(NO_PROBLEM);
     },
     giveDate: (typed: string) => {
       void send(
@@ -535,12 +565,60 @@ export function createVisit() {
         },
       );
     },
+    /** The server puts it into the words of the form, which are then read before anybody signs. */
+    sayWho: (who: WhoSigns) => {
+      void send(
+        async (form) => {
+          const answer = await sayWhoSigns(form, who);
+          // With other details than the page has shown. Those come first.
+          const isOther =
+            answer.result === 'changed' ||
+            (answer.result === 'open' && !(read && answer.details && isSame(read, answer.details)));
+          return isOther
+            ? {
+                result: 'changed' as const,
+                now: await lookAtForm(form, true, new AbortController().signal),
+              }
+            : answer;
+        },
+        (answer, asked) => {
+          const now = answer.result === 'changed' ? answer.now : answer;
+          switch (now.result) {
+            case 'open':
+              toldAt = asked;
+              if (now === answer && now.details?.says) {
+                said = { who, says: now.details.says };
+                // What the form says without them stays as it was.
+                show({ ...now, details: { ...now.details, says: read?.says } }, asked);
+              } else {
+                showAgain(now, asked);
+              }
+              break;
+            case 'wrong':
+              set({ wrongSigner: now.wrong });
+              break;
+            case 'closed':
+              closed(now.isUnknown);
+              break;
+            case 'stopped':
+              stopped();
+          }
+        },
+      );
+    },
+    /** Whoever signs is somebody else after all, or was typed wrongly. */
+    changeWho: () => {
+      said = undefined;
+      if (visit.place.at === 'form') {
+        set({ ...NO_PROBLEM, place: { ...visit.place, said } });
+      }
+    },
     /**
      * Closes the form unsigned.
      *
      * @param seen what somebody read before they said so. The page can know something newer
      */
-    giveBack: (seen: SignerForm, problem: FormProblem) => {
+    giveBack: (seen: FormDetails, problem: FormProblem) => {
       void send(
         async (form) => {
           const answer = await returnForm(form, seen.version, problem);
@@ -549,19 +627,15 @@ export function createVisit() {
           }
           const now = await lookAtForm(form, true, new AbortController().signal);
           // Only something that isn't on the form changed, so what was pressed still counts.
-          return now.result === 'open' && now.says && isSame(now.says, seen)
-            ? returnForm(form, now.says.version, problem)
+          return now.result === 'open' && now.details && isSame(now.details, seen)
+            ? returnForm(form, now.details.version, problem)
             : now;
         },
         (answer, asked) => {
           switch (answer.result) {
-            case 'open': {
-              const { changes } = visit;
-              show(answer, asked);
-              // Said again, also when the page had said it before.
-              set({ changes: changes + 1 });
+            case 'open':
+              showAgain(answer, asked);
               break;
-            }
             case 'changed':
               // The next question shows it.
               isActive = true;
@@ -583,15 +657,16 @@ export function createVisit() {
      * Pressed again after an answer was lost, it still signs only once.
      *
      * @param seen what somebody read before they signed
+     * @param who it says that helps or signs, when it isn't the Patient alone
      */
-    sign: (seen: SignerForm, signature: Signature) => {
+    sign: (seen: SignerForm, who: WhoSigns | undefined, signature: Signature) => {
       void send(
         async (form) => {
           hasPressed = true;
           const mine = round;
           const wasUnsure = isUnsure;
           isUnsure = true;
-          const answer = await signForm(form, seen.fingerprint, signature);
+          const answer = await signForm(form, seen.fingerprint, who, signature);
           // The next form has its own.
           if (mine === round) {
             isUnsure = wasUnsure;
@@ -605,13 +680,9 @@ export function createVisit() {
             case 'signed':
               end('signed');
               break;
-            case 'open': {
-              const { changes } = visit;
-              show(answer, asked);
-              // Read again before anybody signs, also when the page had shown it before.
-              set({ changes: changes + 1 });
+            case 'open':
+              showAgain(answer, asked);
               break;
-            }
             case 'changed':
               isActive = true;
               set({ notSigned: isUnsure ? 'unsure' : 'not-saved' });

@@ -2,6 +2,9 @@ package com.filesacross.transfers.requests;
 
 import com.filesacross.transfers.requests.FormText.Detail;
 import com.filesacross.transfers.requests.FormText.Paragraph;
+import com.filesacross.transfers.requests.FormText.WhoPart;
+import com.filesacross.transfers.requests.WhoSigns.Patient;
+import com.filesacross.transfers.requests.WhoSigns.SomeoneElse;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -25,7 +28,7 @@ import java.util.regex.Pattern;
 public class FormWords {
 
   /** The newest one, which everybody signs who signs now. */
-  public static final int VERSION = 1;
+  public static final int VERSION = 2;
 
   private static final Pattern PLACE = Pattern.compile("\\{([a-zA-Z]+)}");
   private static final DateTimeFormatter DATE =
@@ -46,31 +49,39 @@ public class FormWords {
 
   public FormText with(FormFacts facts) {
     var patient = facts.patient();
+    var who = facts.who();
     var born = DATE.format(patient.dateOfBirth());
-    var values =
-        Map.of(
-            "name",
-            patient.name(),
-            "born",
-            born,
-            "practice",
-            facts.practice(),
-            "practicePhone",
-            grouped(facts.phone()));
+    var values = new HashMap<String, String>();
+    values.put("name", patient.name());
+    values.put("born", born);
+    values.put("practice", facts.practice());
+    values.put("practicePhone", grouped(facts.phone()));
     var details = new ArrayList<Detail>();
     add(details, "name", patient.name());
     add(details, "previousName", patient.previousName());
     add(details, "dateOfBirth", born);
     add(details, "phone", patient.phone() == null ? null : grouped(patient.phone()));
     add(details, "email", patient.email());
+    var isSomeoneElse = who.kind() == SignedBy.SOMEONE_ELSE;
+    var part = part(who, values);
+    var know = new ArrayList<String>();
+    if (facts.isUnder18()) {
+      know.add(fill("child", values));
+    }
+    if (isSomeoneElse) {
+      know.add(fill("messages", values));
+    }
+    for (var word : List.of("filesAcross", "money", "withdraw")) {
+      know.add(fill(word, values));
+    }
     return new FormText(
         version,
         patient.name(),
         born,
         fill("intro", values),
-        fill("detailsHeading", values),
+        fill(isSomeoneElse ? "detailsHeading.someoneElse" : "detailsHeading", values),
         List.copyOf(details),
-        patient.someoneElseSigns() ? fill("someoneElse", values) : null,
+        part,
         fill("agreeHeading", values),
         facts.oldPractices().stream()
             .map(one -> {
@@ -78,19 +89,44 @@ public class FormWords {
               all.put("oldPractice", one.name());
               all.put("suburb", one.suburb());
               all.put("state", one.state().name());
-              return new Paragraph(one.id(), fill("oldPractice", all));
+              return new Paragraph(one.id(), fill("oldPractice." + who.kind(), all));
             })
             .toList(),
         fill("knowHeading", values),
-        List.of(
-            fill("filesAcross", values),
-            fill("money", values),
-            fill("child", values),
-            fill("withdraw", values)),
+        List.copyOf(know),
         fill("question", values),
         fill("yes", values),
-        fill("agreement", values),
+        fill(
+            "agreement."
+                + (who instanceof SomeoneElse one ? one.authority().name() : SignedBy.PATIENT),
+            values),
         fill("ownSignature", values));
+  }
+
+  /**
+   * @param values gets those that only this case has
+   */
+  private WhoPart part(WhoSigns who, Map<String, String> values) {
+    var details = new ArrayList<Detail>();
+    return switch (who) {
+      case Patient(var helper) when helper == null -> null;
+      case Patient(var helper) -> {
+        values.put("helper", helper);
+        add(details, "helper", helper);
+        yield new WhoPart(fill("helperHeading", values), details, fill("helperText", values));
+      }
+      case SomeoneElse(var name, var email, var phone, var authority, var words) -> {
+        values.put("signer", name);
+        add(details, "name", name);
+        // Only here, on a line that says whose words they are. In no sentence of ours.
+        var own = words == null ? Map.<String, String>of() : Map.of("words", words);
+        add(details, "signsAs", fill("signsAs." + authority, own));
+        add(details, "phone", phone == null ? null : grouped(phone));
+        add(details, "email", email);
+        yield new WhoPart(
+            fill("signerHeading", values), details, fill("signerText." + authority, values));
+      }
+    };
   }
 
   private void add(List<Detail> details, String label, String value) {

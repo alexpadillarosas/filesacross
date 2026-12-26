@@ -25,7 +25,7 @@ type Outcome =
   | Exclude<SignedFormResult, { result: 'done' | 'session-changed' }>
   | { result: 'failed' | 'saved' };
 
-/** What the Patient signed. It is saved and not shown here, so that nothing in it can run here. */
+/** What was signed. It is saved and not shown here, so that nothing in it can run here. */
 export function SignedFormFile(props: SignedFormFileProps) {
   const { practice, pack, email, reference, signed, startsWithFocus, onSessionChanged } = props;
   const { t, i18n } = useTranslation();

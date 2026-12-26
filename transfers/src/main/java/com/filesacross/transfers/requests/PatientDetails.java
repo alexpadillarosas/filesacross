@@ -129,7 +129,7 @@ public record PatientDetails(
   }
 
   /** A single sign can stand for several words. */
-  private static boolean isTooLong(Connection connection, String name) throws SQLException {
+  static boolean isTooLong(Connection connection, String name) throws SQLException {
     return TypedName.isTooLong(name) || TypedName.isTooLong(Directory.wordsOf(connection, name));
   }
 

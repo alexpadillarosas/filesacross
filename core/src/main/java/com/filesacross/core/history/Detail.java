@@ -23,6 +23,8 @@ public final class Detail {
     METHOD,
     /** On which something was signed, or was to be. */
     DEVICE,
+    /** Which kind of person signed something, and never who that was. */
+    SIGNER,
     COMPUTERS,
     PASSKEYS,
     SESSIONS,

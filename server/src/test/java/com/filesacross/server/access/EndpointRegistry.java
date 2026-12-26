@@ -59,6 +59,7 @@ final class EndpointRegistry {
           "appointment",
           "attestation",
           "authenticatorData",
+          "authority",
           "clientData",
           "code",
           "codesSent",
@@ -71,6 +72,7 @@ final class EndpointRegistry {
           "email",
           "endsOldWay",
           "fingerprint",
+          "helper",
           "list",
           "listing",
           "method",
@@ -92,7 +94,9 @@ final class EndpointRegistry {
           "remember",
           "replyInboxConfirmed",
           "role",
+          "seen",
           "signature",
+          "signer",
           "since",
           "software",
           "someoneElseSigns",
@@ -108,7 +112,8 @@ final class EndpointRegistry {
           "typedBy",
           "typedName",
           "userHandle",
-          "version");
+          "version",
+          "words");
 
   private static final Separation NOTHING = new NamesNothing();
 
@@ -245,6 +250,9 @@ final class EndpointRegistry {
               "POST",
               "signing-packs/{pack}/signed-form/open",
               new Id("pack", Practice::signingPack)),
+          // And in SigningForSomeoneElseTest.
+          openWorkOfPractice(
+              "POST", "signing-packs/{pack}/signer-check", new Id("pack", Practice::signingPack)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           openWorkOfPractice(
@@ -289,6 +297,7 @@ final class EndpointRegistry {
           openForm("GET", "", SignIn.SIGNER),
           openForm("POST", "/active", SignIn.SIGNER),
           openForm("POST", "/date-of-birth", SignIn.SIGNER),
+          openForm("POST", "/who", SignIn.CONFIRMED_SIGNER),
           openForm("POST", "/return", SignIn.CONFIRMED_SIGNER),
           openForm("POST", "/sign", SignIn.CONFIRMED_SIGNER),
           // It says "no" for everything that this browser didn't sign.

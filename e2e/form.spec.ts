@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expectAccessible, expectNoViolations, PROBLEM, setting } from './apps';
 import { newPerson, newPractice, signInAs } from './people';
-import { button, expectScreen, link, MODES, open, type Mode } from './screens';
+import { button, expectScreen, field, link, MODES, open, type Mode } from './screens';
 import { expectHeading, inDatabase, secret, STAFF } from './steps';
 
 const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
@@ -497,7 +497,7 @@ for (const mode of MODES) {
       await expect(body).not.toContainText(/February|2027/);
       expect(await page.title()).toBe(NEUTRAL);
       await expectReadableWhenNarrow(page);
-      await expect(staff.getByText(/the patient is reading it/)).toBeVisible();
+      await expect(staff.getByText(/somebody is reading it/)).toBeVisible();
       const stored = await page.evaluate(() => localStorage.length + sessionStorage.length);
       expect(stored).toBe(0);
       expect(await page.evaluate(() => document.cookie)).toBe('');
@@ -581,7 +581,7 @@ for (const mode of MODES) {
       await page.goto(await showCode(staff, 'Practice tablet'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
-      await expect(staff.getByText(/the patient is reading it/)).toBeVisible();
+      await expect(staff.getByText(/somebody is reading it/)).toBeVisible();
       await page.goto('about:blank');
       await page.goBack();
       await expectHeading(page, NEUTRAL);
@@ -641,7 +641,7 @@ for (const mode of MODES) {
       await expectScreen(page, 'Thank you', mode);
       await expect(staff.getByText('Needs correcting')).toBeVisible();
       await expect(
-        staff.getByText("The patient says that the date of birth isn't right."),
+        staff.getByText("Whoever read the form says that the date of birth isn't right."),
       ).toBeVisible();
       await expectScreen(staff, 'Request', mode);
       await expectNothingLeft(tablet.context, page, about);
@@ -673,7 +673,7 @@ for (const mode of MODES) {
       await page.goto(await showCode(staff, 'Practice tablet'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
-      await expect(staff.getByText(/the patient is reading it/)).toBeVisible();
+      await expect(staff.getByText(/somebody is reading it/)).toBeVisible();
       const next = await showCode(staff, 'Practice tablet');
       await expectScreen(page, 'This form is closed', mode);
       await expectNothingLeft(tablet.context, page, about);
@@ -912,7 +912,7 @@ for (const mode of MODES) {
     let address = '';
 
     await test.step('a code that another app opened first says to ask for a new one', async () => {
-      const first = await showCode(staff, "Patient's phone");
+      const first = await showCode(staff, 'Personal phone');
       await expect(staff.getByText(/scan this code with the camera of their phone/)).toBeVisible();
       await expect(staff.getByText('It works for 10 more minutes at most.')).toBeVisible();
       await expectScreen(staff, 'Request', mode);
@@ -927,8 +927,8 @@ for (const mode of MODES) {
       await expectNoTablet(page);
       // It took nothing from the one that has the form.
       await expectHeading(app.page, BIRTH);
-      await expect(staff.getByText(/open on the patient's phone. It waits for/)).toBeVisible();
-      address = await showCode(staff, "Patient's phone");
+      await expect(staff.getByText(/open on a personal phone. It waits for/)).toBeVisible();
+      address = await showCode(staff, 'Personal phone');
       await expectHeading(app.page, 'This form is closed');
       await app.context.close();
     });
@@ -949,7 +949,7 @@ for (const mode of MODES) {
       await expect(page.getByText(/please tell the staff/)).toBeVisible();
       await expectNoTablet(page);
       await expectReadableWhenLarge(page);
-      await expect(staff.getByText(/phone, and the patient is reading it/)).toBeVisible();
+      await expect(staff.getByText(/phone, and somebody is reading it/)).toBeVisible();
       // Pulling the page down at its top doesn't load it again, which would close the form.
       const root = page.locator('html');
       await expect(root).toHaveCSS('overscroll-behavior-y', 'contain');
@@ -1009,7 +1009,7 @@ for (const mode of MODES) {
       await expect(staff.getByRole('heading', { name: 'Signed form' })).toBeVisible();
       await expect(staff.getByText('Ready to send', { exact: true })).toBeVisible();
       await expect(
-        staff.getByText(/^Signed with a drawn .*, on the patient's phone\.$/),
+        staff.getByText(/^Signed with a drawn .*, on a personal phone\.$/),
       ).toBeVisible();
       await expectScreen(staff, 'Request', mode);
       const { content } = await saveSigned(staff);
@@ -1045,8 +1045,8 @@ for (const mode of MODES) {
       await shared.page.goto(await showCode(staff, 'Practice tablet'));
       await give(shared.page, RIGHT);
       await expectHeading(shared.page, FORM);
-      await expect(staff.getByText(/open on the tablet, and the patient/)).toBeVisible();
-      const address = await showCode(staff, "Patient's phone");
+      await expect(staff.getByText(/open on the tablet, and somebody/)).toBeVisible();
+      const address = await showCode(staff, 'Personal phone');
       await expectHeading(shared.page, 'This form is closed');
       await expectNothingLeft(shared.context, shared.page, about);
       await shared.context.close();
@@ -1080,7 +1080,7 @@ for (const mode of MODES) {
 
     await test.step('a form that is loaded again is closed, and says whom to ask', async () => {
       await page.goto('about:blank');
-      await page.goto(await showCode(staff, "Patient's phone"));
+      await page.goto(await showCode(staff, 'Personal phone'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       const look = await page.waitForResponse((answer) => LOOK.test(answer.url()));
@@ -1093,7 +1093,7 @@ for (const mode of MODES) {
       ).toBeVisible();
       await expectNoTablet(page);
       await expect(
-        staff.getByText("The form was closed on the patient's phone without a signature."),
+        staff.getByText('The form was closed on a personal phone without a signature.'),
       ).toBeVisible();
       // On the server too, for the browser that had it.
       expect(await stateOf(page, form)).toBe(401);
@@ -1101,7 +1101,7 @@ for (const mode of MODES) {
     });
 
     await test.step('a browser without cookies keeps the code, and says what to do', async () => {
-      const address = await showCode(staff, "Patient's phone");
+      const address = await showCode(staff, 'Personal phone');
       const blocked = await open(browser, mode, phoneOf(browser));
       await blocked.context.addInitScript(() => {
         Object.defineProperty(Navigator.prototype, 'cookieEnabled', { get: () => false });
@@ -1125,7 +1125,7 @@ for (const mode of MODES) {
         await route.fulfill({ response, headers });
       });
       await page.goto('about:blank');
-      await page.goto(await showCode(staff, "Patient's phone"));
+      await page.goto(await showCode(staff, 'Personal phone'));
       await expectHeading(page, 'This form is closed');
       await expect(page.getByText(/or this browser blocks cookies/)).toBeVisible();
       await page.unroute('**/forms/open');
@@ -1139,7 +1139,7 @@ for (const mode of MODES) {
           ` patient_email = '${secret(`${long('longer')}@patient.example`)}' WHERE id = '${pack.id}'`,
       );
       await page.goto('about:blank');
-      await page.goto(await showCode(staff, "Patient's phone"));
+      await page.goto(await showCode(staff, 'Personal phone'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       await expectReadableWhenLarge(page);
@@ -1156,7 +1156,7 @@ for (const mode of MODES) {
 
     await test.step('five wrong dates lock it until there is a new code', async () => {
       await page.goto('about:blank');
-      await page.goto(await showCode(staff, "Patient's phone"));
+      await page.goto(await showCode(staff, 'Personal phone'));
       for (let count = 0; count < 5; count++) {
         await expect(button(page, 'Show the form')).toBeVisible();
         await give(page, `${String(count + 1)}/5/1962`);
@@ -1172,7 +1172,7 @@ for (const mode of MODES) {
 
     await test.step('a typed name can be signed above the keyboard', async () => {
       await page.goto('about:blank');
-      await page.goto(await showCode(staff, "Patient's phone"));
+      await page.goto(await showCode(staff, 'Personal phone'));
       await give(page, RIGHT);
       await button(page, 'Go on to sign').press('Enter');
       await button(page, 'Yes, this is right').press('Enter');
@@ -1198,4 +1198,301 @@ for (const mode of MODES) {
 
     await end();
   });
+}
+
+/** Story 2.7. */
+const HELPER = 'The full name of the person who helps you';
+const PUT = 'Put this name on the form';
+const WHO = 'Who signs this form?';
+const CHECK = 'What did you see?';
+const UNDER_18 = "This patient is under 18. Follow your clinic's rules about who can sign.";
+
+/** By key, because the mouse of Playwright's WebKit misses its targets on some Macs. */
+async function choose(box: Locator) {
+  if (!(await box.isChecked())) {
+    await box.press('Space');
+  }
+  await expect(box).toBeChecked();
+}
+
+/** With a typed name, which must be the one of whoever signs. */
+async function signAs(page: Page, name: string) {
+  await choose(page.getByRole('radio', { name: 'Type my name' }));
+  await field(page, 'Your full name, as it is on this form').fill(name);
+  await choose(page.getByRole('checkbox', { name: 'This is my signature' }));
+  await button(page, 'Sign').press('Enter');
+}
+
+for (const mode of MODES) {
+  test(`somebody helps the patient in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, patient, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Helped',
+    );
+    check(practice);
+    const helper = secret(`Bo Helper ${project.name} ${mode}`);
+
+    await test.step('the form names the helper before it can be signed', async () => {
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      await choose(page.getByRole('checkbox', { name: 'Someone is helping me' }));
+      await button(page, PUT).press('Enter');
+      await expect(page.getByText(/^Please type the full name of the person who/)).toBeVisible();
+      await expect(field(page, HELPER)).toBeFocused();
+      await expectReadableWhenNarrow(page);
+      await field(page, HELPER).fill(helper);
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(/^The form now says who is helping you/)).toBeFocused();
+      await expect(
+        page.getByText(`${helper} is helping ${patient} with this form. ${patient} signs it.`),
+      ).toBeVisible();
+      await expectScreen(page, FORM, mode);
+      await expectReadableWhenNarrow(page);
+    });
+
+    await test.step('the patient signs', async () => {
+      await button(page, 'Go on to sign').press('Enter');
+      await expect(page.getByText(`${helper} is helping`)).toBeVisible();
+      await button(page, 'Yes, this is right').press('Enter');
+      await signAs(page, helper);
+      await expect(page.getByText(/isn't the name on the form/)).toBeFocused();
+      await signAs(page, patient);
+      await expectScreen(page, THANKS, mode);
+      await expectNothingLeft(tablet.context, page, [...about, helper]);
+    });
+
+    await test.step('Staff see who helped, and nothing is missing', async () => {
+      await expect(staff.getByRole('heading', { name: 'Who helped the patient' })).toBeVisible();
+      await expect(staff.getByText(helper, { exact: true })).toBeVisible();
+      await expect(staff.getByText(/a typed name\. Somebody helped them\./)).toBeVisible();
+      await expect(field(staff, CHECK)).toHaveCount(0);
+      await expectScreen(staff, 'Request', mode);
+      const { content } = await saveSigned(staff);
+      expect(content).toContain(`${helper} is helping ${patient} with this form.`);
+    });
+
+    await end();
+  });
+
+  test(`a child signs alone, after Staff changed twice who signs, in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, pack, patient, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Alone',
+    );
+    check(practice);
+    /** From another page, while the form is open. */
+    const office = await staff.context().newPage();
+    const change = async (isSomeoneElse: boolean) => {
+      await office.goto(`${STAFF}/prepare/${pack.id}`);
+      const box = office.getByRole('checkbox', { name: 'Someone else will sign' });
+      await expect(box).toBeChecked({ checked: !isSomeoneElse });
+      await box.press('Space');
+      await expect(box).toBeChecked({ checked: isSomeoneElse });
+      await button(office, 'Save the changes').press('Enter');
+      await expect(office.getByText('The changes are saved.')).toBeVisible();
+    };
+    const toSign = async () => {
+      await button(page, 'Go on to sign').press('Enter');
+      await button(page, 'Yes, this is right').press('Enter');
+      await expectHeading(page, 'Your signature');
+    };
+
+    await test.step('Staff are reminded, and nothing is held up', async () => {
+      inDatabase(
+        `UPDATE transfers.signing_pack SET date_of_birth = '2015-04-23' WHERE id = '${pack.id}'`,
+      );
+      await staff.reload();
+      await expect(staff.getByText(UNDER_18)).toBeVisible();
+      await page.goto(await showCode(staff, 'Practice tablet'));
+      await give(page, '23/4/2015');
+      await expectHeading(page, FORM);
+      await expect(page.getByText(`${patient} is under 18.`)).toBeVisible();
+      await toSign();
+    });
+
+    await test.step('somebody else must sign, and the page says so', async () => {
+      await change(true);
+      await expect(page.getByText(/changed something on this form/)).toBeFocused();
+      await expectScreen(page, WHO, mode);
+      await expect(button(page, 'Go on to sign')).toHaveCount(0);
+    });
+
+    await test.step('the child signs after all, and reads the form again', async () => {
+      await change(false);
+      await expect(page.getByText(/changed something on this form/)).toBeFocused();
+      await expectScreen(page, FORM, mode);
+      await office.close();
+      await toSign();
+      await signAs(page, patient);
+      await expectScreen(page, THANKS, mode);
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await test.step('Staff see that the patient signed, and nothing is missing', async () => {
+      await expect(staff.getByText(/^The patient signed the form on the tablet/)).toBeVisible();
+      await expect(field(staff, CHECK)).toHaveCount(0);
+      const { content } = await saveSigned(staff);
+      expect(content).toContain(`${patient} is under 18.`);
+    });
+
+    await end();
+  });
+
+  for (const device of ['Practice tablet', 'Personal phone'] as const) {
+    test(`somebody else signs, ${device}, in ${mode}`, async ({ browser }, { project }) => {
+      test.setTimeout(300_000);
+      const isPhone = device === 'Personal phone';
+      const part = isPhone ? 'Mobile child' : 'Child';
+      const { staff, tablet, page, practice, pack, patient, about, end } = await begin(
+        browser,
+        project.name,
+        mode,
+        part,
+        isPhone ? phoneOf(browser) : undefined,
+      );
+      check(practice);
+      const signer = secret(`Ada Signer ${project.name} ${mode} ${part}`);
+      const email = secret(`ada.${pack.id}@home.example`);
+
+      await test.step('Staff are reminded, and say that somebody else signs', async () => {
+        inDatabase(
+          `UPDATE transfers.signing_pack SET date_of_birth = '2015-04-23' WHERE id = '${pack.id}'`,
+        );
+        await staff.reload();
+        await expect(staff.getByText(UNDER_18)).toBeVisible();
+        await expect(button(staff, device)).toBeVisible();
+        await expectScreen(staff, 'Request', mode);
+        await staff.goto(`${STAFF}/prepare/${pack.id}`);
+        await expect(staff.getByText(UNDER_18)).toBeVisible();
+        await expectScreen(staff, 'Request details', mode);
+        await choose(staff.getByRole('checkbox', { name: 'Someone else will sign' }));
+        await expect(staff.getByText(UNDER_18)).toHaveCount(0);
+        await button(staff, 'Save the changes').press('Enter');
+        await expect(staff.getByText('The changes are saved.')).toBeVisible();
+        await staff.goto(`${STAFF}/requests/${pack.request}`);
+        await expect(staff.getByRole('heading', { name: 'Signature' })).toBeVisible();
+        await expect(staff.getByText(UNDER_18)).toHaveCount(0);
+      });
+
+      await test.step('the signer says who that is before the form can be read', async () => {
+        await page.goto(await showCode(staff, device));
+        await give(page, '23/4/2015');
+        await expectScreen(page, WHO, mode);
+        await expect(page.getByText(`medical records of ${patient}, born`)).toBeVisible();
+        await button(page, 'Show the form').press('Enter');
+        await expect(page.getByText('Please type your full name.')).toBeVisible();
+        await expect(page.getByText('Please choose as what you sign.')).toBeVisible();
+        await expect(field(page, 'Your full name')).toBeFocused();
+        await choose(page.getByRole('radio', { name: 'Someone else who may sign' }));
+        await expect(field(page, 'What should the form say you are?')).toBeVisible();
+        await (isPhone ? expectReadableWhenLarge(page) : expectReadableWhenNarrow(page));
+        await choose(page.getByRole('radio', { name: 'A parent' }));
+        await field(page, 'Your full name').fill(secret(`${signer}, licence PA1234567`));
+        await button(page, 'Show the form').press('Enter');
+        await expect(page.getByText(/^This seems to have the number of a document/)).toBeVisible();
+        await expect(field(page, 'Your full name')).toBeFocused();
+        await expect(page.getByText('Please type a phone number or an email')).toHaveCount(1);
+        await expect(field(page, 'Your phone number')).toHaveAttribute('aria-invalid', 'true');
+        await expect(field(page, 'Your email address')).toHaveAttribute('aria-invalid', 'true');
+        await field(page, 'Your full name').fill(signer);
+        await field(page, 'Your email address').fill(email);
+        await expectScreen(page, WHO, mode);
+        if (isPhone) {
+          await expectNoTablet(page);
+        }
+      });
+
+      await test.step('what is typed stays after a change by Staff', async () => {
+        inDatabase(
+          'UPDATE transfers.signing_pack SET version = version + 1, patient_phone = ' +
+            `'0491570157' WHERE id = '${pack.id}'`,
+        );
+        await expect(page.getByText(/changed something on this form/)).toBeFocused();
+        await expect(field(page, 'Your full name')).toHaveValue(signer);
+        await button(page, 'Show the form').press('Enter');
+      });
+
+      await test.step('the form says who signs, for whom and as what', async () => {
+        await expectScreen(page, FORM, mode);
+        for (const words of [
+          `${signer} signs this form for ${patient}, as a parent.`,
+          `${patient} is under 18. Whoever is asked for the records may learn from this form where`,
+          `Messages about these records go to ${signer}, and not to ${patient}.`,
+        ]) {
+          await expect(page.getByText(words)).toBeVisible();
+        }
+        await (isPhone ? expectReadableWhenLarge(page) : expectReadableWhenNarrow(page));
+        await button(page, 'Go on to sign').press('Enter');
+        await expect(page.getByText(`${signer} signs this form for`)).toBeVisible();
+        // Messages go there, and nobody can correct it later.
+        await expect(page.getByText(email, { exact: true })).toBeVisible();
+        await expectAccessible(page);
+        await (isPhone ? expectReadableWhenLarge(page) : expectReadableWhenNarrow(page));
+        await button(page, 'Yes, this is right').press('Enter');
+        await expect(page.getByText(/^I sign this form for .*, as a parent, and/)).toBeVisible();
+        await signAs(page, patient);
+        await expect(page.getByText(/isn't the name of whoever signs this form/)).toBeFocused();
+        await signAs(page, signer);
+        await expectScreen(page, isPhone ? 'Thank you. You can close this page.' : THANKS, mode);
+        await expectNothingLeft(tablet.context, page, [...about, signer, email]);
+      });
+
+      await test.step('Staff see that a check is missing, and record it', async () => {
+        await expect(
+          staff.getByRole('heading', { name: 'Who signed for the patient' }),
+        ).toBeVisible();
+        await expect(staff.getByText(/^Before anything can be sent, check who/)).toBeVisible();
+        await expect(
+          staff.getByText(/^Somebody else signed the form for the patient/),
+        ).toBeVisible();
+        await expect(staff.locator('body')).not.toContainText(/the patient (has )?signed/i);
+        await expectScreen(staff, 'Request', mode);
+        await expectReadableWhenNarrow(staff);
+        const refused = secret('Licence number 1234 5678');
+        await field(staff, CHECK).fill(refused);
+        await button(staff, 'Record the check').press('Enter');
+        await expect(staff.getByText(/seems to have the number of a document/)).toBeVisible();
+        await expect(field(staff, CHECK)).toBeFocused();
+        await expect(field(staff, CHECK)).toHaveValue(refused);
+        await expectAccessible(staff);
+        await field(staff, CHECK).fill('Driver licence with the same name');
+        await button(staff, 'Record the check').press('Enter');
+        await expect(staff.getByText('The check is recorded.')).toBeFocused();
+        await expect(staff.getByText(/^Before anything can be sent/)).toHaveCount(0);
+        await expect(
+          staff.getByText('The check of whoever signed for the patient was recorded.'),
+        ).toBeVisible();
+        await expectAccessible(staff);
+      });
+
+      await test.step('the check can be corrected from the form of the Request', async () => {
+        const { content } = await saveSigned(staff);
+        expect(content).toContain(`${signer} signs this form for ${patient}, as a parent.`);
+        expect(content).not.toMatch(/patient's own phone|patient signed/i);
+        await staff.goto(`${STAFF}/prepare/${pack.id}`);
+        await button(staff, 'Correct the check').press('Enter');
+        await expect(field(staff, CHECK)).toBeFocused();
+        await expectAccessible(staff);
+        await button(staff, 'Close without changing it').press('Enter');
+        await expect(button(staff, 'Correct the check')).toBeFocused();
+        await button(staff, 'Correct the check').press('Enter');
+        await field(staff, CHECK).fill('Passport with the same name');
+        await button(staff, 'Record the check').press('Enter');
+        await expect(staff.getByText('Passport with the same name')).toBeVisible();
+        await expect(field(staff, CHECK)).toHaveCount(0);
+        await expectScreen(staff, 'Request details', mode);
+      });
+
+      await end();
+    });
+  }
 }

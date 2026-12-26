@@ -27,6 +27,42 @@
     "not-a-date": "Please type the day, month and year, such as 23/4/1961.",
     "not-sent": "We couldn't check it. Please try again."
   },
+  "who": {
+    "title": "Who signs this form?",
+    "changed": "The staff changed something on this form. Please check what you typed here, and then read the form.",
+    "help": "This form is about the medical records of {{name}}, born {{born}}. Somebody else signs it for {{name}}. If that is you, please fill this in. You can then read the form before you sign.",
+    "name": "Your full name",
+    "phone": "Your phone number",
+    "contactHelp": "Please fill in a phone number, an email address, or both. Messages about these records go to you.",
+    "email": "Your email address",
+    "authority": "You sign for {{name}} as",
+    "PARENT": "A parent",
+    "GUARDIAN": "A guardian",
+    "ATTORNEY": "An attorney, under a power of attorney",
+    "OTHER": "Someone else who may sign",
+    "words": "What should the form say you are?",
+    "wordsHelp": "A few words are enough. The form will show your words.",
+    "next": "Show the form",
+    "busy": "One moment",
+    "not-sent": "We couldn't send it. Please try again.",
+    "wrong": {
+      "HELPER_MISSING": "Please type the full name of the person who helps you, or take away the tick.",
+      "HELPER_TOO_LONG": "This name is too long. Please use 200 characters at most.",
+      "HELPER_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out the number, and type only the name.",
+      "HELPER_OTHER_SIGNS": "Please type only the name, without any of these signs: @ : ; ! ? /",
+      "NAME_MISSING": "Please type your full name.",
+      "NAME_TOO_LONG": "This name is too long. Please use 200 characters at most.",
+      "NAME_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out the number, and type only your name.",
+      "NAME_OTHER_SIGNS": "Please type only your name, without any of these signs: @ : ; ! ? /",
+      "PHONE_WRONG": "This isn't a complete Australian phone number. Please type it with its area code, such as (02) 5550 1234, or a mobile number.",
+      "EMAIL_WRONG": "This isn't a complete email address.",
+      "CONTACT_MISSING": "Please type a phone number or an email address.",
+      "AUTHORITY_MISSING": "Please choose as what you sign.",
+      "AUTHORITY_WORDS_MISSING": "Please say what you are.",
+      "AUTHORITY_WORDS_TOO_LONG": "This is too long. Please use 200 characters at most.",
+      "AUTHORITY_WORDS_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out every long number, also a phone number."
+    }
+  },
   "read": {
     "title": "Please read this form",
     "changed": "The staff changed something on this form. Please read it again.",
@@ -36,10 +72,11 @@
       "TABLET": "If you don't want to sign, please give the tablet back to the staff.",
       "PHONE": "If you don't want to sign, please tell the staff."
     },
-    "someoneElse": {
-      "TABLET": "Somebody else signs this form, and that can't be done on this tablet yet. Please give the tablet back to the staff. Nothing was signed.",
-      "PHONE": "Somebody else signs this form, and that can't be done on a phone yet. Please tell the staff. Nothing was signed."
-    }
+    "helped": "Someone is helping me",
+    "helper": "The full name of the person who helps you",
+    "showHelper": "Put this name on the form",
+    "helperShown": "The form now says who is helping you. Please read it again.",
+    "other": "Change who signs"
   },
   "confirm": {
     "no": "No, something isn't right",
@@ -63,6 +100,7 @@
       "NOT_DRAWN": "Please draw your signature in the box.",
       "NAME_MISSING": "Please type your full name.",
       "OTHER_NAME": "This isn't the name on the form. Please type the full name as it is there. If that one is wrong, go back and choose \"Something isn't right\".",
+      "OTHER_SIGNER": "This isn't the name of whoever signs this form. Please type your full name as it is there. If that one is wrong, go back to the form and choose \"Change who signs\".",
       "NOT_TICKED": "Please tick the box beside your name."
     },
     "not-saved": "The form couldn't be saved, so it isn't signed yet. Please press \"Sign\" again.",

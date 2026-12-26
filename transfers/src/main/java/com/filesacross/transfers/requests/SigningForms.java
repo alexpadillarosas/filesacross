@@ -40,9 +40,10 @@ import java.util.UUID;
 
 /**
  * The form of a SigningPack on the practice's tablet or the Patient's own phone: Staff show a code,
- * the device opens the form with it once, and the Patient reads it after giving the date of birth,
- * and signs it. Which device it is, only the grant says, as Staff chose it. Whoever holds more than
- * one thing takes the practice first, then the pack, its Requests, the grant, and its session.
+ * the device opens the form with it once, and the Patient, or whoever signs for the Patient, reads
+ * it after giving the date of birth, and signs it. Which device it is, only the grant says, as
+ * Staff chose it. Whoever holds more than one thing takes the practice first, then the pack, its
+ * Requests, the grant, and its session.
  */
 @ApplicationScoped
 public class SigningForms {
@@ -303,6 +304,35 @@ public class SigningForms {
   }
 
   /**
+   * The form with whoever helps the Patient or signs for the Patient. Nothing of that is stored
+   * before somebody signs, so the same is sent again with the signature.
+   */
+  public FormAnswer sayWho(Visit visit, String session, WhoSigns.Typed typed) {
+    return answer(
+        visit,
+        session,
+        Action.SEE_WHAT_IS_SIGNED,
+        false,
+        (connection, held, current) -> {
+          var now = grants.stay(connection, held, session);
+          if (now.isEmpty()) {
+            return new FormAnswer.Closed();
+          }
+          if (isForSomeoneElse(typed) != current.patient().someoneElseSigns()) {
+            return new FormAnswer.ChangedMeanwhile();
+          }
+          var checked = WhoSigns.check(connection, typed);
+          return checked.wrong().isEmpty()
+              ? shown(connection, now.get(), current, checked.who())
+              : new FormAnswer.WrongDetails(checked.wrong());
+        });
+  }
+
+  private static boolean isForSomeoneElse(WhoSigns.Typed typed) {
+    return typed.signer() != null;
+  }
+
+  /**
    * Closes the form unsigned, because something in it is wrong.
    *
    * @param version that the visitor saw
@@ -358,10 +388,9 @@ public class SigningForms {
             Action.SIGN,
             true,
             (connection, held, current) -> {
-              var text = textOf(connection, current);
-              var refusal = refusal(connection, current, text, given);
-              if (refusal != null) {
-                return refusal;
+              var ready = compare(connection, current, given);
+              if (ready.refusal() != null) {
+                return ready.refusal();
               }
               if (grants.stay(connection, held, session).isEmpty()) {
                 return new FormAnswer.Closed();
@@ -370,7 +399,13 @@ public class SigningForms {
               var pack = visit.subject();
               var content =
                   SignedFormFile.of(
-                      text, given, deviceOf(held), pack, now, TimeZones.zone(connection));
+                      ready.text(),
+                      ready.who(),
+                      given,
+                      deviceOf(held),
+                      pack,
+                      now,
+                      TimeZones.zone(connection));
               var file = files.begin(connection, FilePurpose.SIGNED_FORM, pack, content);
               if (file.isEmpty()) {
                 return new FormAnswer.TooManyTries();
@@ -388,17 +423,16 @@ public class SigningForms {
         Action.SIGN,
         true,
         (connection, held, current) -> {
-          var text = textOf(connection, current);
-          var refusal = refusal(connection, current, text, given);
-          return refusal == null
-              ? finish(connection, held, prepared[0], text.words(), given.method())
-              : refusal;
+          var ready = compare(connection, current, given);
+          return ready.refusal() == null
+              ? finish(connection, held, prepared[0], ready, given.method())
+              : ready.refusal();
         });
   }
 
   /** The practice and the pack are held. Then come the Requests, the grant, and the file. */
   private FormAnswer finish(
-      Connection connection, Held held, Prepared prepared, int version, SigningMethod method)
+      Connection connection, Held held, Prepared prepared, Ready ready, SigningMethod method)
       throws SQLException {
     var pack = held.subject();
     var waiting = lifecycle.holdWaiting(connection, pack);
@@ -410,31 +444,59 @@ public class SigningForms {
       throw new TemporarilyUnavailableException("A signed form came too late to be kept");
     }
     var device = deviceOf(held);
+    var who = ready.who();
     SignedFormRows.add(
-        connection, pack, prepared.file().id(), method, device, version, prepared.at());
+        connection,
+        pack,
+        prepared.file().id(),
+        method,
+        device,
+        ready.text().words(),
+        prepared.at(),
+        who instanceof WhoSigns.Patient(var helper) ? helper : null);
+    if (who instanceof WhoSigns.SomeoneElse signer) {
+      SignerRows.add(connection, pack, signer);
+    }
     history.record(
         connection,
         HistoryEvent.SIGNING_FINISHED,
         Actor.VISITOR,
         pack,
         Detail.of(Detail.Name.DEVICE, device),
-        Detail.of(Detail.Name.METHOD, method));
+        Detail.of(Detail.Name.METHOD, method),
+        Detail.of(Detail.Name.SIGNER, who.kind()));
     lifecycle.sign(connection, Actor.VISITOR, pack, waiting, prepared.at());
     return new FormAnswer.Signed();
   }
 
-  /** Why it can't be signed like this, or null. */
-  private static FormAnswer refusal(
-      Connection connection, SigningPack pack, FormText text, GivenSignature given)
+  /**
+   * @param refusal why it can't be signed like this, or null. Then the other two are there
+   */
+  private record Ready(WhoSigns who, FormText text, FormAnswer refusal) {
+
+    private static Ready not(FormAnswer refusal) {
+      return new Ready(null, null, refusal);
+    }
+  }
+
+  /** Makes the text anew, with everything as it is now, and compares it with what was read. */
+  private Ready compare(Connection connection, SigningPack pack, GivenSignature given)
       throws SQLException {
-    if (!text.fingerprint().equals(given.fingerprint())) {
-      return new FormAnswer.ChangedMeanwhile();
+    var typed = given.who();
+    if (isForSomeoneElse(typed) != pack.patient().someoneElseSigns()) {
+      return Ready.not(new FormAnswer.ChangedMeanwhile());
     }
-    if (pack.patient().someoneElseSigns()) {
-      return new FormAnswer.SomeoneElseSigns();
+    // Whatever is wrong with it was never on a screen.
+    var who = WhoSigns.check(connection, typed).who();
+    var text = who == null ? null : textOf(connection, pack, who);
+    if (text == null || !text.fingerprint().equals(given.fingerprint())) {
+      return Ready.not(new FormAnswer.ChangedMeanwhile());
     }
-    var wrong = given.wrong(typed -> PackRows.isName(connection, pack.id(), typed));
-    return wrong.isEmpty() ? null : new FormAnswer.NotSignedYet(wrong);
+    var signer = who instanceof WhoSigns.SomeoneElse other ? other.name() : pack.patient().name();
+    var wrong = given.wrong(name -> PackRows.isSameName(connection, name, signer));
+    return wrong.isEmpty()
+        ? new Ready(who, text, null)
+        : Ready.not(new FormAnswer.NotSignedYet(wrong));
   }
 
   /**
@@ -488,23 +550,48 @@ public class SigningForms {
     return PackRows.read(connection, pack).orElseThrow();
   }
 
-  /** Nothing about the Patient or the practice until the date of birth was right. */
+  /** Whoever signs for the Patient hasn't said yet who that is. */
   private FormAnswer shown(Connection connection, Held held, SigningPack pack) throws SQLException {
+    return shown(connection, held, pack, pack.patient().someoneElseSigns() ? null : WhoSigns.ALONE);
+  }
+
+  /**
+   * Nothing about the Patient or the practice until the date of birth was right.
+   *
+   * @param who signs, or null when nobody has said that yet
+   */
+  private FormAnswer shown(Connection connection, Held held, SigningPack pack, WhoSigns who)
+      throws SQLException {
     var time = grants.timeLeft(connection, held);
     if (gate.decide(held.caller(), Action.SEE_WHAT_IS_SIGNED) != Decision.ALLOWED) {
       return new FormAnswer.Open(time, null);
     }
+    var basis = textOf(connection, pack, WhoSigns.ALONE);
     return new FormAnswer.Open(
         time,
         new ShownForm(
-            pack.version(), textOf(connection, pack), !pack.patient().someoneElseSigns()));
+            pack.version(),
+            basis.fingerprint(),
+            basis.name(),
+            basis.born(),
+            pack.patient().someoneElseSigns(),
+            who == null ? null : textOf(connection, pack, who)));
   }
 
-  private FormText textOf(Connection connection, SigningPack pack) throws SQLException {
+  private FormText textOf(Connection connection, SigningPack pack, WhoSigns who)
+      throws SQLException {
     // The gate lets nobody in here before a practice was checked.
     var practice = Identities.standing(connection).lastChecked().identity();
+    var patient = pack.patient();
+    var today = TimeZones.today(connection, clock.instant());
     return words.with(
-        new FormFacts(pack.patient(), practice.name(), practice.phone(), pack.stillAsked()));
+        new FormFacts(
+            patient,
+            practice.name(),
+            practice.phone(),
+            pack.stillAsked(),
+            who,
+            Age.isUnder18(patient.dateOfBirth(), today)));
   }
 
   private <T> T run(PracticeScope scope, Transactions.Work<T> work) {

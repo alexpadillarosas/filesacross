@@ -440,7 +440,7 @@ class SigningFormsTest {
         .then()
         .body("says.intro", startsWith(both.one().name() + " would like to have"))
         .body(
-            "says.know[3]", endsWith("Please phone " + both.one().name() + " on (02) 5550 1199."));
+            "says.know[-1]", endsWith("Please phone " + both.one().name() + " on (02) 5550 1199."));
   }
 
   /** Also the number: a new one that nobody has called yet is never on a form. */
@@ -833,8 +833,8 @@ class SigningFormsTest {
         .body("says.version", equalTo(1))
         .body("says.name", equalTo(NAME))
         .body("says.born", equalTo(BORN))
-        .body("says.canSign", equalTo(true))
-        .body("says.someoneElse", nullValue())
+        .body("says.who", nullValue())
+        .body("signsFor", nullValue())
         .body(
             "says.details.label",
             contains("Name", "Previous name", "Date of birth", "Phone", "Email"))

@@ -15,7 +15,9 @@ public enum RequestEvent {
   SIGNING_ENDED,
   SIGNING_FINISHED,
   SIGNED_FORM_OPENED,
-  SIGNED_FORM_CHANGED;
+  SIGNED_FORM_CHANGED,
+  SIGNER_CHECKED,
+  SIGNER_CHECK_CORRECTED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -26,7 +28,9 @@ public enum RequestEvent {
           SIGNING_PACK_CHANGED,
           REQUEST_STATUS_CHANGED,
           SIGNED_FORM_OPENED,
-          SIGNED_FORM_CHANGED ->
+          SIGNED_FORM_CHANGED,
+          SIGNER_CHECKED,
+          SIGNER_CHECK_CORRECTED ->
           false;
     };
   }

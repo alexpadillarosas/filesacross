@@ -5,14 +5,18 @@ import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.staff.SignerCheckResource.SignerCheckAnswer;
 import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.Authority;
+import com.filesacross.transfers.requests.MissingForSending;
 import com.filesacross.transfers.requests.SignedFormResult;
 import com.filesacross.transfers.requests.SignedForms;
 import com.filesacross.transfers.requests.SigningMethod;
 import com.filesacross.transfers.requests.SigningPack;
+import com.filesacross.transfers.requests.WhoSigns;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -22,6 +26,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
@@ -34,14 +39,68 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class SignedFormResource {
 
-  /** That there is one, and how and where it was signed. */
+  /**
+   * Who signed for the Patient.
+   *
+   * @param email left out when there is only a phone number
+   * @param phone left out when there is only an email address
+   * @param words only when the authority is another one
+   * @param isNamedLikePatient whether it is the Patient's name too, compared as a typed signature
+   */
+  @Schema(
+      name = "Signer",
+      requiredProperties = {"name", "authority", "isNamedLikePatient"})
+  public record SignerAnswer(
+      String name,
+      String email,
+      String phone,
+      Authority authority,
+      String words,
+      boolean isNamedLikePatient) {}
+
+  /**
+   * That there is one, how and where it was signed, and by whom.
+   *
+   * @param helper the name of whoever helped the Patient. Left out when nobody did
+   * @param signer left out when the Patient signed, and when nothing says who else did
+   * @param check of that person. Left out until somebody recorded it
+   * @param canCheck whether it can be recorded or corrected now
+   * @param missing what must be done before anything of it can be sent
+   */
   @Schema(
       name = "SignedForm",
-      requiredProperties = {"at", "method", "device"})
-  public record SignedFormAnswer(Instant at, SigningMethod method, SigningDevice device) {
+      requiredProperties = {"at", "method", "device", "canCheck", "missing"})
+  public record SignedFormAnswer(
+      Instant at,
+      SigningMethod method,
+      SigningDevice device,
+      String helper,
+      SignerAnswer signer,
+      SignerCheckAnswer check,
+      boolean canCheck,
+      Set<MissingForSending> missing) {
 
-    static SignedFormAnswer of(SigningPack.SignedForm form) {
-      return form == null ? null : new SignedFormAnswer(form.at(), form.method(), form.device());
+    static SignedFormAnswer of(SigningPack pack) {
+      var form = pack.signedForm();
+      return form == null
+          ? null
+          : new SignedFormAnswer(
+              form.at(),
+              form.method(),
+              form.device(),
+              form.who() instanceof WhoSigns.Patient(var helper) ? helper : null,
+              form.who() instanceof WhoSigns.SomeoneElse one
+                  ? new SignerAnswer(
+                      one.name(),
+                      one.email(),
+                      one.phone(),
+                      one.authority(),
+                      one.words(),
+                      form.isNamedLikePatient())
+                  : null,
+              SignerCheckAnswer.of(form.check()),
+              pack.canCheckSigner(),
+              pack.missing());
     }
   }
 

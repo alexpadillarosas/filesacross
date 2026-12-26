@@ -8,7 +8,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Which file is the Signed Form of a SigningPack. */
+/** Which file is the Signed Form of a SigningPack, and how it was signed. */
 final class SignedFormRows {
 
   private SignedFormRows() {}
@@ -20,13 +20,15 @@ final class SignedFormRows {
       SigningMethod method,
       SigningDevice device,
       int words,
-      Instant signedAt)
+      Instant signedAt,
+      String helper)
       throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
-            INSERT INTO transfers.signed_form (pack_id, file_id, method, device, words, signed_at)
-            VALUES (?, ?, ?, ?, ?, ?)\
+            INSERT INTO transfers.signed_form (pack_id, file_id, method, device, words, signed_at,
+              helper_name)
+            VALUES (?, ?, ?, ?, ?, ?, ?)\
             """)) {
       change.setObject(1, pack);
       change.setObject(2, file);
@@ -34,6 +36,7 @@ final class SignedFormRows {
       change.setString(4, device.name());
       change.setInt(5, words);
       change.setObject(6, signedAt.atOffset(ZoneOffset.UTC));
+      change.setString(7, helper);
       change.executeUpdate();
     }
   }

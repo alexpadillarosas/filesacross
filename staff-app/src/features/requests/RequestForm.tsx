@@ -8,6 +8,7 @@ import {
   type SigningPack,
   type WrongRequest,
 } from '../../api/requests';
+import { dayOf } from '../../shared/dates';
 import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
@@ -27,6 +28,7 @@ import {
   type Draft,
   type RequestForm,
 } from './form';
+import { Under18Reminder } from './Under18Reminder';
 
 interface RequestFormProps {
   practice: string;
@@ -254,6 +256,10 @@ export function RequestForm(props: RequestFormProps) {
         onChange={(someoneElseSigns) => {
           change({ someoneElseSigns });
         }}
+      />
+      <Under18Reminder
+        dateOfBirth={dayOf(typed.dateOfBirth)}
+        someoneElseSigns={typed.someoneElseSigns}
       />
       <ChosenOldPractices
         chosen={typed.oldPractices}

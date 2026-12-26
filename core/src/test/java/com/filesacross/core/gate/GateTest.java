@@ -254,6 +254,7 @@ class GateTest {
           entry(Action.SEE_WHO_OPENED_REQUEST, PRACTICE_ADMIN),
           entry(Action.CHANGE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.CHECK_SIGNER, PERSON_OF_PRACTICE),
           entry(Action.SHOW_SIGNING_CODE, PERSON_OF_PRACTICE),
           entry(Action.USE_SIGNING_CODE, ANYONE),
           entry(Action.LEAVE_SIGNING, ANYONE),
@@ -463,7 +464,12 @@ class GateTest {
     var unchecked = new Caller.Person(UUID.randomUUID(), Role.STAFF, checkedWith(Set.of()));
     var switchedOff = new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(false));
     var suspended = new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(true, TRANSFERS));
-    for (var action : List.of(Action.PREPARE_REQUEST, Action.SEE_REQUEST, Action.CHANGE_REQUEST)) {
+    for (var action :
+        List.of(
+            Action.PREPARE_REQUEST,
+            Action.SEE_REQUEST,
+            Action.CHANGE_REQUEST,
+            Action.CHECK_SIGNER)) {
       assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);
       assertThat(gate.decide(switchedOff, action))
