@@ -32,8 +32,14 @@
     "changed": "The staff changed something on this form. Please read it again.",
     "wrong": "Something isn't right",
     "next": "Go on to sign",
-    "unwilling": "If you don't want to sign, please give the tablet back to the staff.",
-    "someoneElse": "Somebody else signs this form, and that can't be done on this tablet yet. Please give the tablet back to the staff. Nothing was signed."
+    "unwilling": {
+      "TABLET": "If you don't want to sign, please give the tablet back to the staff.",
+      "PHONE": "If you don't want to sign, please tell the staff."
+    },
+    "someoneElse": {
+      "TABLET": "Somebody else signs this form, and that can't be done on this tablet yet. Please give the tablet back to the staff. Nothing was signed.",
+      "PHONE": "Somebody else signs this form, and that can't be done on a phone yet. Please tell the staff. Nothing was signed."
+    }
   },
   "confirm": {
     "no": "No, something isn't right",
@@ -61,7 +67,10 @@
     },
     "not-saved": "The form couldn't be saved, so it isn't signed yet. Please press \"Sign\" again.",
     "unsure": "We don't know yet whether the form was signed. Please press \"Sign\" again. It will only be signed once.",
-    "too-often": "We tried to save it too many times. Please give the tablet back to the staff. They can see whether the form is signed."
+    "too-often": {
+      "TABLET": "We tried to save it too many times. Please give the tablet back to the staff. They can see whether the form is signed.",
+      "PHONE": "We tried to save it too many times. Please speak to the staff. They can see whether the form is signed."
+    }
   },
   "wrong": {
     "title": "What isn't right?",
@@ -94,13 +103,27 @@
       "title": "This code doesn't work",
       "text": "Please ask the staff to show a new code, and scan that one."
     },
+    "no-cookies": {
+      "title": "This browser blocks cookies",
+      "text": "The form needs them to stay open. Please allow cookies for this page and then scan the code again, or ask the staff for another device."
+    },
+    "not-kept": {
+      "title": "This form is closed",
+      "text": "Nothing was signed. Either the staff closed it, or this browser blocks cookies, which the form needs. Please speak to the staff."
+    },
     "signed": {
-      "title": "Thank you. Please return the tablet.",
+      "title": {
+        "TABLET": "Thank you. Please return the tablet.",
+        "PHONE": "Thank you. You can close this page."
+      },
       "text": "The form is signed. The staff can see it, and there is nothing else to do here."
     },
     "returned": {
       "title": "Thank you",
-      "text": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please give the tablet back to the staff."
+      "text": {
+        "TABLET": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please give the tablet back to the staff.",
+        "PHONE": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please speak to the staff."
+      }
     },
     "locked": {
       "title": "Too many tries",

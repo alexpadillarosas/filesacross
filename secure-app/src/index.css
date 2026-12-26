@@ -1,2 +1,7 @@
 @import "tailwindcss";
 @import "@filesacross/ui-tokens/theme.css";
+
+/* Pulling the page down at its top would load it again on some phones, and close the form. */
+html {
+  overscroll-behavior-y: contain;
+}

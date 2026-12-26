@@ -21,6 +21,8 @@ public final class Detail {
     DAYS,
     /** How somebody signed in. */
     METHOD,
+    /** On which something was signed, or was to be. */
+    DEVICE,
     COMPUTERS,
     PASSKEYS,
     SESSIONS,

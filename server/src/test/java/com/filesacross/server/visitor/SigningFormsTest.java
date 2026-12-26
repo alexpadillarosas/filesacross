@@ -48,7 +48,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Staff show a code, and the practice's tablet opens the form with it (Story 2.4). */
+/**
+ * Staff show a code, and the practice's tablet opens the form with it (Story 2.4), or the Patient's
+ * own phone (Story 2.6).
+ */
 @ServerTest
 class SigningFormsTest {
 
@@ -125,7 +128,12 @@ class SigningFormsTest {
   }
 
   private Response askForCode() {
-    return postIn(session, staffPath("/form/code"), Map.of("typedBy", staff.email()));
+    return askForCode("TABLET");
+  }
+
+  private Response askForCode(String device) {
+    return postIn(
+        session, staffPath("/form/code"), Map.of("typedBy", staff.email(), "device", device));
   }
 
   private static String codeIn(Response answer) {
@@ -137,6 +145,10 @@ class SigningFormsTest {
 
   private String showCode() {
     return codeIn(askForCode());
+  }
+
+  private String showCodeForThePhone() {
+    return codeIn(askForCode("PHONE"));
   }
 
   private Response progress() {
@@ -274,6 +286,13 @@ class SigningFormsTest {
     return visitor;
   }
 
+  /** The same on the phone. */
+  private String readOnThePhone() {
+    var visitor = visitorIn(scan(null, showCodeForThePhone()));
+    giveDate(visitor, RIGHT).then().statusCode(200);
+    return visitor;
+  }
+
   private Response look(String visitor) {
     return look(visitor, form);
   }
@@ -352,7 +371,7 @@ class SigningFormsTest {
     assertThat(
             helper.asAdministrator(
                 "SELECT concat_ws(' ', actor_id, subject_id, details) FROM core.history"))
-        .containsExactly("%s %s {}".formatted(staff.id(), pack));
+        .containsExactly("%s %s {\"DEVICE\": \"TABLET\"}".formatted(staff.id(), pack));
     // Only its hash is stored.
     assertThat(helper.asAdministrator("SELECT t::text FROM core.access_grant t"))
         .hasSize(1)
@@ -367,10 +386,20 @@ class SigningFormsTest {
   void onlyWhoIsSignedInGetsTheCode() {
     // An old tab, in which somebody else signed in meanwhile.
     assertRefused(
-        postIn(session, staffPath("/form/code"), Map.of("typedBy", "someone@clinic.example")),
+        postIn(
+            session,
+            staffPath("/form/code"),
+            Map.of("typedBy", "someone@clinic.example", "device", "PHONE")),
         404,
         "not-found");
-    assertRefused(postIn(session, staffPath("/form/code"), Map.of()), 400, "bad-request");
+    assertRefused(
+        postIn(session, staffPath("/form/code"), Map.of("device", "PHONE")), 400, "bad-request");
+    // No device is taken for granted.
+    assertRefused(
+        postIn(session, staffPath("/form/code"), Map.of("typedBy", staff.email())),
+        400,
+        "bad-request");
+    assertRefused(askForCode("OTHER"), 400, "bad-request");
     assertThat(grants()).isEmpty();
     assertThat(helper.history()).isEmpty();
   }
@@ -679,6 +708,19 @@ class SigningFormsTest {
         .containsExactly("SIGNING_CODE_SHOWN PERSON", "SIGNING_ENDED VISITOR WRONG_ANSWERS");
     // Until Staff show a new code.
     read();
+  }
+
+  /** The tries belong to the code, and a new one is needed whatever the device was. */
+  @Test
+  void afterFiveWrongDatesThePhoneIsLockedToo() {
+    var visitor = visitorIn(scan(null, showCodeForThePhone()));
+    for (var count = 0; count < 4; count++) {
+      assertRefused(giveDate(visitor, WRONG), 422, "birth-date-wrong");
+    }
+    assertRefused(giveDate(visitor, WRONG), 409, "form-locked");
+    assertIsOver(visitor);
+    progress().then().body("stage", equalTo("LOCKED")).body("device", equalTo("PHONE"));
+    readOnThePhone();
   }
 
   /** Somebody guessed. How often is said, and never what. */
@@ -1447,10 +1489,227 @@ class SigningFormsTest {
   void whatOthersOpenedStays() {
     var admin = practices.person(both.one(), "PRACTICE_ADMIN");
     var adminSession = practices.sessionOf(admin);
-    var opened = postIn(adminSession, staffPath("/form/code"), Map.of("typedBy", admin.email()));
+    var opened =
+        postIn(
+            adminSession,
+            staffPath("/form/code"),
+            Map.of("typedBy", admin.email(), "device", "PHONE"));
     var visitor = visitorIn(scan(null, codeIn(opened)));
     var path = "/api/staff/practices/%s/team/people/%s".formatted(both.one().id(), staff.id());
     assertThat(SignInHelper.deleteIn(adminSession, path).statusCode()).isIn(200, 204);
     giveDate(visitor, RIGHT).then().statusCode(200);
+  }
+
+  // The own phone (Story 2.6). What isn't here is the same code as above.
+
+  /** PHONE_CODE. Everything that is recorded says the device. */
+  @Test
+  void aCodeForThePhoneOpensTheSameFormThere() {
+    var answer = askForCode("PHONE");
+    answer.then().body("secondsLeft", equalTo(600));
+    progress().then().body("stage", equalTo("CODE_SHOWN")).body("device", equalTo("PHONE"));
+    clock.forward(Duration.ofMinutes(10).minusSeconds(1));
+    var opened = scan(null, codeIn(answer));
+    opened
+        .then()
+        .body("device", equalTo("PHONE"))
+        .body("secondsLeft", equalTo(1800))
+        .body("secondsUntilWarning", equalTo(1740));
+    assertNothingPrivate(opened);
+    var visitor = visitorIn(opened);
+    look(visitor).then().statusCode(200).body("says", nullValue());
+    progress().then().body("stage", equalTo("OPENED")).body("device", equalTo("PHONE"));
+    giveDate(visitor, RIGHT).then().statusCode(200).body("says.name", equalTo(NAME));
+    progress().then().body("stage", equalTo("READING")).body("device", equalTo("PHONE"));
+    giveBack(visitor, 1, "NAME").then().statusCode(204);
+    assertThat(correction()).isEqualTo("NAME");
+    assertThat(devices())
+        .containsExactly(
+            "SIGNING_CODE_SHOWN PHONE", "SIGNING_OPENED PHONE", "SIGNING_RETURNED PHONE");
+    openRequest()
+        .then()
+        .body("history[0].device", equalTo("PHONE"))
+        .body("history[1].device", equalTo("PHONE"))
+        .body("history[2].device", equalTo("PHONE"));
+  }
+
+  private List<String> devices() {
+    return helper.asAdministrator(
+        """
+        SELECT concat_ws(' ', type, details ->> 'DEVICE') FROM core.history
+        WHERE type LIKE 'SIGNING%' ORDER BY happened_at, ctid\
+        """);
+  }
+
+  /** From before there were phones. A later release can know more devices. */
+  @Test
+  void anOldEntryIsAboutTheTablet() {
+    var visitor = open();
+    clock.forward(Duration.ofSeconds(1));
+    giveDate(visitor, RIGHT).then().statusCode(200);
+    helper.asAdministrator("UPDATE core.history SET details = details - 'DEVICE'");
+    openRequest()
+        .then()
+        .body("history[0].event", equalTo("SIGNING_OPENED"))
+        .body("history[0].device", equalTo("TABLET"))
+        .body("history[1].device", equalTo("TABLET"));
+    helper.asAdministrator(
+        "UPDATE core.history SET details = '{\"DEVICE\": \"LATER\"}' WHERE type = 'SIGNING_OPENED'");
+    openRequest().then().body("history[0].device", nullValue());
+    helper.asAdministrator("UPDATE core.history SET type = 'SIGNED_FORM_OPENED', details = '{}'");
+    openRequest().then().body("history[0].device", nullValue());
+  }
+
+  /** CODE_BAD, with the same words as for a tablet. */
+  @Test
+  void codesForThePhoneThatOpenNothingAreNotToldApart() {
+    var bodies = new ArrayList<String>();
+    bodies.add(scan(null, "invented").asString());
+    var used = showCodeForThePhone();
+    visitorIn(scan(null, used));
+    // The camera opened it in one browser, and somebody goes on in another one.
+    bodies.add(scan(null, used).asString());
+    var replaced = showCodeForThePhone();
+    clock.forward(Duration.ofSeconds(1));
+    var expired = showCodeForThePhone();
+    bodies.add(scan(null, replaced).asString());
+    clock.forward(Duration.ofMinutes(10));
+    bodies.add(scan(null, expired).asString());
+    assertThat(bodies.stream().distinct()).hasSize(1);
+    assertThat(bodies.getFirst()).contains("link-refused");
+    progress().then().body("stage", equalTo("CODE_TOO_OLD")).body("device", equalTo("PHONE"));
+  }
+
+  /** TABLET_THEN_PHONE, and the other way round. */
+  @ParameterizedTest
+  @CsvSource({"TABLET,PHONE", "PHONE,TABLET"})
+  void aCodeForTheOtherDeviceEndsTheLastOneAndItsForm(String before, String after) {
+    var unused = codeIn(askForCode(before));
+    var used = codeIn(askForCode(after));
+    assertRefused(scan(null, unused), 403, "link-refused");
+    var visitor = visitorIn(scan(null, used));
+    giveDate(visitor, RIGHT).then().statusCode(200);
+
+    var last = codeIn(askForCode(before));
+    assertIsOver(visitor);
+    assertThat(sessions()).isEqualTo("0");
+    assertRefused(scan(null, used), 403, "link-refused");
+    progress().then().body("stage", equalTo("CODE_SHOWN")).body("device", equalTo(before));
+    assertThat(devices())
+        .containsExactly(
+            "SIGNING_CODE_SHOWN " + before,
+            "SIGNING_CODE_SHOWN " + after,
+            "SIGNING_OPENED " + after,
+            "SIGNING_ENDED " + after,
+            "SIGNING_CODE_SHOWN " + before);
+    scan(null, last).then().statusCode(200).body("device", equalTo(before));
+  }
+
+  @Test
+  void codesForBothDevicesAtOnceLeaveOneThatWorks() throws Exception {
+    var works = new ArrayList<Integer>();
+    for (var answer :
+        helper.whileLocked(PRACTICE_LOCK, () -> askForCode("PHONE"), () -> askForCode("TABLET"))) {
+      works.add(scan(null, codeIn(answer.get())).statusCode());
+    }
+    assertThat(works).containsExactlyInAnyOrder(200, 403);
+  }
+
+  @Test
+  void theCodesForBothDevicesCountTogether() {
+    helper.asAdministrator("INSERT INTO core.setting VALUES ('signing-code.per-day', 20)");
+    for (var count = 0; count < 10; count++) {
+      showCode();
+      showCodeForThePhone();
+    }
+    assertRefused(askForCode("PHONE"), 429, "code-limit");
+    assertRefused(askForCode("TABLET"), 429, "code-limit");
+  }
+
+  /** REPLACES: the form of another practice, which this phone had open. */
+  @Test
+  void aCodeOnThePhoneEndsWhatItsBrowserHadOpen() {
+    var theirs = practices.openForm(both.other());
+    var visitor = visitorIn(scan(theirs, showCodeForThePhone()));
+    assertRefused(look(theirs, both.other().openForm().toString()), 401, "not-signed-in");
+    look(visitor).then().statusCode(200);
+    assertThat(sessions()).isEqualTo("1");
+  }
+
+  /** The address is opened twice in the same browser, for example by its preview. */
+  @Test
+  void theSameCodeTwiceInOnePhoneAsksForTheDateAgain() {
+    var code = showCodeForThePhone();
+    var visitor = visitorIn(scan(null, code));
+    giveDate(visitor, RIGHT).then().statusCode(200);
+    var again = scan(visitor, code);
+    again.then().statusCode(200).body("device", equalTo("PHONE"));
+    assertThat(visitorIn(again)).isEqualTo(visitor);
+    look(visitor).then().statusCode(200).body("says", nullValue());
+    giveDate(visitor, RIGHT).then().statusCode(200).body("says.name", equalTo(NAME));
+  }
+
+  /** IDLE and SLEPT. */
+  @Test
+  void theFormOnThePhoneClosesAfterThirtyMinutesWithoutAnything() {
+    var visitor = readOnThePhone();
+    clock.forward(Duration.ofMinutes(10));
+    look(visitor).then().statusCode(200).body("says.name", equalTo(NAME));
+    clock.forward(Duration.ofMinutes(19));
+    look(visitor).then().body("secondsLeft", equalTo(60)).body("secondsUntilWarning", equalTo(0));
+    stay(visitor)
+        .then()
+        .body("secondsLeft", equalTo(1800))
+        .body("secondsUntilWarning", equalTo(1740))
+        .body("canStay", equalTo(true));
+    clock.forward(Duration.ofMinutes(30).minusMillis(1));
+    look(visitor).then().statusCode(200);
+    clock.forward(Duration.ofMillis(1));
+    assertIsOver(visitor);
+    progress().then().body("stage", equalTo("TIMED_OUT")).body("device", equalTo("PHONE"));
+    assertThat(helper.history()).last().isEqualTo("SIGNING_ENDED VISITOR TIMED_OUT");
+
+    // It slept for longer than that, and nobody asked meanwhile.
+    var slept = readOnThePhone();
+    clock.forward(Duration.ofMinutes(40));
+    assertIsOver(slept);
+  }
+
+  @Test
+  void theFormOnThePhoneIsNotOpenForLongerThanAnHourEither() {
+    var visitor = readOnThePhone();
+    clock.forward(Duration.ofMinutes(29));
+    stay(visitor).then().body("secondsLeft", equalTo(1800)).body("canStay", equalTo(true));
+    clock.forward(Duration.ofMinutes(29));
+    stay(visitor).then().body("secondsLeft", equalTo(120)).body("canStay", equalTo(false));
+    clock.forward(Duration.ofMinutes(2));
+    assertIsOver(visitor);
+  }
+
+  /** The longest time counts from the start, also when it is shorter than the one of the phone. */
+  @Test
+  void theLongestTimeAlsoLimitsThePhone() {
+    helper.asAdministrator("INSERT INTO core.setting VALUES ('signing.longest', 15)");
+    var opened = scan(null, showCodeForThePhone());
+    opened.then().body("secondsLeft", equalTo(900)).body("canStay", equalTo(false));
+    var visitor = visitorIn(opened);
+    clock.forward(Duration.ofMinutes(14));
+    stay(visitor).then().body("secondsLeft", equalTo(60)).body("canStay", equalTo(false));
+    clock.forward(Duration.ofMinutes(1));
+    assertIsOver(visitor);
+  }
+
+  /** The time without activity is the only one that the devices don't share. */
+  @Test
+  void thePlatformSetsTheTimeOfThePhoneAlone() {
+    helper.asAdministrator("INSERT INTO core.setting VALUES ('signing.phone-idle', 10)");
+    scan(null, showCodeForThePhone()).then().body("secondsLeft", equalTo(600));
+    scan(null, showCode())
+        .then()
+        .body("secondsLeft", equalTo(300))
+        .body("device", equalTo("TABLET"));
+    // One out of range counts for nothing.
+    helper.asAdministrator("UPDATE core.setting SET value = 61");
+    scan(null, showCodeForThePhone()).then().body("secondsLeft", equalTo(1800));
   }
 }

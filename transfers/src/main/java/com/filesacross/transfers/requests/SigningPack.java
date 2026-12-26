@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -33,7 +34,7 @@ public record SigningPack(
     List<Request> requests) {
 
   /** The file that {@link SignedForms} opens. */
-  public record SignedForm(Instant at, SigningMethod method) {}
+  public record SignedForm(Instant at, SigningMethod method, SigningDevice device) {}
 
   /**
    * @param reference for people, such as 7KQ-4TX

@@ -65,11 +65,14 @@
         }
       },
       "OpenedForm" : {
-        "required" : [ "form", "secondsLeft", "secondsUntilWarning", "canStay" ],
+        "required" : [ "form", "device", "secondsLeft", "secondsUntilWarning", "canStay" ],
         "type" : "object",
         "properties" : {
           "form" : {
             "$ref" : "#/components/schemas/UUID"
+          },
+          "device" : {
+            "$ref" : "#/components/schemas/SigningDevice"
           },
           "secondsLeft" : {
             "type" : "integer",
@@ -233,6 +236,10 @@
             "type" : "string"
           }
         }
+      },
+      "SigningDevice" : {
+        "type" : "string",
+        "enum" : [ "TABLET", "PHONE" ]
       },
       "SigningMethod" : {
         "type" : "string",

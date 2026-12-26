@@ -276,8 +276,11 @@ class GateTest {
   }
 
   private static Caller signer(PracticeState practice, boolean isConfirmed) {
-    return new Caller.GrantHolder(
-        UUID.randomUUID(), GrantPurpose.SIGN_ON_TABLET, practice, isConfirmed);
+    return signer(GrantPurpose.SIGN_ON_TABLET, practice, isConfirmed);
+  }
+
+  private static Caller signer(GrantPurpose purpose, PracticeState practice, boolean isConfirmed) {
+    return new Caller.GrantHolder(UUID.randomUUID(), purpose, practice, isConfirmed);
   }
 
   private static PracticeState checkedWith(Set<PracticeCheck> checks) {
@@ -292,6 +295,19 @@ class GateTest {
   void decides(Action action) {
     assertThat(CALLERS.stream().map(caller -> gate.decide(caller, action)))
         .containsExactlyElementsOf(EXPECTED.get(action));
+  }
+
+  /** AD-2. The device changes nothing about what somebody may do. */
+  @ParameterizedTest
+  @EnumSource(Action.class)
+  void whoeverSignsOnThePhoneMayDoTheSameAsOnTheTablet(Action action) {
+    for (var isConfirmed : List.of(false, true)) {
+      for (var practice : List.of(practice(false, TRANSFERS), practice(true, TRANSFERS))) {
+        assertThat(gate.decide(signer(GrantPurpose.SIGN_ON_PHONE, practice, isConfirmed), action))
+            .isEqualTo(
+                gate.decide(signer(GrantPurpose.SIGN_ON_TABLET, practice, isConfirmed), action));
+      }
+    }
   }
 
   /** FR-1. Whoever asks, and whatever else is in order. */

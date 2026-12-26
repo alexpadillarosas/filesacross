@@ -17,7 +17,7 @@ export function Confirm({ says, status, onYes, onNo, onBack }: ConfirmProps) {
   return (
     <Page title={says.question} status={status}>
       <p className="grid gap-2 text-3xl font-bold">
-        <span className="min-w-0 break-words">{says.name}</span>
+        <span>{says.name}</span>
         <span>{says.born}</span>
       </p>
       <MainButton label={says.yes} onClick={onYes} />

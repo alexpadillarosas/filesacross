@@ -19,6 +19,7 @@ import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.GrantPurpose;
 import com.filesacross.core.gate.RefusedException;
+import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
@@ -38,10 +39,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The form of a SigningPack on the practice's tablet: Staff show a code, the tablet opens the form
- * with it once, and the Patient reads it after giving the date of birth, and signs it. Whoever
- * holds more than one thing takes the practice first, then the pack, its Requests, the grant, and
- * its session.
+ * The form of a SigningPack on the practice's tablet or the Patient's own phone: Staff show a code,
+ * the device opens the form with it once, and the Patient reads it after giving the date of birth,
+ * and signs it. Which device it is, only the grant says, as Staff chose it. Whoever holds more than
+ * one thing takes the practice first, then the pack, its Requests, the grant, and its session.
  */
 @ApplicationScoped
 public class SigningForms {
@@ -74,8 +75,12 @@ public class SigningForms {
     this.clock = clock;
   }
 
-  /** A new code for the tablet. The last one, and the form that it opened, stop at once. */
-  public CodeResult showCode(PracticeScope scope, SignedIn who, UUID pack) {
+  /**
+   * A new code for this device. The last one, and the form that it opened, stop at once, also on
+   * the other device.
+   */
+  public CodeResult showCode(PracticeScope scope, SignedIn who, UUID pack, SigningDevice device) {
+    var purpose = GrantPurpose.signingOn(device);
     return run(
         scope,
         connection -> {
@@ -94,13 +99,12 @@ public class SigningForms {
               // Below.
             }
           }
-          var wait = grants.waitUntil(connection, GrantPurpose.SIGN_ON_TABLET, pack);
+          var wait = grants.waitUntil(connection, purpose, pack);
           if (wait.isPresent()) {
             return new CodeResult.Limit(wait.get());
           }
           PackRows.saveCorrection(connection, pack, null);
-          return new CodeResult.Shown(
-              grants.make(connection, GrantPurpose.SIGN_ON_TABLET, pack, who.person()));
+          return new CodeResult.Shown(grants.make(connection, purpose, pack, who.person()));
         });
   }
 
@@ -120,8 +124,8 @@ public class SigningForms {
           return Optional.of(
               newest
                   .map(one -> FormProgress.of(one, correction, hasEnded))
-                  .orElseGet(
-                      () -> new FormProgress(null, FormProgress.Stage.NOT_OPEN, null, correction)));
+                  .orElseGet(() ->
+                      new FormProgress(null, null, FormProgress.Stage.NOT_OPEN, null, correction)));
         });
   }
 
@@ -129,8 +133,18 @@ public class SigningForms {
    * @param session the token that the browser gets, and that nobody sees again
    * @param form the grant, which names this opening of the form from now on. When the same form is
    *     opened again, it is another one
+   * @param device that Staff showed the code for
    */
-  public record Opened(String session, UUID form, TimeLeft time) {}
+  public record Opened(String session, UUID form, SigningDevice device, TimeLeft time) {
+
+    private static Opened of(String session, Held held, TimeLeft time) {
+      return new Opened(session, held.grant(), deviceOf(held), time);
+    }
+  }
+
+  private static SigningDevice deviceOf(Held held) {
+    return held.caller().purpose().device();
+  }
 
   /**
    * Opens the form with its code, which is used up then. Nothing for every code that doesn't work,
@@ -174,7 +188,7 @@ public class SigningForms {
                   }
                   var held = grants.held(connection, session.get()).orElseThrow();
                   return Optional.of(
-                      new Opened(session.get(), grant.grant(), grants.timeLeft(connection, held)));
+                      Opened.of(session.get(), held, grants.timeLeft(connection, held)));
                 }));
   }
 
@@ -199,8 +213,7 @@ public class SigningForms {
                   return now.isEmpty()
                       ? Optional.empty()
                       : Optional.of(
-                          new Opened(
-                              session, now.get().grant(), grants.timeLeft(connection, now.get())));
+                          Opened.of(session, now.get(), grants.timeLeft(connection, now.get())));
                 }));
   }
 
@@ -314,6 +327,7 @@ public class SigningForms {
               HistoryEvent.SIGNING_RETURNED,
               Actor.VISITOR,
               visit.subject(),
+              Detail.of(Detail.Name.DEVICE, deviceOf(held)),
               Detail.of(Detail.Name.REASON, problem));
           return new FormAnswer.Returned();
         });
@@ -354,7 +368,9 @@ public class SigningForms {
               }
               var now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
               var pack = visit.subject();
-              var content = SignedFormFile.of(text, given, pack, now, TimeZones.zone(connection));
+              var content =
+                  SignedFormFile.of(
+                      text, given, deviceOf(held), pack, now, TimeZones.zone(connection));
               var file = files.begin(connection, FilePurpose.SIGNED_FORM, pack, content);
               if (file.isEmpty()) {
                 return new FormAnswer.TooManyTries();
@@ -393,12 +409,15 @@ public class SigningForms {
       // Everything is undone.
       throw new TemporarilyUnavailableException("A signed form came too late to be kept");
     }
-    SignedFormRows.add(connection, pack, prepared.file().id(), method, version, prepared.at());
+    var device = deviceOf(held);
+    SignedFormRows.add(
+        connection, pack, prepared.file().id(), method, device, version, prepared.at());
     history.record(
         connection,
         HistoryEvent.SIGNING_FINISHED,
         Actor.VISITOR,
         pack,
+        Detail.of(Detail.Name.DEVICE, device),
         Detail.of(Detail.Name.METHOD, method));
     lifecycle.sign(connection, Actor.VISITOR, pack, waiting, prepared.at());
     return new FormAnswer.Signed();

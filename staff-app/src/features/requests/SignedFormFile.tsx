@@ -6,6 +6,7 @@ import { saveFile } from '../../shared/saveFile';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
+import { useDeviceText } from './useDeviceText';
 
 interface SignedFormFileProps {
   practice: string;
@@ -29,11 +30,12 @@ export function SignedFormFile(props: SignedFormFileProps) {
   const { practice, pack, email, reference, signed, startsWithFocus, onSessionChanged } = props;
   const { t, i18n } = useTranslation();
   const momentText = useMomentText();
+  const deviceText = useDeviceText();
   const limitText = useLimitText('signedForm.limit');
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const how = `signedForm.${signed.method}`;
-  const moment = momentText(signed.at);
+  const facts = { moment: momentText(signed.at), device: deviceText(signed.device) };
 
   async function save() {
     setBusy(true);
@@ -55,11 +57,7 @@ export function SignedFormFile(props: SignedFormFileProps) {
   return (
     <section className="grid justify-items-start gap-3">
       <h2 className="text-lg font-bold">{t('signedForm.heading')}</h2>
-      <p>
-        {i18n.exists(how)
-          ? t(how as 'signedForm.DRAWN', { moment })
-          : t('signedForm.OTHER', { moment })}
-      </p>
+      <p>{i18n.exists(how) ? t(how as 'signedForm.DRAWN', facts) : t('signedForm.OTHER', facts)}</p>
       <p className="text-soft">{t('signedForm.help')}</p>
       <TextButton
         label={t(busy ? 'signedForm.busy' : 'signedForm.save')}

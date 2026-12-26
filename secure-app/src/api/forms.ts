@@ -11,6 +11,8 @@ export type WrongSignature = Schemas['WrongSignature'];
 export type Signature =
   | { method: 'DRAWN'; strokes: number[][] }
   | { method: 'TYPED'; typedName: string; ticked: boolean };
+/** The practice's tablet or the own phone, as Staff chose it with the code. */
+export type SigningDevice = Schemas['SigningDevice'];
 /** What the Patient can say is wrong. */
 export type FormProblem = Schemas['ReturnedFormRequest']['problem'];
 
@@ -25,7 +27,9 @@ export interface OpenForm {
 }
 
 /** Whatever the reason is, this browser has nothing open any more. */
-export type Over = { result: 'closed' } | { result: 'stopped' };
+export type Over =
+  /** Unknown is a browser without a session: it ended, or the browser never kept it. */
+  { result: 'closed'; isUnknown: boolean } | { result: 'stopped' };
 
 const LOOK = 4000;
 const SEND = 20_000;
@@ -35,10 +39,11 @@ const SIGN = 30_000;
 /** Rejects when the server didn't decide. */
 function overOr(error: { code: string } | undefined): Over {
   switch (error?.code) {
-    // "Not found" when this browser opened another one since then, also of the same form.
     case 'not-signed-in':
+      return { result: 'closed', isUnknown: true };
+    // This browser opened another one since then, also of the same form.
     case 'not-found':
-      return { result: 'closed' };
+      return { result: 'closed', isUnknown: false };
     case 'not-possible-now':
     case 'practice-suspended':
     case 'practice-not-checked':
@@ -53,14 +58,16 @@ const open = (now: Schemas['FormNow']): OpenForm => ({ result: 'open', ...now })
 /** Uses the code up. Rejects when the server didn't answer, and then perhaps it is used up too. */
 export async function openForm(
   code: string,
-): Promise<{ result: 'opened'; form: string; now: OpenForm } | { result: 'refused' }> {
+): Promise<
+  { result: 'opened'; form: string; device: SigningDevice; now: OpenForm } | { result: 'refused' }
+> {
   const { data, error } = await api.POST('/api/visitor/forms/open', {
     body: { code },
     signal: AbortSignal.timeout(SEND),
   });
   if (data?.form) {
-    const { form, ...now } = data;
-    return { result: 'opened', form, now: open(now) };
+    const { form, device, ...now } = data;
+    return { result: 'opened', form, device, now: open(now) };
   }
   if (error?.code === 'link-refused' || error?.code === 'bad-request') {
     return { result: 'refused' };

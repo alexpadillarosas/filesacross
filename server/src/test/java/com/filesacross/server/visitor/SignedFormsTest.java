@@ -7,6 +7,7 @@ import static com.filesacross.server.testing.Sites.VISITOR_HOST;
 import static com.filesacross.server.testing.Sites.VISITOR_ORIGIN;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
 
@@ -71,7 +72,8 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 /**
- * The Patient signs on the practice's tablet, and the practice opens what was signed (Story 2.9).
+ * The Patient signs on the practice's tablet (Story 2.9) or the own phone (Story 2.6), and the
+ * practice opens what was signed.
  */
 @ServerTest
 class SignedFormsTest {
@@ -485,14 +487,85 @@ class SignedFormsTest {
           .then()
           .body("status", equalTo("READY_TO_SEND"))
           .body("signedForm.method", equalTo("DRAWN"))
+          .body("signedForm.device", equalTo("TABLET"))
           .body("signedForm.at", equalTo("2026-12-24T01:00:00Z"))
           .body("history.find { it.event == 'SIGNING_FINISHED' }.method", equalTo("DRAWN"))
+          .body("history.find { it.event == 'SIGNING_FINISHED' }.device", equalTo("TABLET"))
           .body("history.find { it.event == 'SIGNING_FINISHED' }.actor", equalTo("VISITOR"));
     }
-    postIn(session, staffPath("/form/code"), Map.of("typedBy", staff.email()))
+    postIn(session, staffPath("/form/code"), Map.of("typedBy", staff.email(), "device", "PHONE"))
         .then()
         .statusCode(409)
         .body("code", equalTo("pack-signed"));
+  }
+
+  // SIGNED on the phone (Story 2.6)
+
+  /** Only the code decides which device it is, and nothing that a browser sends. */
+  @ParameterizedTest
+  @ValueSource(strings = {"DRAWN", "TYPED"})
+  void whatIsSignedOnThePhoneSaysSo(String method) throws Exception {
+    openFormOnThePhone();
+    var says = says();
+    var signature = method.equals("DRAWN") ? drawn() : typed(TYPED);
+    signature.put("device", "TABLET");
+    sign(signature).then().statusCode(204);
+    assertSignedOnce(method);
+    var page = pageIn(StoredFiles.read(storedName()));
+    assertHasEveryWord(page, says);
+    assertThat(textOf(page, "signature"))
+        .contains("DeviceThe patient's own phone")
+        .doesNotContain("tablet");
+    assertThat(helper.asAdministrator("SELECT device FROM transfers.signed_form"))
+        .containsExactly("PHONE");
+    openRequest(first)
+        .then()
+        .body("signedForm.device", equalTo("PHONE"))
+        .body("history.find { it.event == 'SIGNING_FINISHED' }.device", equalTo("PHONE"));
+    getIn(session, staffPath("/form"))
+        .then()
+        .body("stage", equalTo("SIGNED"))
+        .body("device", equalTo("PHONE"));
+  }
+
+  /** With a code that Staff show for a phone, as it really happens. */
+  private void openFormOnThePhone() {
+    // The code for the tablet came before this one.
+    clock.forward(Duration.ofSeconds(1));
+    var code =
+        postIn(
+            session, staffPath("/form/code"), Map.of("typedBy", staff.email(), "device", "PHONE"));
+    code.then().statusCode(200);
+    var token = remember(code.jsonPath().getString("address").split("#form=")[1]);
+    var opened = visit("open", Map.of("code", token));
+    opened.then().statusCode(200).body("device", equalTo("PHONE"));
+    form = opened.jsonPath().getString("form");
+    visitor = remember(opened.getCookie(SignInHelper.VISITOR));
+    visit(form + "/date-of-birth", Map.of("dateOfBirth", "23/4/1961")).then().statusCode(200);
+    helper.asAdministrator("TRUNCATE core.history");
+  }
+
+  /** The release before this one names no device, and it knows only tablets. */
+  @Test
+  void whatWasSignedBeforeThereWerePhonesIsFromTheTablet() {
+    sign(drawn()).then().statusCode(204);
+    var before = StoredFiles.read(storedName());
+    helper.asAdministrator(
+        """
+        CREATE TEMP TABLE earlier AS SELECT * FROM transfers.signed_form;
+        DELETE FROM transfers.signed_form;
+        INSERT INTO transfers.signed_form (pack_id, practice_id, file_id, method, words, signed_at)
+        SELECT pack_id, practice_id, file_id, method, words, signed_at FROM earlier;
+        DROP TABLE earlier\
+        """);
+    openRequest(first).then().body("signedForm.device", equalTo("TABLET"));
+    var opened = openSigned();
+    opened.then().statusCode(200);
+    assertThat(opened.asByteArray()).isEqualTo(before);
+    // And nothing is ever from a device that isn't known.
+    assertThatThrownBy(
+            () -> helper.asAdministrator("UPDATE transfers.signed_form SET device = 'OTHER'"))
+        .hasMessageContaining("signed_form_device_check");
   }
 
   // SIGN_TYPED
@@ -1089,7 +1162,10 @@ class SignedFormsTest {
   void aNewCodeWhileItIsStoredEndsTheForm() {
     var signature = drawn();
     meanwhile(() ->
-        postIn(session, staffPath("/form/code"), Map.of("typedBy", staff.email()))
+        postIn(
+                session,
+                staffPath("/form/code"),
+                Map.of("typedBy", staff.email(), "device", "PHONE"))
             .then()
             .statusCode(200));
     assertRefused(sign(signature), 401, "not-signed-in");

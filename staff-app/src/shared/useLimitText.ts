@@ -11,7 +11,7 @@ export function useLimitText(
     | 'directory.limit'
     | 'request.limit'
     | 'requests.limit'
-    | 'tablet.limit'
+    | 'signing.limit'
     | 'signedForm.limit',
 ) {
   const { t, i18n } = useTranslation();

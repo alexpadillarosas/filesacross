@@ -6,7 +6,7 @@ import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
 import { RequestList } from './features/requests/RequestList';
 import { SignedFormFile } from './features/requests/SignedFormFile';
-import { TabletForm } from './features/requests/TabletForm';
+import { SigningForm } from './features/requests/SigningForm';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { Page } from './layout/Page';
 import { LINK } from './shared/link';
@@ -96,7 +96,7 @@ function Opened(props: OneRequestProps & { request: string }) {
         setFound({ result: 'failed' });
         onSessionChanged();
       } else {
-        // What is there stays when it is only asked for again. The form on the tablet asks later.
+        // What is there stays when it is only asked for again. The form asks later.
         setFound((before) =>
           answer.result === 'failed' && before?.result === 'done' ? before : answer,
         );
@@ -141,7 +141,7 @@ function Opened(props: OneRequestProps & { request: string }) {
             {t('requests.toForm')}
           </Link>
           {found.shown.status === 'WAITING_FOR_SIGNATURE' && (
-            <TabletForm
+            <SigningForm
               practice={practice}
               pack={found.shown.pack}
               email={email}

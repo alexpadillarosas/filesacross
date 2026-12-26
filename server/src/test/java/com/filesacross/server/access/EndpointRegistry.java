@@ -67,6 +67,7 @@ final class EndpointRegistry {
           "credential",
           "dateOfBirth",
           "day",
+          "device",
           "email",
           "endsOldWay",
           "fingerprint",

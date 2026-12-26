@@ -143,7 +143,7 @@ public class History {
                 THEN ARRAY(SELECT jsonb_array_elements_text(h.details -> 'CHANGED')) END,
               CASE jsonb_typeof(h.details -> 'WRONG_TRIES') WHEN 'number'
                 THEN (h.details ->> 'WRONG_TRIES')::integer END,
-              h.details ->> 'METHOD'
+              h.details ->> 'METHOD', h.details ->> 'DEVICE'
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -173,6 +173,7 @@ public class History {
                   answer.getString(8),
                   answer.getString(9),
                   answer.getString(12),
+                  answer.getString(13),
                   answer.getObject(11, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }

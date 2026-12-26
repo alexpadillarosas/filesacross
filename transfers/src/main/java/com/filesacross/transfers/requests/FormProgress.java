@@ -1,19 +1,22 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.access.Grants;
+import com.filesacross.core.gate.SigningDevice;
 import java.time.Instant;
 import java.util.UUID;
 
 /**
- * How far the form got on the tablet, for the people of the practice.
+ * How far the form got on the tablet or the phone, for the people of the practice.
  *
  * @param form names the opening that this is about, as the answer with its code did. Null when
  *     there was none
+ * @param device that its code was shown for. As above
  * @param codeUntil when the code stops working. Null when none works
  * @param correction what the Patient said is wrong, until somebody corrects the details or shows
  *     another code. Null when nothing is
  */
-public record FormProgress(UUID form, Stage stage, Instant codeUntil, FormProblem correction) {
+public record FormProgress(
+    UUID form, SigningDevice device, Stage stage, Instant codeUntil, FormProblem correction) {
 
   public enum Stage {
     /** Nothing that anybody must know. */
@@ -22,7 +25,7 @@ public record FormProgress(UUID form, Stage stage, Instant codeUntil, FormProble
     CODE_SHOWN,
     /** Nobody used the code in time. */
     CODE_TOO_OLD,
-    /** The tablet asks for the date of birth. */
+    /** The device asks for the date of birth. */
     OPENED,
     /** The Patient sees the form. */
     READING,
@@ -32,7 +35,7 @@ public record FormProgress(UUID form, Stage stage, Instant codeUntil, FormProble
     /** After too many wrong dates of birth. */
     LOCKED,
     /**
-     * Somebody left the page, or scanned another code with the tablet. Or there is nothing to sign
+     * Somebody left the page, or scanned another code with the device. Or there is nothing to sign
      * any more.
      */
     CLOSED
@@ -40,12 +43,16 @@ public record FormProgress(UUID form, Stage stage, Instant codeUntil, FormProble
 
   /**
    * @param hasEnded whether every Request of it did. Then its code opens nothing, and an open form
-   *     closes as soon as the tablet asks
+   *     closes as soon as the device asks
    */
   static FormProgress of(Grants.Newest newest, FormProblem correction, boolean hasEnded) {
     var stage = hasEnded && newest.reason() == null ? Stage.CLOSED : stageOf(newest);
     return new FormProgress(
-        newest.grant(), stage, stage == Stage.CODE_SHOWN ? newest.codeUntil() : null, correction);
+        newest.grant(),
+        newest.purpose().device(),
+        stage,
+        stage == Stage.CODE_SHOWN ? newest.codeUntil() : null,
+        correction);
   }
 
   private static Stage stageOf(Grants.Newest newest) {

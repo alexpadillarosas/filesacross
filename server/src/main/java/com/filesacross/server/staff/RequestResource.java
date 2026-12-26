@@ -3,6 +3,7 @@ package com.filesacross.server.staff;
 import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
@@ -206,6 +207,7 @@ public class RequestResource {
    * @param formEnded why the form was closed unsigned. Left out for everything else
    * @param wrongDates how many wrong dates of birth were given before that, never which. As above
    * @param method how it was signed. Left out for everything else
+   * @param device that a code or a form was for. As above, and when this version doesn't know it
    * @param changed only which parts, never what they say
    */
   @Schema(
@@ -224,6 +226,7 @@ public class RequestResource {
       EndReason formEnded,
       Integer wrongDates,
       SigningMethod method,
+      SigningDevice device,
       List<PackPart> changed) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
@@ -240,6 +243,7 @@ public class RequestResource {
           entry.ended(),
           entry.wrongDates(),
           entry.method(),
+          entry.device(),
           entry.changed());
     }
   }

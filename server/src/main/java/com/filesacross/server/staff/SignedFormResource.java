@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
@@ -33,14 +34,14 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class SignedFormResource {
 
-  /** That there is one, and how it was signed. */
+  /** That there is one, and how and where it was signed. */
   @Schema(
       name = "SignedForm",
-      requiredProperties = {"at", "method"})
-  public record SignedFormAnswer(Instant at, SigningMethod method) {
+      requiredProperties = {"at", "method", "device"})
+  public record SignedFormAnswer(Instant at, SigningMethod method, SigningDevice device) {
 
     static SignedFormAnswer of(SigningPack.SignedForm form) {
-      return form == null ? null : new SignedFormAnswer(form.at(), form.method());
+      return form == null ? null : new SignedFormAnswer(form.at(), form.method(), form.device());
     }
   }
 

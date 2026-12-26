@@ -143,6 +143,15 @@ public enum Setting {
       15,
       ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START),
+  /** The same on the visitor's own phone, which nobody else takes next. */
+  PHONE_IDLE(
+      "signing.phone-idle",
+      Type.MINUTES,
+      30,
+      10,
+      60,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
   /**
    * From the moment when the code was used, whatever happens on the device. So nobody can keep a
    * form open that others have forgotten.

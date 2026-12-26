@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.transfers.directory.Directory;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.SigningPack.Request;
@@ -62,7 +63,8 @@ final class PackRows {
             "SELECT "
                 + DETAILS
                 + """
-                , version, prepared_at, p.signed_at IS NOT NULL, f.signed_at, f.method
+                , version, prepared_at, p.signed_at IS NOT NULL, f.signed_at, f.method,
+                  f.device
                 FROM transfers.signing_pack p LEFT JOIN transfers.signed_form f ON f.pack_id = p.id
                 WHERE p.id = ?\
                 """)) {
@@ -95,7 +97,10 @@ final class PackRows {
     var at = answer.getObject(11, OffsetDateTime.class);
     return at == null
         ? null
-        : new SignedForm(at.toInstant(), SigningMethod.valueOf(answer.getString(12)));
+        : new SignedForm(
+            at.toInstant(),
+            SigningMethod.valueOf(answer.getString(12)),
+            SigningDevice.valueOf(answer.getString(13)));
   }
 
   /** Whether a typed name is the Patient's. Capitals, accents, signs and spaces don't matter. */

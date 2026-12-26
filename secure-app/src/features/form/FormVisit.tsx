@@ -36,8 +36,18 @@ export function FormVisit({ visit, place, store }: FormVisitProps) {
       );
     case 'end':
       return (
-        <Page title={t(`end.${place.why}.title`)}>
-          <p>{t(`end.${place.why}.text`)}</p>
+        <Page
+          title={
+            place.why === 'signed'
+              ? t(`end.signed.title.${visit.device}`)
+              : t(`end.${place.why}.title`)
+          }
+        >
+          <p>
+            {place.why === 'returned'
+              ? t(`end.returned.text.${visit.device}`)
+              : t(`end.${place.why}.text`)}
+          </p>
         </Page>
       );
     case 'checking':
@@ -182,6 +192,7 @@ function Details({ visit, says, status, store }: DetailsProps) {
       return (
         <ReadForm
           says={says}
+          device={visit.device}
           changes={changes}
           isNews={step.changes !== changes}
           status={status}

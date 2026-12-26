@@ -89,7 +89,9 @@ public enum ProblemCode {
   FORM_USED(409, "form-used"),
   /** After too many wrong dates of birth. Only another code from the practice helps. */
   FORM_LOCKED(409, "form-locked"),
-  /** Somebody else signs the form for the Patient, which can't be done on the tablet yet. */
+  /**
+   * Somebody else signs the form for the Patient, which can't be done on a tablet or a phone yet.
+   */
   SOMEONE_ELSE_SIGNS(409, "someone-else-signs"),
   /** What is stored isn't what was signed. Nobody is shown it. */
   SIGNED_FORM_CHANGED(409, "signed-form-changed"),

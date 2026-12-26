@@ -8,6 +8,7 @@ import {
 } from '../../api/requests';
 import { useMomentText } from '../../shared/useMomentText';
 import { PartsEnd } from './PartsEnd';
+import { useDeviceText } from './useDeviceText';
 import { partOf, useParts } from './useParts';
 
 interface RequestHistoryProps {
@@ -78,8 +79,10 @@ function useWho() {
 /** Never a code, also when the server knows something that this page doesn't know yet. */
 function useSentence() {
   const { t, i18n } = useTranslation();
+  const deviceText = useDeviceText();
   return (entry: HistoryEntry): string => {
     const { event, from, to, closedReason, changed, problem, formEnded, method } = entry;
+    const device = deviceText(entry.device);
     const nameOf = (status: typeof from) =>
       status && i18n.exists(`request.status.${status}`) ? t(`request.status.${status}`) : undefined;
     if (event === 'REQUEST_STATUS_CHANGED') {
@@ -103,20 +106,20 @@ function useSentence() {
       );
       return t('history.partsChanged', { list });
     }
-    if (event === 'SIGNING_RETURNED' && problem && i18n.exists(`tablet.correction.${problem}`)) {
-      return t('history.returned', { what: t(`tablet.correction.${problem}`) });
+    if (event === 'SIGNING_RETURNED' && problem && i18n.exists(`signing.correction.${problem}`)) {
+      return t('history.returned', { device, what: t(`signing.correction.${problem}`) });
     }
     if (event === 'SIGNING_ENDED' && formEnded && i18n.exists(`history.formEnded.${formEnded}`)) {
-      const ended = t(`history.formEnded.${formEnded as 'LEFT'}`);
+      const ended = t(`history.formEnded.${formEnded as 'LEFT'}`, { device });
       return entry.wrongDates
         ? t('history.withWrongDates', { ended, count: entry.wrongDates })
         : ended;
     }
     if (event === 'SIGNING_FINISHED' && method && i18n.exists(`history.signed.${method}`)) {
-      return t(`history.signed.${method}`);
+      return t(`history.signed.${method}`, { device });
     }
     return event && i18n.exists(`history.event.${event}`)
-      ? t(`history.event.${event}`)
+      ? t(`history.event.${event}`, { device })
       : t('history.unknown');
   };
 }

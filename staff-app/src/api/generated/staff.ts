@@ -1241,11 +1241,13 @@ export interface components {
         };
         FormCodeRequest: {
             typedBy: string;
+            device: components["schemas"]["SigningDevice"];
         };
         /** @enum {string} */
         FormProblem: "NAME" | "DATE_OF_BIRTH" | "OLD_PRACTICE" | "SOMETHING_ELSE";
         FormProgress: {
             form?: components["schemas"]["UUID"];
+            device?: components["schemas"]["SigningDevice"];
             stage: components["schemas"]["Stage"];
             /** Format: int64 */
             secondsLeft?: number;
@@ -1659,6 +1661,7 @@ export interface components {
             /** Format: int32 */
             wrongDates?: number;
             method?: components["schemas"]["SigningMethod"];
+            device?: components["schemas"]["SigningDevice"];
             changed: components["schemas"]["PackPart"][];
         };
         RequestLimitProblem: {
@@ -1751,7 +1754,10 @@ export interface components {
         SignedForm: {
             at: components["schemas"]["Instant"];
             method: components["schemas"]["SigningMethod"];
+            device: components["schemas"]["SigningDevice"];
         };
+        /** @enum {string} */
+        SigningDevice: "TABLET" | "PHONE";
         /** @enum {string} */
         SigningMethod: "DRAWN" | "TYPED";
         SigningPack: {
@@ -5170,7 +5176,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How far the form got on the tablet */
+            /** @description How far the form got on the tablet or the phone */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5233,7 +5239,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A new code for the tablet. It is shown only here */
+            /** @description A new code for this device. It is shown only here */
             200: {
                 headers: {
                     [name: string]: unknown;

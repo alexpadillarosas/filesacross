@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { expectAccessible, LAVENDER } from './apps';
 import { backgroundOf } from './people';
 import { expectHeading } from './steps';
@@ -18,8 +18,12 @@ export async function expectScreen(page: Page, title: string, mode: Mode) {
 }
 
 /** Errors of the page itself. The words of the browser about refused requests differ. */
-export async function open(browser: Browser, colorScheme: Mode) {
-  const context = await browser.newContext({ colorScheme });
+export async function open(
+  browser: Browser,
+  colorScheme: Mode,
+  device: BrowserContextOptions = {},
+) {
+  const context = await browser.newContext({ ...device, colorScheme });
   const page = await context.newPage();
   const mistakes: string[] = [];
   page.on('pageerror', (error) => mistakes.push(error.message));

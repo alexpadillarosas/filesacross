@@ -10,6 +10,7 @@ import {
   type OpenForm,
   type Signature,
   type SignerForm,
+  type SigningDevice,
   type WrongSignature,
 } from '../../api/forms';
 import { takeCode } from './code';
@@ -17,6 +18,10 @@ import { takeCode } from './code';
 /** Why there is no form any more, or none yet. */
 export type End =
   | 'bad-code'
+  /** The browser says so itself, and the code still works. */
+  | 'no-cookies'
+  /** The first answer after the code knew nothing of it: it was closed, or no cookie was kept. */
+  | 'not-kept'
   | 'signed'
   | 'returned'
   | 'locked'
@@ -48,6 +53,8 @@ export type SignProblem = 'not-saved' | 'unsure' | 'too-often';
 
 export interface Visit {
   place: Place;
+  /** Where the last form that opened is signed. Its words stay right after it is closed. */
+  device: SigningDevice;
   /** While something that was pressed is on its way. */
   busy: boolean;
   /** The server doesn't answer. */
@@ -64,7 +71,8 @@ export interface Visit {
   notSigned: readonly WrongSignature[] | SignProblem | undefined;
 }
 
-const NOTHING: Visit = {
+/** It leaves the device as it is. */
+const NOTHING: Omit<Visit, 'device'> = {
   place: { at: 'nowhere' },
   busy: false,
   unreachable: false,
@@ -74,6 +82,7 @@ const NOTHING: Visit = {
   problem: undefined,
   notSigned: undefined,
 };
+const START: Visit = { ...NOTHING, device: 'TABLET' };
 
 const PAUSE = 5000;
 /** So long the server can wait for the news that somebody is there. */
@@ -102,14 +111,14 @@ const since = ({ date, running }: Moment) =>
   Math.max(Date.now() - date, performance.now() - running);
 
 /**
- * One tablet and the forms that it opens, one after the other. The server decides when a form is
+ * One device and the forms that it opens, one after the other. The server decides when a form is
  * over. This only hides it earlier when it can't ask.
  *
  * Only one question is on its way at a time. A newer one takes its place, and its answer then counts
  * for nothing, however late it comes.
  */
 export function createVisit() {
-  let visit = NOTHING;
+  let visit = START;
   const listeners = new Set<() => void>();
   function set(part: Partial<Visit>) {
     visit = { ...visit, ...part };
@@ -126,6 +135,8 @@ export function createVisit() {
   let read: SignerForm | undefined;
   let answeredAt = moment();
   let hasSeenLast = false;
+  /** Whether the server knew this browser again after the code, so that it keeps cookies. */
+  let isKept = false;
   /** Its time is over by the clock of this device, and the server hasn't said anything since. */
   let isOver = false;
   let round = 0;
@@ -157,6 +168,7 @@ export function createVisit() {
     read = undefined;
     isActive = false;
     hasSeenLast = false;
+    isKept = false;
     isOver = false;
     hasPressed = false;
     isUnsure = false;
@@ -169,8 +181,9 @@ export function createVisit() {
     set({ ...NOTHING, place: { at: 'end', why } });
   }
 
-  function closed() {
-    void settle(isOver || left() < NEARLY ? 'timed-out' : 'ended');
+  function closed(isUnknown: boolean) {
+    const isLate = isOver || left() < NEARLY;
+    void settle(isLate ? 'timed-out' : isUnknown && !isKept ? 'not-kept' : 'ended');
   }
 
   /**
@@ -210,7 +223,7 @@ export function createVisit() {
     const isLeaving = hasPressed;
     void settle('stopped');
     if (!isLeaving) {
-      // It would otherwise be there again as soon as the practice can go on, whoever holds the tablet.
+      // It would otherwise be there again as soon as the practice can go on, whoever holds the device.
       void leaveForm(was).catch(() => undefined);
     }
   }
@@ -263,11 +276,12 @@ export function createVisit() {
     }
     isTelling = false;
     if (answer?.result === 'closed') {
-      closed();
+      closed(answer.isUnknown);
     } else if (answer?.result === 'stopped') {
       stopped();
     } else {
       if (answer) {
+        isKept = true;
         show(answer, asked);
       } else {
         isActive ||= wasActive;
@@ -305,7 +319,7 @@ export function createVisit() {
     }
     // Not when that was the end.
     if (mine === round) {
-      // Whoever still holds the tablet doesn't wait to see what was said.
+      // Whoever still holds the device doesn't wait to see what was said.
       later(visit.covered ? 0 : PAUSE);
     }
   }
@@ -316,6 +330,12 @@ export function createVisit() {
    */
   async function open() {
     if (code === undefined) {
+      return;
+    }
+    // Some browsers block them without saying so. Those hear of it after the first answer.
+    if (!navigator.cookieEnabled) {
+      code = undefined;
+      end('no-cookies');
       return;
     }
     forget();
@@ -356,6 +376,7 @@ export function createVisit() {
       return false;
     }
     form = answer.form;
+    set({ device: answer.device });
     isActive = false;
     toldAt = asked;
     show(answer.now, asked);
@@ -422,7 +443,7 @@ export function createVisit() {
     }
   }
 
-  /** Whoever comes back to the page, or wakes the tablet up, can be somebody else. */
+  /** Whoever comes back to the page, or wakes the device up, can be somebody else. */
   function onLook() {
     if (form === undefined) {
       return;
@@ -458,7 +479,7 @@ export function createVisit() {
         window.addEventListener(one, onDoing, { passive: true });
       });
       onAddress();
-      if (visit === NOTHING) {
+      if (visit === START) {
         goNowhere();
       }
       return () => {
@@ -488,6 +509,7 @@ export function createVisit() {
       void send(
         (form) => giveDateOfBirth(form, typed),
         (answer, asked) => {
+          isKept ||= answer.result !== 'closed';
           switch (answer.result) {
             case 'open':
               toldAt = asked;
@@ -505,7 +527,7 @@ export function createVisit() {
               end('locked');
               break;
             case 'closed':
-              closed();
+              closed(answer.isUnknown);
               break;
             case 'stopped':
               stopped();
@@ -549,7 +571,7 @@ export function createVisit() {
               end('returned');
               break;
             case 'closed':
-              closed();
+              closed(answer.isUnknown);
               break;
             case 'stopped':
               stopped();
@@ -604,7 +626,7 @@ export function createVisit() {
               set({ notSigned: answer.result });
               break;
             case 'closed':
-              closed();
+              closed(answer.isUnknown);
               break;
             case 'stopped':
               stopped();

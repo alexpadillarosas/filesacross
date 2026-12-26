@@ -954,7 +954,7 @@ class TeamTest {
               postIn(
                   session,
                   own + "/signing-packs/%s/form/code".formatted(both.one().signingPack()),
-                  Map.of("typedBy", admin.email()));
+                  Map.of("typedBy", admin.email(), "device", "PHONE"));
         };
   }
 

@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.gate.SigningDevice;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -17,20 +18,22 @@ final class SignedFormRows {
       UUID pack,
       UUID file,
       SigningMethod method,
+      SigningDevice device,
       int words,
       Instant signedAt)
       throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
-            INSERT INTO transfers.signed_form (pack_id, file_id, method, words, signed_at)
-            VALUES (?, ?, ?, ?, ?)\
+            INSERT INTO transfers.signed_form (pack_id, file_id, method, device, words, signed_at)
+            VALUES (?, ?, ?, ?, ?, ?)\
             """)) {
       change.setObject(1, pack);
       change.setObject(2, file);
       change.setString(3, method.name());
-      change.setInt(4, words);
-      change.setObject(5, signedAt.atOffset(ZoneOffset.UTC));
+      change.setString(4, device.name());
+      change.setInt(5, words);
+      change.setObject(6, signedAt.atOffset(ZoneOffset.UTC));
       change.executeUpdate();
     }
   }

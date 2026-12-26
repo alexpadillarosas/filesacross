@@ -182,6 +182,7 @@ export interface components {
         };
         OpenedForm: {
             form: components["schemas"]["UUID"];
+            device: components["schemas"]["SigningDevice"];
             /** Format: int64 */
             secondsLeft: number;
             /** Format: int64 */
@@ -234,6 +235,8 @@ export interface components {
             agreement: string;
             ownSignature: string;
         };
+        /** @enum {string} */
+        SigningDevice: "TABLET" | "PHONE";
         /** @enum {string} */
         SigningMethod: "DRAWN" | "TYPED";
         /** @enum {string} */

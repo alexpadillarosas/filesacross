@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.gate.SigningDevice;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -34,16 +35,29 @@ final class SignedFormFile {
   private SignedFormFile() {}
 
   /**
+   * @param device that the code was shown for
    * @param at the moment of the signature
    * @param zone of the practice
    */
-  static byte[] of(FormText text, GivenSignature signature, UUID pack, Instant at, ZoneId zone) {
+  static byte[] of(
+      FormText text,
+      GivenSignature signature,
+      SigningDevice device,
+      UUID pack,
+      Instant at,
+      ZoneId zone) {
     var file = new SignedFormFile();
-    file.write(text, signature, pack, at, zone);
+    file.write(text, signature, device, pack, at, zone);
     return file.page.toString().getBytes(StandardCharsets.UTF_8);
   }
 
-  private void write(FormText text, GivenSignature signature, UUID pack, Instant at, ZoneId zone) {
+  private void write(
+      FormText text,
+      GivenSignature signature,
+      SigningDevice device,
+      UUID pack,
+      Instant at,
+      ZoneId zone) {
     page.append(
             """
             <!DOCTYPE html>
@@ -93,7 +107,12 @@ final class SignedFormFile {
       fact("Ticked", text.ownSignature());
       fact("How it was signed", "Name typed");
     }
-    fact("Device", "The tablet of the practice");
+    fact(
+        "Device",
+        switch (device) {
+          case TABLET -> "The tablet of the practice";
+          case PHONE -> "The patient's own phone";
+        });
     var local = at.atZone(zone);
     fact(
         "Time",

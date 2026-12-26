@@ -937,27 +937,39 @@
     "practice-suspended": "This can't be shown, because your practice is suspended.",
     "limit": "This Request can't be shown now, because you opened too many within 24 hours. You can open the next one at {{time}} on {{date}}."
   },
-  "tablet": {
+  "signing": {
     "title": "Signature",
-    "show": "Practice tablet",
-    "another": "Show a new code",
+    "show": {
+      "TABLET": "Practice tablet",
+      "PHONE": "Patient's phone"
+    },
+    "device": {
+      "TABLET": "the tablet",
+      "PHONE": "the patient's phone",
+      "OTHER": "another device"
+    },
     "busy": "Please wait",
-    "help": "The patient reads the form on the practice's tablet. First they type their date of birth.",
-    "ends": "A new code closes the form that is open on the tablet.",
-    "scan": "Scan this code with the camera of the tablet. It opens the form once.",
-    "code": "QR code that opens the form on the tablet",
+    "help": "The patient reads and signs the form on the practice's tablet or on their own phone. First they type their date of birth.",
+    "which": "\"Patient's phone\" is only for the patient's own phone. For a device of the practice, press \"Practice tablet\".",
+    "endsCode": "A new code for either device ends the last one.",
+    "endsForm": "A new code for either device closes the form that is open on {{device}}.",
+    "scan": {
+      "TABLET": "Scan this code with the camera of the tablet. It opens the form once.",
+      "PHONE": "Ask the patient to scan this code with the camera of their phone. It opens the form once."
+    },
+    "code": "QR code that opens the form on {{device}}",
     "left_one": "It works for {{count}} more minute at most.",
     "left_other": "It works for {{count}} more minutes at most.",
     "old": "The server doesn't answer, so this may have changed already.",
     "limit": "This form had too many codes within 24 hours. You can show the next one at {{time}} on {{date}}.",
     "stage": {
-      "CODE_SHOWN": "A code was shown already, and nobody has scanned it yet. If you can't see it, show a new one.",
-      "CODE_TOO_OLD": "Nobody scanned the code in time. Show a new one.",
-      "OPENED": "The form is open on the tablet. It waits for the date of birth.",
-      "READING": "The form is open on the tablet, and the patient is reading it.",
-      "TIMED_OUT": "The form was closed without a signature, because its time was over.",
-      "LOCKED": "The form is locked, after too many wrong dates of birth. Check the date of birth above with the patient, and then show a new code.",
-      "CLOSED": "The form was closed on the tablet without a signature.",
+      "CODE_SHOWN": "A code for {{device}} was shown already, and nobody has scanned it yet. If you can't see it, press \"Practice tablet\" or \"Patient's phone\" to show a new one.",
+      "CODE_TOO_OLD": "Nobody scanned the code for {{device}} in time. Press \"Practice tablet\" or \"Patient's phone\" to show a new one.",
+      "OPENED": "The form is open on {{device}}. It waits for the date of birth.",
+      "READING": "The form is open on {{device}}, and the patient is reading it.",
+      "TIMED_OUT": "The form was closed on {{device}} without a signature, because its time was over.",
+      "LOCKED": "The form is locked on {{device}}, after too many wrong dates of birth. Check the date of birth above with the patient, and then press \"Practice tablet\" or \"Patient's phone\" to show a new code.",
+      "CLOSED": "The form was closed on {{device}} without a signature.",
       "SIGNED": "The patient has signed the form."
     },
     "needsCorrecting": "Needs correcting",
@@ -969,6 +981,7 @@
       "SOMETHING_ELSE": "The patient says that something isn't right. Please ask them what it is."
     },
     "refused": {
+      "page-old": "There is no new code, because this page is from before an update. Please load the page again, and then try once more.",
       "failed": "We can't say whether there is a new code, because the server didn't answer. Please try again.",
       "not-found": "This Request wasn't found in your practice.",
       "practice-suspended": "There is no code, because your practice is suspended.",
@@ -980,9 +993,9 @@
   "signedForm": {
     "heading": "Signed form",
     "news": "The patient has signed the form.",
-    "DRAWN": "Signed with a drawn signature on {{moment}}.",
-    "TYPED": "Signed with a typed name on {{moment}}.",
-    "OTHER": "Signed on {{moment}}.",
+    "DRAWN": "Signed with a drawn signature on {{moment}}, on {{device}}.",
+    "TYPED": "Signed with a typed name on {{moment}}, on {{device}}.",
+    "OTHER": "Signed on {{moment}}, on {{device}}.",
     "help": "The file shows exactly what the patient read and signed. Any browser can open it. Keep it as safe as a patient's records.",
     "save": "Save the signed form",
     "busy": "Please wait",
@@ -1004,17 +1017,17 @@
       "SIGNING_PACK_PREPARED": "The Request was prepared.",
       "SIGNING_PACK_CHANGED": "The details of the Request were changed.",
       "REQUEST_STATUS_CHANGED": "The status was changed.",
-      "SIGNING_CODE_SHOWN": "A code for the practice's tablet was shown.",
-      "SIGNING_OPENED": "The form was opened on the tablet, with the right date of birth.",
-      "SIGNING_RETURNED": "The patient sent the form back, because something isn't right.",
-      "SIGNING_ENDED": "The form was closed on the tablet without a signature.",
-      "SIGNING_FINISHED": "The patient signed the form.",
+      "SIGNING_CODE_SHOWN": "A code for {{device}} was shown.",
+      "SIGNING_OPENED": "The form was opened on {{device}}, with the right date of birth.",
+      "SIGNING_RETURNED": "The patient sent the form back from {{device}}, because something isn't right.",
+      "SIGNING_ENDED": "The form was closed on {{device}} without a signature.",
+      "SIGNING_FINISHED": "The patient signed the form on {{device}}.",
       "SIGNED_FORM_OPENED": "The signed form was opened.",
       "SIGNED_FORM_CHANGED": "The stored file of the signed form wasn't what the patient had signed, so it wasn't shown."
     },
     "signed": {
-      "DRAWN": "The patient signed the form, with a drawn signature.",
-      "TYPED": "The patient signed the form, with a typed name."
+      "DRAWN": "The patient signed the form on {{device}}, with a drawn signature.",
+      "TYPED": "The patient signed the form on {{device}}, with a typed name."
     },
     "statusTo": "The status is now: {{to}}.",
     "statusFromTo": "The status changed from \"{{from}}\" to \"{{to}}\".",
@@ -1038,15 +1051,15 @@
       "SERVER_COMMAND": "FilesAcross"
     },
     "somebody": "somebody",
-    "returned": "The patient sent the form back. {{what}}",
+    "returned": "The patient sent the form back from {{device}}. {{what}}",
     "formEnded": {
-      "REPLACED": "The form was closed on the tablet, because a new code was shown.",
-      "TIMED_OUT": "The form was closed on the tablet, because its time was over.",
-      "WRONG_ANSWERS": "The form was locked on the tablet, after too many wrong dates of birth.",
-      "LEFT": "The form was closed on the tablet, because somebody left the page.",
-      "OTHER_CODE": "The form was closed on the tablet, because another code was scanned.",
-      "NOT_POSSIBLE": "The form was closed on the tablet, because it couldn't be signed any more.",
-      "ACCESS_ENDED": "The form was closed on the tablet, because whoever showed its code was removed, was reset or has another role."
+      "REPLACED": "The form was closed on {{device}}, because a new code was shown.",
+      "TIMED_OUT": "The form was closed on {{device}}, because its time was over.",
+      "WRONG_ANSWERS": "The form was locked on {{device}}, after too many wrong dates of birth.",
+      "LEFT": "The form was closed on {{device}}, because somebody left the page.",
+      "OTHER_CODE": "The form was closed on {{device}}, because another code was scanned.",
+      "NOT_POSSIBLE": "The form was closed on {{device}}, because it couldn't be signed any more.",
+      "ACCESS_ENDED": "The form was closed on {{device}}, because whoever showed its code was removed, was reset or has another role."
     },
     "withWrongDates_one": "{{ended}} {{count}} wrong date of birth was typed.",
     "withWrongDates_other": "{{ended}} {{count}} wrong dates of birth were typed."

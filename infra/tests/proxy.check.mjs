@@ -20,6 +20,8 @@ import { STAFF_HEADERS, VISITOR_HEADERS } from '../../config/page-headers.ts';
 const STAFF = 'app.localhost';
 const VISITOR = 'secure.localhost';
 const TOKEN = 'invented-token-5f2c';
+/** As long as the code that a phone scans. */
+const CODE = 'Inv3nted-c0de_ZqWxYvUtSrPnMkLjHgFdBcA98765x';
 /** Of an open form. It names nobody, but the log needs no ID either. */
 const FORM_ID = '0190c1a0-0000-7000-8000-00000000000f';
 const PROXY = `filesacross-proxy-check-${process.pid}`;
@@ -284,7 +286,14 @@ describe('the logs', () => {
     // A scanned address, as a careless program would send it, and what the form asks for afterwards.
     const scanned = await get(VISITOR, `/?#form=${TOKEN}`, { headers });
     assert.equal(scanned.headers['cache-control'], 'no-store');
-    for (const path of ['', '/active', '/date-of-birth', '/return']) {
+    // The same as a phone has it, and the call that uses the code, which goes in its body.
+    await get(VISITOR, `/#form=${CODE}`);
+    const used = await get(VISITOR, '/api/visitor/forms/open', {
+      headers: { 'Content-Type': 'application/json' },
+      send: JSON.stringify({ code: CODE }),
+    });
+    assert.equal(used.status, 200);
+    for (const path of ['', '/active', '/date-of-birth', '/return', '/sign']) {
       await get(VISITOR, `/api/visitor/forms/${FORM_ID}${path}`, { headers });
     }
     docker('stop', '--time', '1', SERVER);
@@ -297,6 +306,13 @@ describe('the logs', () => {
     const log = stdout + stderr;
     assert.doesNotMatch(log, new RegExp(TOKEN));
     assert.doesNotMatch(log, new RegExp(FORM_ID));
+    // Not even a part of the code, or that there was one.
+    for (let start = 0; start + 8 <= CODE.length; start++) {
+      assert.ok(!log.includes(CODE.slice(start, start + 8)), 'a part of the code is in the log');
+    }
+    assert.doesNotMatch(log, /#|form=/);
+    // Both were really written down.
+    assert.match(log, /"method":"POST"[^}]*"uri":"\/api\/visitor\/-"/);
     // Only the network of a visitor is kept, and never its port.
     const requests = [...log.matchAll(/"request":\{[^}]*\}/g)].map(([request]) => request);
     assert.ok(requests.length > 5);

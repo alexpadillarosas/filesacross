@@ -120,6 +120,8 @@ class RightsTest {
         "UPDATE core.access_grant SET subject_id = gen_random_uuid()",
         "UPDATE core.access_grant SET expires_at = now()",
         "UPDATE core.access_grant SET purpose = 'SIGN_ON_TABLET'",
+        "UPDATE core.access_grant SET purpose = 'SIGN_ON_PHONE'",
+        "UPDATE transfers.signed_form SET device = 'PHONE'",
         "UPDATE core.visitor_session SET grant_id = gen_random_uuid()",
         "UPDATE core.visitor_session SET token_hash = ''",
         "INSERT INTO core.practice_setting (key, value) VALUES ('signing-code.length', 30)",

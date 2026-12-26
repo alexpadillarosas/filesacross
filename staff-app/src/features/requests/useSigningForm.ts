@@ -5,21 +5,22 @@ import {
   type CodeResult,
   type FormCode,
   type FormProgress,
+  type SigningDevice,
 } from '../../api/signingForms';
 
 const LONGEST_WAIT = 4000;
-/** While somebody waits for the tablet, and otherwise. */
+/** While somebody waits for the device, and otherwise. Never while nobody looks at the page. */
 const SOON = 5000;
 const LATER = 30_000;
 /** So many questions without an answer are no chance any more. */
 const SEVERAL = 3;
 
-const WAITS_FOR_TABLET: readonly string[] = ['CODE_SHOWN', 'OPENED', 'READING'];
+const WAITS_FOR_DEVICE: readonly string[] = ['CODE_SHOWN', 'OPENED', 'READING'];
 
 export type Refused = Exclude<CodeResult, { result: 'done' | 'session-changed' }>;
 
 /** The code that this page shows, and how far the form got, also when another page showed the code. */
-export function useTabletForm(
+export function useSigningForm(
   practice: string,
   pack: string,
   email: string,
@@ -31,7 +32,8 @@ export function useTabletForm(
   /** Only here, so that it is gone with the page. */
   const [code, setCode] = useState<FormCode>();
   const [now, setNow] = useState(() => performance.now());
-  const [busy, setBusy] = useState(false);
+  /** The device whose code is on its way. */
+  const [busy, setBusy] = useState<SigningDevice>();
   const [problem, setProblem] = useState<Refused | { result: 'failed' }>();
   /** Why nothing more can be said about the form. */
   const [stopped, setStopped] = useState<Refused>();
@@ -53,6 +55,8 @@ export function useTabletForm(
     const closed = new AbortController();
     let next: ReturnType<typeof setTimeout> | undefined;
     let isAsking = false;
+    /** Somebody or the network came back while a question was on its way, which may be lost. */
+    let isAskedAgain = false;
     let failures = 0;
 
     async function ask() {
@@ -66,6 +70,8 @@ export function useTabletForm(
       const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(LONGEST_WAIT)]);
       const answer = await formProgress(practice, pack, email, signal).catch(() => undefined);
       isAsking = false;
+      const isNext = isAskedAgain;
+      isAskedAgain = false;
       if (closed.signal.aborted || rounds.current !== roundBefore) {
         return;
       }
@@ -80,7 +86,7 @@ export function useTabletForm(
         if (shown.stage === 'SIGNED') {
           onSigned();
         }
-        waits.current = WAITS_FOR_TABLET.includes(shown.stage);
+        waits.current = WAITS_FOR_DEVICE.includes(shown.stage);
         const endsAt = asked + (shown.secondsLeft ?? 0) * 1000;
         // Used, or another one was shown somewhere else.
         setCode((own) =>
@@ -95,21 +101,30 @@ export function useTabletForm(
         setCode(undefined);
         waits.current = false;
       }
-      // Without an answer, the tablet can still be waited for.
-      next = setTimeout(() => void ask(), waits.current ? SOON : LATER);
+      // Whoever comes back asks at once.
+      if (document.visibilityState === 'visible') {
+        // Without an answer, the device can still be waited for.
+        next = setTimeout(() => void ask(), isNext ? 0 : waits.current ? SOON : LATER);
+      }
     }
     void ask();
 
-    const onReturn = () => {
+    const onLook = () => {
       if (document.visibilityState === 'visible') {
+        isAskedAgain = isAsking;
         void ask();
+      } else {
+        clearTimeout(next);
       }
     };
-    document.addEventListener('visibilitychange', onReturn);
+    document.addEventListener('visibilitychange', onLook);
+    // The network is back.
+    window.addEventListener('online', onLook);
     return () => {
       closed.abort();
       clearTimeout(next);
-      document.removeEventListener('visibilitychange', onReturn);
+      document.removeEventListener('visibilitychange', onLook);
+      window.removeEventListener('online', onLook);
     };
   }, [practice, pack, email, onSessionChanged, onSigned, round, busy]);
 
@@ -126,16 +141,16 @@ export function useTabletForm(
     };
   }, [code]);
 
-  const show = useCallback(async () => {
-    setBusy(true);
+  const show = async (device: SigningDevice) => {
+    setBusy(device);
     setProblem(undefined);
-    const answer = await showFormCode(practice, pack, email).catch(
+    const answer = await showFormCode(practice, pack, email, device).catch(
       () => ({ result: 'failed' }) as const,
     );
     if (answer.result === 'done') {
       setNow(performance.now());
       setCode(answer.shown);
-      setProgress({ stage: 'CODE_SHOWN' });
+      setProgress({ stage: 'CODE_SHOWN', device });
       setStopped(undefined);
       waits.current = true;
     } else if (answer.result === 'session-changed') {
@@ -145,8 +160,8 @@ export function useTabletForm(
     }
     // Also after a failure, because perhaps the last code ended all the same.
     begin();
-    setBusy(false);
-  }, [practice, pack, email, onSessionChanged, begin]);
+    setBusy(undefined);
+  };
 
   const isOver = code !== undefined && now >= code.endsAt;
   const shown: FormProgress | undefined =
@@ -159,6 +174,6 @@ export function useTabletForm(
     problem,
     stopped,
     isOld,
-    show: () => void show(),
+    show: (device: SigningDevice) => void show(device),
   };
 }

@@ -109,7 +109,12 @@ public class Grants {
    * @param reason or null while it hasn't ended
    */
   public record Newest(
-      UUID grant, boolean isOpened, boolean isConfirmed, Instant codeUntil, EndReason reason) {}
+      UUID grant,
+      GrantPurpose purpose,
+      boolean isOpened,
+      boolean isConfirmed,
+      Instant codeUntil,
+      EndReason reason) {}
 
   /** What the limit calls "per day". A grant that ended stays as long. */
   private static final Duration DAY = Duration.ofDays(1);
@@ -127,20 +132,22 @@ public class Grants {
     this.clock = clock;
   }
 
-  /** Nothing when another code can be shown now, or else the moment when it can. */
+  /**
+   * Nothing when another code can be shown now, or else the moment when it can. Every code for the
+   * subject counts, whatever its purpose was.
+   */
   public Optional<Instant> waitUntil(Connection connection, GrantPurpose purpose, UUID subject)
       throws SQLException {
     var limit = SettingValues.count(connection, GrantRules.of(purpose).codesPerDay());
     try (var question =
         connection.prepareStatement(
             """
-            SELECT made_at FROM core.access_grant WHERE subject_id = ? AND purpose = ? AND made_at > ?
+            SELECT made_at FROM core.access_grant WHERE subject_id = ? AND made_at > ?
             ORDER BY made_at DESC OFFSET ? LIMIT 1\
             """)) {
       question.setObject(1, subject);
-      question.setString(2, purpose.name());
-      question.setObject(3, at(clock.instant().minus(DAY)));
-      question.setInt(4, limit - 1);
+      question.setObject(2, at(clock.instant().minus(DAY)));
+      question.setInt(3, limit - 1);
       try (var answer = question.executeQuery()) {
         return answer.next() ? Optional.of(moment(answer, 1).plus(DAY)) : Optional.empty();
       }
@@ -148,8 +155,8 @@ public class Grants {
   }
 
   /**
-   * A new code. The last one for the same subject, and whatever it opened, end with it. The caller
-   * holds the subject, and has asked {@link #waitUntil}.
+   * A new code. The last one for the same subject, and whatever it opened, end with it, whatever
+   * its purpose was. The caller holds the subject, and has asked {@link #waitUntil}.
    */
   public Code make(Connection connection, GrantPurpose purpose, UUID subject, UUID person)
       throws SQLException {
@@ -178,7 +185,7 @@ public class Grants {
       change.setObject(7, at(until));
       change.executeUpdate();
     }
-    history.record(connection, rules.shown(), Actor.person(person), subject);
+    history.record(connection, rules.shown(), Actor.person(person), subject, deviceOf(purpose));
     return new Code(id, token, until);
   }
 
@@ -191,7 +198,8 @@ public class Grants {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, opened_at IS NOT NULL, confirmed_at IS NOT NULL, expires_at, end_reason
+            SELECT id, purpose, opened_at IS NOT NULL, confirmed_at IS NOT NULL, expires_at,
+              end_reason
             FROM core.access_grant WHERE subject_id = ?
             ORDER BY ended_at IS NULL DESC, made_at DESC LIMIT 1\
             """)) {
@@ -200,13 +208,14 @@ public class Grants {
         if (!answer.next()) {
           return Optional.empty();
         }
-        var reason = answer.getString(5);
+        var reason = answer.getString(6);
         return Optional.of(
             new Newest(
                 answer.getObject(1, UUID.class),
-                answer.getBoolean(2),
+                GrantPurpose.valueOf(answer.getString(2)),
                 answer.getBoolean(3),
-                moment(answer, 4),
+                answer.getBoolean(4),
+                moment(answer, 5),
                 reason == null ? null : EndReason.valueOf(reason)));
       }
     }
@@ -480,7 +489,7 @@ public class Grants {
     var caller = held.caller();
     if (!held.isConfirmed()) {
       var event = GrantRules.of(caller.purpose()).confirmed();
-      history.record(connection, event, Actor.VISITOR, held.subject());
+      history.record(connection, event, Actor.VISITOR, held.subject(), deviceOf(caller.purpose()));
     }
     return new Held(
         new Caller.GrantHolder(caller.grant(), caller.purpose(), caller.practice(), true),
@@ -742,9 +751,14 @@ public class Grants {
           GrantRules.of(grant.purpose()).ended(),
           actor,
           grant.subject(),
+          deviceOf(grant.purpose()),
           Detail.of(Detail.Name.REASON, reason),
           Detail.of(Detail.Name.WRONG_TRIES, wrong));
     }
+  }
+
+  private static Detail deviceOf(GrantPurpose purpose) {
+    return Detail.of(Detail.Name.DEVICE, purpose.device());
   }
 
   private <T> T run(PracticeScope scope, Transactions.Work<T> work) {

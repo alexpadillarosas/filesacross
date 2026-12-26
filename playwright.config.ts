@@ -53,6 +53,8 @@ export default defineConfig({
         ],
         outputDir: `test-results/${name}`,
         use: OTHERS[name],
+        // More of WebKit at once make each other so slow that the app gives up its questions.
+        ...(name === 'webkit' && { workers: 5 }),
       },
       {
         name: `${name} afterwards`,

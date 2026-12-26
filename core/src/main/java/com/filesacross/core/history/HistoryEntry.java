@@ -15,6 +15,7 @@ import java.util.UUID;
  * @param newStatus or null
  * @param reason or null
  * @param method how it was done, or null
+ * @param device on which, or null
  * @param wrongTries how many, or null
  * @param changed which parts, or empty
  */
@@ -29,5 +30,6 @@ public record HistoryEntry(
     String newStatus,
     String reason,
     String method,
+    String device,
     Integer wrongTries,
     List<String> changed) {}

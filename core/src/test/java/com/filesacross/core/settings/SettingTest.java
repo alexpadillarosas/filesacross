@@ -37,12 +37,15 @@ class SettingTest {
     assertRange(Setting.SIGNING_CODES_PER_DAY, 50, 20, 200);
     assertRange(Setting.WRONG_SIGNING_ANSWERS, 5, 3, 5);
     assertRange(Setting.TABLET_IDLE, 5, 2, 15);
+    assertRange(Setting.PHONE_IDLE, 30, 10, 60);
     assertRange(Setting.SIGNING_LONGEST, 60, 15, 240);
     assertRange(Setting.SIGNING_WARNING, 1, 1, 5);
     assertRange(Setting.UNFINISHED_FILES, 20, 5, 100);
     assertThat(Setting.SIGNING_LONGEST.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.SIGNING_CODE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.TABLET_IDLE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.PHONE_IDLE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.PHONE_IDLE.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
     assertThat(Setting.SIGNING_WARNING.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.EMAILED_CODE.type()).isEqualTo(Setting.Type.MINUTES);
     assertThat(Setting.PASSKEY_CHALLENGE.type()).isEqualTo(Setting.Type.MINUTES);

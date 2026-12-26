@@ -26,7 +26,7 @@ export function Sign({ visit, says, status, onSign, onBack }: SignProps) {
   const [strokes, setStrokes] = useState<Strokes>([]);
   const [typedName, setTypedName] = useState('');
   const [ticked, setTicked] = useState(false);
-  const { busy, notSigned } = visit;
+  const { busy, notSigned, device } = visit;
   const missing = Array.isArray(notSigned) ? (notSigned as readonly WrongSignature[]) : [];
   // Whoever chooses the other way of signing isn't asked for this one any more.
   const isAbout = (one: WrongSignature) =>
@@ -44,11 +44,11 @@ export function Sign({ visit, says, status, onSign, onBack }: SignProps) {
   };
   const texts =
     typeof notSigned === 'string'
-      ? [t(`sign.${notSigned}`)]
+      ? [notSigned === 'too-often' ? t(`sign.too-often.${device}`) : t(`sign.${notSigned}`)]
       : missing.filter(isAbout).map((one) => t(`sign.wrong.${one}`));
   return (
     <Page title={t('sign.title')} status={status}>
-      <p className="break-words">{says.agreement}</p>
+      <p>{says.agreement}</p>
       <form onSubmit={send} noValidate className="grid gap-5">
         <fieldset className="grid gap-2">
           <legend className="mb-2 font-semibold">{t('sign.label')}</legend>

@@ -98,7 +98,8 @@ public enum HistoryEvent {
   REQUEST_STATUS_CHANGED,
   /**
    * With which another device can open what is to be signed. Its subject is the pack, as in those
-   * below. The one before stopped working.
+   * below. The one before stopped working. Which device is a detail, up to SIGNING_FINISHED. An
+   * entry without it is about the tablet of the practice, because there was no other one yet.
    */
   SIGNING_CODE_SHOWN,
   /** By somebody who had the code and gave the right answer. They saw it from then on. */

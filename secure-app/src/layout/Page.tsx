@@ -21,9 +21,11 @@ export function Page({ title, status, startsAtNotice = false, children }: PagePr
     }
   }, [title, startsAtNotice]);
   return (
-    <main className="grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink">
+    // Large text leaves the space around it as it is, so there is room for the words on a narrow
+    // phone. What is still too long, such as a name, is broken and widens nothing.
+    <main className="grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-[16px] wrap-anywhere text-ink">
       <p className="text-lg font-bold">{t('product')}</p>
-      <section className="grid w-full max-w-2xl gap-5 rounded-3xl border border-line bg-paper p-6 sm:p-8">
+      <section className="grid w-full max-w-2xl gap-5 rounded-3xl border border-line bg-paper p-[24px] sm:p-[32px]">
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
           {title}
         </h1>

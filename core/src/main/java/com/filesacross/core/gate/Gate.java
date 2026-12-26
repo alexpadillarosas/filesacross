@@ -86,7 +86,9 @@ public class Gate {
 
   private static boolean isSigner(Caller caller) {
     return caller instanceof Caller.GrantHolder holder
-        && holder.purpose() == GrantPurpose.SIGN_ON_TABLET;
+        && switch (holder.purpose()) {
+          case SIGN_ON_TABLET, SIGN_ON_PHONE -> true;
+        };
   }
 
   private static Decision withSession(Caller caller, boolean allowed) {

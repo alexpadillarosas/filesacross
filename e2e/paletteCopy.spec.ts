@@ -43,6 +43,9 @@ test('a palette is kept only until the browser closes or somebody signs out in a
   const isAnswered = new Promise<void>((resolve) => (answered = resolve));
   const mayAnswer = new Promise<void>((resolve) => (answer = resolve));
   let questions = 0;
+  // Before the question waits, because the app gives it up after a few seconds.
+  await page.goto(STAFF);
+  await expect(button(page, 'Sign out')).toBeVisible();
   await other.route('**/api/staff/session', async (route) => {
     questions++;
     if (questions === 1) {
@@ -55,7 +58,6 @@ test('a palette is kept only until the browser closes or somebody signs out in a
     // No later question gets an answer, so nothing else can put it right.
   });
   await isAnswered;
-  await page.goto(STAFF);
   await button(page, 'Sign out').press('Enter');
   await expectHeading(page, 'Sign in');
   expect(await backgroundOf(page)).toBe(LAVENDER.light);
@@ -63,6 +65,7 @@ test('a palette is kept only until the browser closes or somebody signs out in a
   const late = other.waitForResponse('**/api/staff/session');
   answer();
   await late;
+  expect(await backgroundOf(page)).toBe(LAVENDER.light);
   await expect.poll(() => questions).toBeGreaterThan(1);
   expect(await copy()).toBeUndefined();
   await context.close();

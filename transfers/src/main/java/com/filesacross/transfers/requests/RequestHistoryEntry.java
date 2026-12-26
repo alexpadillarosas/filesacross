@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.access.Grants.EndReason;
+import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.core.history.HistoryEntry;
 import java.time.Instant;
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.UUID;
  * @param problem what the Patient said is wrong with the form, or null
  * @param ended why the form was closed unsigned, or null
  * @param method how the form was signed, or null
+ * @param device that the code or the form was for, or null
  * @param wrongDates how many wrong dates of birth were given before that, or null
  */
 public record RequestHistoryEntry(
@@ -32,6 +34,7 @@ public record RequestHistoryEntry(
     FormProblem problem,
     EndReason ended,
     SigningMethod method,
+    SigningDevice device,
     Integer wrongDates,
     List<PackPart> changed) {
 
@@ -53,10 +56,18 @@ public record RequestHistoryEntry(
         event == RequestEvent.SIGNING_FINISHED
             ? Known.of(SigningMethod.class, entry.method())
             : null,
+        event != null && event.isOnADevice() ? deviceOf(entry) : null,
         event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
         entry.changed().stream()
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)
             .toList());
+  }
+
+  /** At first there were only tablets, and the entries didn't say so. */
+  private static SigningDevice deviceOf(HistoryEntry entry) {
+    return entry.device() == null
+        ? SigningDevice.TABLET
+        : Known.of(SigningDevice.class, entry.device());
   }
 }

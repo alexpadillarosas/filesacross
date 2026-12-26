@@ -452,11 +452,14 @@
         }
       },
       "FormCodeRequest" : {
-        "required" : [ "typedBy" ],
+        "required" : [ "typedBy", "device" ],
         "type" : "object",
         "properties" : {
           "typedBy" : {
             "type" : "string"
+          },
+          "device" : {
+            "$ref" : "#/components/schemas/SigningDevice"
           }
         }
       },
@@ -470,6 +473,9 @@
         "properties" : {
           "form" : {
             "$ref" : "#/components/schemas/UUID"
+          },
+          "device" : {
+            "$ref" : "#/components/schemas/SigningDevice"
           },
           "stage" : {
             "$ref" : "#/components/schemas/Stage"
@@ -1700,6 +1706,9 @@
           "method" : {
             "$ref" : "#/components/schemas/SigningMethod"
           },
+          "device" : {
+            "$ref" : "#/components/schemas/SigningDevice"
+          },
           "changed" : {
             "type" : "array",
             "items" : {
@@ -1957,15 +1966,22 @@
       },
       "SignedForm" : {
         "type" : "object",
-        "required" : [ "at", "method" ],
+        "required" : [ "at", "method", "device" ],
         "properties" : {
           "at" : {
             "$ref" : "#/components/schemas/Instant"
           },
           "method" : {
             "$ref" : "#/components/schemas/SigningMethod"
+          },
+          "device" : {
+            "$ref" : "#/components/schemas/SigningDevice"
           }
         }
+      },
+      "SigningDevice" : {
+        "type" : "string",
+        "enum" : [ "TABLET", "PHONE" ]
       },
       "SigningMethod" : {
         "type" : "string",
@@ -6309,7 +6325,7 @@
         } ],
         "responses" : {
           "200" : {
-            "description" : "How far the form got on the tablet",
+            "description" : "How far the form got on the tablet or the phone",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -6395,7 +6411,7 @@
         },
         "responses" : {
           "200" : {
-            "description" : "A new code for the tablet. It is shown only here",
+            "description" : "A new code for this device. It is shown only here",
             "content" : {
               "application/json" : {
                 "schema" : {

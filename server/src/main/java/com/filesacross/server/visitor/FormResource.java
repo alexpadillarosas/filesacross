@@ -2,6 +2,7 @@ package com.filesacross.server.visitor;
 
 import com.filesacross.core.access.Grants.TimeLeft;
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentVisitor;
 import com.filesacross.server.access.SignIn;
@@ -53,15 +54,20 @@ public class FormResource {
 
   /**
    * @param form names this opening of the form in every other call
+   * @param device that Staff showed the code for, because some words of the page depend on it
    * @param secondsLeft until the form closes, unless the visitor does something
    * @param secondsUntilWarning until the page must say so
    * @param canStay false when it closes then whatever the visitor does
    */
   @Schema(
       name = "OpenedForm",
-      requiredProperties = {"form", "secondsLeft", "secondsUntilWarning", "canStay"})
+      requiredProperties = {"form", "device", "secondsLeft", "secondsUntilWarning", "canStay"})
   public record OpenedFormAnswer(
-      UUID form, long secondsLeft, long secondsUntilWarning, boolean canStay) {}
+      UUID form,
+      SigningDevice device,
+      long secondsLeft,
+      long secondsUntilWarning,
+      boolean canStay) {}
 
   /**
    * @param form that the page had open, so that it never closes a newer one. Without it, whatever
@@ -277,7 +283,11 @@ public class FormResource {
     var time = opened.time();
     return Response.ok(
             new OpenedFormAnswer(
-                opened.form(), secondsLeft(time), untilWarning(time), time.canStay()))
+                opened.form(),
+                opened.device(),
+                secondsLeft(time),
+                untilWarning(time),
+                time.canStay()))
         .header(HttpHeaders.SET_COOKIE, TokenCookie.VISITOR.holding(opened.session()))
         .build();
   }

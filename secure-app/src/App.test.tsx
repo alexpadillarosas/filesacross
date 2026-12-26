@@ -52,14 +52,18 @@ let asked: { what: string; body: unknown }[];
 let endsAt: number;
 /** False when the form was open for the longest time. */
 let canStay: boolean;
+/** Where Staff want it signed, and the time without activity there, in seconds. */
+let device: 'TABLET' | 'PHONE';
+let idle: number;
 const again = () => {
-  endsAt = Date.now() + 300_000;
+  endsAt = Date.now() + idle * 1000;
 };
 /** What the form says now, or nothing before the right date of birth. */
 const now =
   (says?: object, isActivity = false): Answer =>
   () => {
-    if (isActivity) {
+    // Too late, as the server says it too.
+    if (isActivity && Date.now() < endsAt) {
       again();
     }
     const secondsLeft = Math.ceil((endsAt - Date.now()) / 1000);
@@ -78,7 +82,10 @@ function form(says?: object) {
   answers[STAY] = now(says, true);
 }
 const opened = (form = FORM) =>
-  Response.json({ form, secondsLeft: 300, secondsUntilWarning: 240, canStay: true });
+  Response.json({
+    ...{ form, device },
+    ...{ secondsLeft: idle, secondsUntilWarning: idle - 60, canStay: true },
+  });
 const OPEN = 'POST forms/open';
 const LEAVE = 'POST forms/leave';
 const LOOK = `GET forms/${FORM}`;
@@ -167,6 +174,8 @@ beforeEach(() => {
   };
   asked = [];
   canStay = true;
+  device = 'TABLET';
+  idle = 300;
   again();
   answers = {
     'GET status': () => Response.json({ status: 'running' }),
@@ -237,6 +246,47 @@ describe('a code', () => {
     expect(text()).toContain('ask the staff to show a new code');
     await pass(60_000);
     expect(times(LOOK)).toBe(0);
+  });
+
+  it('is not used up by a browser without cookies, which hears what to do', async () => {
+    vi.spyOn(navigator, 'cookieEnabled', 'get').mockReturnValue(false);
+    await open(`/#form=${CODE}`);
+    expect(times(OPEN)).toBe(0);
+    expect(heading()).toBe('This browser blocks cookies');
+    expect(text()).toContain('allow cookies for this page and then scan the code again');
+    expect(window.location.hash).toBe('');
+    vi.spyOn(navigator, 'cookieEnabled', 'get').mockReturnValue(true);
+    await scan(CODE);
+    expect(heading()).toBe('First, the date of birth');
+  });
+
+  const waits = async () => {
+    await pass(5000);
+  };
+  const types = () => give('3/4/1961');
+  it.each<[string, () => Promise<void>]>([
+    ['the page asks', waits],
+    ['a date is typed', types],
+  ])('whose cookie was not kept says that it can be that, when %s', async (_, ask) => {
+    await open(`/#form=${CODE}`);
+    [LOOK, STAY, DATE].forEach((what) => (answers[what] = closed));
+    await ask();
+    expect(heading()).toBe('This form is closed');
+    expect(text()).toContain('Either the staff closed it, or this browser blocks cookies');
+  });
+
+  it.each<[string, Answer, () => Promise<void>, () => Promise<void>]>([
+    ['it was known before', closed, waits, waits],
+    ['a wrong date was counted before', closed, () => give('4/4/1961'), types],
+    ['another form is open', problem(404, 'not-found'), () => Promise.resolve(), waits],
+  ])('that ended says nothing about cookies when %s', async (_, answer, first, then) => {
+    answers[DATE] = problem(422, 'birth-date-wrong');
+    await open(`/#form=${CODE}`);
+    await first();
+    [LOOK, STAY, DATE].forEach((what) => (answers[what] = answer));
+    await then();
+    expect(heading()).toBe('This form is closed');
+    expect(text()).not.toContain('cookies');
   });
 
   it('is kept while the server does not answer', async () => {
@@ -1227,5 +1277,138 @@ describe('whoever comes next', () => {
     expect(heading()).toBe(title);
     // It would be there again when the practice can go on.
     expect(bodies(LEAVE)).toEqual(title.includes("can't") ? [{ form: FORM }] : []);
+  });
+});
+
+/** Story 2.6. Everything above is the same there. */
+describe("the patient's own phone", () => {
+  beforeEach(() => {
+    device = 'PHONE';
+    idle = 1800;
+  });
+  const visible = () => screen.getAllByRole('heading', { level: 1 }).map((one) => one.textContent);
+  const drawn = () => document.querySelector('[role="img"] path')?.getAttribute('d');
+
+  async function toDrawing() {
+    await read();
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    const pad = screen.getByRole('img');
+    pad.setPointerCapture = () => undefined;
+    pad.getBoundingClientRect = () => new DOMRect(0, 0, 500, 200);
+    fireEvent.pointerDown(pad, { pointerId: 1, button: 0, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(pad, { pointerId: 1, button: 0, clientX: 200, clientY: 100 });
+    fireEvent.pointerUp(pad, { pointerId: 1, button: 0 });
+    expect(drawn()).toBe('M100 100L400 200');
+  }
+
+  it('is never told to give a tablet back', async () => {
+    await read();
+    expect(text()).toContain("If you don't want to sign, please tell the staff.");
+    form({ ...SAYS, fingerprint: 'print-other', canSign: false });
+    await pass(5000);
+    expect(text()).toContain("that can't be done on a phone yet");
+    expect(text()).not.toMatch(/tablet/i);
+    await press("Something isn't right");
+    fireEvent.click(screen.getByLabelText('A name'));
+    await press('Close the form and tell the staff');
+    expect(heading()).toBe('Thank you');
+    expect(text()).toContain('Please speak to the staff.');
+    expect(text()).not.toMatch(/tablet/i);
+  });
+
+  it('says at the end that the page can be closed', async () => {
+    answers[SIGN] = nothing;
+    await toDrawing();
+    await press('Sign');
+    expect(heading()).toBe('Thank you. You can close this page.');
+    expect(text()).not.toMatch(/tablet/i);
+    expect(document.body.innerHTML).not.toContain('Zoë');
+  });
+
+  it('says the same when only the answer was lost', async () => {
+    answers[SIGN] = unreachable;
+    await toDrawing();
+    await press('Sign');
+    answers[LOOK] = closed;
+    answers[STAY] = closed;
+    answers[SIGNED] = () => Response.json({ signed: true });
+    await pass(5000);
+    expect(heading()).toBe('Thank you. You can close this page.');
+  });
+
+  it('says whom to ask when it could not be saved too often', async () => {
+    answers[SIGN] = problem(429, 'too-many-tries');
+    await toDrawing();
+    await press('Sign');
+    expect(alerts()).toBe(
+      'We tried to save it too many times. Please speak to the staff. They can see whether the form is signed.',
+    );
+  });
+
+  it('has the words of the device of the last code', async () => {
+    await read();
+    device = 'TABLET';
+    form();
+    await scan('second');
+    form(SAYS);
+    await give('3/4/1961');
+    expect(text()).toContain('please give the tablet back to the staff');
+  });
+
+  it('warns after 29 minutes, and closes after 30', async () => {
+    await read();
+    await pass(1_738_000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await pass(3000);
+    expect(document.activeElement?.textContent).toBe('I need more time');
+    await press('I need more time');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await pass(1_741_000);
+    expect(screen.getByRole('dialog', { name: 'Do you need more time?' })).toBeTruthy();
+    await pass(60_000);
+    expect(heading()).toBe('The form has closed');
+    expect(document.body.innerHTML).not.toContain('Zoë');
+  });
+
+  /** No timer runs meanwhile, and one of the two clocks stands still. */
+  async function sleep(minutes: number) {
+    await look('hidden');
+    vi.setSystemTime(Date.now() + minutes * 60_000);
+  }
+
+  it('goes on where it was after ten minutes of sleep, on another network', async () => {
+    await toDrawing();
+    answers[LOOK] = unreachable;
+    answers[STAY] = unreachable;
+    await sleep(10);
+    await look('visible');
+    expect(visible()).toEqual(['One moment']);
+    expect(screen.getByRole('status').textContent).toMatch(/^There is a problem/);
+    form(SAYS);
+    await pass(5000);
+    expect(visible()).toEqual(['Your signature']);
+    expect(drawn()).toBe('M100 100L400 200');
+    answers[SIGN] = nothing;
+    await press('Sign');
+    expect(heading()).toBe('Thank you. You can close this page.');
+  });
+
+  it('keeps what was typed before the date of birth was sent', async () => {
+    await open(`/#form=${CODE}`);
+    fireEvent.change(field(), { target: { value: '3/4' } });
+    await sleep(10);
+    await look('visible');
+    expect(visible()).toEqual(['First, the date of birth']);
+    expect(field().value).toBe('3/4');
+  });
+
+  it('shows nothing after forty minutes of sleep', async () => {
+    await toDrawing();
+    await sleep(40);
+    await look('visible');
+    expect(visible()).toEqual(['The form has closed']);
+    expect(text()).toContain('ask the staff for a new code');
+    expect(document.body.innerHTML).not.toContain('Zoë');
   });
 });

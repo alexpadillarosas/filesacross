@@ -5804,7 +5804,7 @@ describe('the Requests', () => {
   const entry = (id: string, more: object = {}) => ({
     ...{ id, at: '2026-12-23T13:30:00Z', actor: 'PERSON', name: 'Kim Invented', changed: [] },
     // As the server sends what isn't there.
-    ...{ event: null, from: null, to: null, closedReason: null },
+    ...{ event: null, from: null, to: null, closedReason: null, device: null },
     ...more,
   });
   const ONE = {
@@ -5820,7 +5820,7 @@ describe('the Requests', () => {
     history: [entry('newest', { event: 'SIGNING_PACK_PREPARED' })],
     moreHistory: false,
   };
-  const SIGNED_FORM = { at: '2026-12-23T13:30:00Z', method: 'DRAWN' };
+  const SIGNED_FORM = { at: '2026-12-23T13:30:00Z', method: 'DRAWN', device: 'TABLET' };
   const one =
     (more: object = {}) =>
     () =>
@@ -5989,6 +5989,7 @@ describe('the Requests', () => {
 
   it('tell what happened in plain sentences', async () => {
     const change = { event: 'REQUEST_STATUS_CHANGED' };
+    const ON_TABLET = { device: 'TABLET' };
     const history = [
       entry('1', { event: 'SOMETHING_NEW' }),
       entry('2', { actor: 'VISITOR', name: null }),
@@ -6004,15 +6005,27 @@ describe('the Requests', () => {
       entry('8d', { ...change, to: 'LATER', actor: 'LATER', name: null }),
       entry('8e', { event: 'SIGNING_PACK_CHANGED', changed: ['LATER'] }),
       entry('9', { event: 'SIGNING_PACK_PREPARED' }),
-      entry('10', { event: 'SIGNING_CODE_SHOWN' }),
-      entry('11', { event: 'SIGNING_OPENED', actor: 'VISITOR', name: null }),
-      entry('12', { event: 'SIGNING_RETURNED', problem: 'NAME' }),
-      entry('13', { event: 'SIGNING_RETURNED', problem: 'LATER' }),
-      entry('14', { event: 'SIGNING_ENDED', formEnded: 'TIMED_OUT' }),
-      entry('15', { event: 'SIGNING_ENDED', formEnded: 'LATER' }),
-      entry('16', { event: 'SIGNING_ENDED', formEnded: 'REPLACED', wrongDates: 1 }),
-      entry('17', { event: 'SIGNING_ENDED', formEnded: 'WRONG_ANSWERS', wrongDates: 5 }),
-      entry('18', { event: 'SIGNING_ENDED', formEnded: 'LEFT', wrongDates: 0 }),
+      entry('10', { ...ON_TABLET, event: 'SIGNING_CODE_SHOWN' }),
+      entry('11', { ...ON_TABLET, event: 'SIGNING_OPENED', actor: 'VISITOR', name: null }),
+      entry('12', { ...ON_TABLET, event: 'SIGNING_RETURNED', problem: 'NAME' }),
+      entry('13', { ...ON_TABLET, event: 'SIGNING_RETURNED', problem: 'LATER' }),
+      entry('14', { ...ON_TABLET, event: 'SIGNING_ENDED', formEnded: 'TIMED_OUT' }),
+      entry('15', { ...ON_TABLET, event: 'SIGNING_ENDED', formEnded: 'LATER' }),
+      entry('16', { ...ON_TABLET, event: 'SIGNING_ENDED', formEnded: 'REPLACED', wrongDates: 1 }),
+      entry('17', {
+        ...ON_TABLET,
+        event: 'SIGNING_ENDED',
+        formEnded: 'WRONG_ANSWERS',
+        wrongDates: 5,
+      }),
+      entry('18', { ...ON_TABLET, event: 'SIGNING_ENDED', formEnded: 'LEFT', wrongDates: 0 }),
+      // A later server knows another device.
+      entry('19', { event: 'SIGNING_OPENED', device: 'LATER' }),
+      entry('20', { event: 'SIGNING_CODE_SHOWN', device: 'PHONE' }),
+      entry('21', { event: 'SIGNING_ENDED', device: 'PHONE', formEnded: 'TIMED_OUT' }),
+      entry('22', { event: 'SIGNING_RETURNED', device: 'PHONE', problem: 'NAME' }),
+      entry('23', { event: 'SIGNING_FINISHED', device: 'PHONE', method: 'TYPED' }),
+      entry('24', { event: 'SIGNING_FINISHED', device: 'PHONE' }),
     ];
     answers[OPEN] = one({ history });
     await open('/requests/one');
@@ -6032,15 +6045,21 @@ describe('the Requests', () => {
       `The status was changed.${when}somebody`,
       `The details of the Request were changed.${when}Kim Invented`,
       `The Request was prepared.${when}Kim Invented`,
-      `A code for the practice's tablet was shown.${when}Kim Invented`,
+      `A code for the tablet was shown.${when}Kim Invented`,
       `The form was opened on the tablet, with the right date of birth.${when}somebody who wasn't signed in`,
-      `The patient sent the form back. The patient says that a name isn't right.${when}Kim Invented`,
-      `The patient sent the form back, because something isn't right.${when}Kim Invented`,
+      `The patient sent the form back from the tablet. The patient says that a name isn't right.${when}Kim Invented`,
+      `The patient sent the form back from the tablet, because something isn't right.${when}Kim Invented`,
       `The form was closed on the tablet, because its time was over.${when}Kim Invented`,
       `The form was closed on the tablet without a signature.${when}Kim Invented`,
       `The form was closed on the tablet, because a new code was shown. 1 wrong date of birth was typed.${when}Kim Invented`,
       `The form was locked on the tablet, after too many wrong dates of birth. 5 wrong dates of birth were typed.${when}Kim Invented`,
       `The form was closed on the tablet, because somebody left the page.${when}Kim Invented`,
+      `The form was opened on another device, with the right date of birth.${when}Kim Invented`,
+      `A code for the patient's phone was shown.${when}Kim Invented`,
+      `The form was closed on the patient's phone, because its time was over.${when}Kim Invented`,
+      `The patient sent the form back from the patient's phone. The patient says that a name isn't right.${when}Kim Invented`,
+      `The patient signed the form on the patient's phone, with a typed name.${when}Kim Invented`,
+      `The patient signed the form on the patient's phone.${when}Kim Invented`,
     ]);
   });
 
@@ -6059,10 +6078,15 @@ describe('the Requests', () => {
       ),
     );
     expect(Object.keys(words.history.signed).toSorted()).toEqual(known('SigningMethod'));
-    expect(Object.keys(words.tablet.correction).toSorted()).toEqual(known('FormProblem'));
+    expect(Object.keys(words.signing.correction).toSorted()).toEqual(known('FormProblem'));
     // Nothing to say when none was shown, or somebody sent it back.
-    expect(Object.keys(words.tablet.stage).toSorted()).toEqual(
+    expect(Object.keys(words.signing.stage).toSorted()).toEqual(
       known('Stage')?.filter((one) => one !== 'NOT_OPEN'),
+    );
+    expect(Object.keys(words.signing.show).toSorted()).toEqual(known('SigningDevice'));
+    expect(Object.keys(words.signing.scan).toSorted()).toEqual(known('SigningDevice'));
+    expect(Object.keys(words.signing.device).filter((one) => one !== 'OTHER')).toEqual(
+      known('SigningDevice')?.toReversed(),
     );
     expect(Object.keys(words.request.status).toSorted()).toEqual(known('Status'));
     expect(Object.keys(words.request.closed).toSorted()).toEqual(known('ClosedReason'));
@@ -6197,7 +6221,9 @@ describe('the Requests', () => {
       answers[SAVE] = () =>
         new Response('<p>Signed</p>', { headers: { 'Content-Type': 'application/octet-stream' } });
       await open('/requests/one');
-      expect(text()).toContain('Signed with a drawn signature on 24 December 2026, 12:30 am.');
+      expect(text()).toContain(
+        'Signed with a drawn signature on 24 December 2026, 12:30 am, on the tablet.',
+      );
       await press('Save the signed form');
       expect(asked.find(({ what }) => what === SAVE)?.body).toEqual({ openedBy: EMAIL });
       expect(saved.map(({ name }) => name)).toEqual(['signed-form-7KQ-4TX.html']);
@@ -6249,14 +6275,17 @@ describe('the Requests', () => {
     });
   });
 
-  describe('and the form on the tablet', () => {
+  describe('and the form to sign', () => {
     const FORM = `GET practices/${PRACTICE}/signing-packs/pack-of-one/form`;
     const CODE = `POST practices/${PRACTICE}/signing-packs/pack-of-one/form/code`;
     const ADDRESS = 'https://secure.example/#form=invented';
     const stage =
       (name: string, more: object = {}) =>
       () =>
-        Response.json({ form: 'own', stage: name, secondsLeft: null, correction: null, ...more });
+        Response.json({
+          ...{ form: 'own', device: 'TABLET', stage: name, secondsLeft: null, correction: null },
+          ...more,
+        });
     const code =
       (address = ADDRESS, secondsLeft = 600) =>
       () =>
@@ -6281,10 +6310,17 @@ describe('the Requests', () => {
       await show();
       const shown = picture();
       expect(shown).toContain('<path');
-      const same = render(<QrCode text={ADDRESS} label={words.tablet.code} />);
+      const same = render(
+        <QrCode
+          text={ADDRESS}
+          label={words.signing.code.replace('{{device}}', words.signing.device.TABLET)}
+        />,
+      );
       expect(same.container.querySelector('svg')?.innerHTML).toBe(shown);
       same.unmount();
-      expect(asked.find(({ what }) => what === CODE)?.body).toEqual({ typedBy: EMAIL });
+      expect(asked.find(({ what }) => what === CODE)?.body).toEqual({
+        ...{ typedBy: EMAIL, device: 'TABLET' },
+      });
       expect(text()).toContain('It works for 10 more minutes at most.');
       expect(
         document.body.innerHTML +
@@ -6299,7 +6335,7 @@ describe('the Requests', () => {
       answers[FORM] = unreachable;
       await pass(60_000);
       expect(picture()).toBeUndefined();
-      expect(text()).toContain('Nobody scanned the code in time.');
+      expect(text()).toContain('Nobody scanned the code for the tablet in time.');
     });
 
     it('says how far it got', async () => {
@@ -6327,7 +6363,7 @@ describe('the Requests', () => {
 
     it('leads to what was signed, without another press', async () => {
       await show();
-      screen.getByRole('button', { name: 'Show a new code' }).focus();
+      screen.getByRole('button', { name: 'Practice tablet' }).focus();
       answers[FORM] = stage('SIGNED');
       answers[OPEN] = unreachable;
       await pass(5000);
@@ -6336,7 +6372,9 @@ describe('the Requests', () => {
       answers[OPEN] = one({
         ...{ status: 'READY_TO_SEND', signedForm: SIGNED_FORM },
         history: [
-          entry('signed', { event: 'SIGNING_FINISHED', method: 'DRAWN', actor: 'VISITOR' }),
+          entry('signed', {
+            ...{ event: 'SIGNING_FINISHED', method: 'DRAWN', actor: 'VISITOR', device: 'TABLET' },
+          }),
           entry('newest', { event: 'SIGNING_PACK_PREPARED' }),
         ],
       });
@@ -6344,7 +6382,9 @@ describe('the Requests', () => {
       expect(screen.getByRole('status').textContent).toBe('The patient has signed the form.');
       expect(screen.queryByRole('button', { name: /code|Practice tablet/ })).toBeNull();
       expect(document.activeElement?.textContent).toBe('Save the signed form');
-      expect(text()).toContain('The patient signed the form, with a drawn signature.');
+      expect(text()).toContain(
+        'The patient signed the form on the tablet, with a drawn signature.',
+      );
       expect(pages().size).toBe(1);
       const before = times(FORM);
       await pass(60_000);
@@ -6357,7 +6397,7 @@ describe('the Requests', () => {
       answers[FORM] = stage('CODE_SHOWN', { form: 'other', secondsLeft: 580 });
       await pass(5000);
       expect(picture()).toBeUndefined();
-      expect(text()).toContain('A code was shown already');
+      expect(text()).toContain('A code for the tablet was shown already');
     });
 
     it('keeps its own code when the answer took long or the clock was set', async () => {
@@ -6472,6 +6512,185 @@ describe('the Requests', () => {
       await press('Practice tablet');
       expect(reason()).toMatch(words);
       expect(picture()).toBeUndefined();
+    });
+
+    const buttons = () =>
+      screen
+        .getAllByRole('button', { name: /code|tablet|phone|wait/i })
+        .map((one) => one.textContent);
+
+    it("is shown for the patient's phone in the same way", async () => {
+      await open('/requests/one');
+      expect(buttons()).toEqual(['Practice tablet', "Patient's phone"]);
+      const arrived: ((answer: Response) => void)[] = [];
+      answers[CODE] = () =>
+        new Promise((resolve) => {
+          arrived.push(resolve);
+        });
+      answers[FORM] = stage('CODE_SHOWN', { device: 'PHONE', secondsLeft: 600 });
+      await press("Patient's phone");
+      expect(buttons()).toEqual(['Practice tablet', 'Please wait']);
+      await press('Practice tablet');
+      expect(asked.filter(({ what }) => what === CODE).map(({ body }) => body)).toEqual([
+        { typedBy: EMAIL, device: 'PHONE' },
+      ]);
+      arrived[0]?.(code()());
+      await pass(0);
+      expect(picture()).toBeDefined();
+      expect(screen.getByRole('img').getAttribute('aria-label')).toBe(
+        "QR code that opens the form on the patient's phone",
+      );
+      expect(text()).toContain('Ask the patient to scan this code with the camera of their phone.');
+      expect(buttons()).toEqual(['Practice tablet', "Patient's phone"]);
+      expect(text()).toContain('A new code for either device ends the last one.');
+      answers[FORM] = stage('READING', { device: 'PHONE' });
+      await pass(5000);
+      expect(text()).toContain("The form is open on the patient's phone, and the patient is");
+      expect(text()).toContain("closes the form that is open on the patient's phone.");
+
+      // Staff change the device.
+      answers[CODE] = code();
+      answers[FORM] = stage('CODE_SHOWN', { secondsLeft: 600 });
+      await press('Practice tablet');
+      expect(text()).toContain('Scan this code with the camera of the tablet.');
+      answers[FORM] = stage('CLOSED', { device: 'LATER' });
+      await pass(5000);
+      expect(text()).toContain('The form was closed on another device without a signature.');
+      expect(buttons()).toEqual(['Practice tablet', "Patient's phone"]);
+    });
+
+    it.each(['CODE_SHOWN', 'CODE_TOO_OLD', 'LOCKED', 'TIMED_OUT', 'CLOSED', 'OPENED', 'READING'])(
+      'names the device and only buttons that are there: %s',
+      async (name) => {
+        const labels = Object.values(words.signing.show);
+        for (const [device, inText] of [
+          ['TABLET', words.signing.device.TABLET],
+          ['PHONE', words.signing.device.PHONE],
+        ] as const) {
+          answers[FORM] = stage(name, { device });
+          await open('/requests/one');
+          expect(buttons()).toEqual(labels);
+          const said = screen
+            .getAllByText((_, one) => one?.tagName === 'P' && one.textContent.includes(inText))
+            .map((one) => one.textContent);
+          expect(said.length).toBeGreaterThan(0);
+          const quoted = [...text().matchAll(/"([^"]+)"/g)].map(([, label]) => label);
+          expect(labels).toEqual(expect.arrayContaining(quoted));
+          // Which one is for whom, whatever was chosen before.
+          expect(text()).toContain(words.signing.which);
+          // A code is ended by the next one, and so is an open form.
+          expect(text().includes('A new code for either device')).toBe(
+            ['CODE_SHOWN', 'OPENED', 'READING'].includes(name),
+          );
+          cleanup();
+        }
+      },
+    );
+
+    it('says that the page is old when the server does not understand it', async () => {
+      answers[CODE] = problem(400, 'bad-request');
+      await open('/requests/one');
+      await press("Patient's phone");
+      expect(reason()).toBe(words.signing.refused['page-old']);
+      expect(reason()).not.toContain("didn't answer");
+    });
+
+    it('is right after another screen, and its code is gone', async () => {
+      await show();
+      expect(picture()).toBeDefined();
+      await follow('All requests');
+      expect(heading()).toBe('All requests');
+      const before = times(FORM);
+      await pass(60_000);
+      expect(times(FORM)).toBe(before);
+      answers[FORM] = stage('READING');
+      await act(async () => {
+        window.history.back();
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(heading()).toBe('Request');
+      expect(text()).toContain('The form is open on the tablet, and the patient is reading it.');
+      expect(picture()).toBeUndefined();
+      expect(text()).not.toContain('It works for');
+    });
+
+    it.each<[string, () => Event, EventTarget]>([
+      ['the network', () => new Event('online'), window],
+      ['somebody', () => new Event('visibilitychange'), document],
+    ])('asks again after a question that was lost when %s comes back', async (_, event, place) => {
+      await show();
+      const arrived: ((answer: Response) => void)[] = [];
+      answers[FORM] = () =>
+        new Promise((resolve) => {
+          arrived.push(resolve);
+        });
+      await pass(5000);
+      const before = times(FORM);
+      fireEvent(place as Window, event());
+      await pass(1000);
+      expect(times(FORM)).toBe(before);
+      answers[FORM] = stage('READING');
+      arrived[0]?.(stage('OPENED')());
+      await pass(0);
+      expect(times(FORM)).toBe(before + 1);
+      expect(text()).toContain('the patient is reading it');
+      await pass(4999);
+      expect(times(FORM)).toBe(before + 1);
+    });
+
+    describe('while nobody looks', () => {
+      let visibility: DocumentVisibilityState;
+      const look = async (state: DocumentVisibilityState) => {
+        visibility = state;
+        fireEvent(document, new Event('visibilitychange'));
+        await pass(0);
+      };
+      beforeEach(() => {
+        visibility = 'visible';
+        vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      it('asks nothing, and is right again at once afterwards', async () => {
+        await show();
+        await look('hidden');
+        const before = times(FORM);
+        await pass(300_000);
+        expect(times(FORM)).toBe(before);
+        answers[FORM] = stage('READING');
+        await look('visible');
+        expect(times(FORM)).toBe(before + 1);
+        expect(text()).toContain('the patient is reading it');
+        await pass(5000);
+        expect(times(FORM)).toBe(before + 2);
+      });
+
+      it('asks nothing more after an answer that was on its way', async () => {
+        await show();
+        const arrived: ((answer: Response) => void)[] = [];
+        answers[FORM] = () =>
+          new Promise((resolve) => {
+            arrived.push(resolve);
+          });
+        await pass(5000);
+        await look('hidden');
+        const before = times(FORM);
+        arrived[0]?.(stage('OPENED')());
+        await pass(60_000);
+        expect(times(FORM)).toBe(before);
+      });
+    });
+
+    it('is right again as soon as the network is back', async () => {
+      await open('/requests/one');
+      answers[FORM] = unreachable;
+      await pass(30_000);
+      answers[FORM] = stage('OPENED', { device: 'PHONE' });
+      fireEvent(window, new Event('online'));
+      await pass(0);
+      expect(text()).toContain("The form is open on the patient's phone. It waits");
     });
 
     it('leads to the sign-in when the session has ended', async () => {
