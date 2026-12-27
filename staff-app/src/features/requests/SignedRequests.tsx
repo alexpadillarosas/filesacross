@@ -8,6 +8,10 @@ import { openedPage } from '../../shared/openedPage';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { AppointmentForm } from './AppointmentForm';
+import { withPatientCheck, withSignerCheck } from './checks';
+import { canCorrect } from './form';
+import { Missing } from './Missing';
+import { PatientCheckPart } from './PatientCheckPart';
 import { SignedFormFile } from './SignedFormFile';
 import { useStatusText } from './useStatusText';
 import { WhoSigned, type Reload } from './WhoSigned';
@@ -18,6 +22,8 @@ interface SignedRequestsProps {
   email: string;
   pack: SigningPack;
   onChanged: (now: SigningPack, isSaved: boolean) => void;
+  /** What the server has just said about a part of it. */
+  onPart: (change: (before: SigningPack) => SigningPack) => void;
   /** Another one that begins with the same details. */
   onPrepare: () => void;
   onSessionChanged: () => void;
@@ -25,7 +31,7 @@ interface SignedRequestsProps {
 
 /** What was signed, or has ended. Only the appointment of an open one can still change. */
 export function SignedRequests(props: SignedRequestsProps) {
-  const { practice, email, pack, onChanged, onPrepare, onSessionChanged } = props;
+  const { practice, email, pack, onChanged, onPart, onPrepare, onSessionChanged } = props;
   const { t, i18n } = useTranslation();
   const statusText = useStatusText();
   const { previousName, phone, appointment } = pack;
@@ -79,6 +85,25 @@ export function SignedRequests(props: SignedRequestsProps) {
           <Detail label={t('request.appointment')}>{longDate(appointment, i18n.language)}</Detail>
         )}
       </dl>
+      {!isEnded && <Missing missing={pack.missing} />}
+      <PatientCheckPart
+        practice={practice}
+        pack={pack.id}
+        packVersion={pack.version}
+        name={pack.name}
+        dateOfBirth={pack.dateOfBirth}
+        isNotBelieved={pack.notBelieved}
+        email={email}
+        check={pack.patientCheck}
+        canCheck={pack.canCheckPatient}
+        isSigned
+        onChecked={(now) => {
+          onPart((before) => withPatientCheck(before, now));
+        }}
+        onChanged={() => void showChanges()}
+        reload={reload}
+        onSessionChanged={onSessionChanged}
+      />
       {pack.signedForm && (
         <>
           <SignedFormFile
@@ -95,6 +120,9 @@ export function SignedRequests(props: SignedRequestsProps) {
             email={email}
             signed={pack.signedForm}
             isEnded={isEnded}
+            onChecked={(now) => {
+              onPart((before) => withSignerCheck(before, now));
+            }}
             reload={reload}
             onChanged={() => void showChanges()}
             onSessionChanged={onSessionChanged}
@@ -137,7 +165,10 @@ export function SignedRequests(props: SignedRequestsProps) {
           onSessionChanged={onSessionChanged}
         />
       )}
-      <TextButton label={t('request.prepareSame')} onClick={onPrepare} />
+      <TextButton
+        label={t(canCorrect(pack) ? 'request.correctedTitle' : 'request.prepareSame')}
+        onClick={onPrepare}
+      />
     </>
   );
 }

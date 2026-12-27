@@ -183,6 +183,10 @@ public class SigningPacks {
           var actor = Actor.person(who.person());
           var changed = changes(before, patient, checked.appointment(), chosen);
           recordChange(connection, actor, id, changed);
+          if (changed.contains(PackPart.NAME) || changed.contains(PackPart.DATE_OF_BIRTH)) {
+            PatientChecks.endBecause(
+                connection, history, actor, before, PatientCheckState.DETAILS_CHANGED);
+          }
           var correction = PackRows.correction(connection, id);
           if (correction != null && correction.isCorrectedBy(changed)) {
             PackRows.saveCorrection(connection, id, null);

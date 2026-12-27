@@ -149,6 +149,22 @@ public enum HistoryEvent {
   SIGNER_CHECKED,
   /** What was seen is described in other words now. As above. */
   SIGNER_CHECK_CORRECTED,
+  /**
+   * By a person of the practice, who compared what the practice says about a private person with a
+   * photo ID, or with its own file. Which of them is a detail, and never what they saw.
+   */
+  PRIVATE_PERSON_CHECKED,
+  /** They compared it with the other one. As above, with the one before. */
+  PRIVATE_PERSON_CHECK_CHANGED,
+  /** It was a mistake, so it doesn't count any more. */
+  PRIVATE_PERSON_CHECK_WITHDRAWN,
+  /** The name or the date of birth was changed, so nobody has compared them any more. */
+  PRIVATE_PERSON_CHECK_ENDED,
+  /**
+   * Something was closed because somebody of the practice doesn't believe that this is the person
+   * whom the practice names. So the check ended, for everything else that it was for, too.
+   */
+  PRIVATE_PERSON_NOT_BELIEVED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

@@ -245,7 +245,7 @@
       },
       "CloseChoice" : {
         "type" : "string",
-        "enum" : [ "NOT_NEEDED", "ENTERED_TWICE", "WRONG_DETAILS", "NOT_REACHED", "OTHER" ]
+        "enum" : [ "NOT_NEEDED", "ENTERED_TWICE", "WRONG_DETAILS", "NOT_REACHED", "NOT_BELIEVED", "OTHER" ]
       },
       "ClosedReason" : {
         "type" : "string",
@@ -763,7 +763,7 @@
       },
       "MissingForSending" : {
         "type" : "string",
-        "enum" : [ "SIGNER_CHECK" ]
+        "enum" : [ "PATIENT_CHECK", "SIGNER_CHECK" ]
       },
       "Mode" : {
         "type" : "string",
@@ -1227,7 +1227,7 @@
         }
       },
       "OpenedRequest" : {
-        "required" : [ "id", "pack", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "history", "moreHistory" ],
+        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "history", "moreHistory" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -1235,6 +1235,10 @@
           },
           "pack" : {
             "$ref" : "#/components/schemas/UUID"
+          },
+          "packVersion" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "reference" : {
             "type" : "string"
@@ -1284,6 +1288,22 @@
           },
           "appointment" : {
             "$ref" : "#/components/schemas/LocalDate"
+          },
+          "patientCheck" : {
+            "$ref" : "#/components/schemas/PatientCheck"
+          },
+          "canCheckPatient" : {
+            "type" : "boolean"
+          },
+          "notBelieved" : {
+            "type" : "boolean"
+          },
+          "missing" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/MissingForSending"
+            }
           },
           "signedForm" : {
             "$ref" : "#/components/schemas/SignedForm"
@@ -1487,6 +1507,91 @@
           },
           "nextAt" : {
             "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "PatientCheck" : {
+        "required" : [ "version", "state", "kind", "at" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/PatientCheckState"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/PatientCheckKind"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "PatientCheckKind" : {
+        "type" : "string",
+        "enum" : [ "PHOTO_ID_IN_PERSON", "PHOTO_ID_ON_VIDEO_CALL", "MATCHED" ]
+      },
+      "PatientCheckProblem" : {
+        "required" : [ "type", "status", "code", "why" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "why" : {
+            "$ref" : "#/components/schemas/WrongPatientCheck"
+          }
+        }
+      },
+      "PatientCheckRequest" : {
+        "required" : [ "packVersion", "version", "recordedBy" ],
+        "type" : "object",
+        "properties" : {
+          "packVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "recordedBy" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/PatientCheckKind"
+          },
+          "knownBefore" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "PatientCheckState" : {
+        "type" : "string",
+        "enum" : [ "RECORDED", "WITHDRAWN", "DETAILS_CHANGED", "NOT_BELIEVED" ]
+      },
+      "PatientCheckWithdrawal" : {
+        "required" : [ "version", "withdrawnBy" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "withdrawnBy" : {
+            "type" : "string"
           }
         }
       },
@@ -1888,7 +1993,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -1939,6 +2044,12 @@
           },
           "device" : {
             "$ref" : "#/components/schemas/SigningDevice"
+          },
+          "checkBefore" : {
+            "$ref" : "#/components/schemas/PatientCheckKind"
+          },
+          "checkAfter" : {
+            "$ref" : "#/components/schemas/PatientCheckKind"
           },
           "changed" : {
             "type" : "array",
@@ -2227,7 +2338,7 @@
       },
       "SignedForm" : {
         "type" : "object",
-        "required" : [ "at", "method", "device", "canCheck", "missing" ],
+        "required" : [ "at", "method", "device", "canCheck" ],
         "properties" : {
           "at" : {
             "$ref" : "#/components/schemas/Instant"
@@ -2249,13 +2360,6 @@
           },
           "canCheck" : {
             "type" : "boolean"
-          },
-          "missing" : {
-            "type" : "array",
-            "uniqueItems" : true,
-            "items" : {
-              "$ref" : "#/components/schemas/MissingForSending"
-            }
           }
         }
       },
@@ -2346,7 +2450,7 @@
         "enum" : [ "DRAWN", "TYPED" ]
       },
       "SigningPack" : {
-        "required" : [ "id", "version", "state", "name", "dateOfBirth", "someoneElseSigns", "requests" ],
+        "required" : [ "id", "version", "state", "name", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "requests" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -2379,6 +2483,22 @@
           },
           "appointment" : {
             "$ref" : "#/components/schemas/LocalDate"
+          },
+          "patientCheck" : {
+            "$ref" : "#/components/schemas/PatientCheck"
+          },
+          "canCheckPatient" : {
+            "type" : "boolean"
+          },
+          "notBelieved" : {
+            "type" : "boolean"
+          },
+          "missing" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/MissingForSending"
+            }
           },
           "signedForm" : {
             "$ref" : "#/components/schemas/SignedForm"
@@ -2725,6 +2845,10 @@
             }
           }
         }
+      },
+      "WrongPatientCheck" : {
+        "type" : "string",
+        "enum" : [ "KIND_MISSING", "KNOWN_MISSING", "NOT_KNOWN" ]
       },
       "WrongRequest" : {
         "type" : "string",
@@ -7935,6 +8059,238 @@
         },
         "summary" : "Open Signing Pack",
         "tags" : [ "Signing Pack Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs/{pack}/patient-check" : {
+      "post" : {
+        "operationId" : "recordPatientCheck",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PatientCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is recorded. Also when the same person said the same before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PatientCheck"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "pack-changed, when the details can be others than the page showed, patient-check-changed, when a check was recorded, withdrawn or ended since then, pack-sent or pack-ended. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "patient-check-wrong. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PatientCheckProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "patient-check-limit, and nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Record Patient Check",
+        "tags" : [ "Patient Check Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/signing-packs/{pack}/patient-check/withdraw" : {
+      "post" : {
+        "operationId" : "withdrawPatientCheck",
+        "parameters" : [ {
+          "name" : "pack",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PatientCheckWithdrawal"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It doesn't count any more. Also when it was withdrawn before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PatientCheck"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "patient-check-changed, when it is another one than the page showed, pack-sent or pack-ended. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Withdraw Patient Check",
+        "tags" : [ "Patient Check Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

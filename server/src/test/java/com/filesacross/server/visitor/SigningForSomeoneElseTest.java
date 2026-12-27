@@ -249,7 +249,7 @@ class SigningForSomeoneElseTest {
         .then()
         .body("signedForm.helper", equalTo(HELPER))
         .body("signedForm.signer", nullValue())
-        .body("signedForm.missing.size()", equalTo(0))
+        .body("missing.size()", equalTo(0))
         .body(
             "history.find { it.event == 'SIGNING_FINISHED' }.signedBy",
             equalTo("PATIENT_WITH_HELP"));
@@ -622,7 +622,7 @@ class SigningForSomeoneElseTest {
         .then()
         .body("status", equalTo("READY_TO_SEND"))
         .body("signedForm.check", nullValue())
-        .body("signedForm.missing", contains("SIGNER_CHECK"));
+        .body("missing", contains("SIGNER_CHECK"));
     assertThat(missing()).containsExactly(MissingForSending.SIGNER_CHECK);
     assertThatThrownBy(() -> move(Status.SENT, null))
         .isInstanceOfSatisfying(
@@ -649,7 +649,7 @@ class SigningForSomeoneElseTest {
       helper.asAdministrator("DELETE FROM transfers.signer");
       openRequest()
           .then()
-          .body("signedForm.missing", contains("SIGNER_CHECK"))
+          .body("missing", contains("SIGNER_CHECK"))
           .body("signedForm.signer", nullValue())
           .body("signedForm.canCheck", equalTo(false));
     } else {
@@ -696,7 +696,7 @@ class SigningForSomeoneElseTest {
         .then()
         .body("signedForm.check.seen", equalTo(SEEN))
         .body("signedForm.check.by", equalTo("Invented Person " + staff.id()))
-        .body("signedForm.missing.size()", equalTo(0))
+        .body("missing.size()", equalTo(0))
         .body("history[0].event", equalTo("SIGNER_CHECKED"))
         .body("history[0].name", equalTo("Invented Person " + staff.id()));
     // The History says nothing about what it was.

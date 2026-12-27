@@ -1207,6 +1207,8 @@ const HELPER = 'The full name of the person who helps you';
 const PUT = 'Put this name on the form';
 const WHO = 'Who signs this form?';
 const CHECK = 'What did you see?';
+const SIGNER_MISSING = 'The check of who signed, and that they may sign for the patient';
+const PATIENT_MISSING = 'The check that this person is the patient';
 const UNDER_18 = "This patient is under 18. Follow your clinic's rules about who can sign.";
 
 /** By key, because the mouse of Playwright's WebKit misses its targets on some Macs. */
@@ -1452,7 +1454,8 @@ for (const mode of MODES) {
         await expect(
           staff.getByRole('heading', { name: 'Who signed for the patient' }),
         ).toBeVisible();
-        await expect(staff.getByText(/^Before anything can be sent, check who/)).toBeVisible();
+        await expect(staff.getByText(SIGNER_MISSING, { exact: true })).toBeVisible();
+        await expect(staff.getByText(PATIENT_MISSING, { exact: true })).toBeVisible();
         await expect(
           staff.getByText(/^Somebody else signed the form for the patient/),
         ).toBeVisible();
@@ -1469,10 +1472,26 @@ for (const mode of MODES) {
         await field(staff, CHECK).fill('Driver licence with the same name');
         await button(staff, 'Record the check').press('Enter');
         await expect(staff.getByText('The check is recorded.')).toBeFocused();
-        await expect(staff.getByText(/^Before anything can be sent/)).toHaveCount(0);
+        await expect(staff.getByText(SIGNER_MISSING, { exact: true })).toHaveCount(0);
+        // One of the two checks isn't enough.
+        await expect(staff.getByText(PATIENT_MISSING, { exact: true })).toBeVisible();
         await expect(
           staff.getByText('The check of whoever signed for the patient was recorded.'),
         ).toBeVisible();
+        await expectAccessible(staff);
+      });
+
+      await test.step('the patient is checked too, and then nothing is missing', async () => {
+        await staff
+          .getByRole('combobox', { name: 'How did you check the patient?' })
+          .selectOption('Photo ID seen');
+        await staff
+          .getByRole('combobox', { name: 'Where did you see the photo ID?' })
+          .selectOption('On a video call');
+        await button(staff, 'Record the check of the patient').press('Enter');
+        await expect(staff.getByText('The check of the patient is recorded.')).toBeFocused();
+        await expect(staff.getByText(PATIENT_MISSING, { exact: true })).toHaveCount(0);
+        await expect(staff.getByText(/^Nothing with this signature can be sent/)).toHaveCount(0);
         await expectAccessible(staff);
       });
 

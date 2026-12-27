@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { recordSignerCheck, type SignedForm, type SignerCheckResult } from '../../api/signedForms';
+import {
+  recordSignerCheck,
+  type SignedForm,
+  type SignerCheck,
+  type SignerCheckResult,
+} from '../../api/signedForms';
 import { Detail } from '../../shared/Detail';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
@@ -21,6 +26,8 @@ interface WhoSignedProps {
   signed: SignedForm;
   /** Then there is nothing to check any more. */
   isEnded: boolean;
+  /** What the server has just recorded. */
+  onChecked: (now: SignerCheck) => void;
   /** The server knows something newer than this page. */
   onChanged: () => void;
   reload: Reload;
@@ -71,7 +78,7 @@ type Outcome =
 /** What Staff saw. It never holds a copy or the number of a document. */
 function Check(props: WhoSignedProps) {
   const { practice, pack, email, signed, isEnded, reload } = props;
-  const { onChanged, onSessionChanged } = props;
+  const { onChecked, onChanged, onSessionChanged } = props;
   const { t } = useTranslation();
   const momentText = useMomentText();
   /** The newest that arrived, because an older one can come late. */
@@ -111,6 +118,7 @@ function Check(props: WhoSignedProps) {
         setTyped(undefined);
         setCorrecting(false);
         setSaved(true);
+        onChecked(answer.shown);
         onChanged();
         break;
       case 'session-changed':
@@ -133,7 +141,7 @@ function Check(props: WhoSignedProps) {
     outcome && (outcome.result === 'wrong' ? undefined : t(`signer.refused.${outcome.result}`));
   return (
     <>
-      {check ? (
+      {check && (
         <dl>
           <Detail label={t('signer.seen')}>
             {check.seen}
@@ -145,11 +153,6 @@ function Check(props: WhoSignedProps) {
             </span>
           </Detail>
         </dl>
-      ) : (
-        canCheck &&
-        signed.missing.includes('SIGNER_CHECK') && (
-          <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t('signer.missing')}</p>
-        )
       )}
       <News takesFocus text={saved ? t('signer.saved') : undefined} />
       <Problem key={again && !reload ? 'newest' : 'first'} takesFocus text={problem} />

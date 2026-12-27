@@ -871,6 +871,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/signing-packs/{pack}/patient-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Patient Check */
+        post: operations["recordPatientCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/signing-packs/{pack}/patient-check/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Patient Check */
+        post: operations["withdrawPatientCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/signing-packs/{pack}/signed-form/open": {
         parameters: {
             query?: never;
@@ -1353,7 +1387,7 @@ export interface components {
             email: string;
         };
         /** @enum {string} */
-        CloseChoice: "NOT_NEEDED" | "ENTERED_TWICE" | "WRONG_DETAILS" | "NOT_REACHED" | "OTHER";
+        CloseChoice: "NOT_NEEDED" | "ENTERED_TWICE" | "WRONG_DETAILS" | "NOT_REACHED" | "NOT_BELIEVED" | "OTHER";
         /** @enum {string} */
         ClosedReason: "WITHDRAWN" | "EXPIRED" | "NOT_OUR_PATIENT" | "NOT_SIGNED" | "NOT_SENT_IN_TIME" | "CLOSED_BY_STAFF";
         ClosingProblem: {
@@ -1541,7 +1575,7 @@ export interface components {
             madeAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        MissingForSending: "SIGNER_CHECK";
+        MissingForSending: "PATIENT_CHECK" | "SIGNER_CHECK";
         /** @enum {string} */
         Mode: "SYSTEM" | "LIGHT" | "DARK";
         ModeRequest: {
@@ -1694,6 +1728,8 @@ export interface components {
         OpenedRequest: {
             id: components["schemas"]["UUID"];
             pack: components["schemas"]["UUID"];
+            /** Format: int32 */
+            packVersion: number;
             reference: string;
             status?: components["schemas"]["Status"];
             closedReason?: components["schemas"]["ClosedReason"];
@@ -1711,6 +1747,10 @@ export interface components {
             phone?: string;
             someoneElseSigns: boolean;
             appointment?: components["schemas"]["LocalDate"];
+            patientCheck?: components["schemas"]["PatientCheck"];
+            canCheckPatient: boolean;
+            notBelieved: boolean;
+            missing: components["schemas"]["MissingForSending"][];
             signedForm?: components["schemas"]["SignedForm"];
             history: components["schemas"]["RequestHistoryEntry"][];
             moreHistory: boolean;
@@ -1780,6 +1820,39 @@ export interface components {
             status: number;
             code: string;
             nextAt?: components["schemas"]["Instant"];
+        };
+        PatientCheck: {
+            /** Format: int32 */
+            version: number;
+            state: components["schemas"]["PatientCheckState"];
+            kind: components["schemas"]["PatientCheckKind"];
+            by?: string;
+            at: components["schemas"]["Instant"];
+        };
+        /** @enum {string} */
+        PatientCheckKind: "PHOTO_ID_IN_PERSON" | "PHOTO_ID_ON_VIDEO_CALL" | "MATCHED";
+        PatientCheckProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            why: components["schemas"]["WrongPatientCheck"];
+        };
+        PatientCheckRequest: {
+            /** Format: int32 */
+            packVersion: number;
+            /** Format: int32 */
+            version: number;
+            recordedBy: string;
+            kind?: components["schemas"]["PatientCheckKind"];
+            knownBefore?: boolean;
+        };
+        /** @enum {string} */
+        PatientCheckState: "RECORDED" | "WITHDRAWN" | "DETAILS_CHANGED" | "NOT_BELIEVED";
+        PatientCheckWithdrawal: {
+            /** Format: int32 */
+            version: number;
+            withdrawnBy: string;
         };
         PeopleOfPractice: {
             practiceName: string;
@@ -1910,7 +1983,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -1928,6 +2001,8 @@ export interface components {
             method?: components["schemas"]["SigningMethod"];
             signedBy?: components["schemas"]["SignedBy"];
             device?: components["schemas"]["SigningDevice"];
+            checkBefore?: components["schemas"]["PatientCheckKind"];
+            checkAfter?: components["schemas"]["PatientCheckKind"];
             changed: components["schemas"]["PackPart"][];
         };
         RequestLimitProblem: {
@@ -2037,7 +2112,6 @@ export interface components {
             signer?: components["schemas"]["Signer"];
             check?: components["schemas"]["SignerCheck"];
             canCheck: boolean;
-            missing: components["schemas"]["MissingForSending"][];
         };
         Signer: {
             name: string;
@@ -2083,6 +2157,10 @@ export interface components {
             phone?: string;
             someoneElseSigns: boolean;
             appointment?: components["schemas"]["LocalDate"];
+            patientCheck?: components["schemas"]["PatientCheck"];
+            canCheckPatient: boolean;
+            notBelieved: boolean;
+            missing: components["schemas"]["MissingForSending"][];
             signedForm?: components["schemas"]["SignedForm"];
             requests: components["schemas"]["PreparedRequest"][];
         };
@@ -2203,6 +2281,8 @@ export interface components {
             code: string;
             wrong: components["schemas"]["WrongField"][];
         };
+        /** @enum {string} */
+        WrongPatientCheck: "KIND_MISSING" | "KNOWN_MISSING" | "NOT_KNOWN";
         /** @enum {string} */
         WrongRequest: "NAME_MISSING" | "NAME_TOO_LONG" | "DATE_OF_BIRTH_MISSING" | "DATE_OF_BIRTH_WRONG" | "DATE_OF_BIRTH_IN_FUTURE" | "PREVIOUS_NAME_TOO_LONG" | "EMAIL_WRONG" | "PHONE_WRONG" | "CONTACT_MISSING" | "OLD_PRACTICE_MISSING" | "OLD_PRACTICE_TWICE" | "TOO_MANY_OLD_PRACTICES" | "APPOINTMENT_WRONG" | "APPOINTMENT_TOO_FAR";
         WrongRequestProblem: {
@@ -6447,6 +6527,186 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordPatientCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description It is recorded. Also when the same person said the same before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientCheck"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description pack-changed, when the details can be others than the page showed, patient-check-changed, when a check was recorded, withdrawn or ended since then, pack-sent or pack-ended. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description patient-check-wrong. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PatientCheckProblem"];
+                };
+            };
+            /** @description patient-check-limit, and nothing was saved */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    withdrawPatientCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientCheckWithdrawal"];
+            };
+        };
+        responses: {
+            /** @description It doesn't count any more. Also when it was withdrawn before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientCheck"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description patient-check-changed, when it is another one than the page showed, pack-sent or pack-ended. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
             503: {
                 headers: {
                     [name: string]: unknown;

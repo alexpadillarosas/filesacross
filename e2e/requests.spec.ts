@@ -114,8 +114,8 @@ for (const mode of MODES) {
     await button(page, 'Save the appointment').press('Enter');
     await expect(page.getByText('The changes are saved.')).toBeVisible();
     await expectScreen(page, 'Request details', mode);
-    await button(page, 'Prepare a new Request with these details').press('Enter');
-    await expectHeading(page, 'Prepare a Request');
+    await button(page, 'Prepare a corrected form').press('Enter');
+    await expectScreen(page, 'Prepare a corrected form', mode);
     await expect(field(page, 'Full name')).toHaveValue(patient);
 
     // Somebody of another practice, with the same address.
@@ -342,6 +342,147 @@ for (const mode of MODES) {
     await expect(page.getByText("This Request wasn't found in your practice.")).toBeVisible();
     await expect(page.getByRole('main')).not.toContainText(label);
     await expectAccessible(page);
+
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+}
+
+/**
+ * PHOTO_ID, MATCHED, MATCHED_NEW, BEFORE_SIGNING, DETAILS_CHANGE, WITHDRAWN_CHECK, CORRECTED and
+ * DISBELIEVED.
+ */
+for (const mode of MODES) {
+  test(`a patient is checked, and a signed form is corrected in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(180_000);
+    const label = `${project.name} ${mode}`;
+    const browserName = project.name as keyof typeof INVENTED;
+    const place = Object.keys(INVENTED).indexOf(browserName) * 2 + MODES.indexOf(mode);
+    const oldPractice = newOldPractice(`Quoll ${label}`, `${String(place)}4`);
+    const { context, page, mistakes } = await open(browser, mode);
+    const practice = newPractice(`Checks ${label} Clinic`);
+    const staff = newPerson(practice, `Ivy ${label}`, 'STAFF');
+    const patient = `Compared ${label}`;
+    const request = newRequest({
+      ...{ practice: practice.id, oldPractice, email: staff.email },
+      ...{ patient, number: 100_000 + place },
+    });
+    const REMINDER = /^No check of the patient counts yet/;
+    const MISSING = 'The check that this person is the patient';
+    const RECORD = 'Record the check of the patient';
+    const choice = (name: string) => page.getByRole('combobox', { name });
+    const seenInPerson = async () => {
+      await choice('How did you check the patient?').selectOption('Photo ID seen');
+      await choice('Where did you see the photo ID?').selectOption('In person');
+      await button(page, RECORD).press('Enter');
+      await expect(page.getByText('The check of the patient is recorded.')).toBeFocused();
+    };
+
+    await signInAs(context, staff);
+    await page.goto(`${STAFF}/requests/${request}`);
+
+    await test.step('Staff are reminded before the code, and record the check', async () => {
+      await expect(page.getByRole('heading', { name: 'Check of the patient' })).toBeVisible();
+      await expect(page.getByText(REMINDER)).toBeVisible();
+      await expect(page.getByText(/^Don't write the number of a document/)).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      await button(page, RECORD).press('Enter');
+      await expect(choice('How did you check the patient?')).toBeFocused();
+      await expect(page.getByText('Choose how you checked the patient.')).toBeVisible();
+      await expectAccessible(page);
+      await choice('How did you check the patient?').selectOption(
+        'Details matched with our own file',
+      );
+      await choice('Was this patient known to you before this request?').selectOption('No');
+      await expect(page.getByText(/^Then your own file isn't enough/)).toBeVisible();
+      await expect(button(page, RECORD)).toHaveCount(0);
+      await expectReadableOnPhone(page, [patient]);
+      await choice('Was this patient known to you before this request?').selectOption('Yes');
+      await button(page, RECORD).press('Enter');
+      await expect(page.getByText('The check of the patient is recorded.')).toBeFocused();
+      await expect(page.getByText(REMINDER)).toHaveCount(0);
+      await expect(
+        page.getByText(/^The check of the patient was recorded\. Details/),
+      ).toBeVisible();
+      await expectReadableOnPhone(page, [patient]);
+    });
+
+    await test.step('another name ends the check', async () => {
+      await link(page, 'Open the form of this Request').press('Enter');
+      await expect(page.getByText(/^This patient was checked\./)).toBeVisible();
+      await expectAccessible(page);
+      await field(page, 'Full name').fill(secret(`Other ${label}`));
+      await button(page, 'Save the changes').press('Enter');
+      await expect(
+        page.getByText(/^The changes are saved\. The check of the patient/),
+      ).toBeVisible();
+      await expectAccessible(page);
+      await page.goto(`${STAFF}/requests/${request}`);
+      await expect(page.getByText(/^The last check doesn't count any more/)).toBeVisible();
+      await expect(page.getByText(REMINDER)).toBeVisible();
+      await expectAccessible(page);
+    });
+
+    await test.step('after the signature, the page says what is missing', async () => {
+      // As the signature does it.
+      const pack = `(SELECT pack_id FROM transfers.request WHERE id = '${request}')`;
+      inDatabase(`UPDATE transfers.signing_pack SET signed_at = now() WHERE id = ${pack}`);
+      inDatabase(`UPDATE transfers.request SET status = 'READY_TO_SEND' WHERE id = '${request}'`);
+      await page.reload();
+      await expect(page.getByText(/^Nothing with this signature can be sent yet/)).toBeVisible();
+      await expect(page.getByText(MISSING, { exact: true })).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      await seenInPerson();
+      await expect(page.getByText(MISSING, { exact: true })).toHaveCount(0);
+      await button(page, 'Withdraw the check of the patient').press('Enter');
+      await expect(page.getByText(/^The check of the patient is withdrawn, so/)).toBeFocused();
+      await expect(page.getByText(MISSING, { exact: true })).toBeVisible();
+      await expectAccessible(page);
+      await seenInPerson();
+    });
+
+    await test.step('a corrected form needs a new signature and a new check', async () => {
+      await link(page, 'Prepare a corrected form').press('Enter');
+      await expectScreen(page, 'Prepare a corrected form', mode);
+      await expect(field(page, 'Full name')).toHaveValue(`Other ${label}`);
+      await field(page, 'Phone number').fill(secret('0491 570 006'));
+      await button(page, 'Prepare the Request').press('Enter');
+      await expect(page.getByText('You are correcting this one.')).toBeVisible();
+      await expectAccessible(page);
+      await button(page, 'Prepare it anyway').press('Enter');
+      await expect(page.getByRole('status')).toContainText('The Request is prepared.');
+      await expect(page.getByRole('heading', { name: 'Close the old Requests' })).toBeVisible();
+      await expectScreen(page, 'Request details', mode);
+    });
+
+    await test.step('the old one is only closed when Staff say so', async () => {
+      const close = page.getByRole('button', { name: new RegExp(`^Close .{3}-.{3}, Quoll`) });
+      await close.press('Enter');
+      await expect(page.getByText(/You can't undo this\. It stays in your finished/)).toBeFocused();
+      await expectReadableOnPhone(page, []);
+      await button(page, 'Keep it open').press('Enter');
+      await expect(close).toBeFocused();
+      await close.press('Enter');
+      await button(page, 'Close this old Request').press('Enter');
+      await expect(page.getByText(/^.{3}-.{3} is closed\.$/)).toBeFocused();
+      await expectAccessible(page);
+    });
+
+    await test.step('somebody who is not believed gets nothing sent', async () => {
+      await link(page, 'All requests').press('Enter');
+      await expect(page.getByRole('listitem')).toHaveCount(1);
+      await link(page, `Other ${label}`).press('Enter');
+      await expect(page.getByText(REMINDER)).toBeVisible();
+      await button(page, 'Close it for another reason').press('Enter');
+      const words = "We don't believe that this person is the patient";
+      await choice('Reason').selectOption(words);
+      await expectAccessible(page);
+      await button(page, 'Close this Request').press('Enter');
+      await expect(page.getByText(`Closed by your practice: ${words}`).first()).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+    });
 
     expect(mistakes).toEqual([]);
     await context.close();

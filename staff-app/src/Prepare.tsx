@@ -3,7 +3,17 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { OldPractice } from './api/directory';
 import { findRequests, type OpenedBy, type OpenResult, type SigningPack } from './api/requests';
-import { draftOf, emptyForm, formAgain, formOf, type Draft } from './features/requests/form';
+import { withNewestChecks } from './features/requests/checks';
+import {
+  canCorrect,
+  draftOf,
+  emptyForm,
+  formAgain,
+  formOf,
+  toCorrect,
+  type Draft,
+} from './features/requests/form';
+import { OldRequests, type OldRequest } from './features/requests/OldRequests';
 import { RequestForm } from './features/requests/RequestForm';
 import { SignedRequests } from './features/requests/SignedRequests';
 import { Page } from './layout/Page';
@@ -30,10 +40,15 @@ export interface PrepareStart {
   oldPractice?: { entry: OldPractice; practice: string; email: string };
   /** It was prepared a moment ago. */
   isPrepared?: boolean;
+  /** What it takes the place of. Nothing about their Patient. */
+  old?: OldRequest[];
 }
 
-/** A new one, or one that is there. What the page before gave counts only once. */
-export function Prepare(props: PrepareProps) {
+/**
+ * A new one, or one that is there, or a corrected one in the place of one that is signed. What the page
+ * before gave counts only once.
+ */
+export function Prepare({ isCorrecting, ...props }: PrepareProps & { isCorrecting: boolean }) {
   const { pack } = useParams();
   const location = useLocation();
   const { pathname } = location;
@@ -48,7 +63,14 @@ export function Prepare(props: PrepareProps) {
   const chosen = start?.oldPractice;
   const isOwn = chosen?.practice === props.practice && chosen.email === props.email;
   return pack ? (
-    <SavedRequests key={pack} {...props} pack={pack} isPrepared={start?.isPrepared === true} />
+    <SavedRequests
+      key={pathname}
+      {...props}
+      pack={pack}
+      isCorrecting={isCorrecting}
+      isPrepared={start?.isPrepared === true}
+      old={start?.old ?? []}
+    />
   ) : (
     <NewRequests key="new" {...props} chosen={chosen && isOwn ? [chosen.entry] : []} />
   );
@@ -61,13 +83,20 @@ function NewRequests({ chosen, ...props }: PrepareProps & { chosen: OldPractice[
 
 type Found = Exclude<OpenResult<SigningPack>, { result: 'session-changed' }> | { result: 'failed' };
 
-function SavedRequests(props: PrepareProps & { pack: string; isPrepared: boolean }) {
+interface SavedRequestsProps extends PrepareProps {
+  isCorrecting: boolean;
+  isPrepared: boolean;
+  old: OldRequest[];
+}
+
+function SavedRequests(props: SavedRequestsProps & { pack: string }) {
   const { practice, email, pack, status, onSessionChanged } = props;
   const { t } = useTranslation();
   const limitText = useLimitText('requests.limit');
   /** The form shows the Patient too, so it is an opening of each of its Requests. */
   const [page] = useState<OpenedBy>(() => ({ page: openedPage(pack), openedBy: email }));
   const [isPrepared] = useState(props.isPrepared);
+  const [old] = useState(props.old);
   const [found, setFound] = useState<Found>();
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -94,7 +123,7 @@ function SavedRequests(props: PrepareProps & { pack: string; isPrepared: boolean
     };
   }, [practice, pack, page, tries, onSessionChanged]);
   if (found?.result === 'done') {
-    return <OneOfThem {...props} isPrepared={isPrepared} found={found.shown} />;
+    return <OneOfThem {...props} isPrepared={isPrepared} old={old} found={found.shown} />;
   }
   const problem =
     found && (found.result === 'limit' ? limitText(found) : t(`request.${found.result}`));
@@ -116,21 +145,31 @@ function SavedRequests(props: PrepareProps & { pack: string; isPrepared: boolean
   );
 }
 
-function OneOfThem(props: PrepareProps & { found: SigningPack; isPrepared: boolean }) {
-  const { found, isPrepared, ...about } = props;
-  const [start] = useState(() => draftOf(formOf(found)));
-  return <RequestSteps {...about} start={start} saved={found} isPrepared={isPrepared} />;
+function OneOfThem(props: SavedRequestsProps & { found: SigningPack }) {
+  const { found, isCorrecting, ...about } = props;
+  // Until the signature, the form itself is corrected. What has ended is only shown.
+  const isNew = isCorrecting && canCorrect(found);
+  const [start] = useState(() => draftOf(isNew ? formAgain(found) : formOf(found)));
+  return (
+    <RequestSteps {...about} start={start} {...(isNew ? { corrects: found } : { saved: found })} />
+  );
 }
 
 interface RequestStepsProps extends PrepareProps {
   start: Draft;
   saved?: SigningPack;
+  /** What is signed, and wrong. */
+  corrects?: SigningPack;
   isPrepared?: boolean;
+  old?: OldRequest[];
 }
 
 /** The form, or what was signed, and the look for an Old Practice. All that was typed stays here. */
 function RequestSteps(props: RequestStepsProps) {
   const { practice, email, status, onSessionChanged, start, saved, isPrepared = false } = props;
+  const [corrects, setCorrects] = useState(props.corrects);
+  /** Old ones that were closed, or are gone in another way. */
+  const [gone, setGone] = useState<string[]>([]);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [base, setBase] = useState(saved);
@@ -142,7 +181,30 @@ function RequestSteps(props: RequestStepsProps) {
   const [isLate, setLate] = useState(false);
   const [saysLate, setSaysLate] = useState(false);
   const about = { practice, email, onSessionChanged };
+  const isOpen = ({ id }: OldRequest) => !gone.includes(id);
+  /** Those of the page before, which can be about an earlier correction. */
+  const old = (props.old ?? []).filter(isOpen);
+  /** With those that this corrected form takes the place of, once it is there. */
+  const allOld = [
+    ...old,
+    ...(corrects ? toCorrect(corrects) : [])
+      .map(({ id, reference, oldPractice }) => ({ id, reference, name: oldPractice.name }))
+      .filter((one) => isOpen(one) && !old.some(({ id }) => id === one.id)),
+  ];
+  // An earlier try had prepared it already, so nothing leads to its own page.
+  const isThere = !base && draft.exists?.why === 'form-used';
   const shown = status.status ? status : news;
+  const toClose = (
+    <OldRequests
+      practice={practice}
+      email={email}
+      requests={isThere ? allOld : old}
+      onGone={(id) => {
+        setGone((before) => [...before, id]);
+      }}
+      onSessionChanged={onSessionChanged}
+    />
+  );
   if (isAdding) {
     const toForm = (now: Status) => {
       setNews(now);
@@ -157,10 +219,10 @@ function RequestSteps(props: RequestStepsProps) {
         onChosen={(entry) => {
           const { id, name, suburb, state } = entry;
           const place = t('directory.place', { name, suburb, state });
-          const isThere =
+          const isChosen =
             draft.typed.oldPractices.some((one) => one.id === id) ||
             base?.requests.some((one) => one.status === 'COMPLETE' && one.oldPractice.id === id);
-          if (isThere) {
+          if (isChosen) {
             toForm({ status: t('request.chosenBefore', { place }) });
             return;
           }
@@ -192,11 +254,12 @@ function RequestSteps(props: RequestStepsProps) {
         title={t('request.detailsTitle')}
         {...(status.status || !saysLate ? status : late)}
       >
+        {toClose}
         <SignedRequests
           {...about}
           pack={base}
           onChanged={(now, isSaved) => {
-            setBase(now);
+            setBase((before) => withNewestChecks(now, before));
             if (isSaved) {
               setSaysLate(false);
               // What they typed too late stays, with the appointment that is right now.
@@ -204,7 +267,11 @@ function RequestSteps(props: RequestStepsProps) {
               setDraft({ ...draft, typed: { ...draft.typed, appointment } });
             }
           }}
+          onPart={(change) => {
+            setBase((before) => before && change(before));
+          }}
           onPrepare={() => {
+            setCorrects(canCorrect(base) ? base : undefined);
             setBase(undefined);
             setNews({});
             // With what was typed last, also when it came too late.
@@ -220,13 +287,17 @@ function RequestSteps(props: RequestStepsProps) {
   return (
     <Page
       key={base ? 'form' : 'new'}
-      title={t(base ? 'request.detailsTitle' : 'request.title')}
+      title={t(
+        base ? 'request.detailsTitle' : corrects ? 'request.correctedTitle' : 'request.title',
+      )}
       {...shown}
     >
-      <p>{t(base ? 'request.waitingHelp' : 'request.help')}</p>
+      <p>{t(base ? 'request.waitingHelp' : corrects ? 'correct.help' : 'request.help')}</p>
+      {toClose}
       <RequestForm
         {...about}
         base={base}
+        corrects={corrects ? allOld.map(({ id }) => id) : []}
         draft={draft}
         onDraft={setDraft}
         onAdd={() => {
@@ -237,7 +308,10 @@ function RequestSteps(props: RequestStepsProps) {
           if (base) {
             setBase(now);
           } else {
-            const state: PrepareStart = { isPrepared: true };
+            const state: PrepareStart = {
+              isPrepared: true,
+              old: allOld,
+            };
             void navigate(`/prepare/${now.id}`, { replace: true, state });
           }
         }}

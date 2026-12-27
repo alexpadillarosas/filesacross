@@ -5,6 +5,7 @@ import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
+import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestResource.OpenRequest;
 import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
 import com.filesacross.server.web.Problem;
@@ -12,6 +13,7 @@ import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.ExistingRequest;
+import com.filesacross.transfers.requests.MissingForSending;
 import com.filesacross.transfers.requests.PackResult;
 import com.filesacross.transfers.requests.PatientDetails;
 import com.filesacross.transfers.requests.Requests;
@@ -71,6 +73,11 @@ public class SigningPackResource {
    *
    * @param version to send with a change, so that nobody overwrites what somebody else saved
    * @param appointment on no form, in no email, and never for an Old Practice
+   * @param patientCheck the last check of the Patient, also when it ended. Left out without one
+   * @param canCheckPatient whether it can be recorded, changed or withdrawn now
+   * @param notBelieved whether one of its Requests was closed because somebody of the practice
+   *     doesn't believe that this person is the Patient
+   * @param missing what must be done before anything of it can be sent, apart from the signature
    * @param signedForm left out when nobody signed it here
    */
   @Schema(
@@ -82,6 +89,9 @@ public class SigningPackResource {
         "name",
         "dateOfBirth",
         "someoneElseSigns",
+        "canCheckPatient",
+        "notBelieved",
+        "missing",
         "requests"
       })
   public record SigningPackAnswer(
@@ -95,6 +105,10 @@ public class SigningPackResource {
       String phone,
       boolean someoneElseSigns,
       LocalDate appointment,
+      PatientCheckAnswer patientCheck,
+      boolean canCheckPatient,
+      boolean notBelieved,
+      Set<MissingForSending> missing,
       SignedFormAnswer signedForm,
       List<RequestAnswer> requests) {
 
@@ -111,6 +125,10 @@ public class SigningPackResource {
           patient.phone(),
           patient.someoneElseSigns(),
           pack.appointment(),
+          PatientCheckAnswer.of(pack.patientCheck()),
+          pack.canCheckPatient(),
+          pack.isNotBelieved(),
+          pack.missing(),
           SignedFormAnswer.of(pack),
           pack.requests().stream()
               .map(request ->

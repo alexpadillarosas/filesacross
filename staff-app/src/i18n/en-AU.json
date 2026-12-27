@@ -891,6 +891,7 @@
   "request": {
     "title": "Prepare a Request",
     "detailsTitle": "Request details",
+    "correctedTitle": "Prepare a corrected form",
     "help": "Fill in the details of the patient, and choose the practices that have the records. One signature is enough for all of them.",
     "waitingHelp": "Nobody has signed yet, so you can still change everything.",
     "loading": "Loading the Request",
@@ -934,6 +935,8 @@
     "saveAnyway": "Save it anyway",
     "saving": "Saving…",
     "saved": "The changes are saved.",
+    "savedCheckEnded": "The changes are saved. The check of the patient ended, because the full name or the date of birth is another one now. Check the patient again.",
+    "checkEnds": "This patient was checked. If you change the full name or the date of birth, that check ends, and the patient must be checked again.",
     "prepared": "The Request is prepared. Nothing was sent yet.",
     "saveAppointment": "Save the appointment",
     "appointmentChanged": "Nothing was saved, because somebody else changed this Request meanwhile. The date of the appointment is there now: {{theirs}}. Save again if yours is right.",
@@ -1172,7 +1175,6 @@
     },
     "ownWords": "Other, in their own words: {{words}}",
     "sameName": "This is also the patient's name. Make sure that somebody else really signed.",
-    "missing": "Before anything can be sent, check who signed, and that they may sign for the patient. Then write here what you saw.",
     "seen": "What was checked",
     "field": "What did you see?",
     "fieldHelp": "For example: driver licence with the same name, and the patient's Medicare card with both names. Never write the number of a document here, and don't keep a copy.",
@@ -1214,6 +1216,8 @@
     "stays": "This Request is signed, so it stays in your finished Requests, with the signed form.",
     "others_one": "The same signature is for {{count}} other Request too. That one goes on unchanged.",
     "others_other": "The same signature is for {{count}} other Requests too. They go on unchanged.",
+    "othersNotBelieved_one": "The same signature is for {{count}} other Request too. It stays open, but nothing is sent for it until somebody checks the patient again.",
+    "othersNotBelieved_other": "The same signature is for {{count}} other Requests too. They stay open, but nothing is sent for them until somebody checks the patient again.",
     "formChanges": "If the form is open on a tablet or phone, this Old Practice is taken off it there. It can still be signed for the others.",
     "formCloses": "If the form is open on a tablet or phone, it closes there, and can't be signed any more.",
     "reason": "Reason",
@@ -1223,6 +1227,7 @@
       "ENTERED_TWICE": "The Request was entered twice",
       "WRONG_DETAILS": "Something in the Request is wrong",
       "NOT_REACHED": "The patient couldn't be reached",
+      "NOT_BELIEVED": "We don't believe that this person is the patient",
       "OTHER": "Another reason"
     },
     "note": "What is the reason?",
@@ -1268,7 +1273,12 @@
       "SIGNED_FORM_OPENED": "The signed form was opened.",
       "SIGNED_FORM_CHANGED": "The stored file of the signed form wasn't what had been signed, so it wasn't shown.",
       "SIGNER_CHECKED": "The check of whoever signed for the patient was recorded.",
-      "SIGNER_CHECK_CORRECTED": "The check of whoever signed for the patient was corrected."
+      "SIGNER_CHECK_CORRECTED": "The check of whoever signed for the patient was corrected.",
+      "PRIVATE_PERSON_CHECKED": "The check of the patient was recorded.",
+      "PRIVATE_PERSON_CHECK_CHANGED": "The check of the patient was changed.",
+      "PRIVATE_PERSON_CHECK_WITHDRAWN": "The check of the patient was withdrawn.",
+      "PRIVATE_PERSON_CHECK_ENDED": "The check of the patient ended, because the full name or the date of birth was changed.",
+      "PRIVATE_PERSON_NOT_BELIEVED": "The check of the patient ended, because a Request of this signature was closed: somebody didn't believe that this person is the patient."
     },
     "signed": {
       "PATIENT": {
@@ -1319,12 +1329,98 @@
       "ACCESS_ENDED": "The form was closed on {{device}}, because whoever showed its code was removed, was reset or has another role."
     },
     "withWrongDates_one": "{{ended}} {{count}} wrong date of birth was typed.",
-    "withWrongDates_other": "{{ended}} {{count}} wrong dates of birth were typed."
+    "withWrongDates_other": "{{ended}} {{count}} wrong dates of birth were typed.",
+    "patientCheck": {
+      "PRIVATE_PERSON_CHECKED": "{{event}} {{after}}.",
+      "PRIVATE_PERSON_CHECK_CHANGED": "{{event}} Before: {{before}}. Now: {{after}}.",
+      "PRIVATE_PERSON_CHECK_WITHDRAWN": "{{event}} It was: {{before}}.",
+      "PRIVATE_PERSON_CHECK_ENDED": "{{event}} It was: {{before}}.",
+      "PRIVATE_PERSON_NOT_BELIEVED": "{{event}} It was: {{before}}."
+    }
   },
   "viewed": {
     "title": "Viewed by",
     "show": "Show who opened this Request",
     "more": "Show earlier ones",
     "entry": "{{name}}, {{moment}}"
+  },
+  "missing": {
+    "start": "Nothing with this signature can be sent yet. This is missing:",
+    "PATIENT_CHECK": "The check that this person is the patient",
+    "SIGNER_CHECK": "The check of who signed, and that they may sign for the patient"
+  },
+  "patientCheck": {
+    "title": "Check of the patient",
+    "help": "Compare the patient's full name and date of birth above with a photo ID, or with your practice's own file. One check is enough for all Requests of the same signature. Nothing can be sent without it.",
+    "noNumber": "Don't write the number of a document anywhere, and don't keep a copy of it.",
+    "field": "How did you check the patient?",
+    "choose": "Choose one",
+    "way": {
+      "PHOTO_ID": "Photo ID seen",
+      "MATCHED": "Details matched with our own file"
+    },
+    "where": "Where did you see the photo ID?",
+    "place": {
+      "PHOTO_ID_IN_PERSON": "In person",
+      "PHOTO_ID_ON_VIDEO_CALL": "On a video call"
+    },
+    "known": "Was this patient known to you before this request?",
+    "notKnown": "Then your own file isn't enough. Ask to see a photo ID, in person or on a video call, and choose \"Photo ID seen\" above.",
+    "record": "Record the check of the patient",
+    "busy": "Please wait",
+    "differs": "If the details aren't the same, don't record a check. Open the form of this Request and correct them first. If you don't believe that this person is the patient, close the Request for that reason.",
+    "differsSigned": "If the details aren't the same, don't record a check. Prepare a corrected form, which needs a new signature. If you don't believe that this person is the patient, close the Request for that reason.",
+    "recorded": "The check of the patient is recorded.",
+    "withdrawn": "The check of the patient is withdrawn, so it doesn't count any more.",
+    "how": "How the patient was checked",
+    "kind": {
+      "PHOTO_ID_IN_PERSON": "Photo ID seen in person",
+      "PHOTO_ID_ON_VIDEO_CALL": "Photo ID seen on a video call",
+      "MATCHED": "Details matched with our own file, for a patient known before this request"
+    },
+    "ended": {
+      "WITHDRAWN": "The last check was withdrawn, so it doesn't count.",
+      "DETAILS_CHANGED": "The last check doesn't count any more, because the full name or the date of birth was changed after it.",
+      "NOT_BELIEVED": "The last check doesn't count any more, because somebody in your practice closed a Request of this signature: they didn't believe that this person is the patient."
+    },
+    "afterwards": {
+      "DETAILS_CHANGED": "Compare the details as they are now.",
+      "NOT_BELIEVED": "Talk to them before you record another check."
+    },
+    "notBelieved": "Somebody in your practice closed a Request of this signature, because they didn't believe that this person is the patient. Talk to them before you record a check.",
+    "change": "Change the check of the patient",
+    "withdraw": "Withdraw the check of the patient",
+    "keep": "Keep the check as it is",
+    "reminder": "No check of the patient counts yet. Before you show the code, compare the patient's details above with their photo ID, or with your practice's own file if you knew the patient before this request. This is about the patient, also when somebody else signs. You can still go on, and record the check later.",
+    "notLoaded": "This page couldn't load what is recorded now, so what you see here can be out of date.",
+    "again": "Try again",
+    "limit": "What you chose just now wasn't saved, because the check of this patient was recorded too many times within 24 hours. You can record the next one at {{time}} on {{date}}.",
+    "wrong": {
+      "KIND_MISSING": "Choose how you checked the patient.",
+      "PLACE_MISSING": "Choose where you saw it.",
+      "KNOWN_MISSING": "Answer this question."
+    },
+    "refused": {
+      "failed": "We can't say whether this was saved, because the server didn't answer. Please try again: it is never recorded twice.",
+      "pack-changed": "What you chose just now wasn't saved, because somebody changed this Request meanwhile. Look at the details above, and at what is recorded here now, before you record the check.",
+      "patient-check-changed": "What you chose just now wasn't saved, because the check of the patient was recorded, withdrawn or ended meanwhile. Look at what is recorded here now before you go on.",
+      "pack-sent": "What you chose just now wasn't saved, because a Request of this signature was sent already. Look at what is recorded here now.",
+      "pack-ended": "What you chose just now wasn't saved, because every Request of this signature has ended. Look at what is recorded here now.",
+      "not-found": "This Request wasn't found in your practice.",
+      "practice-suspended": "What you chose just now wasn't saved, because your practice is suspended."
+    }
+  },
+  "correct": {
+    "help": "This form begins with the details that are signed already. Correct what is wrong. It needs a new signature and a new check of the patient. The signed Requests stay as they are until you close them.",
+    "exists": "Nothing was saved yet. The patient already has these open Requests, and they are the ones that you are correcting. Prepare the corrected form, and then close them.",
+    "one": "You are correcting this one.",
+    "oldHeading": "Close the old Requests",
+    "oldHelp": "The corrected form takes the place of these signed Requests, but none of them is closed by itself. Close each one that isn't needed any more.",
+    "old": "{{reference}}, {{name}} (opens in a new tab)",
+    "close": "Close {{reference}}, {{name}}",
+    "question": "Close {{reference}}, {{name}}? You can't undo this. It stays in your finished Requests, with the signed form and the reason \"Something in the Request is wrong\".",
+    "closeNow": "Close this old Request",
+    "keep": "Keep it open",
+    "closed": "{{reference}} is closed."
   }
 }

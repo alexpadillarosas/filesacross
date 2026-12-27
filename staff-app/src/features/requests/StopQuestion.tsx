@@ -13,6 +13,7 @@ const CHOICES: readonly CloseChoice[] = [
   'ENTERED_TWICE',
   'WRONG_DETAILS',
   'NOT_REACHED',
+  'NOT_BELIEVED',
   'OTHER',
 ];
 
@@ -37,6 +38,8 @@ export function StopQuestion(props: StopQuestionProps) {
   const { kind, request, choice, note, wrong, problem, busy } = props;
   const { onChoice, onNote, onEnd, onKeep } = props;
   const { t } = useTranslation();
+  const isNotBelieved = kind === 'close' && choice === 'NOT_BELIEVED';
+  const others = request.stop?.others ?? 0;
   const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     title.current?.focus();
@@ -56,7 +59,7 @@ export function StopQuestion(props: StopQuestionProps) {
         {t(`stop.${kind}Title`)}
       </h2>
       <p>{t(`stop.${kind}Help`)}</p>
-      <Effects request={request} />
+      <Effects request={request} isNotBelieved={isNotBelieved} />
       {kind === 'close' && (
         <>
           <Choice
@@ -71,6 +74,12 @@ export function StopQuestion(props: StopQuestionProps) {
             }}
             problem={wrong === 'CHOICE_MISSING' ? t('stop.wrong.CHOICE_MISSING') : undefined}
           />
+          <p
+            aria-live="polite"
+            className={isNotBelieved && others > 0 ? 'font-semibold' : 'sr-only'}
+          >
+            {isNotBelieved && others > 0 && t('stop.othersNotBelieved', { count: others })}
+          </p>
           {choice === 'OTHER' && (
             <TextArea
               label={t('stop.note')}
@@ -97,7 +106,13 @@ export function StopQuestion(props: StopQuestionProps) {
   );
 }
 
-function Effects({ request }: Pick<StopQuestionProps, 'request'>) {
+interface EffectsProps {
+  request: OpenedRequest;
+  /** Then the others don't go on unchanged, which stands below the reason. */
+  isNotBelieved: boolean;
+}
+
+function Effects({ request, isNotBelieved }: EffectsProps) {
   const { t } = useTranslation();
   const { stop, status } = request;
   if (!stop) {
@@ -109,7 +124,7 @@ function Effects({ request }: Pick<StopQuestionProps, 'request'>) {
     <>
       <p className="font-semibold">{t(isWaiting ? 'stop.noUndo' : 'stop.noUndoSigned')}</p>
       <p>{isWaiting ? t('stop.deleted', { count: keptDays }) : t('stop.stays')}</p>
-      {others > 0 && <p>{t('stop.others', { count: others })}</p>}
+      {others > 0 && !isNotBelieved && <p>{t('stop.others', { count: others })}</p>}
       {isWaiting && <p>{t(others > 0 ? 'stop.formChanges' : 'stop.formCloses')}</p>}
     </>
   );

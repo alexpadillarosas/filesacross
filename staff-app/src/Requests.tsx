@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
+import { withPatientCheck, withSignerCheck } from './features/requests/checks';
+import { Missing } from './features/requests/Missing';
+import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
 import { RequestList } from './features/requests/RequestList';
@@ -66,6 +69,8 @@ export function OneRequest(props: OneRequestProps) {
 type Found =
   Exclude<OpenResult<OpenedRequest>, { result: 'session-changed' }> | { result: 'failed' };
 
+const isEnded = ({ status }: OpenedRequest) => status === 'COMPLETE' || status === 'CLOSED';
+
 function Opened(props: OneRequestProps & { request: string }) {
   const { practice, request, email, isPracticeAdmin, status, onSessionChanged } = props;
   const { t } = useTranslation();
@@ -119,6 +124,12 @@ function Opened(props: OneRequestProps & { request: string }) {
     };
   }, [practice, request, page, tries, round, onSessionChanged]);
 
+  /** What the server has just said about a part of it, until all of it is loaded again. */
+  const onPart = (change: (before: OpenedRequest) => OpenedRequest) => {
+    setFound((before) =>
+      before?.result === 'done' ? { ...before, shown: change(before.shown) } : before,
+    );
+  };
   const problem =
     found && found.result !== 'done'
       ? found.result === 'limit'
@@ -151,6 +162,30 @@ function Opened(props: OneRequestProps & { request: string }) {
           <Link to={`/prepare/${found.shown.pack}`} className={LINK}>
             {t('requests.toForm')}
           </Link>
+          {found.shown.status === 'READY_TO_SEND' && <Missing missing={found.shown.missing} />}
+          <PatientCheckPart
+            practice={practice}
+            pack={found.shown.pack}
+            packVersion={found.shown.packVersion}
+            name={found.shown.patient}
+            dateOfBirth={found.shown.dateOfBirth}
+            isNotBelieved={found.shown.notBelieved}
+            email={email}
+            check={found.shown.patientCheck}
+            canCheck={found.shown.canCheckPatient && !isEnded(found.shown)}
+            isSigned={found.shown.status !== 'WAITING_FOR_SIGNATURE'}
+            onChecked={(now) => {
+              onPart((before) => withPatientCheck(before, now));
+            }}
+            onChanged={onChanged}
+            reload={reload}
+            onSessionChanged={onSessionChanged}
+          />
+          {found.shown.status === 'READY_TO_SEND' && (
+            <Link to={`/prepare/${found.shown.pack}/corrected`} className={LINK}>
+              {t('request.correctedTitle')}
+            </Link>
+          )}
           {found.shown.status === 'WAITING_FOR_SIGNATURE' && (
             <SigningForm
               practice={practice}
@@ -158,6 +193,7 @@ function Opened(props: OneRequestProps & { request: string }) {
               email={email}
               dateOfBirth={found.shown.dateOfBirth}
               someoneElseSigns={found.shown.someoneElseSigns}
+              isPatientChecked={found.shown.patientCheck?.state === 'RECORDED'}
               onSessionChanged={onSessionChanged}
               onSigned={onSigned}
             />
@@ -178,7 +214,10 @@ function Opened(props: OneRequestProps & { request: string }) {
                 pack={found.shown.pack}
                 email={email}
                 signed={found.shown.signedForm}
-                isEnded={found.shown.status === 'COMPLETE' || found.shown.status === 'CLOSED'}
+                isEnded={isEnded(found.shown)}
+                onChecked={(now) => {
+                  onPart((before) => withSignerCheck(before, now));
+                }}
                 onChanged={onChanged}
                 reload={reload}
                 onSessionChanged={onSessionChanged}

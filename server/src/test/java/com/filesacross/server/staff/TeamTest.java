@@ -795,6 +795,8 @@ class TeamTest {
     CHANGE_APPOINTMENT,
     SHOW_FORM_CODE,
     CHECK_SIGNER,
+    CHECK_PATIENT,
+    WITHDRAW_PATIENT_CHECK,
     WITHDRAW_REQUEST,
     CLOSE_REQUEST
   }
@@ -994,6 +996,28 @@ class TeamTest {
                   session,
                   own + "/signing-packs/%s/signer-check".formatted(both.one().signingPack()),
                   Map.of("typedBy", admin.email(), "version", 1, "seen", "Another licence"));
+          case CHECK_PATIENT ->
+              postIn(
+                  session,
+                  own + "/signing-packs/%s/patient-check".formatted(both.one().signingPack()),
+                  Map.of(
+                      "recordedBy",
+                      admin.email(),
+                      "packVersion",
+                      1,
+                      "version",
+                      1,
+                      "kind",
+                      "MATCHED",
+                      "knownBefore",
+                      true));
+          case WITHDRAW_PATIENT_CHECK ->
+              postIn(
+                  session,
+                  own
+                      + "/signing-packs/%s/patient-check/withdraw"
+                          .formatted(both.one().signingPack()),
+                  Map.of("withdrawnBy", admin.email(), "version", 1));
           case WITHDRAW_REQUEST ->
               postIn(
                   session,
@@ -1066,6 +1090,8 @@ class TeamTest {
         "CHANGE_REQUEST",
         "CHANGE_APPOINTMENT",
         "CHECK_SIGNER",
+        "CHECK_PATIENT",
+        "WITHDRAW_PATIENT_CHECK",
         "SHOW_FORM_CODE",
         "WITHDRAW_REQUEST",
         "CLOSE_REQUEST"
@@ -1128,6 +1154,7 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_opening t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.signer_check t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.patient_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_grant t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)\
             """)

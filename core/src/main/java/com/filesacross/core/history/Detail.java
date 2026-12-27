@@ -30,6 +30,8 @@ public final class Detail {
     SESSIONS,
     /** Which one of a practice. */
     CHECK,
+    /** With what somebody compared the details of a private person. Never what they saw. */
+    PRIVATE_PERSON_CHECK,
     ROLE,
     STATUS,
     /** What somebody chose from a short list as the reason. Never their own words. */
@@ -102,9 +104,10 @@ public final class Detail {
 
   /**
    * @param before null for something new
+   * @param after null for something that is gone
    */
   public static Detail changed(Name name, Enum<?> before, Enum<?> after) {
-    return change(name, before == null ? null : before.name(), after.name());
+    return change(name, before == null ? null : before.name(), after == null ? null : after.name());
   }
 
   public static Detail of(Name name, Collection<? extends Enum<?>> values) {

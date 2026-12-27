@@ -77,14 +77,23 @@ export const formOf = (pack: SigningPack): RequestForm => ({
     .map(({ oldPractice }) => oldPractice),
 });
 
+/** Those of a signed one that a corrected form takes the place of, because they weren't sent. */
+export const toCorrect = (pack: SigningPack) =>
+  pack.requests.filter(({ status }) => status === 'READY_TO_SEND');
+
+/** Whether there are any. */
+export const canCorrect = (pack: SigningPack): boolean => toCorrect(pack).length > 0;
+
 /**
- * For another one instead of what was signed or has ended. When everything has ended, also with the
- * Old Practices whose Requests were closed.
+ * For another one instead of what was signed or has ended. A corrected form is only for what it
+ * corrects. When everything has ended, also with the Old Practices whose Requests were closed.
  */
 export const formAgain = (pack: SigningPack): RequestForm => ({
   ...formOf(pack),
-  oldPractices: pack.requests
-    .filter(({ status }) => pack.state === 'ENDED' || status !== 'CLOSED')
+  oldPractices: (canCorrect(pack)
+    ? toCorrect(pack)
+    : pack.requests.filter(({ status }) => pack.state === 'ENDED' || status !== 'CLOSED')
+  )
     .map(({ oldPractice }) => oldPractice)
     // One can have been closed, and then chosen again.
     .filter(({ id }, place, all) => all.findIndex((one) => one.id === id) === place),

@@ -130,10 +130,25 @@ public class RequestLifecycle {
     change(connection, actor, request, to, reason, null);
   }
 
-  /** Staff close one, and say why. As above. */
+  /**
+   * Staff close one, and say why. As above. When they don't believe that this person is the
+   * Patient, that is so for the whole pack: a check of the Patient ends, and nothing of it is sent
+   * until somebody records another one.
+   */
   void close(Connection connection, Actor actor, UUID request, StaffClosing why)
       throws SQLException {
     change(connection, actor, request, Status.CLOSED, ClosedReason.CLOSED_BY_STAFF, why);
+    if (why.choice() == CloseChoice.NOT_BELIEVED) {
+      var pack = RequestRows.packOf(connection, request).orElseThrow();
+      // An older page doesn't say it, so nobody can record a check there.
+      PackRows.raiseVersion(connection, pack);
+      PatientChecks.endBecause(
+          connection,
+          history,
+          actor,
+          PackRows.read(connection, pack).orElseThrow(),
+          PatientCheckState.NOT_BELIEVED);
+    }
   }
 
   private void change(

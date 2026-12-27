@@ -36,6 +36,8 @@ interface RequestFormProps {
   email: string;
   /** What is saved, or nothing for a new one. The server is told its version. */
   base: SigningPack | undefined;
+  /** The IDs of the Requests that this one takes the place of, if it is a corrected form. */
+  corrects: readonly string[];
   /** It is kept outside, so that nothing is lost while somebody looks for an Old Practice. */
   draft: Draft;
   onDraft: (change: (before: Draft) => Draft) => void;
@@ -66,10 +68,24 @@ const ABOUT = {
 
 type Said = Refusal | 'problem' | { text: string };
 
+/** Whether the check of the Patient ended because of the details, since the page was loaded. */
+const hasEnded = ({ patientCheck: now }: SigningPack, before: SigningPack | undefined) =>
+  now?.state === 'DETAILS_CHANGED' && now.version > (before?.patientCheck?.version ?? 0);
+
 /** The Patient, the Old Practices and the appointment, until the signature. */
 export function RequestForm(props: RequestFormProps) {
-  const { practice, email, base, draft, onDraft, onAdd, onSaved, onNewer, onSessionChanged } =
-    props;
+  const {
+    practice,
+    email,
+    base,
+    corrects,
+    draft,
+    onDraft,
+    onAdd,
+    onSaved,
+    onNewer,
+    onSessionChanged,
+  } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('request.limit');
   const openingLimitText = useLimitText('requests.limit');
@@ -77,16 +93,20 @@ export function RequestForm(props: RequestFormProps) {
   const [page] = useState(() => (base ? openedPage(base.id) : ''));
   const { typed, wrong, most, exists } = draft;
   const [said, setSaid] = useState<Said>();
-  const [saved, setSaved] = useState(false);
+  /** Also whether the check of the Patient ended with it. */
+  const [saved, setSaved] = useState<'saved' | 'savedCheckEnded'>();
   const [busy, setBusy] = useState(false);
   const isUsed = exists?.why === 'form-used';
+
+  /** Another name or date of birth ends it. */
+  const isChecked = base?.patientCheck?.state === 'RECORDED';
 
   function change(part: Partial<RequestForm>) {
     // What is on its way is what stands on the screen, until the answer comes.
     if (busy) {
       return;
     }
-    setSaved(false);
+    setSaved(undefined);
     onDraft((before) => {
       const now = { ...before.typed, ...part };
       return {
@@ -103,7 +123,7 @@ export function RequestForm(props: RequestFormProps) {
   async function save() {
     setBusy(true);
     setSaid(undefined);
-    setSaved(false);
+    setSaved(undefined);
     onDraft((before) => ({ ...before, wrong: [] }));
     const { oldPractices, ...details } = typed;
     const sent = {
@@ -128,7 +148,7 @@ export function RequestForm(props: RequestFormProps) {
           typed: merge(latest.typed, typed, formOf(answer.now)),
           exists: undefined,
         }));
-        setSaved(true);
+        setSaved(hasEnded(answer.now, base) ? 'savedCheckEnded' : 'saved');
         onSaved(answer.now);
         break;
       case 'wrong':
@@ -228,8 +248,14 @@ export function RequestForm(props: RequestFormProps) {
     },
     ...problemOf(name),
   });
+  /** Nobody entered these by mistake again. */
+  const isCorrection =
+    exists?.why === 'request-exists' && exists.requests.every(({ id }) => corrects.includes(id));
   const why = said ?? (busy ? undefined : exists?.why);
-  const text = typeof why === 'object' ? why.text : why && t(`request.${why}`);
+  const text =
+    typeof why === 'object'
+      ? why.text
+      : why && t(why === 'request-exists' && isCorrection ? 'correct.exists' : `request.${why}`);
   return (
     <form
       noValidate
@@ -273,8 +299,11 @@ export function RequestForm(props: RequestFormProps) {
       />
       <Field kind="text" help={t('request.appointmentHelp')} {...field('appointment')} />
       <Problem takesFocus text={text} />
-      {exists && <ExistingRequests requests={exists.requests} />}
-      <News text={saved ? t('request.saved') : undefined} />
+      {exists && <ExistingRequests requests={exists.requests} corrects={corrects} />}
+      {isChecked && !isUsed && (
+        <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t('request.checkEnds')}</p>
+      )}
+      <News text={saved && t(`request.${saved}`)} />
       {!isUsed && (
         <MainButton
           label={t(

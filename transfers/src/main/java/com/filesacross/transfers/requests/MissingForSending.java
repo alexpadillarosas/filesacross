@@ -10,6 +10,8 @@ import java.util.UUID;
  * practice.
  */
 public enum MissingForSending {
+  /** Nobody recorded that the Patient is the person whom the details name. */
+  PATIENT_CHECK,
   /** Somebody signed for the Patient, and nobody recorded who that is and why they may. */
   SIGNER_CHECK;
 

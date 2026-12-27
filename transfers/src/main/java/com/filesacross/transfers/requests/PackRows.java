@@ -83,6 +83,7 @@ final class PackRows {
                 answer.getString(5),
                 answer.getBoolean(6));
         var requests = requestsOf(connection, pack);
+        var isSigned = answer.getBoolean(10);
         return Optional.of(
             new SigningPack(
                 pack,
@@ -90,33 +91,29 @@ final class PackRows {
                 patient,
                 answer.getObject(7, LocalDate.class),
                 answer.getObject(9, OffsetDateTime.class).toInstant(),
-                answer.getBoolean(10),
-                signedForm(connection, pack, patient, requests, answer),
+                isSigned,
+                PatientCheckRows.of(connection, pack).orElse(null),
+                isSigned && wasSent(connection, requests),
+                signedForm(connection, pack, patient, answer),
                 requests));
       }
     }
   }
 
   private static SignedForm signedForm(
-      Connection connection,
-      UUID pack,
-      PatientDetails patient,
-      List<Request> requests,
-      ResultSet answer)
+      Connection connection, UUID pack, PatientDetails patient, ResultSet answer)
       throws SQLException {
     var at = answer.getObject(11, OffsetDateTime.class);
     if (at == null) {
       return null;
     }
     var signer = SignerRows.of(connection, pack).orElse(null);
-    var check = SignerRows.check(connection, pack).orElse(null);
     return new SignedForm(
         at.toInstant(),
         SigningMethod.valueOf(answer.getString(12)),
         SigningDevice.valueOf(answer.getString(13)),
         patient.someoneElseSigns() ? signer : new WhoSigns.Patient(answer.getString(14)),
-        check,
-        check != null && wasSent(connection, requests),
+        SignerRows.check(connection, pack).orElse(null),
         signer != null && isSameName(connection, signer.name(), patient.name()));
   }
 
@@ -137,20 +134,24 @@ final class PackRows {
       Status status,
       UUID entry,
       Instant at,
-      ClosedReason reason) {}
+      ClosedReason reason,
+      CloseChoice choice) {}
 
   private static List<Request> requestsOf(Connection connection, UUID pack) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason FROM transfers.request
-            WHERE pack_id = ?\
+            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason, closed_choice
+            FROM transfers.request WHERE pack_id = ?\
             """)) {
       question.setObject(1, pack);
       return withEntries(
           connection,
           rows(question),
-          row -> entry -> new Request(row.id(), row.reference(), row.status(), row.reason(), entry),
+          row ->
+              entry ->
+                  new Request(
+                      row.id(), row.reference(), row.status(), row.reason(), row.choice(), entry),
           Comparator.comparing((Request request) -> request.oldPractice().name())
               .thenComparing(request -> request.oldPractice().suburb())
               .thenComparing(Request::id));
@@ -170,7 +171,7 @@ final class PackRows {
         connection.prepareStatement(
             """
             SELECT r.id, r.pack_id, r.reference, r.status, r.entry_id, r.created_at,
-              r.closed_reason
+              r.closed_reason, r.closed_choice
             FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
             WHERE p.date_of_birth = ?
               AND ARRAY[p.name_words, p.previous_name_words]
@@ -194,8 +195,8 @@ final class PackRows {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason FROM transfers.request
-            WHERE pack_id = ?\
+            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason, closed_choice
+            FROM transfers.request WHERE pack_id = ?\
             """)) {
       question.setObject(1, pack);
       return existingIn(connection, rows(question));
@@ -226,7 +227,8 @@ final class PackRows {
                 Known.of(Status.class, answer.getString(4)),
                 answer.getObject(5, UUID.class),
                 answer.getObject(6, OffsetDateTime.class).toInstant(),
-                Known.of(ClosedReason.class, answer.getString(7))));
+                Known.of(ClosedReason.class, answer.getString(7)),
+                Known.of(CloseChoice.class, answer.getString(8))));
       }
     }
     return rows;

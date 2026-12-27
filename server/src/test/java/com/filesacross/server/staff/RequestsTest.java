@@ -95,7 +95,8 @@ class RequestsTest {
     valley = entry("Valley Rooms", "0755502222");
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signed_form,"
-            + " transfers.signing_pack, transfers.signer, transfers.signer_check");
+            + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.patient_check");
   }
 
   @AfterEach
@@ -688,7 +689,9 @@ class RequestsTest {
   @Test
   void whatWasSignedCannotChange() {
     var id = idOf(prepared(patient(), harbour, hill));
-    move(id, Status.READY_TO_SEND, Status.SENT);
+    move(id, Status.READY_TO_SEND);
+    practices.checkPatient(both.one(), UUID.fromString(id));
+    move(id, Status.SENT);
     find(id).then().body("state", equalTo("SIGNED"));
     var before = everything();
     assertRefused(change(id, 1, patientWith("phone", PHONE), harbour, hill), 409, "pack-signed");
@@ -1245,6 +1248,7 @@ class RequestsTest {
     var pack = prepared(patient(), harbour);
     var id = idOf(pack);
     move(id, Status.READY_TO_SEND);
+    practices.checkPatient(both.one(), UUID.fromString(id));
     helper.whileOneWaits(
         "SELECT 1 FROM transfers.signing_pack WHERE id = '%s' FOR NO KEY UPDATE".formatted(id),
         () -> {

@@ -75,6 +75,8 @@ final class EndpointRegistry {
           "endsOldWay",
           "fingerprint",
           "helper",
+          "kind",
+          "knownBefore",
           "list",
           "listed",
           "listing",
@@ -87,6 +89,7 @@ final class EndpointRegistry {
           "numberCalled",
           "open",
           "openedBy",
+          "packVersion",
           "palette",
           "password",
           "phone",
@@ -95,6 +98,7 @@ final class EndpointRegistry {
           "previousName",
           "problem",
           "recoveryCode",
+          "recordedBy",
           "registerName",
           "remember",
           "replyInboxConfirmed",
@@ -119,6 +123,7 @@ final class EndpointRegistry {
           "typedName",
           "userHandle",
           "version",
+          "withdrawnBy",
           "words");
 
   private static final Separation NOTHING = new NamesNothing();
@@ -304,6 +309,13 @@ final class EndpointRegistry {
           // And in SigningForSomeoneElseTest.
           openWorkOfPractice(
               "POST", "signing-packs/{pack}/signer-check", new Id("pack", Practice::signingPack)),
+          // And in PatientChecksTest.
+          openWorkOfPractice(
+              "POST", "signing-packs/{pack}/patient-check", new Id("pack", Practice::signingPack)),
+          openWorkOfPractice(
+              "POST",
+              "signing-packs/{pack}/patient-check/withdraw",
+              new Id("pack", Practice::signingPack)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           openWorkOfPractice(

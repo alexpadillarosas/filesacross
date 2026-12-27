@@ -52,6 +52,8 @@ public enum ProblemCode {
   SIGNER_WRONG(422, "signer-wrong"),
   /** What Staff saw of whoever signed. The answer says why it can't be recorded. */
   SIGNER_CHECK_WRONG(422, "signer-check-wrong"),
+  /** How the Patient was checked. The answer says why it can't be recorded. */
+  PATIENT_CHECK_WRONG(422, "patient-check-wrong"),
   /** No reason for closing a Request was chosen, or something is wrong with the own words. */
   CLOSING_WRONG(422, "closing-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
@@ -111,6 +113,8 @@ public enum ProblemCode {
   FORM_LOCKED(409, "form-locked"),
   /** Somebody, or another window, recorded or corrected the check of whoever signed since then. */
   SIGNER_CHECK_CHANGED(409, "signer-check-changed"),
+  /** The same for the check of the Patient, which can also have ended. */
+  PATIENT_CHECK_CHANGED(409, "patient-check-changed"),
   /** Something was sent because of what was to be changed, so it stays. */
   PACK_SENT(409, "pack-sent"),
   /** What is stored isn't what was signed. Nobody is shown it. */
@@ -144,6 +148,8 @@ public enum ProblemCode {
   ENTRY_CALL_LIMIT(429, "entry-call-limit"),
   /** The practice can start no more Requests for now. The answer says when it can. */
   REQUEST_LIMIT(429, "request-limit"),
+  /** No more checks of this Patient for now. The answer says when the next one can be recorded. */
+  PATIENT_CHECK_LIMIT(429, "patient-check-limit"),
   /** The person can open no more Requests for now. The answer says when it is possible again. */
   OPENING_LIMIT(429, "opening-limit"),
   INTERNAL_ERROR(500, "internal-error"),

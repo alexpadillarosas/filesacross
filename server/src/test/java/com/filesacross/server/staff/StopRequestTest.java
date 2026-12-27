@@ -271,25 +271,34 @@ class StopRequestTest {
 
   /** CLOSE, with each reason of the list. */
   @ParameterizedTest
-  @ValueSource(strings = {"NOT_NEEDED", "ENTERED_TWICE", "WRONG_DETAILS", "NOT_REACHED"})
+  @ValueSource(
+      strings = {"NOT_NEEDED", "ENTERED_TWICE", "WRONG_DETAILS", "NOT_REACHED", "NOT_BELIEVED"})
   void aRequestIsClosedForAReasonOfTheList(String choice) {
     // Words that belong to no other reason are written nowhere.
     close(first, "WAITING_FOR_SIGNATURE", choice, NOTE).then().statusCode(204);
 
     assertThat(stateOf(first)).isEqualTo("CLOSED CLOSED_BY_STAFF " + choice);
     assertThat(momentOf(first, "delete_at")).isEqualTo("2027-01-23 01:00:00+00");
-    assertThat(entries())
-        .containsExactly(
-            entry(
-                first,
-                ("{\"CHOICE\": \"%s\", \"REASON\": \"CLOSED_BY_STAFF\","
-                        + " \"STATUS\": {\"NEW\": \"CLOSED\", \"OLD\": \"WAITING_FOR_SIGNATURE\"}}")
-                    .formatted(choice)));
+    var closed =
+        entry(
+            first,
+            ("{\"CHOICE\": \"%s\", \"REASON\": \"CLOSED_BY_STAFF\","
+                    + " \"STATUS\": {\"NEW\": \"CLOSED\", \"OLD\": \"WAITING_FOR_SIGNATURE\"}}")
+                .formatted(choice));
+    if (choice.equals("NOT_BELIEVED")) {
+      // The Patient had been checked, and that doesn't count any more.
+      assertThat(entries())
+          .hasSize(2)
+          .contains(closed)
+          .anyMatch(entry -> entry.startsWith("PRIVATE_PERSON_NOT_BELIEVED PERSON "));
+    } else {
+      assertThat(entries()).containsExactly(closed);
+    }
     var page = open(first);
     assertThat(page.getString("closedReason")).isEqualTo("CLOSED_BY_STAFF");
     assertThat(page.getString("closedChoice")).isEqualTo(choice);
     assertThat(page.getString("closedNote")).isNull();
-    assertThat(page.getString("history[0].choice")).isEqualTo(choice);
+    assertThat(page.getString("history.find { it.choice != null }.choice")).isEqualTo(choice);
     // The lifecycle can open it again. The button comes with Story 5.4.
     transactions.run(
         PracticeScope.of(both.one().id()),

@@ -22,6 +22,8 @@ import java.util.UUID;
  * @param method how the form was signed, or null
  * @param signedBy who signed the form, or null
  * @param device that the code or the form was for, or null
+ * @param checkBefore how the Patient had been checked, or null
+ * @param checkAfter how the Patient is checked since then, or null
  * @param wrongDates how many wrong dates of birth were given before that, or null
  */
 public record RequestHistoryEntry(
@@ -39,6 +41,8 @@ public record RequestHistoryEntry(
     SigningMethod method,
     SignedBy signedBy,
     SigningDevice device,
+    PatientCheckKind checkBefore,
+    PatientCheckKind checkAfter,
     Integer wrongDates,
     List<PackPart> changed) {
 
@@ -63,6 +67,8 @@ public record RequestHistoryEntry(
             : null,
         event == RequestEvent.SIGNING_FINISHED ? signedBy(entry) : null,
         event != null && event.isOnADevice() ? deviceOf(entry) : null,
+        Known.of(PatientCheckKind.class, entry.oldPrivatePersonCheck()),
+        Known.of(PatientCheckKind.class, entry.newPrivatePersonCheck()),
         event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
         entry.changed().stream()
             .map(part -> Known.of(PackPart.class, part))

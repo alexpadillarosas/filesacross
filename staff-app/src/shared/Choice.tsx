@@ -16,6 +16,8 @@ interface ChoiceProps<T extends string> {
   picture?: ReactNode;
   /** Why it wasn't accepted, under the list. */
   problem?: string | undefined;
+  /** When it takes the place of what had the focus. */
+  startsWithFocus?: boolean;
   /** Not for the later ones when several fields have a problem. */
   problemTakesFocus?: boolean;
 }
@@ -23,7 +25,7 @@ interface ChoiceProps<T extends string> {
 /** One of a list. The browser's own, which every keyboard and screen reader knows. */
 export function Choice<T extends string>(props: ChoiceProps<T>) {
   const { label, help, value, options, none, onChange, offer, picture, problem } = props;
-  const { problemTakesFocus = true } = props;
+  const { problemTakesFocus = true, startsWithFocus = false } = props;
   const id = useId();
   const list = useRef<HTMLSelectElement>(null);
   useLayoutEffect(() => {
@@ -31,6 +33,11 @@ export function Choice<T extends string>(props: ChoiceProps<T>) {
       list.current?.focus();
     }
   }, [problem, problemTakesFocus]);
+  useLayoutEffect(() => {
+    if (startsWithFocus) {
+      list.current?.focus();
+    }
+  }, [startsWithFocus]);
   return (
     <div className="grid gap-1">
       <label htmlFor={id} className="font-semibold">

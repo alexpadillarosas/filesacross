@@ -65,7 +65,8 @@ public class SignInHelper {
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
-            + " transfers.signed_form, transfers.signer, transfers.signer_check");
+            + " transfers.signed_form, transfers.signer, transfers.signer_check,"
+            + " transfers.patient_check");
     asAdministrator("TRUNCATE core.history");
     SentEmails.clear();
     StoredFiles.clear();

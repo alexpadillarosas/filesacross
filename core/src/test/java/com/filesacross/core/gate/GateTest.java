@@ -259,6 +259,7 @@ class GateTest {
           entry(Action.SEE_WHO_OPENED_REQUEST, PRACTICE_ADMIN),
           entry(Action.CHANGE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.CHECK_PRIVATE_PERSON, PERSON_OF_PRACTICE),
           entry(Action.CHECK_SIGNER, PERSON_OF_PRACTICE),
           entry(Action.SHOW_SIGNING_CODE, PERSON_OF_PRACTICE),
           entry(Action.USE_SIGNING_CODE, ANYONE),
@@ -481,6 +482,7 @@ class GateTest {
             Action.CHANGE_REQUEST,
             Action.WITHDRAW_REQUEST,
             Action.CLOSE_REQUEST,
+            Action.CHECK_PRIVATE_PERSON,
             Action.CHECK_SIGNER)) {
       assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);

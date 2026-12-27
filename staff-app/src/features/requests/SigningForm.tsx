@@ -19,6 +19,8 @@ interface SigningFormProps {
   /** Of the Patient, such as 1961-04-23. */
   dateOfBirth: string;
   someoneElseSigns: boolean;
+  /** Whether somebody has compared the details of the Patient. */
+  isPatientChecked: boolean;
   onSessionChanged: () => void;
   /** Says whether the focus was in here. */
   onSigned: (hadFocus: boolean) => void;
@@ -26,7 +28,7 @@ interface SigningFormProps {
 
 /** Whoever signs does so on the practice's tablet or their own phone, where nobody is signed in. */
 export function SigningForm(props: SigningFormProps) {
-  const { practice, pack, email, dateOfBirth, someoneElseSigns } = props;
+  const { practice, pack, email, dateOfBirth, someoneElseSigns, isPatientChecked } = props;
   const { onSessionChanged, onSigned } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('signing.limit');
@@ -83,6 +85,9 @@ export function SigningForm(props: SigningFormProps) {
       )}
       <p className="text-soft">{ends || t('signing.help')}</p>
       <p className="text-soft">{t('signing.which')}</p>
+      {!isPatientChecked && (
+        <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t('patientCheck.reminder')}</p>
+      )}
       <div className="flex flex-wrap gap-3">
         {DEVICES.map((one) => (
           <div key={one}>

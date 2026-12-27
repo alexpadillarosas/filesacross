@@ -8,6 +8,7 @@ import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
+import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
 import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
 import com.filesacross.server.web.Problem;
@@ -19,10 +20,12 @@ import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.HistoryActor;
 import com.filesacross.transfers.requests.HistoryPart;
 import com.filesacross.transfers.requests.ListedRequest;
+import com.filesacross.transfers.requests.MissingForSending;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.Openings;
 import com.filesacross.transfers.requests.PackPart;
+import com.filesacross.transfers.requests.PatientCheckKind;
 import com.filesacross.transfers.requests.RequestEvent;
 import com.filesacross.transfers.requests.RequestHistoryEntry;
 import com.filesacross.transfers.requests.RequestPage;
@@ -46,6 +49,7 @@ import java.time.LocalDate;
 import java.time.Year;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
@@ -213,6 +217,8 @@ public class RequestResource {
    * @param method how it was signed. Left out for everything else
    * @param signedBy whether the Patient signed it. As above
    * @param device that a code or a form was for. As above, and when this version doesn't know it
+   * @param checkBefore how the Patient had been checked, when that was changed or ended. As above
+   * @param checkAfter how the Patient is checked since then. As above
    * @param changed only which parts, never what they say
    */
   @Schema(
@@ -234,6 +240,8 @@ public class RequestResource {
       SigningMethod method,
       SignedBy signedBy,
       SigningDevice device,
+      PatientCheckKind checkBefore,
+      PatientCheckKind checkAfter,
       List<PackPart> changed) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
@@ -253,6 +261,8 @@ public class RequestResource {
           entry.method(),
           entry.signedBy(),
           entry.device(),
+          entry.checkBefore(),
+          entry.checkAfter(),
           entry.changed());
     }
   }
@@ -277,12 +287,20 @@ public class RequestResource {
    * Everything about one Request.
    *
    * @param pack what one signature is for, which can hold more Requests
+   * @param packVersion to send with a check of the Patient, because that is about what is shown
+   *     here
    * @param status left out when this version doesn't know it
    * @param closedChoice what Staff chose as the reason when they closed it. Left out without one
    * @param closedNote their own words, only for "OTHER"
    * @param stop left out when it can't be withdrawn or closed
    * @param patient the name
    * @param days since it got its status, by the calendar of the practice
+   * @param patientCheck the last check of the Patient, also when it ended. Left out without one
+   * @param canCheckPatient whether it can be recorded, changed or withdrawn now
+   * @param notBelieved whether a Request of the same signature was closed because somebody of the
+   *     practice doesn't believe that this person is the Patient
+   * @param missing what must be done before anything of the pack can be sent, apart from the
+   *     signature
    * @param signedForm left out when nobody signed it here
    * @param history the newest first
    * @param moreHistory whether there are entries before these
@@ -292,6 +310,7 @@ public class RequestResource {
       requiredProperties = {
         "id",
         "pack",
+        "packVersion",
         "reference",
         "since",
         "days",
@@ -299,12 +318,16 @@ public class RequestResource {
         "patient",
         "dateOfBirth",
         "someoneElseSigns",
+        "canCheckPatient",
+        "notBelieved",
+        "missing",
         "history",
         "moreHistory"
       })
   public record OpenedRequestAnswer(
       UUID id,
       UUID pack,
+      int packVersion,
       String reference,
       Status status,
       ClosedReason closedReason,
@@ -321,6 +344,10 @@ public class RequestResource {
       String phone,
       boolean someoneElseSigns,
       LocalDate appointment,
+      PatientCheckAnswer patientCheck,
+      boolean canCheckPatient,
+      boolean notBelieved,
+      Set<MissingForSending> missing,
       SignedFormAnswer signedForm,
       List<HistoryEntryAnswer> history,
       boolean moreHistory) {
@@ -332,6 +359,7 @@ public class RequestResource {
       return new OpenedRequestAnswer(
           request.id(),
           opened.pack().id(),
+          opened.pack().version(),
           request.reference(),
           request.status(),
           request.reason(),
@@ -348,6 +376,10 @@ public class RequestResource {
           patient.phone(),
           patient.someoneElseSigns(),
           opened.pack().appointment(),
+          PatientCheckAnswer.of(opened.pack().patientCheck()),
+          opened.pack().canCheckPatient(),
+          opened.pack().isNotBelieved(),
+          opened.pack().missing(),
           SignedFormAnswer.of(opened.pack()),
           opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
           opened.history().hasMore());

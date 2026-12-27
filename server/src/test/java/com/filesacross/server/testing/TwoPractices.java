@@ -367,11 +367,26 @@ public class TwoPractices {
         practice.practiceAdmin(),
         now,
         id);
+    checkPatient(practice, practice.signingPack());
     openForm(practice);
     return practice;
   }
 
-  /** Nobody has signed anything yet, so somebody can. */
+  /** The Practice Admin saw the photo ID of the Patient, without which nothing can be sent. */
+  public void checkPatient(Practice practice, UUID pack) {
+    run(
+        """
+        INSERT INTO transfers.patient_check (pack_id, state, kind, checked_by, checked_at,
+          practice_id)
+        VALUES (?, 'RECORDED', 'PHOTO_ID_IN_PERSON', ?, ?, ?)\
+        """,
+        pack,
+        practice.practiceAdmin(),
+        clock.instant().atOffset(ZoneOffset.UTC),
+        practice.id());
+  }
+
+  /** Nobody has signed anything yet, so somebody can. The Patient was checked before that. */
   public void nothingIsSigned() {
     helper.asAdministrator("DELETE FROM transfers.signer_check");
     helper.asAdministrator("DELETE FROM transfers.signer");

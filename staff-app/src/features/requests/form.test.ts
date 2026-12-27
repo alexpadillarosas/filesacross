@@ -28,6 +28,9 @@ const PACK: SigningPack = {
   dateOfBirth: '1961-04-03',
   phone: '0491570006',
   someoneElseSigns: false,
+  canCheckPatient: true,
+  notBelieved: false,
+  missing: [],
   requests: [
     { id: '1', reference: '222-222', status: 'WAITING_FOR_SIGNATURE', oldPractice: old('a') },
     { id: '2', reference: '333-333', status: 'CLOSED', oldPractice: old('b') },
@@ -58,6 +61,18 @@ describe('the form of a Request', () => {
     expect(
       ids(formAgain({ ...PACK, state: 'ENDED', requests: [complete, second, twice] })),
     ).toEqual(['a', 'b']);
+  });
+
+  it('is corrected only for what was signed and not sent', () => {
+    const [first] = PACK.requests;
+    const status = (id: string, now: 'READY_TO_SEND' | 'SENT' | 'COMPLETE' | 'CLOSED') => ({
+      ...{ id, reference: '444-444', status: now, oldPractice: old(id) },
+    });
+    const requests = [
+      ...(first ? [{ ...first, status: 'READY_TO_SEND' as const }] : []),
+      ...[status('sent', 'SENT'), status('complete', 'COMPLETE'), status('closed', 'CLOSED')],
+    ];
+    expect(ids(formAgain({ ...PACK, state: 'SIGNED', requests }))).toEqual(['a']);
   });
 
   it('keeps what this person changed, and takes the rest from the server', () => {

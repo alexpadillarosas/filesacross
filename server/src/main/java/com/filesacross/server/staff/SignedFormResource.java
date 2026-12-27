@@ -11,7 +11,6 @@ import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.requests.Authority;
-import com.filesacross.transfers.requests.MissingForSending;
 import com.filesacross.transfers.requests.SignedFormResult;
 import com.filesacross.transfers.requests.SignedForms;
 import com.filesacross.transfers.requests.SigningMethod;
@@ -26,7 +25,6 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.time.Instant;
-import java.util.Set;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
@@ -65,11 +63,10 @@ public class SignedFormResource {
    * @param signer left out when the Patient signed, and when nothing says who else did
    * @param check of that person. Left out until somebody recorded it
    * @param canCheck whether it can be recorded or corrected now
-   * @param missing what must be done before anything of it can be sent
    */
   @Schema(
       name = "SignedForm",
-      requiredProperties = {"at", "method", "device", "canCheck", "missing"})
+      requiredProperties = {"at", "method", "device", "canCheck"})
   public record SignedFormAnswer(
       Instant at,
       SigningMethod method,
@@ -77,8 +74,7 @@ public class SignedFormResource {
       String helper,
       SignerAnswer signer,
       SignerCheckAnswer check,
-      boolean canCheck,
-      Set<MissingForSending> missing) {
+      boolean canCheck) {
 
     static SignedFormAnswer of(SigningPack pack) {
       var form = pack.signedForm();
@@ -99,8 +95,7 @@ public class SignedFormResource {
                       form.isNamedLikePatient())
                   : null,
               SignerCheckAnswer.of(form.check()),
-              pack.canCheckSigner(),
-              pack.missing());
+              pack.canCheckSigner());
     }
   }
 

@@ -121,6 +121,32 @@ public class History {
   }
 
   /**
+   * When the last but so many of these entries was written, for a limit.
+   *
+   * @param place 1 for the last one
+   */
+  public static Optional<Instant> nthLast(
+      Connection connection, UUID subject, Collection<HistoryEvent> events, int place)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at FROM core.history WHERE subject_id = ? AND type = ANY (?)
+            ORDER BY happened_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      question.setArray(
+          2, connection.createArrayOf("text", events.stream().map(Enum::name).toArray()));
+      question.setInt(3, place - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
+            : Optional.empty();
+      }
+    }
+  }
+
+  /**
    * What entries are about.
    *
    * @param whole what the subject is a part of
@@ -163,7 +189,8 @@ public class History {
               CASE jsonb_typeof(h.details -> 'WRONG_TRIES') WHEN 'number'
                 THEN (h.details ->> 'WRONG_TRIES')::integer END,
               h.details ->> 'METHOD', h.details ->> 'DEVICE',
-              h.details ->> 'SIGNER', h.details ->> 'CHOICE'
+              h.details ->> 'SIGNER', h.details ->> 'CHOICE',
+              h.details #>> '{PRIVATE_PERSON_CHECK,OLD}', h.details #>> '{PRIVATE_PERSON_CHECK,NEW}'
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -196,6 +223,8 @@ public class History {
                   answer.getString(13),
                   answer.getString(14),
                   answer.getString(15),
+                  answer.getString(16),
+                  answer.getString(17),
                   answer.getObject(11, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }

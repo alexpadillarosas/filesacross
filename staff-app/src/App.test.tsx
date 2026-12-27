@@ -5884,6 +5884,9 @@ describe('a Request', () => {
     dateOfBirth: '1961-04-03',
     email: 'zoe@patient.example',
     someoneElseSigns: false,
+    canCheckPatient: false,
+    notBelieved: false,
+    missing: [],
     requests: [requestTo(HARBOUR)],
   };
   const EXISTING = {
@@ -6300,8 +6303,8 @@ describe('a Request', () => {
     await press('Save the appointment');
     expect(text()).toContain('The changes are saved.');
     expect(status()).toBe('');
-    await press('Prepare a new Request with these details');
-    expect(heading()).toBe('Prepare a Request');
+    await press('Prepare a corrected form');
+    expect(heading()).toBe('Prepare a corrected form');
     expect(valueOf('Full name')).toBe('Zoë Corrected');
     // Somebody else had added it.
     expect(valueOf('Phone number')).toBe('0491 570 006');
@@ -6455,6 +6458,222 @@ describe('a Request', () => {
     await pass(0);
     expect(heading()).toBe('Sign in');
   });
+
+  describe('whose patient was checked', () => {
+    const check = (version: number, state = 'RECORDED') => ({
+      patientCheck: { version, state, kind: 'MATCHED', at: '2026-12-23T13:30:00Z' },
+    });
+
+    it.each([
+      [
+        'another name',
+        'Full name',
+        'Zoë Other',
+        { name: 'Zoë Other', ...check(2, 'DETAILS_CHANGED') },
+      ],
+      ['another phone', 'Phone number', '0491 570 006', { phone: '0491570006', ...check(1) }],
+    ])('says before and after saving %s what becomes of it', async (_, label, value, now) => {
+      answers[FIND] = saved(check(1));
+      await open(`/prepare/${PACK}`);
+      expect(text()).toContain(words.request.checkEnds);
+      type(label, value);
+      answers[CHANGE] = saved({ version: 2, ...now });
+      await press('Save the changes');
+      const hasEnded = label === 'Full name';
+      expect(text()).toContain(hasEnded ? words.request.savedCheckEnded : words.request.saved);
+      expect(text().includes('The check of the patient ended')).toBe(hasEnded);
+      expect(text().includes(words.request.checkEnds)).toBe(!hasEnded);
+      // It ended before this saving, so it isn't said again.
+      type('Email address', 'other@patient.example');
+      await press('Save the changes');
+      expect(text()).not.toContain('The check of the patient ended');
+    });
+
+    it('says nothing of it when no check counts', async () => {
+      answers[FIND] = saved(check(2, 'WITHDRAWN'));
+      await open(`/prepare/${PACK}`);
+      expect(text()).not.toContain(words.request.checkEnds);
+    });
+  });
+
+  describe('that corrects one that is signed', () => {
+    const CORRECTED = 'Prepare a corrected form';
+    const READY = [
+      requestTo(HARBOUR, 'READY_TO_SEND'),
+      requestTo(HILL, 'READY_TO_SEND', '222-222'),
+    ];
+    const NEW = 'new-pack';
+    const end = (reference: string) =>
+      `POST practices/${PRACTICE}/requests/request%20${reference}/close`;
+    const asPrepared = {
+      id: NEW,
+      name: 'Zoë Right',
+      requests: [requestTo(HARBOUR, undefined, '333-333')],
+    };
+    const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+    const CLOSE = 'Close 7KQ-4TX, Harbour Medical';
+
+    async function prepare() {
+      answers[FIND] = saved({ state: 'SIGNED', requests: READY });
+      await open(`/prepare/${PACK}/corrected`);
+      type('Full name', 'Zoë Right');
+      answers[PREPARE] = saved(asPrepared);
+      answers[`POST ${BASE}/${NEW}/open`] = saved(asPrepared);
+      await press('Prepare the Request');
+      await pass(0);
+    }
+
+    it('begins with its details, and says what is there already', async () => {
+      answers[FIND] = saved({ state: 'SIGNED', requests: READY });
+      await open(`/prepare/${PACK}/corrected`);
+      expect(heading()).toBe(CORRECTED);
+      expect(text()).toContain(words.correct.help);
+      expect(valueOf('Full name')).toBe('Zoë Invented');
+      expect(text()).not.toContain(words.correct.oldHeading);
+      const mine = { ...EXISTING, id: 'request 7KQ-4TX', pack: PACK };
+      answers[PREPARE] = conflict('request-exists', [mine]);
+      await press('Prepare the Request');
+      expect(reason()).toContain(words.correct.exists);
+      expect(text()).toContain(words.correct.one);
+      // Another one is a warning as always.
+      answers[PREPARE] = conflict('request-exists', [mine, { ...EXISTING, id: 'second' }]);
+      await press('Prepare it anyway');
+      expect(reason()).toContain(words.request['request-exists']);
+      expect(screen.getAllByText(words.correct.one)).toHaveLength(1);
+    });
+
+    it.each([
+      ['WAITING_FOR_SIGNATURE', 'WAITING_FOR_SIGNATURE'],
+      ['SIGNED', 'SENT'],
+    ])('is not for one that is %s, %s', async (state, sent) => {
+      answers[FIND] = saved({ state, requests: [requestTo(HARBOUR, sent)] });
+      await open(`/prepare/${PACK}/corrected`);
+      expect(heading()).toBe('Request details');
+    });
+
+    it('offers to close each old one, and closes none by itself', async () => {
+      await prepare();
+      expect(heading()).toBe('Request details');
+      expect(text()).toContain(words.correct.oldHelp);
+      expect(has('Close 222-222, Hill Clinic')).toBe(true);
+      expect(asked.some(({ what }) => what.endsWith('/close'))).toBe(false);
+      await press(CLOSE);
+      expect(document.activeElement?.textContent).toContain("You can't undo this.");
+      await press('Keep it open');
+      expect(document.activeElement?.textContent).toBe(CLOSE);
+      expect(times(end('7KQ-4TX'))).toBe(0);
+      await press(CLOSE);
+      answers[end('7KQ-4TX')] = nothing;
+      await press('Close this old Request');
+      expect(bodies(end('7KQ-4TX'))).toEqual([
+        { status: 'READY_TO_SEND', pressedBy: EMAIL, choice: 'WRONG_DETAILS' },
+      ]);
+      expect(document.activeElement?.textContent).toBe('7KQ-4TX is closed.');
+      expect(has(CLOSE)).toBe(false);
+      expect(has('Close 222-222, Hill Clinic')).toBe(true);
+    });
+
+    it('is only for what was not sent, and offers only that for closing', async () => {
+      const SENT = requestTo(HILL, 'SENT', '222-222');
+      answers[FIND] = saved({
+        state: 'SIGNED',
+        requests: [READY[0], SENT, requestTo(VALLEY, 'CLOSED', '444-444')],
+      });
+      await open(`/prepare/${PACK}/corrected`);
+      expect(has('Remove Harbour Medical, Nowra, NSW')).toBe(true);
+      expect(text()).not.toMatch(/Hill Clinic|Valley Rooms/);
+      // One that was sent isn't what they correct, although it has the same signature.
+      await choose(HILL, false);
+      const existing = [READY[0], SENT].map((one) => ({ ...EXISTING, ...one, pack: PACK }));
+      answers[PREPARE] = conflict('request-exists', existing);
+      await press('Prepare the Request');
+      expect(reason()).toContain(words.request['request-exists']);
+      expect(reason()).not.toContain(words.correct.exists);
+      expect(screen.getAllByText(words.correct.one)).toHaveLength(1);
+      answers[PREPARE] = saved(asPrepared);
+      answers[`POST ${BASE}/${NEW}/open`] = saved(asPrepared);
+      await press('Prepare it anyway');
+      await pass(0);
+      expect(has(CLOSE)).toBe(true);
+      expect(screen.getAllByRole('button', { name: /^Close / })).toHaveLength(1);
+    });
+
+    it('that is corrected again offers the old ones of both', async () => {
+      await prepare();
+      await press('Close 222-222, Hill Clinic');
+      answers[end('222-222')] = nothing;
+      await press('Close this old Request');
+      const change = `POST ${BASE}/${NEW}`;
+      type('Full name', 'Zoë Third');
+      answers[change] = conflict('pack-signed');
+      answers[`POST ${BASE}/${NEW}/open`] = saved({
+        ...{ id: NEW, version: 2, state: 'SIGNED', name: 'Zoë Right' },
+        requests: [requestTo(HARBOUR, 'READY_TO_SEND', '333-333')],
+      });
+      await press('Save the changes');
+      expect(has(CLOSE)).toBe(true);
+      await press(CORRECTED);
+      expect(valueOf('Full name')).toBe('Zoë Third');
+      const third = { id: 'third-pack', name: 'Zoë Third' };
+      answers[PREPARE] = saved(third);
+      answers[`POST ${BASE}/third-pack/open`] = saved(third);
+      await press('Prepare the Request');
+      await pass(0);
+      expect(
+        screen.getAllByRole('button', { name: /^Close / }).map((one) => one.textContent),
+      ).toEqual([CLOSE, 'Close 333-333, Harbour Medical']);
+    });
+
+    it('offers the old ones also when a lost try had prepared it with other details', async () => {
+      answers[FIND] = saved({ state: 'SIGNED', requests: READY });
+      await open(`/prepare/${PACK}/corrected`);
+      answers[PREPARE] = unreachable;
+      await press('Prepare the Request');
+      expect(has(CLOSE)).toBe(false);
+      type('Full name', 'Zoë Right');
+      answers[PREPARE] = conflict('form-used', [EXISTING]);
+      await press('Prepare the Request');
+      expect(reason()).toContain(words.request['form-used']);
+      expect(text()).toContain(words.correct.oldHelp);
+      expect(has('Close 222-222, Hill Clinic')).toBe(true);
+      await press(CLOSE);
+      answers[end('7KQ-4TX')] = nothing;
+      await press('Close this old Request');
+      expect(document.activeElement?.textContent).toBe('7KQ-4TX is closed.');
+      expect(has(CLOSE)).toBe(false);
+      // Whoever goes on from here has only the other one left.
+      await press(words.request.another);
+      answers[PREPARE] = saved(asPrepared);
+      answers[`POST ${BASE}/${NEW}/open`] = saved(asPrepared);
+      await press('Prepare the Request');
+      await pass(0);
+      expect(has(CLOSE)).toBe(false);
+      expect(has('Close 222-222, Hill Clinic')).toBe(true);
+    });
+
+    it.each<[string, Answer, string, boolean]>([
+      ['nothing answers', unreachable, words.stop.refused.failed, true],
+      ['it was sent', problem(409, 'request-sent'), words.stop.refused['request-sent'], false],
+      ['it had ended', problem(409, 'request-ended'), words.stop.refused['request-ended'], false],
+    ])('says that an old one is not closed when %s', async (_, answer, said, stays) => {
+      await prepare();
+      await press(CLOSE);
+      answers[end('7KQ-4TX')] = answer;
+      await press('Close this old Request');
+      expect(reason()).toContain(said);
+      expect(text()).not.toContain('7KQ-4TX is closed.');
+      expect(has('Close this old Request')).toBe(stays);
+    });
+
+    it('leads to the sign-in when the session has ended while an old one is closed', async () => {
+      await prepare();
+      await press(CLOSE);
+      answers[end('7KQ-4TX')] = problem(401, 'not-signed-in');
+      answers['GET session'] = signedOut;
+      await press('Close this old Request');
+      expect(heading()).toBe('Sign in');
+    });
+  });
 });
 
 describe('the Requests', () => {
@@ -6488,6 +6707,10 @@ describe('the Requests', () => {
   const ONE = {
     ...row('one', { patient: 'Zoë Invented', appointment: '2027-02-03' }),
     pack: 'pack-of-one',
+    packVersion: 1,
+    canCheckPatient: false,
+    notBelieved: false,
+    missing: [],
     oldPractice: {
       ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
       ...{ phone: '0255501234', listing: 'https://a.example/', emailState: 'NOT_CONFIRMED' },
@@ -6500,7 +6723,7 @@ describe('the Requests', () => {
   };
   const SIGNED_FORM = {
     ...{ at: '2026-12-23T13:30:00Z', method: 'DRAWN', device: 'TABLET' },
-    ...{ helper: null, signer: null, check: null, canCheck: false, missing: [] },
+    ...{ helper: null, signer: null, check: null, canCheck: false },
   };
   const one =
     (more: object = {}) =>
@@ -6723,12 +6946,30 @@ describe('the Requests', () => {
       }),
       entry('28', { event: 'SIGNER_CHECKED' }),
       entry('29', { event: 'SIGNER_CHECK_CORRECTED' }),
+      entry('30', { event: 'PRIVATE_PERSON_CHECKED', checkAfter: 'PHOTO_ID_IN_PERSON' }),
+      entry('31', {
+        ...{ event: 'PRIVATE_PERSON_CHECK_CHANGED', checkBefore: 'PHOTO_ID_IN_PERSON' },
+        checkAfter: 'MATCHED',
+      }),
+      entry('32', { event: 'PRIVATE_PERSON_CHECK_WITHDRAWN', checkBefore: 'MATCHED' }),
+      entry('33', { event: 'PRIVATE_PERSON_CHECK_ENDED', checkBefore: 'PHOTO_ID_ON_VIDEO_CALL' }),
+      entry('35', { event: 'PRIVATE_PERSON_NOT_BELIEVED', checkBefore: 'MATCHED' }),
+      // A later release can know another kind, which the server leaves out.
+      entry('36', { event: 'PRIVATE_PERSON_CHECKED' }),
+      entry('37', { event: 'PRIVATE_PERSON_CHECK_CHANGED', checkAfter: 'MATCHED' }),
+      entry('38', { event: 'PRIVATE_PERSON_CHECK_CHANGED', checkBefore: 'MATCHED' }),
+      entry('39', { event: 'PRIVATE_PERSON_CHECKED', checkAfter: 'LATER' }),
+      entry('34', {
+        ...{ ...change, from: 'READY_TO_SEND', to: 'CLOSED', closedReason: 'CLOSED_BY_STAFF' },
+        choice: 'NOT_BELIEVED',
+      }),
     ];
     answers[OPEN] = one({ history });
     await open('/requests/one');
     // In Sydney, where the practice is, it was the next day.
     const when = '24 December 2026, 12:30 am, ';
-    expect(rows().map((words) => words.replace(/\s/g, ' '))).toEqual([
+    const MATCHED = words.patientCheck.kind.MATCHED;
+    expect(rows().map((row) => row.replace(/\s/g, ' '))).toEqual([
       `Something changed.${when}Kim Invented`,
       `Something changed.${when}somebody who wasn't signed in`,
       `The Request ended. Closed: the link for the Old Practice expired.${when}Kim Invented`,
@@ -6762,6 +7003,16 @@ describe('the Requests', () => {
       `The form was signed on the tablet.${when}Kim Invented`,
       `The check of whoever signed for the patient was recorded.${when}Kim Invented`,
       `The check of whoever signed for the patient was corrected.${when}Kim Invented`,
+      `The check of the patient was recorded. Photo ID seen in person.${when}Kim Invented`,
+      `The check of the patient was changed. Before: Photo ID seen in person. Now: ${MATCHED}.${when}Kim Invented`,
+      `The check of the patient was withdrawn. It was: ${MATCHED}.${when}Kim Invented`,
+      `The check of the patient ended, because the full name or the date of birth was changed. It was: Photo ID seen on a video call.${when}Kim Invented`,
+      `The check of the patient ended, because a Request of this signature was closed: somebody didn't believe that this person is the patient. It was: ${MATCHED}.${when}Kim Invented`,
+      `The check of the patient was recorded.${when}Kim Invented`,
+      `The check of the patient was changed.${when}Kim Invented`,
+      `The check of the patient was changed.${when}Kim Invented`,
+      `The check of the patient was recorded.${when}Kim Invented`,
+      `The Request ended. Closed by your practice: We don't believe that this person is the patient.${when}Kim Invented`,
     ]);
   });
 
@@ -6797,6 +7048,14 @@ describe('the Requests', () => {
     );
     expect(Object.keys(words.request.status).toSorted()).toEqual(known('Status'));
     expect(Object.keys(words.request.closed).toSorted()).toEqual(known('ClosedReason'));
+    expect(Object.keys(words.stop.choice).toSorted()).toEqual(known('CloseChoice'));
+    const { start, ...missing } = words.missing;
+    expect(start).toBeTruthy();
+    expect(Object.keys(missing).toSorted()).toEqual(known('MissingForSending'));
+    expect(Object.keys(words.patientCheck.kind).toSorted()).toEqual(known('PatientCheckKind'));
+    expect(['RECORDED', ...Object.keys(words.patientCheck.ended)].toSorted()).toEqual(
+      known('PatientCheckState'),
+    );
   });
 
   it('show an earlier part of a long History, for the same opening', async () => {
@@ -6994,16 +7253,18 @@ describe('the Requests', () => {
       ...{ version, seen, by },
       at: '2026-12-23T13:30:00Z',
     });
-    const UNCHECKED = { signer: SIGNER, canCheck: true, missing: ['SIGNER_CHECK'] };
-    const signedBy = (more: object = {}) =>
+    const UNCHECKED = { signer: SIGNER, canCheck: true };
+    const signedBy = (more: object = {}, missing = ['SIGNER_CHECK']) =>
       one({
         status: 'READY_TO_SEND',
+        missing,
         signedForm: { ...SIGNED_FORM, ...UNCHECKED, ...more },
       });
     /** The Requests as their form has them. */
     const pack = (more: object = {}, others: object = {}) => ({
       ...{ id: 'pack-of-one', version: 2, state: 'SIGNED', name: 'Zoë Invented' },
       ...{ dateOfBirth: '2015-04-03', someoneElseSigns: true, phone: '0491570006' },
+      ...{ canCheckPatient: false, missing: 'check' in more ? [] : ['SIGNER_CHECK'] },
       requests: [
         {
           ...{ id: 'one', reference: '7KQ-4TX', status: 'READY_TO_SEND' },
@@ -7014,7 +7275,8 @@ describe('the Requests', () => {
       ...others,
     });
     const field = () => screen.getByLabelText<HTMLTextAreaElement>('What did you see?');
-    const missing = () => text().includes('Before anything can be sent, check who signed');
+    const missing = () =>
+      text().includes('The check of who signed, and that they may sign for the patient');
     async function record(typed: string) {
       fireEvent.change(field(), { target: { value: typed } });
       await press('Record the check');
@@ -7061,7 +7323,7 @@ describe('the Requests', () => {
       expect(field().getAttribute('aria-describedby')).toBeTruthy();
       expect(text()).toContain('Never write the number of a document here');
       answers[CHECK] = () => {
-        answers[OPEN] = signedBy({ check: check(1), missing: [] });
+        answers[OPEN] = signedBy({ check: check(1) }, []);
         return Response.json(check(1));
       };
       await record(SEEN);
@@ -7148,8 +7410,8 @@ describe('the Requests', () => {
     });
 
     it('are not corrected any more once something was sent', async () => {
-      const sent = { check: check(1), canCheck: false, missing: [] };
-      answers[OPEN] = signedBy(sent);
+      const sent = { check: check(1), canCheck: false };
+      answers[OPEN] = signedBy(sent, []);
       const page = await open('/requests/one');
       expect(text()).toContain(SEEN);
       expect(screen.queryByRole('button', { name: 'Correct the check' })).toBeNull();
@@ -7161,7 +7423,7 @@ describe('the Requests', () => {
     });
 
     it('need no correction after all, and the focus stays there', async () => {
-      answers[OPEN] = signedBy({ check: check(1), missing: [] });
+      answers[OPEN] = signedBy({ check: check(1) }, []);
       await open('/requests/one');
       expect(document.activeElement?.textContent).not.toBe('Correct the check');
       await press('Correct the check');
@@ -7200,11 +7462,11 @@ describe('the Requests', () => {
     });
 
     describe.each([
-      ['/requests/one', OPEN, (more: object) => signedBy(more)],
+      ['/requests/one', OPEN, (more: object) => signedBy(more, 'check' in more ? [] : undefined)],
       ['/prepare/pack-of-one', PACK, (more: object) => () => Response.json(pack(more))],
     ] as const)('and somebody else is first, at %s', (address, load, now) => {
       const OLD = /couldn't load what is recorded now/;
-      const theirs = { check: check(1, 'Theirs', 'Lee Invented'), missing: [] };
+      const theirs = { check: check(1, 'Theirs', 'Lee Invented') };
       /** The colleague's words are there, but the page can't load them. */
       async function conflict() {
         answers[load] = now({});
@@ -7300,7 +7562,7 @@ describe('the Requests', () => {
           arrive = resolve;
         });
       await press('Save the appointment');
-      answers[PACK] = () => Response.json(pack({ check: check(1), missing: [] }));
+      answers[PACK] = () => Response.json(pack({ check: check(1) }));
       answers[CHECK] = () => Response.json(check(1));
       await record(SEEN);
       arrive(Response.json(pack({}, { version: 3 })));
@@ -7310,18 +7572,595 @@ describe('the Requests', () => {
       expect(screen.getByRole('button', { name: 'Correct the check' })).toBeTruthy();
     });
 
+    it('stay checked when the page cannot ask again, and an older answer comes late', async () => {
+      const APPOINTMENT = `POST practices/${PRACTICE}/signing-packs/pack-of-one/appointment`;
+      answers[PACK] = () => Response.json(pack());
+      await open('/prepare/pack-of-one');
+      let arrive: (answer: Response) => void = () => undefined;
+      answers[APPOINTMENT] = () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        });
+      await press('Save the appointment');
+      answers[PACK] = unreachable;
+      answers[CHECK] = () => Response.json(check(1));
+      await record(SEEN);
+      expect(missing()).toBe(false);
+      arrive(Response.json(pack({}, { version: 3 })));
+      await pass(0);
+      expect(missing()).toBe(false);
+      expect(text()).toContain(SEEN);
+    });
+
     it('are checked from the form of the Requests too', async () => {
       answers[PACK] = () => Response.json(pack());
       await open('/prepare/pack-of-one');
       expect(missing()).toBe(true);
       expect(text()).toContain("The form is signed, so these details can't change any more.");
       answers[CHECK] = () => {
-        answers[PACK] = () => Response.json(pack({ check: check(1), missing: [] }));
+        answers[PACK] = () => Response.json(pack({ check: check(1) }));
         return Response.json(check(1));
       };
       await record(SEEN);
       expect(missing()).toBe(false);
       expect(text()).toContain(SEEN);
+    });
+  });
+
+  describe('and the check of the patient', () => {
+    const PACKS = `POST practices/${PRACTICE}/signing-packs/pack-of-one`;
+    const RECORD = `${PACKS}/patient-check`;
+    const WITHDRAW = `${PACKS}/patient-check/withdraw`;
+    const FORM = `GET practices/${PRACTICE}/signing-packs/pack-of-one/form`;
+    const HOW = 'How did you check the patient?';
+    const WHERE = 'Where did you see the photo ID?';
+    const KNOWN = 'Was this patient known to you before this request?';
+    const GO = 'Record the check of the patient';
+    const CHANGE = 'Change the check of the patient';
+    const TAKE_BACK = 'Withdraw the check of the patient';
+    const IN_PERSON = 'Photo ID seen in person';
+    const NEEDED = 'The check that this person is the patient';
+    const check = (version: number, more: object = {}) => ({
+      ...{ version, state: 'RECORDED', kind: 'PHOTO_ID_IN_PERSON', by: 'Kim Invented' },
+      at: '2026-12-23T13:30:00Z',
+      ...more,
+    });
+    const signed = (more: object = {}) =>
+      one({
+        ...{ status: 'READY_TO_SEND', signedForm: SIGNED_FORM, canCheckPatient: true },
+        ...{ missing: 'patientCheck' in more ? [] : ['PATIENT_CHECK'] },
+        ...more,
+      });
+    const pack = (more: object = {}) => ({
+      ...{ id: 'pack-of-one', version: 2, state: 'SIGNED', name: 'Zoë Invented' },
+      ...{ dateOfBirth: '1961-04-03', someoneElseSigns: false, phone: '0491570006' },
+      ...{ canCheckPatient: true, missing: ['PATIENT_CHECK'], signedForm: SIGNED_FORM },
+      requests: [
+        {
+          ...{ id: 'one', reference: '7KQ-4TX', status: 'READY_TO_SEND' },
+          oldPractice: ONE.oldPractice,
+        },
+      ],
+      ...more,
+    });
+    const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+    const pick = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const seenInPerson = () => {
+      pick(HOW, 'PHOTO_ID');
+      pick(WHERE, 'PHOTO_ID_IN_PERSON');
+    };
+    const shown = () =>
+      screen
+        .getByRole('heading', { name: 'Check of the patient' })
+        .parentElement?.textContent.replace(/\s/g, ' ') ?? '';
+
+    beforeEach(() => {
+      answers[OPEN] = signed();
+      answers[FORM] = () =>
+        Response.json({
+          ...{ form: null, device: null, stage: 'NOT_OPEN', secondsLeft: null, correction: null },
+        });
+    });
+
+    it.each([
+      ['PHOTO_ID', WHERE, 'PHOTO_ID_IN_PERSON', { kind: 'PHOTO_ID_IN_PERSON' }],
+      ['PHOTO_ID', WHERE, 'PHOTO_ID_ON_VIDEO_CALL', { kind: 'PHOTO_ID_ON_VIDEO_CALL' }],
+      ['MATCHED', KNOWN, 'yes', { kind: 'MATCHED', knownBefore: true }],
+    ])('is recorded: %s, %s %s', async (way, question, answer, sent) => {
+      await open('/requests/one');
+      expect(text()).toContain(NEEDED);
+      expect(text()).toContain("Don't write the number of a document anywhere");
+      pick(HOW, way);
+      pick(question, answer);
+      // There is no place for a number, a copy or free words.
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(document.querySelector('input[type="file"]')).toBeNull();
+      answers[RECORD] = () => {
+        answers[OPEN] = signed({ patientCheck: check(1, sent) });
+        return Response.json(check(1, sent));
+      };
+      await press(GO);
+      expect(bodies(RECORD)).toEqual([{ packVersion: 1, version: 0, recordedBy: EMAIL, ...sent }]);
+      expect(text()).not.toContain(NEEDED);
+      expect(document.activeElement?.textContent).toBe('The check of the patient is recorded.');
+      expect(shown()).toContain(words.patientCheck.kind[sent.kind as 'MATCHED']);
+      expect(shown()).toContain('24 December 2026, 12:30 am, Kim Invented');
+      expect(has(GO)).toBe(false);
+      expect(pages().size).toBe(1);
+    });
+
+    it('cannot be recorded for somebody who was not known before', async () => {
+      await open('/requests/one');
+      pick(HOW, 'MATCHED');
+      pick(KNOWN, 'no');
+      expect(text()).toContain("Then your own file isn't enough. Ask to see a photo ID");
+      expect(has(GO)).toBe(false);
+      const form = screen.getByLabelText(HOW).closest('form');
+      fireEvent.submit(form ?? document.body);
+      await pass(0);
+      expect(times(RECORD)).toBe(0);
+      // The answer belonged to the other way.
+      pick(HOW, 'PHOTO_ID');
+      pick(HOW, 'MATCHED');
+      expect(valueOf(KNOWN)).toBe('');
+      expect(has(GO)).toBe(true);
+    });
+
+    it.each([
+      ['', 'KIND_MISSING', HOW, 'Choose how you checked the patient.'],
+      ['PHOTO_ID', 'KIND_MISSING', WHERE, 'Choose where you saw it.'],
+      ['MATCHED', 'KNOWN_MISSING', KNOWN, 'Answer this question.'],
+    ])('says which answer is missing: %s', async (way, why, label, problemText) => {
+      await open('/requests/one');
+      pick(HOW, way);
+      answers[RECORD] = () =>
+        Response.json(
+          { type: 'about:blank', status: 422, code: 'patient-check-wrong', why },
+          { status: 422 },
+        );
+      await press(GO);
+      const field = screen.getByLabelText(label);
+      expect(document.activeElement).toBe(field);
+      expect(
+        document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toBe(problemText);
+      expect(text()).toContain(NEEDED);
+    });
+
+    it.each<[string, Answer, string]>([
+      ['nothing answers', unreachable, words.patientCheck.refused.failed],
+      ['a Request was sent', problem(409, 'pack-sent'), words.patientCheck.refused['pack-sent']],
+      ['it has ended', problem(409, 'pack-ended'), words.patientCheck.refused['pack-ended']],
+      ['it is not there', problem(404, 'not-found'), words.patientCheck.refused['not-found']],
+      [
+        'the practice is suspended',
+        problem(403, 'practice-suspended'),
+        words.patientCheck.refused['practice-suspended'],
+      ],
+      [
+        'it was recorded too often',
+        () =>
+          Response.json(
+            {
+              ...{ type: 'about:blank', status: 429, code: 'patient-check-limit' },
+              nextAt: '2026-12-24T01:00:00Z',
+            },
+            { status: 429 },
+          ),
+        'the check of this patient was recorded too many times within 24 hours',
+      ],
+    ])('is not said to be recorded when %s', async (_, answer, said) => {
+      await open('/requests/one');
+      seenInPerson();
+      answers[RECORD] = answer;
+      await press(GO);
+      expect(reason()).toContain(said);
+      expect(text()).not.toContain('The check of the patient is recorded.');
+      expect(text()).toContain(NEEDED);
+    });
+
+    it('is sent again after a lost answer, as it was', async () => {
+      await open('/requests/one');
+      seenInPerson();
+      answers[RECORD] = unreachable;
+      await press(GO);
+      expect(valueOf(WHERE)).toBe('PHOTO_ID_IN_PERSON');
+      answers[RECORD] = () => Response.json(check(1));
+      answers[OPEN] = signed({ patientCheck: check(1) });
+      await press(GO);
+      const [first, second] = bodies(RECORD);
+      expect(second).toEqual(first);
+      expect(reason()).toBe('');
+      expect(shown()).toContain(IN_PERSON);
+    });
+
+    it('shows that it is recorded also when the page cannot ask again', async () => {
+      await open('/requests/one');
+      seenInPerson();
+      answers[OPEN] = unreachable;
+      answers[RECORD] = () => Response.json(check(1));
+      await press(GO);
+      expect(text()).not.toContain(NEEDED);
+      expect(shown()).toContain(IN_PERSON);
+    });
+
+    it('is never one for details that changed meanwhile', async () => {
+      const CHANGED = { patient: 'Zoë Other', packVersion: 2 };
+      await open('/requests/one');
+      seenInPerson();
+      answers[RECORD] = () => {
+        answers[OPEN] = signed(CHANGED);
+        return problem(409, 'pack-changed')();
+      };
+      await press(GO);
+      expect(reason()).toBe(words.patientCheck.refused['pack-changed']);
+      expect(text()).toContain('Zoë Other');
+      // It must be compared and chosen again.
+      expect(valueOf(HOW)).toBe('');
+      expect(reason()).toContain("wasn't saved");
+      expect(reason()).not.toContain('Nothing was saved');
+      expect(bodies(RECORD)[0]).toMatchObject({ packVersion: 1 });
+      seenInPerson();
+      answers[RECORD] = () => Response.json(check(1));
+      await press(GO);
+      expect(bodies(RECORD)[1]).toMatchObject({ packVersion: 2 });
+    });
+
+    it('is for the details that were there at the first choice', async () => {
+      const SIGNER_CHECK = `${PACKS}/signer-check`;
+      const SIGNER = {
+        ...{ name: 'Ada Invented', authority: 'PARENT', words: null, email: 'ada@home.example' },
+        ...{ phone: null, isNamedLikePatient: false },
+      };
+      const byAda = (more: object) =>
+        signed({ signedForm: { ...SIGNED_FORM, signer: SIGNER, canCheck: true }, ...more });
+      answers[OPEN] = byAda({ missing: ['PATIENT_CHECK', 'SIGNER_CHECK'] });
+      await open('/requests/one');
+      expect(rows()).toEqual(expect.arrayContaining([NEEDED, words.missing.SIGNER_CHECK]));
+      seenInPerson();
+      // The page loads newer details because of something else.
+      answers[OPEN] = byAda({ missing: ['PATIENT_CHECK'], patient: 'Zoë Other', packVersion: 2 });
+      answers[SIGNER_CHECK] = () =>
+        Response.json({ version: 1, seen: 'Licence', by: 'Kim', at: '2026-12-23T13:30:00Z' });
+      type('What did you see?', 'Licence');
+      await press('Record the check');
+      expect(text()).toContain('Zoë Other');
+      expect(text()).toContain(NEEDED);
+      expect(text()).not.toContain(words.missing.SIGNER_CHECK);
+      expect(valueOf(WHERE)).toBe('PHOTO_ID_IN_PERSON');
+      answers[RECORD] = problem(409, 'pack-changed');
+      await press(GO);
+      expect(bodies(RECORD)[0]).toMatchObject({ packVersion: 1 });
+    });
+
+    it('shows what a colleague did first, and says when it cannot', async () => {
+      await open('/requests/one');
+      seenInPerson();
+      answers[RECORD] = problem(409, 'patient-check-changed');
+      answers[OPEN] = unreachable;
+      await press(GO);
+      expect(reason()).toContain(words.patientCheck.refused['patient-check-changed']);
+      expect(reason()).toContain(words.patientCheck.notLoaded);
+      // They haven't seen the other one, so they choose again.
+      expect(valueOf(HOW)).toBe('');
+      answers[OPEN] = signed({ patientCheck: check(1, { kind: 'MATCHED', by: 'Lee Invented' }) });
+      await press('Try again');
+      expect(reason()).not.toContain(words.patientCheck.notLoaded);
+      expect(shown()).toContain('Lee Invented');
+      expect(text()).not.toContain(NEEDED);
+      await press(CHANGE);
+      seenInPerson();
+      answers[RECORD] = () => {
+        answers[OPEN] = signed({ patientCheck: check(2) });
+        return Response.json(check(2));
+      };
+      await press(GO);
+      expect(bodies(RECORD)[1]).toMatchObject({ version: 1 });
+      expect(shown()).toContain(IN_PERSON);
+    });
+
+    it('is changed, or kept after all', async () => {
+      answers[OPEN] = signed({ patientCheck: check(1) });
+      await open('/requests/one');
+      await press(CHANGE);
+      expect(document.activeElement).toBe(screen.getByLabelText(HOW));
+      pick(HOW, 'MATCHED');
+      await press('Keep the check as it is');
+      expect(document.activeElement?.textContent).toBe(CHANGE);
+      expect(times(RECORD)).toBe(0);
+      await press(CHANGE);
+      expect(valueOf(HOW)).toBe('');
+      pick(HOW, 'MATCHED');
+      pick(KNOWN, 'yes');
+      answers[RECORD] = () => {
+        answers[OPEN] = signed({ patientCheck: check(2, { kind: 'MATCHED' }) });
+        return Response.json(check(2, { kind: 'MATCHED' }));
+      };
+      await press(GO);
+      expect(bodies(RECORD)[0]).toMatchObject({ version: 1, kind: 'MATCHED', knownBefore: true });
+      expect(shown()).toContain(words.patientCheck.kind.MATCHED);
+    });
+
+    it('is asked for again when it is kept after a lost answer', async () => {
+      answers[OPEN] = signed({ patientCheck: check(1) });
+      await open('/requests/one');
+      await press(CHANGE);
+      pick(HOW, 'MATCHED');
+      pick(KNOWN, 'yes');
+      answers[RECORD] = unreachable;
+      await press(GO);
+      answers[OPEN] = signed({ patientCheck: check(2, { kind: 'MATCHED' }) });
+      await press('Keep the check as it is');
+      expect(shown()).toContain(words.patientCheck.kind.MATCHED);
+    });
+
+    it('is withdrawn, and then missing again', async () => {
+      const gone = check(2, { state: 'WITHDRAWN' });
+      answers[OPEN] = signed({ patientCheck: check(1) });
+      await open('/requests/one');
+      expect(text()).not.toContain(NEEDED);
+      answers[WITHDRAW] = unreachable;
+      await press(TAKE_BACK);
+      expect(reason()).toBe(words.patientCheck.refused.failed);
+      expect(shown()).toContain(IN_PERSON);
+      answers[WITHDRAW] = () => {
+        answers[OPEN] = signed({ patientCheck: gone, missing: ['PATIENT_CHECK'] });
+        return Response.json(gone);
+      };
+      await press(TAKE_BACK);
+      expect(bodies(WITHDRAW)).toEqual([
+        { version: 1, withdrawnBy: EMAIL },
+        { version: 1, withdrawnBy: EMAIL },
+      ]);
+      expect(document.activeElement?.textContent).toBe(words.patientCheck.withdrawn);
+      expect(text()).toContain(words.patientCheck.ended.WITHDRAWN);
+      expect(text()).toContain(NEEDED);
+      expect(shown()).not.toContain(IN_PERSON);
+      expect(has(GO)).toBe(true);
+    });
+
+    it('ended with the details, and says so', async () => {
+      answers[OPEN] = signed({
+        ...{ patientCheck: check(2, { state: 'DETAILS_CHANGED' }), missing: ['PATIENT_CHECK'] },
+      });
+      await open('/requests/one');
+      expect(text()).toContain(words.patientCheck.ended.DETAILS_CHANGED);
+      expect(text()).toContain(NEEDED);
+      seenInPerson();
+      answers[RECORD] = () => Response.json(check(3));
+      await press(GO);
+      expect(bodies(RECORD)[0]).toMatchObject({ version: 2 });
+    });
+
+    it.each([
+      ['SENT', { patientCheck: check(1), canCheckPatient: false }],
+      ['CLOSED', { patientCheck: check(1), closedReason: 'CLOSED_BY_STAFF' }],
+      ['COMPLETE', { patientCheck: check(1) }],
+    ])('is only shown when the Request is %s', async (status, more) => {
+      answers[OPEN] = signed({ status, ...more });
+      await open('/requests/one');
+      expect(shown()).toContain(IN_PERSON);
+      expect(has(CHANGE) || has(TAKE_BACK) || has(GO)).toBe(false);
+    });
+
+    it('is recommended before the code is shown, and holds nothing up', async () => {
+      const waiting = { status: 'WAITING_FOR_SIGNATURE', signedForm: undefined };
+      answers[OPEN] = signed(waiting);
+      await open('/requests/one');
+      expect(text()).toContain(words.patientCheck.reminder);
+      expect(words.patientCheck.reminder).toMatch(
+        /photo ID.* own file.* also when somebody else signs/,
+      );
+      expect(text()).not.toContain(words.missing.start);
+      for (const name of ['Practice tablet', 'Personal phone']) {
+        expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBe('false');
+      }
+      seenInPerson();
+      answers[RECORD] = () => {
+        answers[OPEN] = signed({ ...waiting, patientCheck: check(1) });
+        return Response.json(check(1));
+      };
+      await press(GO);
+      expect(text()).not.toContain(words.patientCheck.reminder);
+    });
+
+    it('leads to the sign-in when the session has ended', async () => {
+      await open('/requests/one');
+      seenInPerson();
+      answers[RECORD] = problem(401, 'not-signed-in');
+      answers['GET session'] = signedOut;
+      await press(GO);
+      expect(heading()).toBe('Sign in');
+      expect(text()).not.toContain('Zoë');
+    });
+
+    it('is recorded from the form too, and no late answer takes it away', async () => {
+      const APPOINTMENT = `${PACKS}/appointment`;
+      answers[`${PACKS}/open`] = () => Response.json(pack());
+      await open('/prepare/pack-of-one');
+      expect(text()).toContain(NEEDED);
+      let arrive: (answer: Response) => void = () => undefined;
+      answers[APPOINTMENT] = () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        });
+      await press('Save the appointment');
+      seenInPerson();
+      answers[RECORD] = () => Response.json(check(1));
+      answers[`${PACKS}/open`] = () => Response.json(pack({ patientCheck: check(1), missing: [] }));
+      await press(GO);
+      expect(bodies(RECORD)[0]).toMatchObject({ packVersion: 2 });
+      expect(text()).not.toContain(NEEDED);
+      arrive(Response.json(pack({ version: 3 })));
+      await pass(0);
+      expect(text()).not.toContain(NEEDED);
+      expect(shown()).toContain(IN_PERSON);
+    });
+
+    /** Opens the form page, and gives what a saved appointment answers. */
+    async function openForm(now: object) {
+      answers[`${PACKS}/open`] = () => Response.json(pack(now));
+      await open('/prepare/pack-of-one');
+      return async (then: object) => {
+        answers[`${PACKS}/appointment`] = () => Response.json(pack(then));
+        await press('Save the appointment');
+      };
+    }
+
+    it('keeps what was chosen after another appointment', async () => {
+      const saveAppointment = await openForm({});
+      seenInPerson();
+      await saveAppointment({ version: 3 });
+      expect(valueOf(WHERE)).toBe('PHOTO_ID_IN_PERSON');
+      answers[RECORD] = () => Response.json(check(1));
+      await press(GO);
+      expect(bodies(RECORD)).toEqual([expect.objectContaining({ packVersion: 3, version: 0 })]);
+    });
+
+    it('keeps what was chosen when a colleague changed something else', async () => {
+      await open('/requests/one');
+      seenInPerson();
+      answers[RECORD] = () => {
+        answers[OPEN] = signed({ packVersion: 2, phone: '0491570157' });
+        return problem(409, 'pack-changed')();
+      };
+      await press(GO);
+      expect(reason()).toBe(words.patientCheck.refused['pack-changed']);
+      expect(valueOf(WHERE)).toBe('PHOTO_ID_IN_PERSON');
+      answers[RECORD] = () => Response.json(check(1));
+      await press(GO);
+      expect(bodies(RECORD)[1]).toMatchObject({ packVersion: 2 });
+    });
+
+    it('never takes the place of a newer one that nobody has looked at', async () => {
+      const saveAppointment = await openForm({ patientCheck: check(1), missing: [] });
+      await press(CHANGE);
+      pick(HOW, 'MATCHED');
+      // A colleague's check arrives with something else.
+      const theirs = check(2, { by: 'Lee Invented' });
+      await saveAppointment({ version: 3, patientCheck: theirs, missing: [] });
+      expect(shown()).toContain('Lee Invented');
+      pick(KNOWN, 'yes');
+      answers[RECORD] = problem(409, 'patient-check-changed');
+      answers[`${PACKS}/open`] = () =>
+        Response.json(pack({ version: 3, patientCheck: theirs, missing: [] }));
+      await press(GO);
+      expect(bodies(RECORD)[0]).toMatchObject({ version: 1 });
+      expect(screen.queryByLabelText(HOW)).toBeNull();
+      expect(reason()).toBe(words.patientCheck.refused['patient-check-changed']);
+      // The newest one is what the next press is about.
+      answers[WITHDRAW] = () => Response.json(check(3, { state: 'WITHDRAWN' }));
+      await press(TAKE_BACK);
+      expect(bodies(WITHDRAW)[0]).toMatchObject({ version: 2 });
+    });
+
+    it.each(['/requests/one', '/prepare/pack-of-one'])(
+      'still says why it was refused when nothing can be checked any more, at %s',
+      async (address) => {
+        answers[`${PACKS}/open`] = () => Response.json(pack());
+        await open(address);
+        seenInPerson();
+        answers[RECORD] = () => {
+          const ended = { canCheckPatient: false, missing: ['PATIENT_CHECK'] };
+          answers[OPEN] = signed({ status: 'CLOSED', ...ended });
+          answers[`${PACKS}/open`] = () => Response.json(pack({ state: 'ENDED', ...ended }));
+          return problem(409, 'pack-ended')();
+        };
+        await press(GO);
+        expect(reason()).toContain(words.patientCheck.refused['pack-ended']);
+        expect(has(GO)).toBe(false);
+        // Nothing can be sent, so nothing is missing for it.
+        expect(text()).not.toContain(words.missing.start);
+        expect(text()).not.toContain(NEEDED);
+      },
+    );
+
+    it.each(['DETAILS_CHANGED', 'NOT_BELIEVED'] as const)(
+      'asks for nothing when it ended and none can be recorded: %s',
+      async (state) => {
+        answers[OPEN] = signed({
+          ...{ status: 'CLOSED', canCheckPatient: false, notBelieved: state === 'NOT_BELIEVED' },
+          patientCheck: check(2, { state }),
+        });
+        await open('/requests/one');
+        expect(text()).toContain(words.patientCheck.ended[state]);
+        expect(text()).not.toContain(words.patientCheck.afterwards[state]);
+        expect(text()).not.toContain(words.patientCheck.notBelieved);
+      },
+    );
+
+    describe.each(['/requests/one', '/prepare/pack-of-one'])('of somebody, at %s', (address) => {
+      const load = (more: object) => {
+        answers[OPEN] = signed({ missing: ['PATIENT_CHECK'], ...more });
+        answers[`${PACKS}/open`] = () => Response.json(pack(more));
+      };
+
+      it('who is not believed ended, and says it once', async () => {
+        load({ notBelieved: true, patientCheck: check(2, { state: 'NOT_BELIEVED' }) });
+        await open(address);
+        expect(shown()).toContain(words.patientCheck.ended.NOT_BELIEVED);
+        expect(shown()).toContain(words.patientCheck.afterwards.NOT_BELIEVED);
+        expect(shown()).not.toContain(words.patientCheck.notBelieved);
+        expect(text()).toContain(NEEDED);
+        seenInPerson();
+        answers[RECORD] = () => {
+          load({ notBelieved: true, patientCheck: check(3), missing: [] });
+          return Response.json(check(3));
+        };
+        await press(GO);
+        expect(bodies(RECORD)[0]).toMatchObject({ version: 2 });
+        expect(shown()).not.toMatch(/believe/);
+      });
+
+      it.each([undefined, check(4, { state: 'WITHDRAWN' })])(
+        'who was not believed warns before one is recorded, and does not block',
+        async (patientCheck) => {
+          load({ notBelieved: true, ...(patientCheck && { patientCheck }) });
+          await open(address);
+          expect(shown()).toContain(words.patientCheck.notBelieved);
+          expect(has(GO)).toBe(true);
+        },
+      );
+    });
+
+    it('is chosen again when somebody is not believed meanwhile', async () => {
+      await open('/requests/one');
+      seenInPerson();
+      answers[RECORD] = () => {
+        answers[OPEN] = signed({ packVersion: 2, notBelieved: true });
+        return problem(409, 'pack-changed')();
+      };
+      await press(GO);
+      expect(shown()).toContain(words.patientCheck.notBelieved);
+      expect(valueOf(HOW)).toBe('');
+    });
+
+    it('says before the closing what becomes of the others', async () => {
+      answers[OPEN] = signed({ stop: { others: 2, keptDays: 30 } });
+      await open('/requests/one');
+      await press('Close it for another reason');
+      expect(text()).toContain('They go on unchanged.');
+      pick('Reason', 'NOT_BELIEVED');
+      expect(text()).not.toContain('go on unchanged');
+      expect(text()).toContain(
+        'They stay open, but nothing is sent for them until somebody checks the patient again.',
+      );
+      pick('Reason', 'NOT_NEEDED');
+      expect(text()).toContain('They go on unchanged.');
+      expect(text()).not.toContain('checks the patient again');
+    });
+
+    it('can end with somebody who is not believed', async () => {
+      const CLOSE = `POST practices/${PRACTICE}/requests/one/close`;
+      answers[OPEN] = signed({ stop: { others: 0, keptDays: 30 } });
+      await open('/requests/one');
+      expect(text()).toContain(words.patientCheck.differsSigned);
+      await press('Close it for another reason');
+      pick('Reason', 'NOT_BELIEVED');
+      answers[CLOSE] = nothing;
+      await press('Close this Request');
+      expect(bodies(CLOSE)[0]).toMatchObject({ status: 'READY_TO_SEND', choice: 'NOT_BELIEVED' });
     });
   });
 

@@ -17,7 +17,7 @@ import java.util.UUID;
 
 /**
  * Staff withdraw or close a Request that wasn't sent (FR-10). The others of the same signature go
- * on.
+ * on, but {@link CloseChoice#NOT_BELIEVED} ends the check of the Patient for all of them.
  */
 @ApplicationScoped
 public class RequestStops {

@@ -21,6 +21,7 @@ import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.Disposal;
+import com.filesacross.transfers.requests.RequestEvent;
 import com.filesacross.transfers.requests.RequestLifecycle;
 import com.filesacross.transfers.requests.Status;
 import jakarta.inject.Inject;
@@ -29,6 +30,8 @@ import java.io.PrintStream;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -132,19 +135,18 @@ class DisposalTest {
 
   /** Staff close it, as they do on the page. */
   private void closeWithWords() {
+    closeFor(Map.of("choice", "OTHER", "note", NOTE));
+  }
+
+  private void closeFor(Map<String, String> why) {
     var staff = practices.person(both.one(), "STAFF");
+    var body = new HashMap<String, String>(why);
+    body.put("status", "WAITING_FOR_SIGNATURE");
+    body.put("pressedBy", staff.email());
     postIn(
             practices.sessionOf(staff),
             "/api/staff/practices/%s/requests/%s/close".formatted(both.one().id(), request),
-            Map.of(
-                "status",
-                "WAITING_FOR_SIGNATURE",
-                "pressedBy",
-                staff.email(),
-                "choice",
-                "OTHER",
-                "note",
-                NOTE))
+            body)
         .then()
         .statusCode(204);
     closedLongAgo();
@@ -267,7 +269,11 @@ class DisposalTest {
             "transfers.request_opening.request_id");
     var others = rowsOf(both.other().id());
     for (var table :
-        List.of("transfers.signed_form", "transfers.signer", "transfers.signer_check")) {
+        List.of(
+            "transfers.signed_form",
+            "transfers.signer",
+            "transfers.signer_check",
+            "transfers.patient_check")) {
       assertThat(others).as(table).anyMatch(row -> row.startsWith(table + " "));
     }
 
@@ -286,6 +292,109 @@ class DisposalTest {
             helper.asAdministrator(
                 "SELECT id FROM core.history WHERE id = '%s'".formatted(both.one().historyEntry())))
         .hasSize(1);
+  }
+
+  /** DELETE: with a check of the Patient that counts, was withdrawn, or ended. */
+  @ParameterizedTest
+  @ValueSource(strings = {"RECORDED", "WITHDRAWN", "DETAILS_CHANGED", "NOT_BELIEVED"})
+  void theCheckOfThePatientGoesWithThePack(String state) {
+    helper.asAdministrator(
+        "DELETE FROM transfers.patient_check WHERE practice_id = '%s'".formatted(both.one().id()));
+    var staff = practices.person(both.one(), "STAFF");
+    var session = practices.sessionOf(staff);
+    var path = "/api/staff/practices/%s/signing-packs/%s".formatted(both.one().id(), pack);
+    for (var version : List.of(0, 1)) {
+      var body =
+          Map.of(
+              "recordedBy",
+              staff.email(),
+              "packVersion",
+              1,
+              "version",
+              version,
+              "kind",
+              version == 0 ? "PHOTO_ID_IN_PERSON" : "MATCHED",
+              "knownBefore",
+              true);
+      postIn(session, path + "/patient-check", body).then().statusCode(200);
+    }
+    if (state.equals("WITHDRAWN")) {
+      postIn(
+              session,
+              path + "/patient-check/withdraw",
+              Map.of("version", 2, "withdrawnBy", staff.email()))
+          .then()
+          .statusCode(200);
+    } else if (state.equals("DETAILS_CHANGED")) {
+      postIn(
+              session,
+              path,
+              Map.of(
+                  "version",
+                  1,
+                  "typedBy",
+                  staff.email(),
+                  "page",
+                  UUID.randomUUID(),
+                  "details",
+                  Map.of(
+                      "name",
+                      EARLIER_NAME,
+                      "dateOfBirth",
+                      BORN,
+                      "email",
+                      EMAIL,
+                      "someoneElseSigns",
+                      false),
+                  "oldPractices",
+                  List.of(both.one().directoryEntry()),
+                  "shown",
+                  List.of()))
+          .then()
+          .statusCode(200);
+    }
+    if (state.equals("NOT_BELIEVED")) {
+      closeFor(Map.of("choice", state));
+    } else {
+      closeWithWords();
+    }
+    assertThat(
+            helper.asAdministrator(
+                "SELECT state FROM transfers.patient_check WHERE pack_id = '%s'".formatted(pack)))
+        .containsExactly(state);
+    assertThat(placesOf(pack)).contains("transfers.patient_check.pack_id");
+    var others = rowsOf(both.other().id());
+    after(30);
+    assertThat(dispose()).isTrue();
+
+    assertThat(placesOf(pack)).isEmpty();
+    assertThat(left()).isEmpty();
+    assertThat(facts()).containsExactly("JOB - - {} t");
+    assertThat(rowsOf(both.other().id())).isEqualTo(others);
+  }
+
+  /**
+   * The policy names each event that a pack can have before the signature. Without one of them,
+   * nothing of such a pack could be deleted.
+   */
+  @Test
+  void thePolicyNamesEveryEventBeforeTheSignature() {
+    var onlySigned =
+        EnumSet.of(
+            RequestEvent.SIGNING_FINISHED,
+            RequestEvent.SIGNED_FORM_OPENED,
+            RequestEvent.SIGNED_FORM_CHANGED,
+            RequestEvent.SIGNER_CHECKED,
+            RequestEvent.SIGNER_CHECK_CORRECTED);
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT (regexp_matches(qual, '''([A-Z_]+)''::text', 'g'))[1] FROM pg_policies
+                WHERE policyname = 'disposal_only_unsigned' AND schemaname = 'core'
+                  AND tablename = 'history'\
+                """))
+        .containsExactlyInAnyOrderElementsOf(
+            EnumSet.complementOf(onlySigned).stream().map(Enum::name).toList());
   }
 
   /** DELETE: also what was withdrawn, and what nobody signed in time. */

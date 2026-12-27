@@ -119,6 +119,28 @@ function useSentence() {
         ? t('history.withWrongDates', { ended, count: entry.wrongDates })
         : ended;
     }
+    const { checkBefore, checkAfter } = entry;
+    const check = `history.patientCheck.${event ?? ''}`;
+    if (event && i18n.exists(check)) {
+      const how = (kind: typeof checkBefore) =>
+        kind && i18n.exists(`patientCheck.kind.${kind}`)
+          ? t(`patientCheck.kind.${kind}`)
+          : undefined;
+      const [before, after] = [how(checkBefore), how(checkAfter)];
+      const isWhole =
+        event === 'PRIVATE_PERSON_CHECKED'
+          ? after
+          : event === 'PRIVATE_PERSON_CHECK_CHANGED'
+            ? before && after
+            : before;
+      if (isWhole) {
+        return t(check as 'history.patientCheck.PRIVATE_PERSON_CHECK_CHANGED', {
+          event: t(`history.event.${event}`, { device }),
+          before,
+          after,
+        });
+      }
+    }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {
       return t(signed as 'history.signed.PATIENT.DRAWN', { device });
