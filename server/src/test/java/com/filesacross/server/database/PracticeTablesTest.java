@@ -414,6 +414,8 @@ class PracticeTablesTest {
                 + " found_products text[], found_created_at timestamp with time zone)",
             "transfers.find_due_deletions(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.find_due_sendings(timestamp with time zone)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.list_directory_calls(boolean,uuid,integer)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.was_added_by(uuid,uuid) -> boolean");
@@ -441,6 +443,8 @@ class PracticeTablesTest {
             "core.refuse_link_for_super_admin()",
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",
+            "transfers.check_address_problem()",
+            "transfers.check_signed_recipient()",
             "transfers.check_status()",
             "transfers.keep_ended_call()",
             "transfers.keep_signed()",
@@ -482,7 +486,7 @@ class PracticeTablesTest {
         .containsExactly(
             "core.access_grant SELECT id practice_id token_hash",
             "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
-                + " try_failed",
+                + " template try_failed",
             "core.invitation SELECT email expires_at id practice_id state",
             "core.job SELECT due_at practice_id type",
             "core.person SELECT email id practice_id removed_at",
@@ -499,7 +503,7 @@ class PracticeTablesTest {
             "transfers.directory_addition SELECT added_by entry_id",
             "transfers.directory_address SELECT entry_id",
             "transfers.directory_call SELECT called_at entry_id id practice_id state",
-            "transfers.request SELECT delete_at id practice_id status");
+            "transfers.request SELECT delete_at id practice_id sending_next status");
     assertThat(
             helper.asAdministrator(
                 """
@@ -639,6 +643,7 @@ class PracticeTablesTest {
             "DELETE FROM transfers.signer_check WHERE practice_id",
             "DELETE FROM transfers.signer WHERE practice_id",
             "DELETE FROM transfers.signed_form WHERE practice_id",
+            "DELETE FROM transfers.signed_recipient WHERE practice_id",
             "DELETE FROM core.stored_file WHERE practice_id",
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
@@ -875,6 +880,71 @@ class PracticeTablesTest {
                   // Nothing gives more time to what has ended.
                   "8 CLOSED f 2020-02-29 00:00:00+00",
                   "9 WAITING_FOR_SIGNATURE t 2027-10-09 00:00:00+00");
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /**
+   * What was signed before Story 3.3 names its Old Practices too, and nothing else does. The first
+   * pack has three Requests, and one of them was closed before the signature.
+   */
+  @Test
+  void formsFromBeforeNameTheirOldPractices() throws SQLException {
+    withOldDatabase(
+        "22",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at, time_zone)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now(), 'Australia/Sydney');
+              INSERT INTO core.person (id, email, role, created_at, practice_id)
+              VALUES ('%1$s', 'kim@clinic.example', 'STAFF', now(), '%1$s');
+              INSERT INTO transfers.directory_entry
+                (id, name, suburb, state, phone, listing, needs_approval)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'Old ' || n, 'B',
+                'NSW', '025550123' || n, 'https://a.example', false FROM generate_series(1, 3) n;
+              INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_phone,
+                someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'A', '1970-01-01',
+                '0491570006', false, gen_random_uuid(), '%1$s', now(), '%1$s'
+              FROM generate_series(1, 3) n;
+              INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+                sign_by, created_at, practice_id)
+              SELECT gen_random_uuid(), p.id, e.id,
+                translate('222-2' || right(p.id::text, 1) || right(e.id::text, 1), '1', 'C'),
+                'WAITING_FOR_SIGNATURE', now(), now(), now(), '%1$s'
+              FROM transfers.signing_pack p CROSS JOIN transfers.directory_entry e
+              WHERE right(p.id::text, 1) = '1' OR right(e.id::text, 1) = '1';
+              UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF',
+                sign_by = NULL WHERE right(pack_id::text, 1) = '1' AND right(entry_id::text, 1) = '3';
+              UPDATE transfers.signing_pack SET signed_at = now() WHERE right(id::text, 1) IN ('1', '2');
+              UPDATE transfers.request SET status = 'READY_TO_SEND', sign_by = NULL, send_by = now()
+              WHERE status <> 'CLOSED' AND right(pack_id::text, 1) IN ('1', '2');
+              UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF'
+              WHERE right(pack_id::text, 1) = '2'\
+              """
+                  .formatted(both.one().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(pack_id::text, 1), right(entry_id::text, 1),
+                        practice_id) FROM transfers.signed_recipient ORDER BY 1\
+                      """))
+              .containsExactly(
+                  "1 1 " + both.one().id(),
+                  "1 2 " + both.one().id(),
+                  // Signed and then closed.
+                  "2 1 " + both.one().id());
           try (var connection = database.getConnection()) {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }

@@ -6,7 +6,8 @@ import java.util.Set;
 
 /**
  * Every kind of email that the product sends, with who reads it and what it may hold (AD-9). The
- * words are in en-AU.properties. A test finds each one by itself.
+ * words are in en-AU.properties, or in a file of the module (see {@link Letter.Words}). A test
+ * finds each one by itself.
  */
 public enum Template {
   /** To an address that nobody has confirmed, so it doesn't hold the name that somebody typed. */
@@ -32,6 +33,15 @@ public enum Template {
       Audience.REPLY_INBOX,
       Action.EMAIL_REQUEST_ENDS_SOON,
       EnumSet.of(Field.REFERENCE, Field.DATE)),
+  /**
+   * To another business, with a link for files. Of all kinds only this one has a sender's name and
+   * a reply address. The module that sends it brings the words, because core knows no trade.
+   */
+  REQUEST(
+      Audience.OUTSIDER,
+      Action.EMAIL_REQUEST,
+      EnumSet.of(
+          Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.URGENT, Field.UPLOAD_LINK)),
   /** To whoever was reset. Of all the emails about a reset, only this one has a link. */
   SIGN_IN_RESET(
       Audience.PEOPLE_OF_A_PRACTICE,

@@ -1,0 +1,54 @@
+package com.filesacross.core.email;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.UUID;
+
+/**
+ * What only a module knows about the emails that it adds to the {@link Outbox}, and {@link
+ * EmailWorker} must ask or tell (AD-1).
+ */
+public interface ModuleEmails {
+
+  /** Whether an email that waits can still leave. */
+  enum Validity {
+    YES,
+    /** Not now. It is asked again some time later, and no try is used up. */
+    WAIT,
+    /** Never again, so it is removed. */
+    NO
+  }
+
+  /**
+   * An email of this module.
+   *
+   * @param subject what it is about
+   * @param grant that its link belongs to
+   */
+  record Sent(UUID subject, UUID grant) {}
+
+  /** Whether the module adds emails of this kind. At most one module does. */
+  boolean isFor(Template template);
+
+  /**
+   * Asked in the transaction that takes the email to send it, after the gate.
+   *
+   * @param recipient the address that it would go to
+   */
+  Validity validity(Connection connection, Sent email, String recipient) throws SQLException;
+
+  /**
+   * It has never left, and nothing tries it again. In the transaction that ends it, while its row
+   * is still there. Not when the module removed it itself.
+   */
+  void neverLeft(Connection connection, Sent email) throws SQLException;
+
+  /**
+   * The provider reported something new about it. In the transaction that keeps the report, and
+   * only for a report that says more than the one before.
+   *
+   * @param before what was reported last, or null
+   */
+  void reported(Connection connection, Sent email, EmailReports.Kind before, EmailReports.Kind kind)
+      throws SQLException;
+}

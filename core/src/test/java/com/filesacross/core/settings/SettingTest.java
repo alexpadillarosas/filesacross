@@ -46,6 +46,12 @@ class SettingTest {
     assertRange(Setting.REQUEST_TO_SEND, 6, 1, 12);
     assertRange(Setting.REQUEST_WARNING, 7, 1, 30);
     assertRange(Setting.UNSIGNED_REQUEST_KEPT, 30, 7, 90);
+    assertRange(Setting.TIME_TO_UNDO, 10, 5, 60);
+    assertRange(Setting.SENDINGS_PER_DAY, 20, 5, 100);
+    assertRange(Setting.UPLOAD_LINK, 60, 14, 180);
+    assertThat(Setting.TIME_TO_UNDO.type()).isEqualTo(Setting.Type.SECONDS);
+    assertThat(Setting.UPLOAD_LINK.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.UPLOAD_LINK.behaviour()).isEqualTo(Setting.Behaviour.FIXED_AT_START);
     assertThat(Setting.REQUEST_TO_SIGN.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.REQUEST_TO_SEND.type()).isEqualTo(Setting.Type.MONTHS);
     assertThat(Setting.REQUEST_WARNING.type()).isEqualTo(Setting.Type.DAYS);
@@ -113,7 +119,11 @@ class SettingTest {
   void aPracticeOwnsExactlyThese() {
     assertThat(Setting.values())
         .filteredOn(setting -> setting.changedBy() == Setting.ChangedBy.PRACTICE_ADMIN)
-        .containsExactlyInAnyOrder(Setting.SIGNING_CODE, Setting.REQUEST_TO_SIGN);
+        .containsExactlyInAnyOrder(
+            Setting.SIGNING_CODE,
+            Setting.REQUEST_TO_SIGN,
+            Setting.TIME_TO_UNDO,
+            Setting.UPLOAD_LINK);
   }
 
   @Test

@@ -14,6 +14,11 @@ public enum Work {
    * practice that somebody has checked.
    */
   SENDING(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
+  /**
+   * Sending again what is open already, for example to another address. It needs the same checks,
+   * but it is no new work, so it goes on when the product is switched off.
+   */
+  SENDING_AGAIN(Decision.PRACTICE_SUSPENDED, Decision.ALLOWED),
   /** Going on with what was started, or changing the practice itself. */
   OPEN(Decision.PRACTICE_SUSPENDED, Decision.ALLOWED),
   /**
@@ -46,7 +51,7 @@ public enum Work {
       return whenSwitchedOff;
     }
     var isCheckMissing =
-        this == SENDING && !practice.missingChecks().isEmpty()
+        (this == SENDING || this == SENDING_AGAIN) && !practice.missingChecks().isEmpty()
             || this == SHOWN_TO_VISITORS && !practice.wasChecked();
     return isCheckMissing ? Decision.PRACTICE_NOT_CHECKED : Decision.ALLOWED;
   }

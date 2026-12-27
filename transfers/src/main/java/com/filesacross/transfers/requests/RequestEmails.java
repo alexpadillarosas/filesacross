@@ -1,0 +1,218 @@
+package com.filesacross.transfers.requests;
+
+import com.filesacross.core.access.UploadLinks;
+import com.filesacross.core.email.EmailReports;
+import com.filesacross.core.email.EmailSender;
+import com.filesacross.core.email.Field;
+import com.filesacross.core.email.Letter;
+import com.filesacross.core.email.ModuleEmails;
+import com.filesacross.core.email.Outbox;
+import com.filesacross.core.email.Template;
+import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.History;
+import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.identity.Identities;
+import com.filesacross.transfers.directory.Addresses;
+import com.filesacross.transfers.directory.SendingAddress;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * The email that brings a Request to its Old Practice. It never says whom the Request is about
+ * (Q-12): the Old Practice sees that only behind the link. Its words are here, because core knows
+ * no trade.
+ */
+@ApplicationScoped
+public class RequestEmails implements ModuleEmails {
+
+  private static final Letter.Words WORDS =
+      Letter.Words.beside(RequestEmails.class, "request-email.en-AU.properties");
+
+  /** Of the name of a practice in UTF-8. With the rest, it still fits in one header of an email. */
+  private static final int LONGEST_NAME = 100;
+
+  /**
+   * The least time that the Old Practice has when the email arrives. Every length that a practice
+   * can choose for its links is at least twice as long. One that waited longer never leaves.
+   */
+  static final Duration LEAST_TIME = Duration.ofDays(7);
+
+  private final Outbox outbox;
+  private final UploadLinks links;
+  private final History history;
+
+  public RequestEmails(Outbox outbox, UploadLinks links, History history) {
+    this.outbox = outbox;
+    this.links = links;
+    this.history = history;
+  }
+
+  /**
+   * In the transaction that sent the Request. The practice is what was checked last, never what
+   * somebody typed since.
+   *
+   * @param grant of its Upload Link, which works until then
+   */
+  void add(Connection connection, UUID request, UUID grant, Instant until) throws SQLException {
+    var practice = Identities.standing(connection).lastChecked().identity();
+    try (var question =
+        connection.prepareStatement(
+            "SELECT reference, is_urgent, sent_to FROM transfers.request WHERE id = ?")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        outbox.addFromPractice(
+            connection,
+            Outbox.Subject.request(request),
+            letter(practice.name(), practice.phone(), answer.getString(1), answer.getBoolean(2)),
+            answer.getString(3),
+            new Outbox.FromPractice(
+                new EmailSender.Sender(senderOf(practice.name()), practice.replyInbox()), grant),
+            until.minus(LEAST_TIME));
+      }
+    }
+  }
+
+  static Letter letter(String practice, String phone, String reference, boolean isUrgent) {
+    return Letter.of(
+        Template.REQUEST,
+        Map.of(
+            Field.PRACTICE_NAME,
+            practice,
+            Field.PHONE,
+            FormWords.grouped(phone),
+            Field.REFERENCE,
+            reference,
+            Field.URGENT,
+            isUrgent ? WORDS.line("urgent") + " " : ""),
+        WORDS);
+  }
+
+  /**
+   * What the mail program shows as the sender, beside our own address. That it comes through us is
+   * never cut off, so a name that is too long ends after a whole word, or in a word when too little
+   * would stay.
+   */
+  static String senderOf(String practice) {
+    var name = Letter.withoutLinks(practice);
+    if (name.getBytes(StandardCharsets.UTF_8).length > LONGEST_NAME) {
+      var bytes = 0;
+      var end = 0;
+      while (bytes <= LONGEST_NAME) {
+        var character = name.codePointAt(end);
+        bytes += Character.toString(character).getBytes(StandardCharsets.UTF_8).length;
+        end += bytes <= LONGEST_NAME ? Character.charCount(character) : 0;
+      }
+      var space = name.lastIndexOf(' ', end);
+      name = name.substring(0, space >= end / 2 ? space : end).strip();
+    }
+    return name + WORDS.line("sender");
+  }
+
+  @Override
+  public boolean isFor(Template template) {
+    return template == Template.REQUEST;
+  }
+
+  /**
+   * Only as long as the Request is as it was when it was sent: another address, another link or
+   * another status ends this email. While nobody knows whether the Old Practice is there twice, it
+   * waits.
+   */
+  @Override
+  public Validity validity(Connection connection, Sent email, String recipient)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT entry_id FROM transfers.request WHERE id = ? AND status = 'SENT' AND sent_to = ?")) {
+      question.setObject(1, email.subject());
+      question.setString(2, recipient);
+      try (var answer = question.executeQuery()) {
+        if (!answer.next() || !links.isLive(connection, email.grant(), email.subject())) {
+          return Validity.NO;
+        }
+        return switch (Addresses.of(connection, answer.getObject(1, UUID.class))) {
+          case SendingAddress.Confirmed(var now) when now.equals(recipient) -> Validity.YES;
+          case SendingAddress.None.POSSIBLE_DUPLICATE -> Validity.WAIT;
+          default -> Validity.NO;
+        };
+      }
+    }
+  }
+
+  /** Not when the Request ended meanwhile, because then nobody waits for it. */
+  @Override
+  public void neverLeft(Connection connection, Sent email) throws SQLException {
+    if (!isNewest(connection, email)) {
+      return;
+    }
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM transfers.request WHERE id = ? AND status = 'SENT'")) {
+      question.setObject(1, email.subject());
+      try (var answer = question.executeQuery()) {
+        if (answer.next()) {
+          history.record(
+              connection, HistoryEvent.SENT_EMAIL_NEVER_LEFT, Actor.JOB, email.subject());
+        }
+      }
+    }
+  }
+
+  /**
+   * When it came back or was marked as spam, nobody sends anything to that address any more. Only
+   * for the newest email of the Request, because only of that one is it known where it went.
+   */
+  @Override
+  public void reported(
+      Connection connection, Sent email, EmailReports.Kind before, EmailReports.Kind kind)
+      throws SQLException {
+    var isComplaint = kind == EmailReports.Kind.COMPLAINT;
+    // The provider can report first that it came back, and then that there is no such mailbox.
+    var isReturned = isReturn(kind) && !isReturn(before);
+    if (!isComplaint && !isReturned || !isNewest(connection, email)) {
+      return;
+    }
+    history.record(
+        connection,
+        isComplaint ? HistoryEvent.SENT_EMAIL_MARKED_AS_SPAM : HistoryEvent.SENT_EMAIL_CAME_BACK,
+        Actor.JOB,
+        email.subject());
+    try (var question =
+        connection.prepareStatement(
+            "SELECT entry_id, sent_to FROM transfers.request WHERE id = ?")) {
+      question.setObject(1, email.subject());
+      try (var answer = question.executeQuery()) {
+        if (answer.next()) {
+          Addresses.stop(
+              connection, answer.getObject(1, UUID.class), answer.getString(2), isComplaint);
+        }
+      }
+    }
+  }
+
+  private static boolean isReturn(EmailReports.Kind kind) {
+    return kind == EmailReports.Kind.RETURNED || kind == EmailReports.Kind.NO_MAILBOX;
+  }
+
+  private static boolean isNewest(Connection connection, Sent email) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT NOT EXISTS (SELECT FROM core.email newer
+              WHERE newer.about_id = e.about_id AND newer.template = e.template AND newer.id > e.id)
+            FROM core.email e WHERE e.grant_id = ?\
+            """)) {
+      question.setObject(1, email.grant());
+      try (var answer = question.executeQuery()) {
+        return answer.next() && answer.getBoolean(1);
+      }
+    }
+  }
+}

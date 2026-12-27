@@ -109,9 +109,8 @@ public class Calls {
           if (DirectoryRows.withIds(connection, List.of(entry)).isEmpty()) {
             return new CallResult.NotFound();
           }
-          return isDoubtful(connection, entry)
-              ? new CallResult.Doubtful()
-              : new CallResult.CanBeRecorded(checked.call());
+          return refusal(connection, entry, checked.call().email())
+              .orElseGet(() -> new CallResult.CanBeRecorded(checked.call()));
         });
   }
 
@@ -144,8 +143,9 @@ public class Calls {
           ? done(connection, earlier.get().id(), who.person())
           : new CallResult.FormUsed();
     }
-    if (isDoubtful(connection, wanted)) {
-      return new CallResult.Doubtful();
+    var refusal = refusal(connection, wanted, call.email());
+    if (refusal.isPresent()) {
+      return refusal.get();
     }
     var wait = CallRows.waitUntil(connection, clock.instant());
     if (wait.isPresent()) {
@@ -155,10 +155,12 @@ public class Calls {
     var before = CallRows.waitingFor(connection, wanted);
     Additions.holdPerson(connection, who.person());
     Addresses.hold(connection, wanted);
+    Addresses.holdMailbox(connection, call.email());
     PracticeLock.check(connection, clock, who, Action.RECORD_SHARED_ENTRY_CALL);
     // It can have been marked while this waited.
-    if (isDoubtful(connection, wanted)) {
-      return new CallResult.Doubtful();
+    var refusalNow = refusal(connection, wanted, call.email());
+    if (refusalNow.isPresent()) {
+      return refusalNow.get();
     }
     var now = clock.instant();
     if (before.isPresent()) {
@@ -232,20 +234,23 @@ public class Calls {
     }
     if (isListed) {
       onlyWhenPracticeMayConfirm(connection);
-      if (isDoubtful(connection, call.entry())) {
-        return new CallResult.Doubtful();
+      var refusal = refusal(connection, call.entry(), call.call().email());
+      if (refusal.isPresent()) {
+        return refusal.get();
       }
     }
     if (!isSuperAdmin) {
       Additions.holdPerson(connection, who.person());
     }
     Addresses.hold(connection, call.entry());
+    Addresses.holdMailbox(connection, call.call().email());
     PracticeLock.check(connection, clock, who, action);
     var state = CallState.NOT_LISTED;
     if (isListed) {
       onlyWhenPracticeMayConfirm(connection);
-      if (isDoubtful(connection, call.entry())) {
-        return new CallResult.Doubtful();
+      var refusal = refusal(connection, call.entry(), call.call().email());
+      if (refusal.isPresent()) {
+        return refusal.get();
       }
       state = confirm(connection, call.entry(), call.call());
     }
@@ -283,8 +288,28 @@ public class Calls {
         : CallState.OVERTAKEN;
   }
 
-  private static boolean isDoubtful(Connection connection, UUID entry) throws SQLException {
-    return Addresses.of(connection, entry) == SendingAddress.None.POSSIBLE_DUPLICATE;
+  /**
+   * Why no call can confirm this address for this entry, or nothing. Only what it says after {@link
+   * Addresses#hold} and {@link Addresses#holdMailbox} counts.
+   */
+  private static Optional<CallResult> refusal(Connection connection, UUID entry, String email)
+      throws SQLException {
+    var ofEntry = refusal(connection, entry);
+    return ofEntry.isEmpty() && Addresses.isStopped(connection, email)
+        ? Optional.of(new CallResult.EmailStopped())
+        : ofEntry;
+  }
+
+  private static Optional<CallResult> refusal(Connection connection, UUID entry)
+      throws SQLException {
+    return switch (Addresses.of(connection, entry)) {
+      case SendingAddress.None.POSSIBLE_DUPLICATE -> Optional.of(new CallResult.Doubtful());
+      case SendingAddress.None.RETURNED, SendingAddress.None.COMPLAINT ->
+          Optional.of(new CallResult.AddressStopped());
+      case SendingAddress.None.NOT_CONFIRMED, SendingAddress.None.WAITS_FOR_SECOND_PERSON ->
+          Optional.empty();
+      case SendingAddress.Confirmed _ -> Optional.empty();
+    };
   }
 
   private void recordEnd(Connection connection, CallState state, SignedIn who, UUID entry)

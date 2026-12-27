@@ -3,6 +3,7 @@ package com.filesacross.server.email;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.transfers.requests.Sendings;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -12,8 +13,12 @@ import org.junit.jupiter.api.Test;
 
 class ScheduleTest {
 
+  private static Sendings noSendings() {
+    return new Sendings(null, null, null, null, null, Clock.systemUTC());
+  }
+
   private static EmailWorker noEmails() {
-    return new EmailWorker(null, null, null, null, null, null, Clock.systemUTC());
+    return new EmailWorker(null, null, null, null, null, null, null, null, Clock.systemUTC());
   }
 
   /**
@@ -22,7 +27,7 @@ class ScheduleTest {
    */
   @Test
   void workThatFailsIsTriedAgain() throws InterruptedException {
-    var schedule = new Schedule(noEmails(), null);
+    var schedule = new Schedule(noSendings(), noEmails(), null);
     var tries = new CountDownLatch(4);
     schedule.repeat(
         "Invented work",
@@ -40,7 +45,7 @@ class ScheduleTest {
 
   @Test
   void stoppingWaitsForTheWorkUnderWay() throws InterruptedException {
-    var schedule = new Schedule(noEmails(), null);
+    var schedule = new Schedule(noSendings(), noEmails(), null);
     var started = new CountDownLatch(1);
     var finished = new CountDownLatch(1);
     schedule.repeat(
@@ -64,14 +69,22 @@ class ScheduleTest {
   @Test
   void stoppingTellsTheWorkerFirst() throws InterruptedException {
     var stopped = new AtomicBoolean();
+    var sendingsStopped = new AtomicBoolean();
+    var sendings =
+        new Sendings(null, null, null, null, null, Clock.systemUTC()) {
+          @Override
+          public void stop() {
+            sendingsStopped.set(true);
+          }
+        };
     var worker =
-        new EmailWorker(null, null, null, null, null, null, Clock.systemUTC()) {
+        new EmailWorker(null, null, null, null, null, null, null, null, Clock.systemUTC()) {
           @Override
           public void stop() {
             stopped.set(true);
           }
         };
-    var schedule = new Schedule(worker, null);
+    var schedule = new Schedule(sendings, worker, null);
     var started = new CountDownLatch(1);
     schedule.repeat(
         "Invented work",
@@ -85,5 +98,6 @@ class ScheduleTest {
     assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
     schedule.stop(null);
     assertThat(stopped).isTrue();
+    assertThat(sendingsStopped).isTrue();
   }
 }

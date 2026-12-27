@@ -2,6 +2,7 @@ package com.filesacross.server.staff;
 
 import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.details.AustralianState;
+import com.filesacross.core.email.EmailState;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.server.access.Access;
@@ -21,6 +22,7 @@ import com.filesacross.transfers.requests.HistoryActor;
 import com.filesacross.transfers.requests.HistoryPart;
 import com.filesacross.transfers.requests.ListedRequest;
 import com.filesacross.transfers.requests.MissingForSending;
+import com.filesacross.transfers.requests.NotSent;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.Openings;
@@ -59,8 +61,8 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
  * The Requests of a practice for its own people: the lists, and the page of one with its History.
- * Nothing here changes a Request: {@link RequestStopResource} does. As in {@link
- * SigningPackResource}, no address says anything about a Patient.
+ * Nothing here changes a Request: {@link RequestStopResource} and {@link RequestSendingResource}
+ * do. As in {@link SigningPackResource}, no address says anything about a Patient.
  */
 @Path("/api/staff/practices/{practice}/requests")
 @Extension(name = "x-smallrye-profile-staff", value = "")
@@ -125,10 +127,20 @@ public class RequestResource {
    * @param closedReason only of a closed one
    * @param since when it got its status
    * @param days since then, by the calendar of the practice
+   * @param aboutToLeave whether somebody pressed "Send" and it hasn't left
+   * @param emailState what is known of the newest email, only as long as it is sent
    */
   @Schema(
       name = "ListedRequest",
-      requiredProperties = {"id", "reference", "patient", "oldPractice", "since", "days"})
+      requiredProperties = {
+        "id",
+        "reference",
+        "patient",
+        "oldPractice",
+        "since",
+        "days",
+        "aboutToLeave"
+      })
   public record ListedRequestAnswer(
       UUID id,
       String reference,
@@ -138,7 +150,9 @@ public class RequestResource {
       ClosedReason closedReason,
       Instant since,
       long days,
-      LocalDate appointment) {
+      LocalDate appointment,
+      boolean aboutToLeave,
+      EmailState emailState) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -151,7 +165,9 @@ public class RequestResource {
           one.reason(),
           one.since(),
           one.days(),
-          one.appointment());
+          one.appointment(),
+          one.isAboutToLeave(),
+          one.email());
     }
   }
 
@@ -219,6 +235,7 @@ public class RequestResource {
    * @param device that a code or a form was for. As above, and when this version doesn't know it
    * @param checkBefore how the Patient had been checked, when that was changed or ended. As above
    * @param checkAfter how the Patient is checked since then. As above
+   * @param notSent why it wasn't sent after somebody had pressed "Send". As above
    * @param changed only which parts, never what they say
    */
   @Schema(
@@ -242,6 +259,7 @@ public class RequestResource {
       SigningDevice device,
       PatientCheckKind checkBefore,
       PatientCheckKind checkAfter,
+      NotSent notSent,
       List<PackPart> changed) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
@@ -263,6 +281,7 @@ public class RequestResource {
           entry.device(),
           entry.checkBefore(),
           entry.checkAfter(),
+          entry.notSent(),
           entry.changed());
     }
   }
@@ -283,6 +302,82 @@ public class RequestResource {
     }
   }
 
+  /** Another Request for the same Patient to the same Old Practice, of another signature. */
+  @Schema(
+      name = "OtherRequest",
+      requiredProperties = {"id", "reference", "preparedAt"})
+  public record OtherRequestAnswer(UUID id, String reference, Instant preparedAt) {}
+
+  /**
+   * Somebody pressed "Send", and it hasn't left.
+   *
+   * @param by the name of whoever pressed. Left out without one
+   * @param address that it will go to
+   * @param millisecondsLeft until it leaves, by the clock of the server. It can take a little
+   *     longer
+   */
+  @Schema(
+      name = "PendingSending",
+      requiredProperties = {"address", "millisecondsLeft"})
+  public record PendingAnswer(String by, String address, long millisecondsLeft) {}
+
+  /**
+   * What sending it needs, as long as it is ready to be sent.
+   *
+   * @param version to send back with "Send" and "Undo"
+   * @param address the confirmed one, which goes back with "Send". Left out when there is none that
+   *     can be used
+   * @param missing why it can't be sent now. Empty when it can
+   * @param urgent what was chosen the last time
+   * @param notSent why it wasn't sent after somebody had pressed "Send". Left out without a reason
+   * @param others open ones, the newest first
+   */
+  @Schema(
+      name = "RequestSending",
+      requiredProperties = {"version", "missing", "urgent", "others"})
+  public record SendingAnswer(
+      int version,
+      String address,
+      List<NotSent> missing,
+      boolean urgent,
+      PendingAnswer pending,
+      NotSent notSent,
+      List<OtherRequestAnswer> others) {
+
+    static SendingAnswer of(OpenedRequest.Sending sending) {
+      if (sending == null) {
+        return null;
+      }
+      var pending = sending.pending();
+      return new SendingAnswer(
+          sending.version(),
+          sending.address(),
+          sending.missing(),
+          sending.isUrgent(),
+          pending == null
+              ? null
+              : new PendingAnswer(pending.by(), pending.address(), pending.left().toMillis()),
+          sending.notSent(),
+          sending.others().stream()
+              .map(one -> new OtherRequestAnswer(one.id(), one.reference(), one.preparedAt()))
+              .toList());
+    }
+  }
+
+  /**
+   * @param address that it went to
+   * @param emailState what is known of the newest email
+   */
+  @Schema(
+      name = "SentRequest",
+      requiredProperties = {"address", "urgent", "emailState"})
+  public record SentAnswer(String address, boolean urgent, EmailState emailState) {
+
+    static SentAnswer of(OpenedRequest.Sent sent) {
+      return sent == null ? null : new SentAnswer(sent.address(), sent.isUrgent(), sent.email());
+    }
+  }
+
   /**
    * Everything about one Request.
    *
@@ -293,6 +388,8 @@ public class RequestResource {
    * @param closedChoice what Staff chose as the reason when they closed it. Left out without one
    * @param closedNote their own words, only for "OTHER"
    * @param stop left out when it can't be withdrawn or closed
+   * @param sending left out when it isn't ready to be sent
+   * @param sent left out when it was never sent
    * @param patient the name
    * @param days since it got its status, by the calendar of the practice
    * @param patientCheck the last check of the Patient, also when it ended. Left out without one
@@ -334,6 +431,8 @@ public class RequestResource {
       CloseChoice closedChoice,
       String closedNote,
       StopAnswer stop,
+      SendingAnswer sending,
+      SentAnswer sent,
       Instant since,
       long days,
       OldPracticeAnswer oldPractice,
@@ -366,6 +465,8 @@ public class RequestResource {
           closing == null ? null : closing.choice(),
           closing == null ? null : closing.note(),
           StopAnswer.of(opened.stop()),
+          SendingAnswer.of(opened.sending()),
+          SentAnswer.of(opened.sent()),
           opened.since(),
           opened.days(),
           OldPracticeAnswer.of(request.oldPractice()),

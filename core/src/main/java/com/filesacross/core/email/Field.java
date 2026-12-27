@@ -7,7 +7,11 @@ public enum Field {
   /** What somebody is in the practice, or will be, in words of ours. */
   ROLE(Audience.PEOPLE_OF_A_PRACTICE),
   /** The last checked one, or the one that the Super Admin gave it (AD-9). */
-  PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN),
+  PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN, Audience.OUTSIDER),
+  /** Of the practice, the last checked one, and never a newer one. */
+  PHONE(Audience.OUTSIDER),
+  /** Whether it is urgent, in words of ours, or empty. */
+  URGENT(Audience.OUTSIDER),
   /** Who reset a sign-in, in words of ours. */
   RESET_BY(Audience.PEOPLE_OF_A_PRACTICE),
   /** Who can reset the sign-in of the reader, in words of ours. */
@@ -21,11 +25,13 @@ public enum Field {
   /** The ID of a stored file. */
   FILE(Audience.SUPER_ADMIN),
   /** Of a request. It says nothing about whom the request is for. */
-  REFERENCE(Audience.REPLY_INBOX),
+  REFERENCE(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** A day, in words of ours. */
   DATE(Audience.REPLY_INBOX),
   /** Never stored readable. It is filled in when the email is sent. */
   LINK(Audience.PEOPLE_OF_A_PRACTICE),
+  /** As above, but it is nowhere at all while the email waits: it is made again from its grant. */
+  UPLOAD_LINK(Audience.OUTSIDER),
   /** Like a link: whoever has it can use it. */
   CODE(Audience.PEOPLE_OF_A_PRACTICE);
 
@@ -37,7 +43,7 @@ public enum Field {
 
   /** Whether it gives access to something. It never waits readable in the outbox. */
   boolean isSecret() {
-    return this == LINK || this == CODE;
+    return this == LINK || this == UPLOAD_LINK || this == CODE;
   }
 
   public boolean isFor(Audience audience) {

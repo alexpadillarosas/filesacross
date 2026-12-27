@@ -34,20 +34,23 @@ Upload `budget.yaml`, name the stack `filesacross-budget`, and enter the amount 
 - **To undo:** delete the stack.
 - It warns. It doesn't stop anything, and AWS updates the numbers only a few times a day.
 
-### 2. The passwords
+### 2. The passwords and the key of the links
 
-In **Systems Manager**, **Parameter Store**, create four parameters of the type **SecureString**, with the standard tier and the key that AWS proposes:
+In **Systems Manager**, **Parameter Store**, create five parameters of the type **SecureString**, with the standard tier and the key that AWS proposes:
 
 - `/filesacross/production/db-password`
 - `/filesacross/production/migration-db-password`
 - `/filesacross/production/disposal-db-password`
 - `/filesacross/production/backup-passphrase`
+- `/filesacross/production/link-key-1`
 
-Each needs its own random value of 32 to 128 letters and digits, for example from `openssl rand -hex 24`. Don't keep a copy of the first three anywhere else: they can be [replaced at any time](#replace-a-database-password).
+The first four each need its own random value of 32 to 128 letters and digits, for example from `openssl rand -hex 24`. Don't keep a copy of the first three anywhere else: they can be [replaced at any time](#replace-a-database-password).
 
 **The passphrase of the backups is different. Save it in your password manager too, before you go on.** Without it no backup can ever be read again, by anybody, and it can't be replaced later.
 
-- **Creates:** four stored values.
+**The key of the links** needs 43 to 128 random letters and digits, for example from `openssl rand -hex 32`. The server makes the link in each email to an old practice with it. Whoever has the key and a copy of the database can make every link that still works, so don't keep a copy anywhere else. It can be [replaced](#replace-the-key-of-the-links).
+
+- **Creates:** five stored values.
 - **To undo:** delete them. Never delete the passphrase while you may still need a backup.
 
 ### 3. The stores of the backups and of the signed forms
@@ -61,9 +64,10 @@ Each needs its own random value of 32 to 128 letters and digits, for example fro
 
 **B. The signed forms.** What a patient signed is stored here as one file, exactly as it was. Upload `evidence.yaml` and name the stack `filesacross-evidence`. It has no parameters.
 
-- **Creates:** a private store that keeps older versions, a key that only this store uses, and the rights of the server there. The server can add a file, read it and hide it. While a file is there, nobody can put another one in its place. The key costs money each month from here on, like the one of the backups. The files are small, so storing them costs next to nothing.
-- **No real patient signs before Story 3.3.** Until then, no file is locked. The server can't delete a file for good itself, but it can hide any file, and the store removes a hidden one for good after 28 days. A hidden name can probably be used again for another file, which nobody has tried on AWS yet. Only the lock of Story 3.3 prevents that what was signed is lost in this way.
-- **Can't be undone: Object Lock.** It is switched on for this store and can never be switched off again, and neither can the older versions. It does nothing by itself, and costs nothing by itself. It only makes it possible to lock a file until a date. **No file is locked yet:** Story 3.3 does that, for about 35 days at a time in the mode "Governance". **Never choose the mode "Compliance" or a "Default retention" in the settings of the store.** A file in the mode "Compliance" can't be deleted before its date by anybody, also not by you or AWS, and it is charged until then.
+- **Creates:** a private store that keeps older versions, a key that only this store uses, and the rights of the server there. The server can add a file, read it, lock it for 35 days and hide it. While a file is there, nobody can put another one in its place. The key costs money each month from here on, like the one of the backups. The files are small, so storing them costs next to nothing.
+- **What the lock is for.** The server can't delete a file for good itself, but it can hide any file, and the store removes a hidden one for good after 28 days, unless it is locked. A hidden name can probably be used again for another file, which nobody has tried on AWS yet. The server locks the signed form of every request that was sent, within about an hour after sending. **A form that was signed and not sent yet has no lock.**
+- **What the lock can't do.** Whoever takes over the server can hide a locked form and stop renewing its lock. After at most 35 days, it is gone for good. Nothing tells you except the log, so when `/var/log/filesacross/server.log` says `A signed form wasn't locked`, find out why within that time. The ID of the file stands behind it.
+- **Can't be undone: Object Lock.** It is switched on for this store and can never be switched off again, and neither can the older versions. It does nothing by itself, and costs nothing by itself. It only makes it possible to lock a file until a date. The server does that for 35 days at a time in the mode "Governance", and moves the date on when fewer than 28 days are left. So when a form may be deleted one day, its lock ends by itself at most 35 days after the server stopped renewing it. **Never choose the mode "Compliance" or a "Default retention" in the settings of the store.** A file in the mode "Compliance" can't be deleted before its date by anybody, also not by you or AWS, and it is charged until then.
 - **Never delete the key `FilesAcross signed forms` in KMS.** Without it no signed form can be read again, also not a locked one. AWS waits 30 days before it really deletes a key.
 - **To undo:** delete the stack `filesacross-server` first, because it uses this one. The store and the key stay on purpose, and are charged until you delete them by hand.
 - **Never delete this stack once patients have signed.** A new stack makes a new, empty store, and the server would no longer find what was signed.
@@ -84,6 +88,8 @@ Upload `server.yaml`, name the stack `filesacross-server`, and enter:
 | `SetupCommit`              | The full commit on `main` that you want to use     |
 | `ImageId`                  | The value that you copied                          |
 | The others                 | Leave them as they are                             |
+
+If the [key of the links was replaced](#replace-the-key-of-the-links) once, enter its newest number as `LinkKeyVersion`, also when you create the stack again.
 
 - **Creates:** a network, a server, an encrypted system disk, an encrypted database disk, a fixed address, a store for release packages, four logs that keep 90 days, a key for the authenticator apps, and the server's own access rights. **From here on it costs money**, also while the server is switched off: the disks, the address and the key are still charged.
 - **Can't be undone:** the database disk can grow but never shrink. Deleting the database disk or a stored password loses it. **Never delete the key `FilesAcross authenticator apps` in KMS:** without it nobody can sign in, until each account is [set up again](#create-or-reset-the-super-admin).
@@ -426,6 +432,29 @@ If the store can't be reached, nobody can sign or open a signed form, and the pa
 
 Every start of the server does the same with the new values, so a restart or a release in between does no harm.
 
+### Replace the key of the links
+
+Do this when somebody may have seen it. The keys have numbers, and the server always gets the newest one and the one before.
+
+1. In Parameter Store, add `/filesacross/production/link-key-2`, or the next number, with a new value as in [step 2](#2-the-passwords-and-the-key-of-the-links). **Never change the value of a number that was used:** emails that still wait with it couldn't leave.
+2. On the server, write that number into the line `LINK_KEY_VERSION=` of `/etc/filesacross/settings`, and run `sudo systemctl restart filesacross`. **The next time that you [rebuild the server](#rebuild-the-server), enter the same number as `LinkKeyVersion`.** Otherwise the new server uses the key that somebody may have seen. Don't change it in the stack before that: it would restart the server and change nothing else.
+3. When no email waits that needs the oldest key, delete that parameter. An email waits for hours at most, but for as long as its practice is suspended. The server also starts without the key before the newest one, and then says `WARNING: there is no link-key-` with its number.
+
+**When a key is missing or isn't the one that made a link,** the emails that need it wait, and all others leave. The server looks at them again every 15 minutes, and each time `/var/log/filesacross/server.log` says `waits, because the key of its link is missing or wrong` with the ID of the email. Once the right key is back and the server is restarted, they leave. An email that can't leave until its link has less than 7 days left never leaves. The practice then sees that it never reached the old practice, and phones.
+
+Links that were sent already keep working: the database knows them by a hash, which doesn't need the key. So a new key alone doesn't end a link that somebody has seen.
+
+### Before requests are really sent
+
+Requests to old practices are sent from Story 3.3 on. Before the first real one:
+
+- **The server must have been set up from a commit that has Story 3.3.** A release doesn't bring the programs `email-one`, `file-one` and `secret`. With an older `email-one`, every email to an old practice fails for good, and with an older `file-one` no form is locked. `LINK_KEY_VERSION` must be in `/etc/filesacross/settings`, and `evidence.yaml` updated.
+- **No older release may run from then on.** An older one doesn't know what was sent. It would show an address as confirmed from which emails came back.
+- **Story 3.10 must be done.** Only it can confirm the same address again after an email came back. Until then, nobody can send to that address any more, also when only the mailbox was full.
+- **Story 3.9 must be done.** Until then, a request whose email came back can only be handled by phone, because no other address can take its place.
+- SPF, DKIM and DMARC must pass, as in [step 9](#9-emails), and the page behind the link must exist (Story 3.4).
+- **The page for typing the reference must be able to answer.** The email names the website, where an old practice can type the reference. That page only sends people on to `secure.filesacross.com`, which must answer them (Story 3.4 or later).
+
 ### Security updates
 
 Security updates are installed on Sunday at 3:30 in Sydney. The server restarts when something was updated, which takes a minute or two. Caddy isn't part of that: a new version of it comes as a pull request, and needs `infra/server/packages.sh` and a rebuild. pgBackRest isn't either, and nothing reports a new version of it: look at its release page now and then.
@@ -532,6 +561,8 @@ Don't choose "Terminate": that deletes the server. The database disk would stay,
 
 ## Rebuild the server
 
+If the [key of the links was replaced](#replace-the-key-of-the-links), enter its newest number as `LinkKeyVersion` in step 3. Otherwise the new server uses the old key again, which somebody may have seen.
+
 This gives a new, clean server with the same database, address and packages. The sites are off for about 15 minutes. It is also how changes in `infra/server/` reach the server.
 
 1. On the server, note the version with `readlink /opt/filesacross/current`. Then stop everything that uses the database disk, and disconnect it. AWS would otherwise pull it away from a running database:
@@ -541,10 +572,10 @@ This gives a new, clean server with the same database, address and packages. The
    ```
 
 2. Update the stack `filesacross-server` with `CreateServer` set to `no`. This deletes the server.
-3. Update it again with `CreateServer` set to `yes`, the newest `ImageId`, and the `SetupCommit` you want.
+3. Update it again with `CreateServer` set to `yes`, the newest `ImageId`, and the `SetupCommit` you want, and the newest number of the key of the links as `LinkKeyVersion`.
 4. When the update is complete, run `sudo filesacross-release <version>` on it, with the version that ran before.
 
-Change `ImageId`, `SetupCommit`, `StaffHost`, `VisitorHost` or `SendingAddress` only in this way. With a new image, AWS would otherwise build the second server while the first still holds the disk, and fail. The others would restart the server and change nothing else, because it reads them only when it is new. No other stack has to change with `SendingAddress`.
+Change `ImageId`, `SetupCommit`, `StaffHost`, `VisitorHost`, `SendingAddress` or `LinkKeyVersion` only in this way. With a new image, AWS would otherwise build the second server while the first still holds the disk, and fail. The others would restart the server and change nothing else, because it reads them only when it is new. No other stack has to change with `SendingAddress`.
 
 ## Make the database disk larger
 
@@ -558,8 +589,9 @@ Tested on a developer's computer, by `./check.sh`:
 - `Caddyfile` in the real Caddy: both sites, the security headers, invented visitor addresses, unknown hosts, limits for size and slow visitors, compression, and logs without tokens or whole addresses.
 - `setup.sh`, the services and the release command on a throwaway Amazon Linux with the real PostgreSQL, Caddy and server: good, crashing, silent, half-working and interrupted releases, a wrong package, bad input, older versions, replaced passwords, a restart and a power failure. AWS is replaced by small stand-ins there, the certificates are invented, and the processor is the computer's own, not always ARM.
 - The command for the Super Admin with the real package: set-up, sign-in, a remembered computer, a recovery code with a new app, and reset, and that the link, email address, passwords, codes and tokens are in no log of the server. The key in AWS KMS is replaced by a small stand-in there. One sign-in also goes through the real AWS command, with a stand-in for the service behind it.
-- Emails with the real package and the real AWS command of Amazon Linux: an invitation goes from the server through `filesacross-email.socket` to stand-ins for Amazon SES and SQS on the same computer, its link works, and a returned email is shown beside the name. Also refused questions, every kind of character, warnings of the command, a service that refuses or doesn't answer, and that addresses and links are in no argument, on no disk and in no log.
-- Files with the real AWS command of Amazon Linux: added, read and removed through `filesacross-files.socket`, with a stand-in for S3 on the same computer. Also refused questions, a file that is there already, one that didn't arrive whole, and a store that refuses.
+- Emails with the real package and the real AWS command of Amazon Linux: an invitation goes from the server through `filesacross-email.socket` to stand-ins for Amazon SES and SQS on the same computer, its link works, and a returned email is shown beside the name. Also refused questions, every kind of character, warnings of the command, a service that refuses or doesn't answer, and that addresses and links are in no argument, on no disk and in no log. Also the email of a practice with its HTML part, its sender and its address for replies.
+- The key of the links: that the server gets it with its number, the one before after a replacement, and doesn't start without the newest one. Without the one before it starts with a warning, but not when that one can't be read for another reason.
+- Files with the real AWS command of Amazon Linux: added, read, locked and removed through `filesacross-files.socket`, with a stand-in for S3 on the same computer. Also refused questions, a file that is there already, one that didn't arrive whole, and a store that refuses.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on, and the search of the Directory after a restore. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
 - The weekly update with stand-ins for the package manager and the restart.
@@ -580,8 +612,8 @@ Tested on a developer's computer, by `./check.sh`:
 - Replacing a lost database disk.
 - Switching the real server off and on, and what it costs while it is off.
 - **AWS KMS:** that AWS itself encrypts and decrypts the secrets of the authenticator apps, that it accepts the right as written, and how long a sign-in takes with it on the small server.
-- **Emails:** that SES sends at all and accepts the email as the server writes it, that AWS accepts the rights as written, the DNS records, and whether emails land in the inbox. Also that the events really reach the queue in the form that the server reads, with the reason why an email came back and with complaints, and that an automatic "out of the office" is left out. AWS doesn't say where all message data is stored: see step 9.
-- **Signed forms:** everything in the real S3 and with its real key: that AWS accepts the rights and the rules as written, that the store refuses to replace a file, how long a signature takes with it, that hidden files are gone after their time, whether a hidden name can be used again, and everything about Object Lock.
+- **Emails:** that SES sends at all and accepts the email as the server writes it, that AWS accepts the rights as written, also with the name of a practice as the sender, the DNS records, and whether emails land in the inbox. Also that the events really reach the queue in the form that the server reads, with the reason why an email came back and with complaints, and that an automatic "out of the office" is left out. AWS doesn't say where all message data is stored: see step 9.
+- **Signed forms:** everything in the real S3 and with its real key: that AWS accepts the rights and the rules as written, that the store refuses to replace a file, how long a signature takes with it, that hidden files are gone after their time, whether a hidden name can be used again, and everything about Object Lock: that the server may set and move on a lock with the limit of 36 days, that it can't shorten one, and whether a file can be locked again after its lock has ended.
 - Session Manager, the logs in CloudWatch, and the extra memory (zram).
 - A real weekly update with its restart.
 - Whether 2 GB is enough under load.

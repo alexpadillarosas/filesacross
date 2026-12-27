@@ -1,0 +1,141 @@
+package com.filesacross.transfers.requests;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.filesacross.core.email.Field;
+import com.filesacross.core.email.Letter;
+import com.filesacross.core.email.Links;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.List;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** The words of the email to an Old Practice (FR-9, AD-9). TemplateTest has the rules for all. */
+class RequestEmailTest {
+
+  private static final String LINK =
+      new Links("https://app.filesacross.com", "https://secure.filesacross.com").toUpload("token");
+
+  /** Everything that a mail program could make a link of: "http://", "www." or "word.word". */
+  private static final Pattern LINK_LIKE = Pattern.compile("\\S*(://|\\w\\.+\\w)\\S*");
+
+  private static Letter letter(String practice, boolean isUrgent) {
+    return RequestEmails.letter(practice, "0255501199", "7KQ-4TX", isUrgent);
+  }
+
+  /** As the worker sends it. */
+  private static String sent(Letter letter) {
+    return letter.body().replace("{" + Field.UPLOAD_LINK + "}", LINK);
+  }
+
+  /** Word for word, with the sentence about the fee on a line of its own. */
+  @Test
+  void itReadsAsAgreed() {
+    var letter = letter("Invented Harbour Practice", false);
+    assertThat(letter.subject())
+        .isEqualTo("Records request from Invented Harbour Practice (ref 7KQ-4TX)");
+    assertThat(sent(letter))
+        .isEqualTo(
+            """
+            Hello,
+
+            A patient who has moved to our practice has asked for their records to be sent to us. \
+            Their signed request is ready for you to view:
+
+            https://secure.filesacross.com/upload#token
+
+            You can upload the record there, so there is no USB to post. You don't need an account.
+
+            **If you charge a fee, the patient pays it, not us.**
+
+            Please reply to this email with the price and how to pay, and copy in the patient using \
+            the contact details on your file.
+
+            Not sure this is genuine? Go to filesacross.com and type 7KQ-4TX, or phone us on \
+            (02) 5550 1199. You can check that number on our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+  }
+
+  @Test
+  void anUrgentOneSaysSoFirst() {
+    var letter = letter("Invented Harbour Practice", true);
+    assertThat(letter.subject()).startsWith("Urgent: Records request from ");
+    assertThat(letter.body()).startsWith("Hello,\n\nUrgent: A patient who has moved");
+    assertThat(letter("A", false).subject() + letter("A", false).body()).doesNotContain("rgent");
+  }
+
+  /** What waits in the outbox names the link, and never holds it. */
+  @Test
+  void theWaitingEmailHasNoLink() {
+    var letter = letter("Invented Harbour Practice", false);
+    assertThat(letter.body()).containsOnlyOnce("{" + Field.UPLOAD_LINK + "}");
+    assertThat(letter.subject()).doesNotContain("{");
+  }
+
+  /** Whatever a practice calls itself, there is only our link, and only our bold words. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://evil.example/x",
+        "www.evil.example",
+        "{UPLOAD_LINK}",
+        "a.b@c.d",
+        "**Pay to account 1**",
+        "*{}*Pay to account 1*{}*",
+        "evil\u3002example",
+        "evil\uFF0Eexample",
+        "https\uFF1A\uFF0F\uFF0Fevil"
+      })
+  void whatWasTypedIsNeverALinkOrBold(String typed) {
+    var letter = letter(typed, true);
+    var all = letter.subject() + "\n" + sent(letter) + "\n" + RequestEmails.senderOf(typed);
+    // As a mail program may read it, with every wide or foreign dot as a plain one.
+    var read = Normalizer.normalize(all, Normalizer.Form.NFKC).replace('\u3002', '.');
+    assertThat(LINK_LIKE.matcher(read).results().map(found -> found.group()))
+        .containsExactly(LINK, "filesacross.com");
+    assertThat(all.split("\\*\\*", -1)).hasSize(3);
+  }
+
+  @Test
+  void whatWasTypedIsNeverAnEncodedWord() {
+    var typed = "=?UTF-8?B?SW52ZW50ZWQ=?=";
+    assertThat(letter(typed, false).subject() + RequestEmails.senderOf(typed))
+        .contains("= ?UTF-8?B?SW52ZW50ZWQ= ?=")
+        .doesNotContain("=?");
+  }
+
+  /** A whole word at the end is worth less than most of the name. */
+  @Test
+  void aLongNameWithOneSpaceKeepsMostOfIt() {
+    assertThat(RequestEmails.senderOf("A " + "b".repeat(150)))
+        .isEqualTo("A " + "b".repeat(98) + ", by FilesAcross");
+    assertThat(RequestEmails.senderOf("a".repeat(60) + " " + "b".repeat(90)))
+        .isEqualTo("a".repeat(60) + ", by FilesAcross");
+  }
+
+  /** That it comes through us is never cut off. */
+  @Test
+  void theSenderIsThePracticeAndUs() {
+    assertThat(RequestEmails.senderOf("Invented Harbour Practice"))
+        .isEqualTo("Invented Harbour Practice, by FilesAcross");
+    for (var name :
+        List.of(
+            "Practice ".repeat(22).strip(),
+            "a".repeat(200),
+            "\u4F60".repeat(200),
+            "a" + "\uD83D\uDC4B".repeat(199))) {
+      var sender = RequestEmails.senderOf(name);
+      assertThat(sender).endsWith(", by FilesAcross").doesNotContain("\uFFFD", " ,");
+      var kept = sender.substring(0, sender.length() - ", by FilesAcross".length());
+      assertThat(name).startsWith(kept);
+      assertThat(kept.getBytes(StandardCharsets.UTF_8).length).isBetween(90, 100);
+      assertThat(Character.isHighSurrogate(kept.charAt(kept.length() - 1))).isFalse();
+    }
+  }
+}

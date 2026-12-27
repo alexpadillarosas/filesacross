@@ -11,8 +11,10 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 
 import com.filesacross.core.access.Grants;
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.Outbox;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.server.testing.ServerTest;
@@ -71,6 +73,8 @@ class RequestsTest {
   @Inject History history;
   @Inject RequestLifecycle lifecycle;
   @Inject Grants grants;
+  @Inject UploadLinks links;
+  @Inject Outbox outbox;
 
   private Both both;
   private Person staff;
@@ -96,7 +100,9 @@ class RequestsTest {
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signed_form,"
             + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
-            + " transfers.patient_check");
+            + " transfers.patient_check, transfers.signed_recipient");
+    practices.confirmAddress(both.one(), UUID.fromString(harbour));
+    practices.confirmAddress(both.one(), UUID.fromString(hill));
   }
 
   @AfterEach
@@ -946,7 +952,9 @@ class RequestsTest {
                 return tries.removeFirst();
               }
             },
-            grants);
+            grants,
+            links,
+            outbox);
     var other = both.other();
     var pack = UUID.randomUUID();
     helper.asAdministrator(

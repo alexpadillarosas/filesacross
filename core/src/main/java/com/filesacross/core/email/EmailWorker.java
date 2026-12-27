@@ -1,12 +1,14 @@
 package com.filesacross.core.email;
 
 import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.InboxRows;
 import com.filesacross.core.email.EmailReports.Report;
 import com.filesacross.core.email.EmailSender.Email;
+import com.filesacross.core.email.EmailSender.Sender;
 import com.filesacross.core.email.Outbox.ClosedSecret;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -16,6 +18,8 @@ import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.practices.PracticeStates;
 import com.filesacross.core.signin.SuperAdminAccount;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.Instance;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -23,6 +27,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,9 +60,20 @@ public class EmailWorker {
 
   private static final int MOST_TRIES = WAITS.size() + 1;
 
+  /** After so many it looks again what is due, because somebody can wait for a newer one. */
+  static final int AT_ONCE = 5;
+
+  /** After an email couldn't even be looked at. Somebody can wait for it. */
+  static final Duration AFTER_FAULT = Duration.ofMinutes(1);
+
+  /** Until an email that can't leave now is looked at again. */
+  static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
+
   /**
    * @param recipient null when it is for the Super Admin or the Reply Inbox and there is none
-   * @param secret null when the email holds none
+   * @param secret null when the email holds none that waits with it
+   * @param link null unless its link is made only now
+   * @param from null unless a practice sends it through us
    * @param number of this try, which begins with 1
    */
   private record Claimed(
@@ -69,13 +85,22 @@ public class EmailWorker {
       String subject,
       String body,
       ClosedSecret secret,
+      Link link,
+      Sender from,
       int number) {}
+
+  /**
+   * @param version of the key that makes it
+   */
+  private record Link(ModuleEmails.Sent of, int version) {}
 
   private final Transactions transactions;
   private final Outbox outbox;
   private final EmailSender sender;
   private final EmailReports reports;
   private final SendingAddress from;
+  private final UploadLinks links;
+  private final Instance<ModuleEmails> modules;
   private final Gate gate;
   private final Clock clock;
   private volatile boolean stopping;
@@ -86,6 +111,8 @@ public class EmailWorker {
       EmailSender sender,
       EmailReports reports,
       SendingAddress from,
+      UploadLinks links,
+      @Any Instance<ModuleEmails> modules,
       Gate gate,
       Clock clock) {
     this.transactions = transactions;
@@ -93,6 +120,8 @@ public class EmailWorker {
     this.sender = sender;
     this.reports = reports;
     this.from = from;
+    this.links = links;
+    this.modules = modules;
     this.gate = gate;
     this.clock = clock;
   }
@@ -103,28 +132,57 @@ public class EmailWorker {
   }
 
   /**
-   * Tries what is due, each one on its own. It ends early when the server stops, when it takes
-   * long, or when a service doesn't work, which the others would only find out again. The rest
-   * stays due.
+   * Tries what is due, each one on its own. The codes and links that people wait for come first,
+   * also those that are added meanwhile. It ends early when the server stops, when it takes long,
+   * or when a service doesn't work, which the others would only find out again. The rest stays due.
    */
   public void sendDue() {
     var end = clock.instant().plus(LONGEST_RUN);
-    var due =
-        transactions.run(
-            PracticeScope.NONE, connection -> Lookups.dueEmails(connection, clock.instant()));
-    for (var one : due) {
-      if (stopping || !clock.instant().isBefore(end)) {
-        return;
-      }
-      try {
-        var claimed = claim(one);
-        if (claimed.isPresent() && !send(claimed.get())) {
+    // One that the database can't change stays due, and is tried only once.
+    var tried = new HashSet<UUID>();
+    List<Lookups.Due> next;
+    do {
+      next =
+          transactions
+              .run(PracticeScope.NONE, connection -> Lookups.dueEmails(connection, clock.instant()))
+              .stream()
+              .filter(one -> !tried.contains(one.id()))
+              .limit(AT_ONCE)
+              .toList();
+      for (var one : next) {
+        if (stopping || !clock.instant().isBefore(end)) {
           return;
         }
-      } catch (RuntimeException e) {
-        // The others don't wait for it. It comes again when its claim runs out.
-        LOG.errorf("Email %s: the database failed: %s", one.id(), ErrorSummary.of(e));
+        tried.add(one.id());
+        try {
+          var claimed = claimOrPutBack(one);
+          if (claimed.isPresent() && !send(claimed.get())) {
+            return;
+          }
+        } catch (RuntimeException e) {
+          // The others don't wait for it. It comes again when its claim runs out.
+          LOG.errorf("Email %s: the database failed: %s", one.id(), ErrorSummary.of(e));
+        }
       }
+    } while (!next.isEmpty());
+  }
+
+  /**
+   * One that nobody can even look at goes behind the others. Otherwise it would stay the first one
+   * for ever, and enough of them would keep every other email back.
+   */
+  private Optional<Claimed> claimOrPutBack(Lookups.Due due) {
+    try {
+      return claim(due);
+    } catch (RuntimeException e) {
+      LOG.errorf("Email %s couldn't be looked at: %s", due.id(), ErrorSummary.of(e));
+      transactions.run(
+          due.scope(),
+          connection -> {
+            putBack(connection, due.id());
+            return null;
+          });
+      return Optional.empty();
     }
   }
 
@@ -147,6 +205,8 @@ public class EmailWorker {
         email.subject(),
         email.body(),
         email.secret(),
+        email.link(),
+        email.from(),
         email.number());
   }
 
@@ -156,9 +216,12 @@ public class EmailWorker {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT template, recipient, subject, body, closed_link, valid_until, tries
-            FROM core.email WHERE id = ? AND state = 'WAITING' AND due_at <= ?
-            FOR UPDATE SKIP LOCKED\
+            SELECT e.template, e.recipient, e.subject, e.body, e.closed_link, e.valid_until, e.tries,
+              e.about_id, e.grant_id, e.sender_name, e.reply_to,
+              g.key_version, g.token_hash
+            FROM core.email e LEFT JOIN core.access_grant g ON g.id = e.grant_id
+            WHERE e.id = ? AND e.state = 'WAITING' AND e.due_at <= ?
+            FOR UPDATE OF e SKIP LOCKED\
             """)) {
       question.setObject(1, due.id());
       question.setObject(2, now.atOffset(ZoneOffset.UTC));
@@ -166,24 +229,49 @@ public class EmailWorker {
         if (!answer.next()) {
           return Optional.empty();
         }
+        var template = Template.valueOf(answer.getString(1));
+        var grant = answer.getObject(9, UUID.class);
+        var email =
+            grant == null ? null : new ModuleEmails.Sent(answer.getObject(8, UUID.class), grant);
         if (!now.isBefore(answer.getObject(6, OffsetDateTime.class).toInstant())) {
-          delete(connection, due.id());
+          giveUp(connection, due.id(), template, email);
           return Optional.empty();
         }
         var tries = answer.getInt(7);
         if (tries >= MOST_TRIES) {
           // The worker stopped during the last try.
-          fail(connection, due.id(), tries);
+          fail(connection, due.id(), tries, template, email);
           return Optional.empty();
+        }
+        var practice = PracticeStates.current(connection);
+        if (email != null) {
+          switch (validity(connection, template, practice, email, answer.getString(2))) {
+            case YES -> {
+              // Below.
+            }
+            case WAIT -> {
+              postpone(connection, due.id(), now.plus(LOOK_AGAIN));
+              return Optional.empty();
+            }
+            case NO -> {
+              giveUp(connection, due.id(), template, email);
+              return Optional.empty();
+            }
+          }
+          if (!links.canMake(grant, answer.getInt(12), answer.getBytes(13))) {
+            // No fault of this email, and only those with the same key have it.
+            LOG.errorf("Email %s waits, because the key of its link is missing or wrong", due.id());
+            postpone(connection, due.id(), now.plus(LOOK_AGAIN));
+            return Optional.empty();
+          }
         }
         take(connection, due.id(), tries, now.plus(CLAIM));
         var closed = answer.getBytes(5);
-        var template = Template.valueOf(answer.getString(1));
         return Optional.of(
             new Claimed(
                 due.id(),
                 due.scope(),
-                PracticeStates.current(connection),
+                practice,
                 template,
                 template.audience() == Audience.REPLY_INBOX
                     ? InboxRows.addressInUse(connection).orElse(null)
@@ -191,8 +279,58 @@ public class EmailWorker {
                 answer.getString(3),
                 answer.getString(4),
                 closed == null ? null : new ClosedSecret(due.id(), closed),
+                email == null ? null : new Link(email, answer.getInt(12)),
+                grant == null ? null : new Sender(answer.getString(10), answer.getString(11)),
                 tries + 1));
       }
+    }
+  }
+
+  /**
+   * Whether an email with a link to something of a module can leave now. A suspended practice only
+   * makes it wait, because it can still be right afterwards. Every other refusal of the gate, and
+   * every one for another kind of email, ends it in {@link #send}.
+   */
+  private ModuleEmails.Validity validity(
+      Connection connection,
+      Template template,
+      PracticeState practice,
+      ModuleEmails.Sent email,
+      String recipient)
+      throws SQLException {
+    var decision = gate.decide(new Caller.Worker(practice), template.action());
+    if (decision == Decision.PRACTICE_SUSPENDED) {
+      return ModuleEmails.Validity.WAIT;
+    }
+    return moduleOf(template).validity(connection, email, recipient);
+  }
+
+  private ModuleEmails moduleOf(Template template) {
+    return modules.stream()
+        .filter(module -> module.isFor(template))
+        .findFirst()
+        .orElseThrow(() -> new IllegalStateException("No module knows " + template));
+  }
+
+  /** Only when nobody could take it meanwhile. */
+  private void putBack(Connection connection, UUID id) throws SQLException {
+    var now = clock.instant();
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.email SET due_at = ? WHERE id = ? AND state = 'WAITING' AND due_at <= ?")) {
+      change.setObject(1, now.plus(AFTER_FAULT).atOffset(ZoneOffset.UTC));
+      change.setObject(2, id);
+      change.setObject(3, now.atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
+  }
+
+  private static void postpone(Connection connection, UUID id, Instant until) throws SQLException {
+    try (var change =
+        connection.prepareStatement("UPDATE core.email SET due_at = ? WHERE id = ?")) {
+      change.setObject(1, until.atOffset(ZoneOffset.UTC));
+      change.setObject(2, id);
+      change.executeUpdate();
     }
   }
 
@@ -207,18 +345,17 @@ public class EmailWorker {
       if (email.recipient() == null) {
         throw new EmailRefusedException("There is nobody to send it to");
       }
-      var text =
-          email.secret() == null
-              ? email.body()
-              : Letter.withSecret(email.template(), email.body(), outbox.open(email.secret()));
-      messageId = sender.send(new Email(from.value(), email.recipient(), email.subject(), text));
+      messageId =
+          sender.send(
+              new Email(
+                  from.value(), email.recipient(), email.subject(), textOf(email), email.from()));
     } catch (TemporarilyUnavailableException e) {
       LOG.warnf("Email %s: try %d failed: %s", email.id(), email.number(), ErrorSummary.of(e));
       transactions.run(
           email.scope(),
           connection -> {
             if (email.number() >= MOST_TRIES) {
-              fail(connection, email.id(), email.number());
+              fail(connection, email);
             } else {
               tryAgain(connection, email);
             }
@@ -230,7 +367,7 @@ public class EmailWorker {
       transactions.run(
           email.scope(),
           connection -> {
-            fail(connection, email.id(), email.number());
+            fail(connection, email);
             return null;
           });
       return true;
@@ -242,6 +379,16 @@ public class EmailWorker {
           return null;
         });
     return true;
+  }
+
+  private String textOf(Claimed email) {
+    if (email.link() != null) {
+      var link = links.linkOf(email.link().of().grant(), email.link().version());
+      return Letter.withSecret(email.template(), email.body(), link);
+    }
+    return email.secret() == null
+        ? email.body()
+        : Letter.withSecret(email.template(), email.body(), outbox.open(email.secret()));
   }
 
   private static void take(Connection connection, UUID id, int tries, Instant until)
@@ -272,17 +419,33 @@ public class EmailWorker {
   }
 
   /** Like {@link #tryAgain}, only when it is still the same try. */
-  private static void fail(Connection connection, UUID id, int tries) throws SQLException {
+  private void fail(Connection connection, Claimed email) throws SQLException {
+    fail(
+        connection,
+        email.id(),
+        email.number(),
+        email.template(),
+        email.link() == null ? null : email.link().of());
+  }
+
+  /**
+   * @param ofModule null unless a module must hear of it
+   */
+  private void fail(
+      Connection connection, UUID id, int tries, Template template, ModuleEmails.Sent ofModule)
+      throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             UPDATE core.email SET state = 'FAILED', recipient = NULL, subject = NULL, body = NULL,
-              closed_link = NULL
+              closed_link = NULL, sender_name = NULL, reply_to = NULL
             WHERE id = ? AND state = 'WAITING' AND tries = ?\
             """)) {
       change.setObject(1, id);
       change.setInt(2, tries);
-      change.executeUpdate();
+      if (change.executeUpdate() == 1 && ofModule != null) {
+        moduleOf(template).neverLeft(connection, ofModule);
+      }
     }
   }
 
@@ -292,7 +455,7 @@ public class EmailWorker {
         connection.prepareStatement(
             """
             UPDATE core.email SET state = 'SENT', message_id = ?, recipient = NULL, subject = NULL,
-              body = NULL, closed_link = NULL
+              body = NULL, closed_link = NULL, sender_name = NULL, reply_to = NULL
             WHERE id = ? AND state = 'WAITING'\
             """)) {
       change.setString(1, messageId);
@@ -301,7 +464,16 @@ public class EmailWorker {
     }
   }
 
-  private static void delete(Connection connection, UUID id) throws SQLException {
+  /**
+   * It isn't valid any more, or too late.
+   *
+   * @param ofModule as above
+   */
+  private void giveUp(Connection connection, UUID id, Template template, ModuleEmails.Sent ofModule)
+      throws SQLException {
+    if (ofModule != null) {
+      moduleOf(template).neverLeft(connection, ofModule);
+    }
     try (var change = connection.prepareStatement("DELETE FROM core.email WHERE id = ?")) {
       change.setObject(1, id);
       change.executeUpdate();
@@ -314,12 +486,20 @@ public class EmailWorker {
    */
   public void readReports() {
     for (var report : reports.next()) {
-      keep(report);
-      reports.remove(report);
+      try {
+        keep(report);
+        reports.remove(report);
+      } catch (RuntimeException e) {
+        // It stays, so it comes again. The others don't wait for it.
+        LOG.errorf("A report about an email couldn't be kept: %s", ErrorSummary.of(e));
+      }
     }
   }
 
-  /** One about an email that isn't there any more changes nothing. */
+  /**
+   * One about an email that isn't there any more changes nothing. A module that the email belongs
+   * to hears of it in the same transaction, so what follows from it is never forgotten.
+   */
   private void keep(Report report) {
     var scope =
         transactions.run(
@@ -337,13 +517,28 @@ public class EmailWorker {
           try (var change =
               connection.prepareStatement(
                   """
-                  UPDATE core.email SET report = ?
-                  WHERE message_id = ? AND (report IS NULL OR report = ANY (?))\
+                  WITH before AS (
+                    SELECT id, report FROM core.email WHERE message_id = ? FOR UPDATE)
+                  UPDATE core.email e SET report = ? FROM before b
+                  WHERE e.id = b.id AND (b.report IS NULL OR b.report = ANY (?))
+                  RETURNING e.template, e.about_id, e.grant_id, b.report\
                   """)) {
-            change.setString(1, report.kind().name());
-            change.setString(2, report.messageId());
+            change.setString(1, report.messageId());
+            change.setString(2, report.kind().name());
             change.setArray(3, connection.createArrayOf("text", earlier));
-            return change.executeUpdate();
+            try (var answer = change.executeQuery()) {
+              if (answer.next() && answer.getObject(3) != null) {
+                var before = answer.getString(4);
+                moduleOf(Template.valueOf(answer.getString(1)))
+                    .reported(
+                        connection,
+                        new ModuleEmails.Sent(
+                            answer.getObject(2, UUID.class), answer.getObject(3, UUID.class)),
+                        before == null ? null : EmailReports.Kind.valueOf(before),
+                        report.kind());
+              }
+            }
+            return null;
           }
         });
   }

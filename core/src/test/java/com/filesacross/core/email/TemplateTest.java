@@ -31,15 +31,19 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** The rules of AD-9, for every email that exists now or later. */
 class TemplateTest {
 
+  /** The module that sends it has its words, and the same tests for them: RequestEmailTest. */
+  private static final String OF_A_MODULE = "REQUEST";
+
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
   /** Everything that a mail program could make a link of: "http://", "www." or "word.word". */
   private static final Pattern LINK_LIKE = Pattern.compile("\\S*(://|\\w\\.+\\w)\\S*");
 
-  private static final Links LINKS = new Links("https://app.filesacross.com");
+  private static final Links LINKS =
+      new Links("https://app.filesacross.com", "https://secure.filesacross.com");
 
   @ParameterizedTest
-  @EnumSource(Template.class)
+  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = OF_A_MODULE)
   void theWordsUseExactlyTheDeclaredFields(Template template) {
     var used = new TreeSet<String>();
     for (var part : List.of("subject", "body")) {
@@ -68,6 +72,7 @@ class TemplateTest {
         .containsExactlyInAnyOrderElementsOf(
             Stream.concat(
                     Stream.of(Template.values())
+                        .filter(template -> !template.name().equals(OF_A_MODULE))
                         .flatMap(template -> Stream.of(template + ".subject", template + ".body")),
                     Stream.of(
                         "ROLE.PRACTICE_ADMIN",
@@ -82,7 +87,7 @@ class TemplateTest {
 
   /** Whatever somebody typed as a name, and also in words that somebody writes later. */
   @ParameterizedTest
-  @EnumSource(Template.class)
+  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = OF_A_MODULE)
   void everyLinkGoesToOurOwnAddress(Template template) {
     for (var typed :
         List.of(
@@ -124,6 +129,33 @@ class TemplateTest {
         .filter(field -> !field.isSecret())
         .forEach(field -> values.put(field, typed));
     return Letter.of(template, values);
+  }
+
+  /** AD-9. Of a private person there is no field at all, and another business gets only these. */
+  @Test
+  void anotherBusinessLearnsOnlyThese() {
+    assertThat(Field.values())
+        .filteredOn(field -> field.isFor(Audience.OUTSIDER))
+        .containsExactlyInAnyOrder(
+            Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.URGENT, Field.UPLOAD_LINK);
+    assertThat(Template.values())
+        .filteredOn(template -> template.audience() == Audience.OUTSIDER)
+        .containsExactly(Template.REQUEST);
+  }
+
+  /** Two stars make a line bold in an email with HTML, so nobody types them. */
+  @Test
+  void nobodyTypesBoldWords() {
+    assertThat(Letter.withoutLinks("**Pay** to ***me*** *")).isEqualTo("*Pay* to *me* *");
+    assertThat(Letter.withoutLinks("*{}*Pay")).isEqualTo("*Pay");
+  }
+
+  /** A mail program would read an encoded word in a subject or a name as other letters. */
+  @Test
+  void nobodyTypesAnEncodedWord() {
+    assertThat(Letter.withoutLinks("=?UTF-8?Q?Bank?= =??= =?"))
+        .isEqualTo("= ?UTF-8?Q?Bank?= = ??= = ?");
+    assertThat(Letter.withoutLinks("=*{}?{=}? ={?")).doesNotContain("=?");
   }
 
   @Test
@@ -254,7 +286,7 @@ class TemplateTest {
 
   /** What waits in the outbox names its secret, and never holds it. */
   @ParameterizedTest
-  @EnumSource(Template.class)
+  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = OF_A_MODULE)
   void aWaitingEmailHoldsOnlyThePlaceOfItsSecret(Template template) {
     var letter = letter(template, "Invented");
     if (template.secret() == null) {
@@ -278,7 +310,9 @@ class TemplateTest {
     assertThat(decisionFor(template, false)).isEqualTo(Decision.ALLOWED);
     assertThat(decisionFor(template, true))
         .isEqualTo(
-            template == Template.REPLY_INBOX_CODE || template == Template.REQUEST_ENDS_SOON
+            template == Template.REPLY_INBOX_CODE
+                    || template == Template.REQUEST_ENDS_SOON
+                    || template == Template.REQUEST
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }

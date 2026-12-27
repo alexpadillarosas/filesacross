@@ -76,9 +76,10 @@ public class BrokenServer {
     return new RecordingEmailSender(Path.of(""))::send;
   }
 
-  Object reachesFilesWithoutTheVault(FileStore store, UUID name) {
+  Object reachesFilesWithoutTheVault(FileStore store, UUID name, Clock clock) {
     store.add(Place.EVIDENCE, name, new byte[0]);
-    new LocalFileStore(Path.of("")).remove(Place.EVIDENCE, name);
+    new LocalFileStore(Path.of(""), clock).remove(Place.EVIDENCE, name);
+    store.lock(Place.EVIDENCE, name);
     return store.read(Place.EVIDENCE, name, 1);
   }
 

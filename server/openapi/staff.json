@@ -682,7 +682,7 @@
         }
       },
       "ListedRequest" : {
-        "required" : [ "id", "reference", "patient", "oldPractice", "since", "days" ],
+        "required" : [ "id", "reference", "patient", "oldPractice", "since", "days", "aboutToLeave" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -712,6 +712,12 @@
           },
           "appointment" : {
             "$ref" : "#/components/schemas/LocalDate"
+          },
+          "aboutToLeave" : {
+            "type" : "boolean"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/EmailState"
           }
         }
       },
@@ -763,7 +769,7 @@
       },
       "MissingForSending" : {
         "type" : "string",
-        "enum" : [ "PATIENT_CHECK", "SIGNER_CHECK" ]
+        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED" ]
       },
       "Mode" : {
         "type" : "string",
@@ -1006,6 +1012,10 @@
           }
         }
       },
+      "NotSent" : {
+        "type" : "string",
+        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED", "ADDRESS_CHANGED", "PRACTICE_SUSPENDED", "PRACTICE_NOT_CHECKED", "PRODUCT_OFF", "SENDER_LEFT", "OUR_FAULT" ]
+      },
       "OfPractice" : {
         "type" : "string",
         "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE" ]
@@ -1042,7 +1052,7 @@
       },
       "OldPracticeAddress" : {
         "type" : "string",
-        "enum" : [ "CONFIRMED", "NOT_CONFIRMED", "WAITS_FOR_SECOND_PERSON", "POSSIBLE_DUPLICATE" ]
+        "enum" : [ "CONFIRMED", "NOT_CONFIRMED", "WAITS_FOR_SECOND_PERSON", "POSSIBLE_DUPLICATE", "STOPPED" ]
       },
       "OldPracticeCall" : {
         "required" : [ "id", "oldPractice", "phone", "listing", "email", "calledAt", "own", "state", "possibleDuplicate", "decidedBySuperAdmin" ],
@@ -1258,6 +1268,12 @@
           "stop" : {
             "$ref" : "#/components/schemas/RequestStop"
           },
+          "sending" : {
+            "$ref" : "#/components/schemas/RequestSending"
+          },
+          "sent" : {
+            "$ref" : "#/components/schemas/SentRequest"
+          },
           "since" : {
             "$ref" : "#/components/schemas/Instant"
           },
@@ -1328,6 +1344,21 @@
           },
           "key" : {
             "type" : "string"
+          }
+        }
+      },
+      "OtherRequest" : {
+        "type" : "object",
+        "required" : [ "id", "reference", "preparedAt" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "preparedAt" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -1592,6 +1623,22 @@
           },
           "withdrawnBy" : {
             "type" : "string"
+          }
+        }
+      },
+      "PendingSending" : {
+        "type" : "object",
+        "required" : [ "address", "millisecondsLeft" ],
+        "properties" : {
+          "by" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "millisecondsLeft" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
@@ -1993,7 +2040,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -2050,6 +2097,9 @@
           },
           "checkAfter" : {
             "$ref" : "#/components/schemas/PatientCheckKind"
+          },
+          "notSent" : {
+            "$ref" : "#/components/schemas/NotSent"
           },
           "changed" : {
             "type" : "array",
@@ -2153,6 +2203,40 @@
           }
         }
       },
+      "RequestSending" : {
+        "type" : "object",
+        "required" : [ "version", "missing", "urgent", "others" ],
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "missing" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NotSent"
+            }
+          },
+          "urgent" : {
+            "type" : "boolean"
+          },
+          "pending" : {
+            "$ref" : "#/components/schemas/PendingSending"
+          },
+          "notSent" : {
+            "$ref" : "#/components/schemas/NotSent"
+          },
+          "others" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OtherRequest"
+            }
+          }
+        }
+      },
       "RequestStop" : {
         "type" : "object",
         "required" : [ "others", "keptDays" ],
@@ -2162,6 +2246,25 @@
             "format" : "int32"
           },
           "keptDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "RequestToSend" : {
+        "required" : [ "pressedBy", "address", "urgent", "version" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "urgent" : {
+            "type" : "boolean"
+          },
+          "version" : {
             "type" : "integer",
             "format" : "int32"
           }
@@ -2255,6 +2358,34 @@
           "timesSent" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "SendingToUndo" : {
+        "required" : [ "pressedBy", "version" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "SentRequest" : {
+        "type" : "object",
+        "required" : [ "address", "urgent", "emailState" ],
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "urgent" : {
+            "type" : "boolean"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/EmailState"
           }
         }
       },
@@ -3083,7 +3214,7 @@
             }
           },
           "409" : {
-            "description" : "entry-call-decided when it was decided in another way, or entry-doubtful. Nothing was saved",
+            "description" : "entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -5212,7 +5343,7 @@
             }
           },
           "409" : {
-            "description" : "second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, or entry-doubtful. Nothing was saved",
+            "description" : "second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -5612,7 +5743,7 @@
             }
           },
           "409" : {
-            "description" : "entry-doubtful, or form-used when this form recorded a call with other details before. Nothing was saved",
+            "description" : "entry-doubtful, entry-address-stopped, entry-email-stopped, or form-used when this form recorded a call with other details before. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -5738,7 +5869,7 @@
             }
           },
           "409" : {
-            "description" : "entry-doubtful. Nothing was saved",
+            "description" : "entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -7199,6 +7330,214 @@
         },
         "summary" : "Open Request",
         "tags" : [ "Request Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/{request}/send" : {
+      "post" : {
+        "operationId" : "sendRequest",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestToSend"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It leaves in some seconds, or has left like this"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, practice-suspended, practice-not-checked, or product-off",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, request-not-ready, request-sent, or request-ended. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "sending-limit. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Send Request",
+        "tags" : [ "Request Sending Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/{request}/undo" : {
+      "post" : {
+        "operationId" : "undoSending",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SendingToUndo"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It isn't sent, now or since before"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-sent when it was too late, request-changed when it was sent again since the page was shown, or request-ended. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Undo Sending",
+        "tags" : [ "Request Sending Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

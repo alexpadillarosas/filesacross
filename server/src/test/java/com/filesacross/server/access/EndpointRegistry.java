@@ -121,6 +121,7 @@ final class EndpointRegistry {
           "token",
           "typedBy",
           "typedName",
+          "urgent",
           "userHandle",
           "version",
           "withdrawnBy",
@@ -333,6 +334,14 @@ final class EndpointRegistry {
               "POST", "requests/{request}/withdraw", new Id("request", Practice::request)),
           openWorkOfPractice(
               "POST", "requests/{request}/close", new Id("request", Practice::request)),
+          // Whether a practice reaches those of another one is in SendRequestTest.
+          workOfPractice(
+              "POST",
+              "requests/{request}/send",
+              Work.SENDING,
+              new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST", "requests/{request}/undo", new Id("request", Practice::request)),
           changeOfPractice(
               "GET",
               "requests/{request}/viewed-by",

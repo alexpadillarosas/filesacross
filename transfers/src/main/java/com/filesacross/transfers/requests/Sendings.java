@@ -1,0 +1,404 @@
+package com.filesacross.transfers.requests;
+
+import com.filesacross.core.access.UploadLinks;
+import com.filesacross.core.database.LimitedTime;
+import com.filesacross.core.database.Lookups;
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.TimeZones;
+import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Gate;
+import com.filesacross.core.gate.Role;
+import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.History;
+import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.log.ErrorSummary;
+import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.practices.PracticeStates;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
+import com.filesacross.core.signin.SignedIn;
+import com.filesacross.transfers.directory.Addresses;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.jboss.logging.Logger;
+
+/**
+ * Sends a Request to its Old Practice (FR-9). "Send" only writes down when it leaves, so that
+ * anybody of the practice can undo it. When the seconds are over, {@link #runDue} believes nothing
+ * from before: it asks every condition again, and sends in the same transaction, or says why not.
+ *
+ * <p>Locks are taken in the order practice, entry of the Directory, SigningPack, Request.
+ */
+@ApplicationScoped
+public class Sendings {
+
+  private static final Logger LOG = Logger.getLogger(Sendings.class);
+
+  /** For the log. */
+  private static final String WHAT = "The sending of a Request";
+
+  private static final Duration DAY = Duration.ofDays(1);
+
+  /** So that the emails, which use the same thread, never wait long. */
+  private static final Duration LONGEST_RUN = Duration.ofMinutes(1);
+
+  /** After a try that failed by our own fault. The others come first. */
+  private static final Duration NEXT_TRY = Duration.ofMinutes(1);
+
+  /** Then somebody must hear of it. Only a try that could be written down counts. */
+  private static final int MOST_TRIES = 10;
+
+  private final Transactions transactions;
+  private final RequestLifecycle lifecycle;
+  private final RequestEmails emails;
+  private final UploadLinks links;
+  private final Gate gate;
+  private final Clock clock;
+  private volatile boolean stopping;
+
+  public Sendings(
+      Transactions transactions,
+      RequestLifecycle lifecycle,
+      RequestEmails emails,
+      UploadLinks links,
+      Gate gate,
+      Clock clock) {
+    this.transactions = transactions;
+    this.lifecycle = lifecycle;
+    this.emails = emails;
+    this.links = links;
+    this.gate = gate;
+    this.clock = clock;
+  }
+
+  /**
+   * It leaves in some seconds. Pressed twice, or again because the answer was lost, it is the same
+   * sending.
+   *
+   * @param address that the page showed
+   * @param version as above, see {@link OpenedRequest.Sending}
+   */
+  public SendingResult send(
+      PracticeScope scope,
+      SignedIn who,
+      UUID request,
+      String address,
+      boolean isUrgent,
+      int version) {
+    return LimitedTime.run(
+        transactions,
+        scope,
+        WHAT,
+        connection -> {
+          PracticeLock.hold(connection, clock, who, Action.SEND_REQUEST);
+          var found = hold(connection, request);
+          // The time of the session can have ended in the wait.
+          PracticeLock.check(connection, clock, who, Action.SEND_REQUEST);
+          if (found.isEmpty()) {
+            return new SendingResult.NotFound();
+          }
+          var now = found.get();
+          if (now.status() == null || now.status() == Status.WAITING_FOR_SIGNATURE) {
+            return new SendingResult.ChangedMeanwhile();
+          }
+          if (now.status().isFinished()) {
+            return new SendingResult.Ended();
+          }
+          if (now.status() != Status.READY_TO_SEND) {
+            return now.status() == Status.SENT && now.isLike(now.sentTo(), address, isUrgent)
+                ? new SendingResult.Done()
+                : new SendingResult.Sent();
+          }
+          if (now.isPending() && now.isLike(now.to(), address, isUrgent)) {
+            return new SendingResult.Done();
+          }
+          if (now.isPending() || now.version() != version) {
+            return new SendingResult.ChangedMeanwhile();
+          }
+          var pack = PackRows.read(connection, now.pack()).orElseThrow();
+          var conditions = SendingConditions.of(connection, pack, request, clock.instant());
+          if (!conditions.missing().isEmpty()) {
+            return new SendingResult.Missing(conditions.missing());
+          }
+          if (!conditions.address().equals(address)) {
+            return new SendingResult.AddressChanged();
+          }
+          var wait = waitUntil(connection, request);
+          if (wait.isPresent()) {
+            return new SendingResult.Limit(wait.get());
+          }
+          var at = clock.instant().plus(SettingValues.time(connection, Setting.TIME_TO_UNDO));
+          lifecycle.startSending(connection, who.person(), request, at, address, isUrgent);
+          return new SendingResult.Done();
+        });
+  }
+
+  private Optional<Instant> waitUntil(Connection connection, UUID request) throws SQLException {
+    var most = SettingValues.count(connection, Setting.SENDINGS_PER_DAY);
+    return History.nthLast(connection, request, List.of(HistoryEvent.SENDING_STARTED), most)
+        .map(last -> last.plus(DAY))
+        .filter(next -> clock.instant().isBefore(next));
+  }
+
+  /**
+   * Whoever of the practice pressed "Send", anybody else can undo it, also after the seconds until
+   * it has really left.
+   *
+   * @param version of the sending that the page showed, so that a late answer never undoes a newer
+   *     one
+   */
+  public SendingResult undo(PracticeScope scope, SignedIn who, UUID request, int version) {
+    return LimitedTime.run(
+        transactions,
+        scope,
+        WHAT,
+        connection -> {
+          PracticeLock.hold(connection, clock, who, Action.UNDO_SENDING);
+          var found = hold(connection, request);
+          PracticeLock.check(connection, clock, who, Action.UNDO_SENDING);
+          if (found.isEmpty()) {
+            return new SendingResult.NotFound();
+          }
+          var now = found.get();
+          if (now.status() != Status.READY_TO_SEND) {
+            return now.status() != null && now.status().isFinished()
+                ? new SendingResult.Ended()
+                : new SendingResult.Sent();
+          }
+          if (!now.isPending()) {
+            // Again, because the answer was lost, or a colleague did it.
+            return new SendingResult.Done();
+          }
+          if (now.version() != version) {
+            return new SendingResult.ChangedMeanwhile();
+          }
+          lifecycle.undoSending(connection, who.person(), request);
+          return new SendingResult.Done();
+        });
+  }
+
+  /** The one under way is finished, and no other one begins. */
+  public void stop() {
+    stopping = true;
+  }
+
+  /**
+   * Each one in its own transaction, so that none waits for another one's failure. It ends early
+   * when the server stops or when it takes long. The rest stays due.
+   */
+  public void runDue() {
+    var end = clock.instant().plus(LONGEST_RUN);
+    var due = transactions.run(PracticeScope.NONE, this::due);
+    for (var one : due) {
+      if (stopping || !clock.instant().isBefore(end)) {
+        return;
+      }
+      try {
+        LimitedTime.run(
+            transactions,
+            one.scope(),
+            WHAT,
+            connection -> {
+              act(connection, one.id());
+              return null;
+            });
+      } catch (RuntimeException e) {
+        // Nothing of it happened, so it is still due.
+        LOG.errorf("Request %s couldn't be sent: %s", one.id(), ErrorSummary.of(e));
+        noteFailure(one);
+      }
+    }
+  }
+
+  /**
+   * When not even this works, the database is away, and that try doesn't count. After too many
+   * tries it stops, in a transaction of its own: it is behind the others already, even when this
+   * fails too.
+   */
+  private void noteFailure(Lookups.Due one) {
+    try {
+      var delayed = LimitedTime.run(transactions, one.scope(), WHAT, c -> delay(c, one.id()));
+      if (delayed.isPresent() && delayed.get().tries() + 1 >= MOST_TRIES) {
+        LimitedTime.run(
+            transactions, one.scope(), WHAT, c -> giveUp(c, one.id(), delayed.get().version()));
+      }
+    } catch (RuntimeException e) {
+      LOG.errorf(
+          "That Request %s failed couldn't be written down: %s", one.id(), ErrorSummary.of(e));
+    }
+  }
+
+  /** What it was before, or nothing when it was undone or sent again since it failed. */
+  private Optional<Held> delay(Connection connection, UUID request) throws SQLException {
+    PracticeLock.hold(connection);
+    var now = clock.instant();
+    var found = hold(connection, request);
+    if (found.isEmpty() || !found.get().isPending() || now.isBefore(found.get().next())) {
+      return Optional.empty();
+    }
+    lifecycle.delaySending(connection, request, now.plus(NEXT_TRY));
+    return found;
+  }
+
+  private Void giveUp(Connection connection, UUID request, int version) throws SQLException {
+    PracticeLock.hold(connection);
+    var found = hold(connection, request);
+    if (found.isPresent() && found.get().isPending() && found.get().version() == version) {
+      lifecycle.stopSending(connection, request, NotSent.OUR_FAULT);
+    }
+    return null;
+  }
+
+  private List<Lookups.Due> due(Connection connection) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT found_id, found_practice_id FROM transfers.find_due_sendings(?)")) {
+      question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<Lookups.Due>();
+        while (answer.next()) {
+          found.add(
+              new Lookups.Due(
+                  answer.getObject(1, UUID.class),
+                  PracticeScope.of(answer.getObject(2, UUID.class))));
+        }
+        return found;
+      }
+    }
+  }
+
+  private void act(Connection connection, UUID request) throws SQLException {
+    PracticeLock.hold(connection);
+    var found = hold(connection, request);
+    if (found.isEmpty() || !found.get().isPending()) {
+      return;
+    }
+    var now = found.get();
+    var moment = clock.instant();
+    if (moment.isBefore(now.next())) {
+      // It was undone and sent again since the list was made.
+      return;
+    }
+    var why = whyNot(connection, now, request, moment);
+    if (why != null) {
+      lifecycle.stopSending(connection, request, why);
+      return;
+    }
+    lifecycle.change(connection, Actor.JOB, request, Status.SENT, null);
+    var until =
+        TimeZones.after(connection, moment, SettingValues.period(connection, Setting.UPLOAD_LINK));
+    var grant = links.make(connection, request, now.by(), until);
+    emails.add(connection, request, grant, until);
+  }
+
+  /** Null when nothing is in the way. */
+  private NotSent whyNot(Connection connection, Held now, UUID request, Instant moment)
+      throws SQLException {
+    var sender = sender(connection, now.by());
+    if (sender.isEmpty()) {
+      return NotSent.SENDER_LEFT;
+    }
+    var refused = NotSent.of(gate.decide(sender.get(), Action.SEND_REQUEST));
+    if (refused != null) {
+      return refused;
+    }
+    var pack = PackRows.read(connection, now.pack()).orElseThrow();
+    var conditions = SendingConditions.of(connection, pack, request, moment);
+    if (!conditions.missing().isEmpty()) {
+      return NotSent.of(conditions.missing().iterator().next());
+    }
+    return conditions.address().equals(now.to()) ? null : NotSent.ADDRESS_CHANGED;
+  }
+
+  /** Whoever pressed, as they are now. They may have signed out, which changes nothing. */
+  private static Optional<Caller> sender(Connection connection, UUID person) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT role FROM core.person WHERE id = ? AND removed_at IS NULL AND reset_at IS NULL")) {
+      question.setObject(1, person);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Caller.Person(
+                    person, Role.valueOf(answer.getString(1)), PracticeStates.current(connection)))
+            : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * @param status null when only a later release knows it
+   * @param at when it leaves, or null when nobody has pressed. As with the next three
+   * @param next when it is tried. Later than that, after a try that failed
+   */
+  private record Held(
+      UUID pack,
+      Status status,
+      int version,
+      Instant at,
+      Instant next,
+      UUID by,
+      String to,
+      boolean isUrgent,
+      String sentTo,
+      int tries) {
+
+    private boolean isPending() {
+      return at != null;
+    }
+
+    private boolean isLike(String address, String wanted, boolean urgent) {
+      return wanted.equals(address) && isUrgent == urgent;
+    }
+  }
+
+  /** With its entry of the Directory and its pack. The practice is held already. */
+  private static Optional<Held> hold(Connection connection, UUID request) throws SQLException {
+    var entry = RequestRows.entryOf(connection, request);
+    if (entry.isEmpty()) {
+      return Optional.empty();
+    }
+    Addresses.hold(connection, entry.get());
+    PackRows.hold(connection, RequestRows.packOf(connection, request).orElseThrow());
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT pack_id, status, sending_version, sending_at, sending_by, sending_to, is_urgent,
+              sent_to, sending_next, sending_tries
+            FROM transfers.request WHERE id = ? FOR NO KEY UPDATE\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        if (!answer.next()) {
+          return Optional.empty();
+        }
+        var at = answer.getObject(4, OffsetDateTime.class);
+        var next = answer.getObject(9, OffsetDateTime.class);
+        return Optional.of(
+            new Held(
+                answer.getObject(1, UUID.class),
+                Known.of(Status.class, answer.getString(2)),
+                answer.getInt(3),
+                at == null ? null : at.toInstant(),
+                next == null ? null : next.toInstant(),
+                answer.getObject(5, UUID.class),
+                answer.getString(6),
+                answer.getBoolean(7),
+                answer.getString(8),
+                answer.getInt(10)));
+      }
+    }
+  }
+}

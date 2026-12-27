@@ -34,7 +34,9 @@ public class AccessFilter {
           Action.CHECK_PRIVATE_PERSON,
           Action.CHECK_SIGNER,
           Action.SEE_WHO_OPENED_REQUEST,
-          Action.SHOW_SIGNING_CODE);
+          Action.SHOW_SIGNING_CODE,
+          Action.SEND_REQUEST,
+          Action.UNDO_SENDING);
 
   private final Gate gate;
   private final Sessions sessions;

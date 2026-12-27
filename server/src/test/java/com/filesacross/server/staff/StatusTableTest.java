@@ -68,6 +68,7 @@ class StatusTableTest {
   void onePractice() {
     helper.startEmpty();
     practice = practices.add().one();
+    practices.confirmAddress(practice, practice.directoryEntry());
   }
 
   @AfterEach
@@ -189,7 +190,7 @@ class StatusTableTest {
 
   private void write(Status status, ClosedReason reason) {
     helper.asAdministrator(
-        "UPDATE transfers.request SET status = '%s', closed_reason = %s WHERE id = '%s'"
+        "UPDATE transfers.request SET status = '%s', closed_reason = %s, sent_to = 'a@old.example' WHERE id = '%s'"
             .formatted(status, reason == null ? "NULL" : "'" + reason + "'", practice.request()));
   }
 

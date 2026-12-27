@@ -6,6 +6,7 @@ It keeps what it gets in /run/invented, and the test puts there what it answers:
   problem    "<HTTP status> <name>", then the message, with which SES refuses. {} becomes the address
   queue      a line "<text> <receipt>" for each report, separated by a tab
   files      a folder with each file of the store of signed forms
+  locks      a line "<name> <mode> <until>" for each lock that S3 gave a file
   files-problem   "<HTTP status> <name>" with which S3 refuses
 """
 
@@ -45,11 +46,13 @@ class Services(BaseHTTPRequestHandler):
             status, name = refusal.split()
             return self.xml_problem(int(status), name)
         (HERE / "files").mkdir(exist_ok=True)
-        found = re.fullmatch(r"/invented-evidence/([0-9a-f-]{36})(\?x-id=\w+)?", self.path)
+        found = re.fullmatch(r"/invented-evidence/([0-9a-f-]{36})(\?x-id=\w+|\?retention)?", self.path)
         return HERE / "files" / found[1] if found else self.xml_problem(400, "InvalidRequest")
 
     def do_PUT(self):
         content = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path.endswith("?retention"):
+            return self.lock(content.decode())
         if file := self.file():
             sum_ = base64.b64encode(hashlib.sha256(content).digest()).decode()
             # As the rule of the store demands.
@@ -62,6 +65,15 @@ class Services(BaseHTTPRequestHandler):
             else:
                 file.write_bytes(content)
                 self.send(200, b"", [("ETag", '"invented"')])
+
+    def lock(self, content):
+        if file := self.file():
+            if not file.exists():
+                return self.xml_problem(404, "NoSuchKey")
+            mode, until = (re.search(f"<{part}>([^<]+)</{part}>", content)[1] for part in ("Mode", "RetainUntilDate"))
+            with (HERE / "locks").open("a") as locks:
+                locks.write(f"{file.name} {mode} {until}\n")
+            self.send(200, b"")
 
     def do_GET(self):
         if file := self.file():

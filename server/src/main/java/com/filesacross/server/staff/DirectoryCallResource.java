@@ -49,7 +49,11 @@ public class DirectoryCallResource {
     CONFIRMED,
     NOT_CONFIRMED,
     WAITS_FOR_SECOND_PERSON,
-    POSSIBLE_DUPLICATE;
+    POSSIBLE_DUPLICATE,
+    /**
+     * Emails to it came back, or somebody there marked one as spam. Nobody learns which, or whose.
+     */
+    STOPPED;
 
     static OldPracticeAddress of(SendingAddress address) {
       return switch (address) {
@@ -57,6 +61,7 @@ public class DirectoryCallResource {
         case SendingAddress.None.NOT_CONFIRMED -> NOT_CONFIRMED;
         case SendingAddress.None.WAITS_FOR_SECOND_PERSON -> WAITS_FOR_SECOND_PERSON;
         case SendingAddress.None.POSSIBLE_DUPLICATE -> POSSIBLE_DUPLICATE;
+        case SendingAddress.None.RETURNED, SendingAddress.None.COMPLAINT -> STOPPED;
       };
     }
   }
@@ -346,7 +351,8 @@ public class DirectoryCallResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "409",
-      description = "entry-doubtful. Nothing was saved",
+      description =
+          "entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -414,7 +420,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "entry-doubtful, or form-used when this form recorded a call with other details before. Nothing was saved",
+          "entry-doubtful, entry-address-stopped, entry-email-stopped, or form-used when this form recorded a call with other details before. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -499,7 +505,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, or entry-doubtful. Nothing was saved",
+          "second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -551,6 +557,9 @@ public class DirectoryCallResource {
       }
       case CallResult.NotFound() -> throw new ProblemException(ProblemCode.NOT_FOUND);
       case CallResult.Doubtful() -> throw new ProblemException(ProblemCode.ENTRY_DOUBTFUL);
+      case CallResult.AddressStopped() ->
+          throw new ProblemException(ProblemCode.ENTRY_ADDRESS_STOPPED);
+      case CallResult.EmailStopped() -> throw new ProblemException(ProblemCode.ENTRY_EMAIL_STOPPED);
       case CallResult.FormUsed() -> throw new ProblemException(ProblemCode.FORM_USED);
       case CallResult.SecondPersonNeeded() ->
           throw new ProblemException(ProblemCode.SECOND_PERSON_NEEDED);

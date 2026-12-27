@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailRefusedException;
 import com.filesacross.core.email.EmailReports;
@@ -14,6 +15,7 @@ import com.filesacross.core.email.EmailReports.Kind;
 import com.filesacross.core.email.EmailReports.Report;
 import com.filesacross.core.email.EmailSender;
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.core.email.ModuleEmails;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.SendingAddress;
 import com.filesacross.core.gate.Gate;
@@ -24,6 +26,8 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Practice;
+import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -53,6 +57,8 @@ class EmailWorkerTest {
   @Inject EmailSender recording;
   @Inject SendingAddress from;
   @Inject Gate gate;
+  @Inject UploadLinks links;
+  @Inject @Any Instance<ModuleEmails> modules;
 
   private final List<Report> reports = new ArrayList<>();
   private Practice practice;
@@ -97,7 +103,7 @@ class EmailWorkerTest {
             reports.remove(report);
           }
         };
-    return new EmailWorker(transactions, outbox, sender, given, from, gate, clock);
+    return new EmailWorker(transactions, outbox, sender, given, from, links, modules, gate, clock);
   }
 
   /** What the list says about the last email. */
@@ -385,12 +391,15 @@ class EmailWorkerTest {
   @Test
   void theNewEmailIsSentAfterTheOldOneThatWasUnderWay() {
     var worker = workerWith(recording);
-    workerWith(
-            email -> {
-              sendAgain(GUEST);
-              return recording.send(email);
-            })
-        .sendDue();
+    var first = new EmailWorker[1];
+    first[0] =
+        workerWith(email -> {
+          sendAgain(GUEST);
+          // Otherwise it would go on with the new one.
+          first[0].stop();
+          return recording.send(email);
+        });
+    first[0].sendDue();
     assertThat(rowOfGuest("state, tries")).containsExactly("WAITING 0");
     worker.sendDue();
     assertThat(SentEmails.all()).hasSize(2);

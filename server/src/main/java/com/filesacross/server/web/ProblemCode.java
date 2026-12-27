@@ -89,6 +89,8 @@ public enum ProblemCode {
   ENTRY_SIMILAR(409, "entry-similar"),
   /** FilesAcross must first say whether the entry is there twice, so nobody can confirm it yet. */
   ENTRY_DOUBTFUL(409, "entry-doubtful"),
+  /** Emails to its address came back or were marked as spam, so nobody sends there any more. */
+  ENTRY_ADDRESS_STOPPED(409, "entry-address-stopped"),
   /** Whoever called, and added the number, can't be the one who says that it is listed. */
   SECOND_PERSON_NEEDED(409, "second-person-needed"),
   /** Somebody decided already, or a newer call took the place of this one. */
@@ -105,6 +107,12 @@ public enum ProblemCode {
   REQUEST_ENDED(409, "request-ended"),
   /** It was sent, so it can't be ended like one that wasn't. */
   REQUEST_SENT(409, "request-sent"),
+  /** The email address that was given on the phone was stopped already, for whichever entry. */
+  ENTRY_EMAIL_STOPPED(409, "entry-email-stopped"),
+  /** The Old Practice has another confirmed address than the page showed. */
+  ADDRESS_CHANGED(409, "address-changed"),
+  /** Something must be done before the Request can be sent. The page of it shows what. */
+  REQUEST_NOT_READY(409, "request-not-ready"),
   /** Every Request of it ended. */
   PACK_ENDED(409, "pack-ended"),
   /** The same form was sent before with other details, which were used. */
@@ -148,6 +156,8 @@ public enum ProblemCode {
   ENTRY_CALL_LIMIT(429, "entry-call-limit"),
   /** The practice can start no more Requests for now. The answer says when it can. */
   REQUEST_LIMIT(429, "request-limit"),
+  /** "Send" was pressed too often for this Request. The answer says when it can be sent. */
+  SENDING_LIMIT(429, "sending-limit"),
   /** No more checks of this Patient for now. The answer says when the next one can be recorded. */
   PATIENT_CHECK_LIMIT(429, "patient-check-limit"),
   /** The person can open no more Requests for now. The answer says when it is possible again. */

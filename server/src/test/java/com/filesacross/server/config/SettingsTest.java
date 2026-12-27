@@ -25,6 +25,9 @@ class SettingsTest {
           Map.entry(Settings.SENDING_ADDRESS, "no-reply@filesacross.com"),
           Map.entry(Settings.FILES, Settings.AWS_S3),
           Map.entry(Settings.AUTHENTICATOR_KEY, Settings.AWS_KMS),
+          Map.entry(Settings.LINK_KEY_VERSION, "2"),
+          Map.entry(Settings.LINK_KEY, "InventedKey".repeat(5)),
+          Map.entry(Settings.LINK_KEY_BEFORE, "OlderInventedKey".repeat(3)),
           Map.entry(Settings.VERSION, "1.0.0-0123456789abcdef0123456789abcdef01234567"),
           Map.entry(Settings.STAFF_ORIGIN, "https://app.filesacross.com"),
           Map.entry(Settings.VISITOR_ORIGIN, "https://secure.filesacross.com"),
@@ -57,7 +60,9 @@ class SettingsTest {
         Settings.AUTHENTICATOR_KEY,
         Settings.EMAIL,
         Settings.SENDING_ADDRESS,
-        Settings.FILES
+        Settings.FILES,
+        Settings.LINK_KEY_VERSION,
+        Settings.LINK_KEY
       })
   void namesAMissingSettingInEveryProfile(String name) {
     for (var profile : List.of("prod", "dev", "test")) {
@@ -66,6 +71,38 @@ class SettingsTest {
             .isInstanceOf(UnsafeSettingsException.class)
             .hasMessageContaining(name + " is missing");
       }
+    }
+  }
+
+  /** Nobody can guess a link as long as nobody can guess the key that makes them. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "dev-only-link-key",
+        "dev-only-link-key-that-is-long-enough-for-anything",
+        "Invented42LettersAndDigitsAreStillTooShort",
+        "InventedKeyForTheseTests-0123456789-InventedKey"
+      })
+  void refusesALinkKeyThatSomebodyCouldGuessWithoutRepeatingIt(String key) {
+    for (var name : List.of(Settings.LINK_KEY, Settings.LINK_KEY_BEFORE)) {
+      assertThatThrownBy(() -> with(name, key, "prod").checkForServer())
+          .hasMessageContaining(name)
+          .hasMessageNotContaining(key);
+      assertThatCode(() -> with(name, key, "dev").checkForServer()).doesNotThrowAnyException();
+    }
+    assertThatThrownBy(() -> Settings.checkLinkKey(key, "prod"))
+        .isInstanceOf(UnsafeSettingsException.class)
+        .hasMessageNotContaining(key);
+    assertThatCode(() -> Settings.checkLinkKey(key, "test")).doesNotThrowAnyException();
+  }
+
+  @Test
+  void theFirstLinkKeyHasNoneBeforeIt() {
+    assertThatCode(() -> with(Settings.LINK_KEY_BEFORE, null, "prod").checkForServer())
+        .doesNotThrowAnyException();
+    for (var version : List.of("0", "-1", "one", "1.5")) {
+      assertThatThrownBy(() -> with(Settings.LINK_KEY_VERSION, version, "prod").checkForServer())
+          .hasMessageContaining(Settings.LINK_KEY_VERSION + " must be a number");
     }
   }
 

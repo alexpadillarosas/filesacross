@@ -19,6 +19,9 @@ export FILESACROSS_EMAIL=${FILESACROSS_EMAIL:-$PWD/target/emails}
 # Files such as signed forms lie in a folder, too.
 export FILESACROSS_FILES=${FILESACROSS_FILES:-$PWD/target/files}
 export FILESACROSS_SENDING_ADDRESS=no-reply@filesacross.com
+# Makes the links with which Old Practices send files.
+export FILESACROSS_LINK_KEY_VERSION=1
+export FILESACROSS_LINK_KEY=dev-only-link-key
 export FILESACROSS_MIGRATION_DB_USER=filesacross_migrator
 export FILESACROSS_MIGRATION_DB_PASSWORD=dev-only-migrator-password
 export FILESACROSS_DISPOSAL_DB_USER=filesacross_disposal

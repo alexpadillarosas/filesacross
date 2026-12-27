@@ -281,6 +281,40 @@ public class FileVault {
     }
   }
 
+  /** A lock that lasts longer than this needs nothing yet. So a store can fail for some days. */
+  public static final Duration LOCK_AGAIN = Duration.ofDays(28);
+
+  /**
+   * Makes sure that nobody can remove a kept file for the next weeks, whoever asks the store. It is
+   * safe to repeat. The end in the database is never later than the true one.
+   *
+   * @throws TemporarilyUnavailableException when the store doesn't say that it worked
+   */
+  public void lock(PracticeScope scope, UUID id) {
+    var file = transactions.run(scope, connection -> find(connection, id));
+    if (file.isEmpty()) {
+      return;
+    }
+    var until = clock.instant().plus(FileStore.LOCKED);
+    store.lock(file.get().place(), file.get().name());
+    transactions.run(scope, connection -> noteLock(connection, id, until));
+  }
+
+  private static Void noteLock(Connection connection, UUID file, Instant until)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.stored_file SET locked_until = greatest(locked_until, ?)
+            WHERE id = ? AND state = 'STORED'\
+            """)) {
+      change.setObject(1, until.atOffset(ZoneOffset.UTC));
+      change.setObject(2, file);
+      change.executeUpdate();
+      return null;
+    }
+  }
+
   /** What there is for one subject. */
   public enum Files {
     NONE,

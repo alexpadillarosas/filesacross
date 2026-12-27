@@ -16,6 +16,7 @@ import com.filesacross.server.testing.TwoPractices.Both;
 import io.quarkus.test.junit.QuarkusMock;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -268,9 +269,9 @@ class CleanUpTest {
     var stuck = unfinishedFile(both.one(), "STORING", "2026-12-24T00:00:00Z");
     unfinishedFile(both.one(), "STORING", "2026-12-24T00:30:00Z");
     unfinishedFile(both.other(), "STORING", "2026-12-24T00:30:00Z");
-    var folder = new LocalFileStore(StoredFiles.FOLDER);
+    var folder = new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC());
     QuarkusMock.installMockForType(
-        new LocalFileStore(StoredFiles.FOLDER) {
+        new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC()) {
           @Override
           public void remove(Place place, UUID name) {
             if (name.toString().equals(stuck)) {
@@ -298,9 +299,9 @@ class CleanUpTest {
       unfinishedFile(both.one(), "STORING", "2026-12-24T00:00:00Z");
       unfinishedFile(both.other(), "STORING", "2026-12-24T00:00:00Z");
     }
-    var folder = new LocalFileStore(StoredFiles.FOLDER);
+    var folder = new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC());
     QuarkusMock.installMockForType(
-        new LocalFileStore(StoredFiles.FOLDER) {
+        new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC()) {
           @Override
           public void remove(Place place, UUID name) {
             clock.forward(Duration.ofSeconds(25));
@@ -339,9 +340,9 @@ class CleanUpTest {
       }
       others.add(unfinishedFile(practice, "STORING", "2026-12-24T00:30:00Z"));
     }
-    var folder = new LocalFileStore(StoredFiles.FOLDER);
+    var folder = new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC());
     QuarkusMock.installMockForType(
-        new LocalFileStore(StoredFiles.FOLDER) {
+        new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC()) {
           @Override
           public void remove(Place place, UUID name) {
             clock.forward(Duration.ofSeconds(25));
@@ -366,9 +367,9 @@ class CleanUpTest {
     practices.nothingIsSigned();
     var stuck = unfinishedFile(both.one(), "STORING", "2026-12-24T00:00:00Z");
     var other = unfinishedFile(both.one(), "STORING", "2026-12-24T00:30:00Z");
-    var folder = new LocalFileStore(StoredFiles.FOLDER);
+    var folder = new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC());
     QuarkusMock.installMockForType(
-        new LocalFileStore(StoredFiles.FOLDER) {
+        new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC()) {
           @Override
           public void remove(Place place, UUID name) {
             if (name.toString().equals(stuck)) {

@@ -80,6 +80,7 @@ function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => voi
   const statusText = useStatusText();
   const { id, patient, oldPractice, appointment, reference, days, since } = request;
   const { name, suburb, state } = oldPractice;
+  const problem = `requests.emailProblem.${request.emailState ?? ''}`;
   return (
     <li className="grid gap-2 rounded-xl border border-line px-4 py-3">
       <Link
@@ -94,7 +95,15 @@ function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => voi
         <Detail label={t('directory.entryTitle')}>
           {t('directory.place', { name, suburb, state })}
         </Detail>
-        <Detail label={t('requests.status')}>{statusText(request)}</Detail>
+        <Detail label={t('requests.status')}>
+          {statusText(request)}
+          {request.aboutToLeave && <span className="block">{t('requests.aboutToLeave')}</span>}
+          {i18n.exists(problem) && (
+            <span className="block text-need">
+              {t(problem as 'requests.emailProblem.RETURNED')}
+            </span>
+          )}
+        </Detail>
         {isOpen ? (
           <Detail label={t('requests.waiting')}>{t('requests.days', { count: days })}</Detail>
         ) : (

@@ -30,6 +30,8 @@ const REFUSALS = [
   'practice-suspended',
   'product-off',
   'entry-doubtful',
+  'entry-address-stopped',
+  'entry-email-stopped',
   'form-used',
   'second-person-needed',
   'entry-call-decided',

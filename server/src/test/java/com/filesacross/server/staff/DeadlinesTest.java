@@ -78,6 +78,7 @@ class DeadlinesTest {
     helper.startEmpty();
     both = practices.add();
     practices.nothingIsSigned();
+    practices.confirmAddress(both.one(), both.one().directoryEntry());
     helper.asAdministrator("DELETE FROM transfers.request_opening");
     helper.asAdministrator("DELETE FROM transfers.request");
     helper.asAdministrator("DELETE FROM core.email");

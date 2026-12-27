@@ -798,7 +798,9 @@ class TeamTest {
     CHECK_PATIENT,
     WITHDRAW_PATIENT_CHECK,
     WITHDRAW_REQUEST,
-    CLOSE_REQUEST
+    CLOSE_REQUEST,
+    SEND_REQUEST,
+    UNDO_SENDING
   }
 
   /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
@@ -898,6 +900,9 @@ class TeamTest {
       helper.asAdministrator(
           "UPDATE transfers.directory_call SET called_by = '%s' WHERE id = '%s'"
               .formatted(staff.id(), both.one().directoryCall()));
+    }
+    if (what == Waiting.SEND_REQUEST) {
+      practices.checkCompletely(both.one(), "0255501199");
     }
     return () ->
         switch (what) {
@@ -1034,6 +1039,24 @@ class TeamTest {
                       "WAITING_FOR_SIGNATURE",
                       "choice",
                       "NOT_NEEDED"));
+          case SEND_REQUEST ->
+              postIn(
+                  session,
+                  own + "/requests/%s/send".formatted(both.one().request()),
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "address",
+                      "records@listing.example",
+                      "urgent",
+                      false,
+                      "version",
+                      0));
+          case UNDO_SENDING ->
+              postIn(
+                  session,
+                  own + "/requests/%s/undo".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "version", 1));
         };
   }
 
@@ -1094,7 +1117,9 @@ class TeamTest {
         "WITHDRAW_PATIENT_CHECK",
         "SHOW_FORM_CODE",
         "WITHDRAW_REQUEST",
-        "CLOSE_REQUEST"
+        "CLOSE_REQUEST",
+        "SEND_REQUEST",
+        "UNDO_SENDING"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");

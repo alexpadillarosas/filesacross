@@ -735,6 +735,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/{request}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Request */
+        post: operations["sendRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Sending */
+        post: operations["undoSending"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/requests/{request}/viewed-by": {
         parameters: {
             query?: never;
@@ -1554,6 +1588,8 @@ export interface components {
             /** Format: int64 */
             days: number;
             appointment?: components["schemas"]["LocalDate"];
+            aboutToLeave: boolean;
+            emailState?: components["schemas"]["EmailState"];
         };
         ListingRequest: {
             /** Format: int32 */
@@ -1575,7 +1611,7 @@ export interface components {
             madeAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        MissingForSending: "PATIENT_CHECK" | "SIGNER_CHECK";
+        MissingForSending: "SIGNATURE_TOO_OLD" | "NEW_SIGNATURE" | "PATIENT_CHECK" | "SIGNER_CHECK" | "ADDRESS" | "SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "ADDRESS_STOPPED";
         /** @enum {string} */
         Mode: "SYSTEM" | "LIGHT" | "DARK";
         ModeRequest: {
@@ -1651,6 +1687,8 @@ export interface components {
             shown: string[];
         };
         /** @enum {string} */
+        NotSent: "SIGNATURE_TOO_OLD" | "NEW_SIGNATURE" | "PATIENT_CHECK" | "SIGNER_CHECK" | "ADDRESS" | "SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "ADDRESS_STOPPED" | "ADDRESS_CHANGED" | "PRACTICE_SUSPENDED" | "PRACTICE_NOT_CHECKED" | "PRODUCT_OFF" | "SENDER_LEFT" | "OUR_FAULT";
+        /** @enum {string} */
         OfPractice: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE";
         OldPractice: {
             id: components["schemas"]["UUID"];
@@ -1663,7 +1701,7 @@ export interface components {
             email?: string;
         };
         /** @enum {string} */
-        OldPracticeAddress: "CONFIRMED" | "NOT_CONFIRMED" | "WAITS_FOR_SECOND_PERSON" | "POSSIBLE_DUPLICATE";
+        OldPracticeAddress: "CONFIRMED" | "NOT_CONFIRMED" | "WAITS_FOR_SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "STOPPED";
         OldPracticeCall: {
             id: components["schemas"]["UUID"];
             oldPractice: components["schemas"]["OldPractice"];
@@ -1736,6 +1774,8 @@ export interface components {
             closedChoice?: components["schemas"]["CloseChoice"];
             closedNote?: string;
             stop?: components["schemas"]["RequestStop"];
+            sending?: components["schemas"]["RequestSending"];
+            sent?: components["schemas"]["SentRequest"];
             since: components["schemas"]["Instant"];
             /** Format: int64 */
             days: number;
@@ -1758,6 +1798,11 @@ export interface components {
         OpenedSetUp: {
             email: string;
             key?: string;
+        };
+        OtherRequest: {
+            id: components["schemas"]["UUID"];
+            reference: string;
+            preparedAt: components["schemas"]["Instant"];
         };
         OwnPractice: {
             name: string;
@@ -1853,6 +1898,12 @@ export interface components {
             /** Format: int32 */
             version: number;
             withdrawnBy: string;
+        };
+        PendingSending: {
+            by?: string;
+            address: string;
+            /** Format: int64 */
+            millisecondsLeft: number;
         };
         PeopleOfPractice: {
             practiceName: string;
@@ -1983,7 +2034,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -2003,6 +2054,7 @@ export interface components {
             device?: components["schemas"]["SigningDevice"];
             checkBefore?: components["schemas"]["PatientCheckKind"];
             checkAfter?: components["schemas"]["PatientCheckKind"];
+            notSent?: components["schemas"]["NotSent"];
             changed: components["schemas"]["PackPart"][];
         };
         RequestLimitProblem: {
@@ -2035,11 +2087,28 @@ export interface components {
             since: components["schemas"]["Instant"];
             id: components["schemas"]["UUID"];
         };
+        RequestSending: {
+            /** Format: int32 */
+            version: number;
+            address?: string;
+            missing: components["schemas"]["NotSent"][];
+            urgent: boolean;
+            pending?: components["schemas"]["PendingSending"];
+            notSent?: components["schemas"]["NotSent"];
+            others: components["schemas"]["OtherRequest"][];
+        };
         RequestStop: {
             /** Format: int32 */
             others: number;
             /** Format: int32 */
             keptDays: number;
+        };
+        RequestToSend: {
+            pressedBy: string;
+            address: string;
+            urgent: boolean;
+            /** Format: int32 */
+            version: number;
         };
         RequestWithdrawal: {
             status: components["schemas"]["Status"];
@@ -2073,6 +2142,16 @@ export interface components {
             email: string;
             /** Format: int32 */
             timesSent: number;
+        };
+        SendingToUndo: {
+            pressedBy: string;
+            /** Format: int32 */
+            version: number;
+        };
+        SentRequest: {
+            address: string;
+            urgent: boolean;
+            emailState: components["schemas"]["EmailState"];
         };
         Session: {
             role: components["schemas"]["Role"];
@@ -2464,7 +2543,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description entry-call-decided when it was decided in another way, or entry-doubtful. Nothing was saved */
+            /** @description entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4273,7 +4352,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, or entry-doubtful. Nothing was saved */
+            /** @description second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4591,7 +4670,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description entry-doubtful, or form-used when this form recorded a call with other details before. Nothing was saved */
+            /** @description entry-doubtful, entry-address-stopped, entry-email-stopped, or form-used when this form recorded a call with other details before. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4690,7 +4769,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description entry-doubtful. Nothing was saved */
+            /** @description entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5852,6 +5931,173 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestToSend"];
+            };
+        };
+        responses: {
+            /** @description It leaves in some seconds, or has left like this */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, practice-suspended, practice-not-checked, or product-off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, request-not-ready, request-sent, or request-ended. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description sending-limit. Nothing was changed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undoSending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendingToUndo"];
+            };
+        };
+        responses: {
+            /** @description It isn't sent, now or since before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-sent when it was too late, request-changed when it was sent again since the page was shown, or request-ended. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -99,7 +99,7 @@ describe('the server', () => {
     expect(script).toContain("'${SetupResult}'");
   });
 
-  it('may read only its own three passwords and the passphrase of the backups', () => {
+  it('may read only its own three passwords, the passphrase of the backups and the keys of its links', () => {
     const statements = server.Resources.ServerRole.Properties.Policies[0].PolicyDocument.Statement;
     const reading = statements.filter((/** @type {Loose} */ { Action }) =>
       [Action].flat().some((action) => /^ssm:(Get|\*)|^\*/.test(action)),
@@ -110,7 +110,16 @@ describe('the server', () => {
       expect.stringMatching(/:parameter\/filesacross\/production\/migration-db-password$/),
       expect.stringMatching(/:parameter\/filesacross\/production\/disposal-db-password$/),
       expect.stringMatching(/:parameter\/filesacross\/production\/backup-passphrase$/),
+      expect.stringMatching(/:parameter\/filesacross\/production\/link-key-\*$/),
     ]);
+    const [script] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    // Another one only for a server that is built after the key was replaced.
+    expect(script).toContain('\nLINK_KEY_VERSION=${LinkKeyVersion}\n');
+    expect(server.Parameters.LinkKeyVersion).toMatchObject({
+      Type: 'Number',
+      MinValue: 1,
+      Default: 1,
+    });
     // None of the ready-made ones of AWS, which allow more.
     expect(server.Resources.ServerRole.Properties.ManagedPolicyArns).toEqual([
       'ImportValue:filesacross-backup-rights',
@@ -258,7 +267,7 @@ describe('the signed forms', () => {
     expect(ofType(evidence, 'AWS::S3::Bucket')).toEqual([Evidence]);
     expect(Properties.VersioningConfiguration).toEqual({ Status: 'Enabled' });
     expect(Properties.ObjectLockEnabled).toBe(true);
-    // A rule for every file would also lock those that nobody signed (Story 3.3 locks the others).
+    // A rule for every file would also lock those that nobody signed. The server locks the others.
     expect(Properties).not.toHaveProperty('ObjectLockConfiguration');
     expect(new Set(Object.values(Properties.PublicAccessBlockConfiguration))).toEqual(
       new Set([true]),
@@ -314,10 +323,12 @@ describe('the signed forms', () => {
       's3:GetObject',
       's3:PutObject',
       's3:DeleteObject',
+      's3:PutObjectRetention',
       'kms:Decrypt',
       'kms:GenerateDataKey',
     ]);
-    const [refused, ...others] = withEffect('Deny');
+    const [longer, refused, ...others] = withEffect('Deny');
+    expect(longer.Sid).toBe('NoLongerLock');
     expect(others).toEqual([]);
     expect(refused).not.toHaveProperty('Condition');
     expect(refused.Resource).toEqual(['GetAtt:Evidence.Arn', 'Sub:${Evidence.Arn}/*']);
@@ -326,7 +337,36 @@ describe('the signed forms', () => {
       's3:GetObject',
       's3:PutObject',
       's3:DeleteObject',
+      's3:PutObjectRetention',
     ]);
+  });
+
+  it('are locked for 35 days at a time, and never for good', () => {
+    const lock = rights.find((/** @type {Loose} */ { Sid }) => Sid === 'LockSignedForms');
+    expect(lock.Resource).toBe('Sub:${Evidence.Arn}/*');
+    const limits = Object.entries(lock.Condition);
+    expect(limits.map(([test]) => test)).toEqual(['NumericLessThanEquals']);
+    const limit = lock.Condition.NumericLessThanEquals;
+    expect(Object.keys(limit)).toEqual(['s3:object-lock-remaining-retention-days']);
+    // Also when something else gives the right to lock without a limit.
+    expect(rights.find((/** @type {Loose} */ { Sid }) => Sid === 'NoLongerLock')).toEqual({
+      Sid: 'NoLongerLock',
+      Effect: 'Deny',
+      Action: 's3:PutObjectRetention',
+      Resource: lock.Resource,
+      Condition: { NumericGreaterThan: limit },
+    });
+    const program = read('infra/server/bin/file-one');
+    const [, days] = /date -u -d '(\d+) days'/.exec(program) ?? [];
+    // AWS may count the day that has begun as a whole one.
+    expect(Number(Object.values(limit)[0])).toBe(Number(days) + 1);
+    const [, told] =
+      /LOCKED = Duration\.ofDays\((\d+)\)/.exec(
+        read('core/src/main/java/com/filesacross/core/files/FileStore.java'),
+      ) ?? [];
+    expect(told).toBe(days);
+    expect(program).toContain('Mode=GOVERNANCE,');
+    expect(program).not.toMatch(/Mode=COMPLIANCE|bypass/i);
   });
 
   it('go to the store that the server is told about', () => {
@@ -472,6 +512,7 @@ describe('the files for AWS', () => {
         'DataDiskSize',
         'ExistingDataDisk',
         'CreateLogs',
+        'LinkKeyVersion',
       ]).toEqual(expect.arrayContaining(withDefault));
     }
   });

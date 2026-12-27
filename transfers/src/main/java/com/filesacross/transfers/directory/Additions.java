@@ -33,11 +33,16 @@ final class Additions {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT e.id, e.name, e.suburb, e.state, e.phone, e.listing, a.unconfirmed_email,
-              (SELECT c.address FROM transfers.directory_address c WHERE c.entry_id = e.id)
-            FROM transfers.directory_addition a JOIN transfers.directory_entry e ON e.id = a.entry_id
-            WHERE a.form_id = ?\
-            """)) {
+            SELECT e.id, e.name, e.suburb, e.state, e.phone, e.listing, d.unconfirmed_email,
+              (SELECT a.address FROM transfers.directory_address a
+                WHERE a.entry_id = e.id AND\s\
+            """
+                + Addresses.IS_IN_USE
+                + """
+                )
+                FROM transfers.directory_addition d JOIN transfers.directory_entry e ON e.id = d.entry_id
+                WHERE d.form_id = ?\
+                """)) {
       question.setObject(1, form);
       try (var answer = question.executeQuery()) {
         return answer.next()

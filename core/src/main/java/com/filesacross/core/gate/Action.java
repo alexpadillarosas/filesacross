@@ -110,8 +110,15 @@ public enum Action implements Gate.Rule {
   WITHDRAW_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** For a reason of the practice. */
   CLOSE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** No page can do it yet. The rule is here so that nothing can be built without it (FR-1). */
+  /** For the first time. Asked when somebody presses, and again when it really leaves (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
+  /**
+   * One that is open already. No page can do it yet. The rule is here so that nothing can be built
+   * without it.
+   */
+  SEND_REQUEST_AGAIN(Who.PERSON_OF_PRACTICE, Work.SENDING_AGAIN),
+  /** Before it has left. It only stops something, so it needs no practice that was checked. */
+  UNDO_SENDING(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** By the platform to somebody of a practice, whatever its condition. */
   EMAIL_INVITATION(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */
@@ -122,12 +129,16 @@ public enum Action implements Gate.Rule {
   EMAIL_FILE_CHANGED(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */
   EMAIL_REQUEST_ENDS_SOON(Who.WORKER, Work.OPEN),
+  /** What was sent is something open. While the practice is suspended, the email waits. */
+  EMAIL_REQUEST(Who.WORKER, Work.OPEN),
   /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */
   EMAIL_ABOUT_SIGN_IN(Who.WORKER),
   /** Also codes, and what visitors opened with them. */
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   /** That nothing belongs to, because what they were made for didn't succeed. */
   REMOVE_UNFINISHED_FILES(Who.WORKER, Work.CLEAN_UP),
+  /** So that nobody can remove what was signed, whatever the condition of the practice. */
+  LOCK_SENT_FILES(Who.WORKER, Work.CLEAN_UP),
   /**
    * Whose time to be signed or sent is over, and the warning before. Not while the practice is
    * suspended, because then nobody of it can do anything about it.

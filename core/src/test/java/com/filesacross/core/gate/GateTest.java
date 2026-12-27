@@ -259,6 +259,10 @@ class GateTest {
           entry(Action.SEE_WHO_OPENED_REQUEST, PRACTICE_ADMIN),
           entry(Action.CHANGE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.SEND_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.SEND_REQUEST_AGAIN, PERSON_OF_PRACTICE),
+          entry(Action.UNDO_SENDING, PERSON_OF_PRACTICE),
+          entry(Action.EMAIL_REQUEST, WORKER),
+          entry(Action.LOCK_SENT_FILES, WORKER),
           entry(Action.CHECK_PRIVATE_PERSON, PERSON_OF_PRACTICE),
           entry(Action.CHECK_SIGNER, PERSON_OF_PRACTICE),
           entry(Action.SHOW_SIGNING_CODE, PERSON_OF_PRACTICE),
@@ -322,6 +326,18 @@ class GateTest {
     }
   }
 
+  /** Until Story 3.4, an Upload Link opens nothing, and it never opens what somebody signs. */
+  @ParameterizedTest
+  @EnumSource(Action.class)
+  void whoeverHasAnUploadLinkMayDoNothingOfASigner(Action action) {
+    var holder = signer(GrantPurpose.UPLOAD, practice(false, TRANSFERS), true);
+    assertThat(gate.decide(holder, action))
+        .isEqualTo(
+            action.who() == Who.ANYONE
+                ? gate.decide(signer(practice(false, TRANSFERS), true), action)
+                : gate.decide(holder, rule(Who.SUPER_ADMIN, Work.NOT_OF_A_PRACTICE)));
+  }
+
   /** FR-1. Whoever asks, and whatever else is in order. */
   @ParameterizedTest
   @EnumSource(
@@ -357,6 +373,11 @@ class GateTest {
                 gate.decide(
                     new Caller.Person(UUID.randomUUID(), role, practice), Action.SEND_REQUEST))
             .as("%s, %s", role, practice.checks())
+            .isEqualTo(expected);
+        assertThat(
+                gate.decide(
+                    new Caller.Person(UUID.randomUUID(), role, practice),
+                    Action.SEND_REQUEST_AGAIN))
             .isEqualTo(expected);
       }
       // Also a worker that sends later, and any other way that a story adds.
@@ -449,7 +470,7 @@ class GateTest {
           case NOT_OF_A_PRACTICE, CLEAN_UP -> List.of(ALLOWED, ALLOWED, ALLOWED, ALLOWED);
           case NEW, SENDING ->
               List.of(ALLOWED, PRODUCT_OFF, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
-          case OPEN, SHOWN_TO_VISITORS ->
+          case OPEN, SENDING_AGAIN, SHOWN_TO_VISITORS ->
               List.of(ALLOWED, ALLOWED, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
         };
     assertThat(
@@ -463,7 +484,7 @@ class GateTest {
     var unchecked = checkedWith(Set.of());
     assertThat(work.decide(unchecked))
         .isEqualTo(
-            work == Work.SENDING || work == Work.SHOWN_TO_VISITORS
+            work == Work.SENDING || work == Work.SENDING_AGAIN || work == Work.SHOWN_TO_VISITORS
                 ? PRACTICE_NOT_CHECKED
                 : ALLOWED);
     assertThat(work.decide(null)).isEqualTo(work == Work.NOT_OF_A_PRACTICE ? ALLOWED : NOT_ALLOWED);

@@ -1,5 +1,6 @@
 package com.filesacross.server.config;
 
+import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.email.SendingAddress;
 import java.net.URI;
 import java.nio.file.Files;
@@ -8,9 +9,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * The settings that come from the environment. Unless the profile is {@code dev} or {@code test},
@@ -57,6 +60,16 @@ public class Settings {
   /** The one address that every email comes from (AD-9). */
   public static final String SENDING_ADDRESS = "FILESACROSS_SENDING_ADDRESS";
 
+  /**
+   * The secret key for the links with which visitors send files, and its number. Whoever replaces
+   * it raises the number, and keeps the old one as {@link #LINK_KEY_BEFORE} for what was sent with
+   * it.
+   */
+  public static final String LINK_KEY_VERSION = "FILESACROSS_LINK_KEY_VERSION";
+
+  public static final String LINK_KEY = "FILESACROSS_LINK_KEY";
+  public static final String LINK_KEY_BEFORE = "FILESACROSS_LINK_KEY_BEFORE";
+
   /** The roles with a password that infra/database/create-roles.sh creates. */
   static final String APPLICATION_ROLE = "filesacross_app";
 
@@ -76,6 +89,9 @@ public class Settings {
 
   /** The database ports of start.sh and of the checks that start their own system. */
   private static final Set<String> DEVELOPMENT_DATABASE_PORTS = Set.of("24329", "24330", "24331");
+
+  private static final Pattern LINK_KEY_FORM =
+      Pattern.compile("[A-Za-z0-9]{" + LinkKeys.SHORTEST + ",128}");
 
   private static final Pattern TEST_HOST =
       Pattern.compile(
@@ -136,6 +152,39 @@ public class Settings {
     return files.equals(AWS_S3);
   }
 
+  /** Asked again, as above. */
+  public static void checkLinkKey(String key, String profile) {
+    if (isProduction(profile)) {
+      var problem = whyWrongKey(LINK_KEY, key);
+      if (problem != null) {
+        throw new UnsafeSettingsException(List.of(problem));
+      }
+    }
+  }
+
+  /** Null when it is random enough for production, as far as anybody can see. */
+  private static String whyWrongKey(String name, String key) {
+    if (key.startsWith(DEVELOPMENT_PASSWORD_START)) {
+      return name + " is a development key";
+    }
+    return LINK_KEY_FORM.matcher(key).matches()
+        ? null
+        : name + " must be at least " + LinkKeys.SHORTEST + " letters and digits";
+  }
+
+  private void checkLinkKeys(List<String> problems) {
+    if (!missing(LINK_KEY_VERSION, problems) && !get(LINK_KEY_VERSION).matches("[1-9][0-9]{0,5}")) {
+      problems.add(LINK_KEY_VERSION + " must be a number from 1 on");
+    }
+    if (!missing(LINK_KEY, problems) && production) {
+      Stream.of(LINK_KEY, LINK_KEY_BEFORE)
+          .filter(this::present)
+          .map(name -> whyWrongKey(name, get(name)))
+          .filter(Objects::nonNull)
+          .forEach(problems::add);
+    }
+  }
+
   private static String whyWrong(String email) {
     return email.equals(AWS_SES)
         ? EMAIL + " must be a folder: development can never send an email"
@@ -177,6 +226,7 @@ public class Settings {
     checkDatabase(DB_USER, APPLICATION_ROLE, DB_PASSWORD, problems);
     checkAuthenticatorKey(problems);
     checkEmail(problems);
+    checkLinkKeys(problems);
     if (!missing(FILES, problems) && get(FILES).equals(AWS_S3) != production) {
       problems.add(whyWrongFiles(get(FILES)));
     }
@@ -190,7 +240,10 @@ public class Settings {
             AUTHENTICATOR_KEY,
             EMAIL,
             SENDING_ADDRESS,
-            FILES)) {
+            FILES,
+            LINK_KEY_VERSION,
+            LINK_KEY,
+            LINK_KEY_BEFORE)) {
       if (get(name).contains("${")) {
         problems.add(name + " must not contain ${, which Quarkus would try to fill in");
       }

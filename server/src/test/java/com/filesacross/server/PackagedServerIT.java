@@ -385,6 +385,8 @@ class PackagedServerIT {
     settings.put("FILESACROSS_VERSION", VERSION);
     settings.put("FILESACROSS_AUTHENTICATOR_KEY", "aws-kms");
     settings.put("FILESACROSS_EMAIL", "aws-ses");
+    settings.put("FILESACROSS_LINK_KEY_VERSION", "1");
+    settings.put("FILESACROSS_LINK_KEY", "InventedKey".repeat(5));
     settings.put("FILESACROSS_FILES", "aws-s3");
     settings.put("FILESACROSS_SENDING_ADDRESS", "no-reply@filesacross.com");
     return settings;

@@ -1207,8 +1207,9 @@ const HELPER = 'The full name of the person who helps you';
 const PUT = 'Put this name on the form';
 const WHO = 'Who signs this form?';
 const CHECK = 'What did you see?';
-const SIGNER_MISSING = 'The check of who signed, and that they may sign for the patient';
-const PATIENT_MISSING = 'The check that this person is the patient';
+const SIGNER_MISSING =
+  'The check of who signed, and that they may sign for the patient, is missing.';
+const PATIENT_MISSING = 'The check that this person is the patient is missing.';
 const UNDER_18 = "This patient is under 18. Follow your clinic's rules about who can sign.";
 
 /** By key, because the mouse of Playwright's WebKit misses its targets on some Macs. */
@@ -1481,7 +1482,7 @@ for (const mode of MODES) {
         await expectAccessible(staff);
       });
 
-      await test.step('the patient is checked too, and then nothing is missing', async () => {
+      await test.step('the patient is checked too, and then no check is missing', async () => {
         await staff
           .getByRole('combobox', { name: 'How did you check the patient?' })
           .selectOption('Photo ID seen');
@@ -1491,7 +1492,9 @@ for (const mode of MODES) {
         await button(staff, 'Record the check of the patient').press('Enter');
         await expect(staff.getByText('The check of the patient is recorded.')).toBeFocused();
         await expect(staff.getByText(PATIENT_MISSING, { exact: true })).toHaveCount(0);
-        await expect(staff.getByText(/^Nothing with this signature can be sent/)).toHaveCount(0);
+        // Nobody has confirmed the address of this Old Practice, so it still can't be sent.
+        await expect(staff.getByText("This Request can't be sent now:")).toBeVisible();
+        await expect(button(staff, 'Send the Request')).toHaveCount(0);
         await expectAccessible(staff);
       });
 
@@ -1500,6 +1503,8 @@ for (const mode of MODES) {
         expect(content).toContain(`${signer} signs this form for ${patient}, as a parent.`);
         expect(content).not.toMatch(/patient's own phone|patient signed/i);
         await staff.goto(`${STAFF}/prepare/${pack.id}`);
+        await expect(button(staff, 'Correct the check')).toBeVisible();
+        await expect(staff.getByText(/^Nothing with this signature can be sent/)).toHaveCount(0);
         await button(staff, 'Correct the check').press('Enter');
         await expect(field(staff, CHECK)).toBeFocused();
         await expectAccessible(staff);

@@ -15,6 +15,7 @@ import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
+import { PATIENT_CHECK } from './places';
 import type { Reload } from './WhoSigned';
 
 interface PatientCheckProps {
@@ -174,7 +175,9 @@ export function PatientCheckPart(props: PatientCheckProps) {
     (outcome.result === 'limit' ? limitText(outcome) : t(`patientCheck.refused.${outcome.result}`));
   return (
     <section className="grid justify-items-start gap-3">
-      <h2 className="text-lg font-bold">{t('patientCheck.title')}</h2>
+      <h2 id={PATIENT_CHECK} tabIndex={-1} className="text-lg font-bold">
+        {t('patientCheck.title')}
+      </h2>
       {check &&
         (check.state === 'RECORDED' ? (
           <dl>

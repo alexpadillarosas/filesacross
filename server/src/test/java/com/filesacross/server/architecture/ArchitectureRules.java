@@ -197,7 +197,8 @@ final class ArchitectureRules {
                 "reach files without the vault",
                 access ->
                     access.getTargetOwner().isAssignableTo(FileStore.class)
-                        && Set.of("add", "read", "remove").contains(access.getTarget().getName())))
+                        && Set.of("add", "read", "remove", "lock")
+                            .contains(access.getTarget().getName())))
         .allowEmptyShould(true);
   }
 

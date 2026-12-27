@@ -31,6 +31,7 @@ import { NewApp } from './features/set-up/NewApp';
 import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
 import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
+import type { DirectoryStart } from './shared/directoryStart';
 import { OldPracticePage } from './OldPracticePage';
 import { OldPracticeSteps } from './OldPracticeSteps';
 import { PasskeySecurity } from './PasskeySecurity';
@@ -432,7 +433,21 @@ interface OldPracticesProps extends SignedInProps {
 function OldPractices({ practice, email, status, onSessionChanged }: OldPracticesProps) {
   const { t } = useTranslation();
   const [searched, setSearched] = useState('');
-  const [chosen, setChosen] = useState<{ entry: OldPractice; isNew: boolean }>();
+  const location = useLocation();
+  const { pathname } = location;
+  const start = location.state as DirectoryStart | null;
+  const [chosen, setChosen] = useState<{ entry: OldPractice; isNew: boolean } | undefined>(() =>
+    start?.practice === practice && start.email === email
+      ? { entry: start.entry, isNew: false }
+      : undefined,
+  );
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (start) {
+      // So that neither a reload nor whoever signs in next finds it.
+      void navigate(pathname, { replace: true, state: null });
+    }
+  }, [start, pathname, navigate]);
   if (chosen) {
     return (
       <OldPracticePage

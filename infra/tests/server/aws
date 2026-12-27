@@ -14,7 +14,17 @@ if [[ $1 =~ ^(sesv2|sqs|s3api)$ ]] || [[ $1 = kms && -e /run/invented/real-kms ]
   exec /usr/bin/aws-real "$@"
 fi
 case "$1 $2" in
-  "ssm get-parameter") cat "/aws/parameters/$(basename "$4")" ;;
+  "ssm get-parameter")
+    parameter=/aws/parameters/$(basename "$4")
+    [ -e "$parameter" ] || problem=ParameterNotFound
+    # Such as a right that is missing.
+    [ ! -e "$parameter.refused" ] || problem=AccessDeniedException
+    [ -z "${problem:-}" ] || {
+      echo "An error occurred ($problem) when calling the GetParameter operation: invented" >&2
+      exit 254
+    }
+    cat "$parameter"
+    ;;
   "s3 cp") cp "/aws/releases/$(basename "$4")" "$5" ;;
   # Not encrypted, but bound to the key and to the context, as in KMS. The right in server.yaml needs
   # the purpose, and the person keeps the secrets of two people apart.

@@ -499,7 +499,7 @@ class StopRequestTest {
     helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
     try {
       helper.asAdministrator(
-          "UPDATE transfers.request SET status = '%s', closed_reason = %s WHERE id = '%s'"
+          "UPDATE transfers.request SET status = '%s', closed_reason = %s, sent_to = 'a@old.example' WHERE id = '%s'"
               .formatted(status, status == Status.CLOSED ? "'NOT_SIGNED'" : "NULL", first));
     } finally {
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");

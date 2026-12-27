@@ -38,7 +38,8 @@ wait_until() {
     sleep 0.2
   done
 }
-random() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40; }
+# $1: how many characters, when that is not 40
+random() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-40}"; }
 
 build_server_image() {
   docker build --quiet --tag "$IMAGE" --file infra/tests/server/Dockerfile infra >/dev/null ||
@@ -53,6 +54,7 @@ start_server() {
   printf '%s\n' "$app_password" >"$parameters/db-password"
   printf '%s\n' "$migration_password" >"$parameters/migration-db-password"
   printf '%s\n' "$disposal_password" >"$parameters/disposal-db-password"
+  printf '%s\n' "$link_key" >"$parameters/link-key-1"
   [ -z "${backup_passphrase:-}" ] || printf '%s\n' "$backup_passphrase" >"$parameters/backup-passphrase"
   chmod -R go+rX "$work/$1"
   # Systemd needs these rights. Its network has no way out, so no certificate is asked for.

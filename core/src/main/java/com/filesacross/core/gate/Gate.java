@@ -88,6 +88,7 @@ public class Gate {
     return caller instanceof Caller.GrantHolder holder
         && switch (holder.purpose()) {
           case SIGN_ON_TABLET, SIGN_ON_PHONE -> true;
+          case UPLOAD -> false;
         };
   }
 

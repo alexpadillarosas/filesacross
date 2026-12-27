@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  */
 public record Letter(Template template, String subject, String body) {
 
-  private static final Properties WORDS = read();
+  private static final Words OURS = Words.beside(Letter.class, "en-AU.properties");
   private static final DateTimeFormatter DATE =
       DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("en-AU"));
   private static final Pattern PLACE = Pattern.compile("\\{([A-Z_]+)}");
@@ -31,10 +31,57 @@ public record Letter(Template template, String subject, String body) {
   /** Also as a wide or small character, which a mail program could read as the same. */
   private static final Pattern LINK_START = Pattern.compile("[:\uFE13\uFE55\uFF1A][/\uFF0F]{2}");
 
+  /** Two or more stars make a line bold in some emails, so nobody can type them. */
+  private static final Pattern STARS = Pattern.compile("\\*{2,}");
+
+  /**
+   * How an encoded word begins (RFC 2047). A mail program would show what is hidden in it, such as
+   * a link, in the subject or as the sender.
+   */
+  private static final String ENCODED_START = "=?";
+
+  /** Words from a file, with a subject and a body for each template. */
+  public record Words(Properties lines) {
+
+    /**
+     * @param owner a class of the module that the file belongs to, in the same package
+     */
+    public static Words beside(Class<?> owner, String file) {
+      var lines = new Properties();
+      try (var words =
+          new InputStreamReader(owner.getResourceAsStream(file), StandardCharsets.UTF_8)) {
+        lines.load(words);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      return new Words(lines);
+    }
+
+    public String line(String name) {
+      var words = lines.getProperty(name);
+      if (words == null) {
+        throw new IllegalStateException("There are no words for " + name);
+      }
+      return words;
+    }
+
+    String line(Template template, String part) {
+      return line(template + "." + part);
+    }
+  }
+
   /**
    * @param values exactly the fields of the template, without the secret one
    */
   public static Letter of(Template template, Map<Field, String> values) {
+    return of(template, values, OURS);
+  }
+
+  /**
+   * @param values as above
+   * @param words of the module that brings its own
+   */
+  public static Letter of(Template template, Map<Field, String> values, Words words) {
     var wanted = EnumSet.noneOf(Field.class);
     wanted.addAll(template.fields());
     if (template.secret() != null) {
@@ -50,16 +97,18 @@ public record Letter(Template template, String subject, String body) {
     }
     return new Letter(
         template,
-        fill(words(template, "subject"), harmless),
-        fill(words(template, "body"), harmless));
+        fill(words.line(template, "subject"), harmless),
+        fill(words.line(template, "body"), harmless));
   }
 
   /**
    * Somebody typed it, and every link in our emails must be one of ours. Mail programs make a link
    * of "word.word" by themselves, also without "http", so a space follows each dot.
    */
-  private static String withoutLinks(String value) {
-    var typed = LINK_START.matcher(value.replaceAll("[{}]", "")).replaceAll(" ").codePoints();
+  public static String withoutLinks(String value) {
+    var whole = value.replaceAll("[{}]", "").replace(ENCODED_START, "= ?");
+    var plain = STARS.matcher(whole).replaceAll("*");
+    var typed = LINK_START.matcher(plain).replaceAll(" ").codePoints();
     var harmless = new StringBuilder();
     var afterDot = false;
     for (var character : typed.toArray()) {
@@ -122,15 +171,11 @@ public record Letter(Template template, String subject, String body) {
   }
 
   static String words(Template template, String part) {
-    return words(template + "." + part);
+    return OURS.line(template, part);
   }
 
   private static String words(String name) {
-    var words = WORDS.getProperty(name);
-    if (words == null) {
-      throw new IllegalStateException("There are no words for " + name);
-    }
-    return words;
+    return OURS.line(name);
   }
 
   private static String fill(String words, Map<Field, String> values) {
@@ -144,17 +189,5 @@ public record Letter(Template template, String subject, String body) {
           }
           return java.util.regex.Matcher.quoteReplacement(value);
         });
-  }
-
-  private static Properties read() {
-    var words = new Properties();
-    try (var file =
-        new InputStreamReader(
-            Letter.class.getResourceAsStream("en-AU.properties"), StandardCharsets.UTF_8)) {
-      words.load(file);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-    return words;
   }
 }

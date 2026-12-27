@@ -1,5 +1,6 @@
 package com.filesacross.server.email;
 
+import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.email.EmailSender;
 import com.filesacross.core.email.Links;
@@ -12,6 +13,7 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 /** Chooses how emails are sent: with Amazon SES in production, and only there. */
@@ -46,8 +48,23 @@ class EmailProducer {
 
   @Produces
   @Singleton
-  Links links(@ConfigProperty(name = "filesacross.staff-origin") String staffOrigin) {
-    return new Links(staffOrigin);
+  Links links(
+      @ConfigProperty(name = "filesacross.staff-origin") String staffOrigin,
+      @ConfigProperty(name = "filesacross.visitor-origin") String visitorOrigin) {
+    return new Links(staffOrigin, visitorOrigin);
+  }
+
+  /** Asked again here, because the server can be started in more than one way. */
+  @Produces
+  @Singleton
+  LinkKeys linkKeys(
+      @ConfigProperty(name = "filesacross.link-key-version") int version,
+      @ConfigProperty(name = "filesacross.link-key") String key,
+      @ConfigProperty(name = "filesacross.link-key-before") Optional<String> before) {
+    var profile = String.join(",", ConfigUtils.getProfiles());
+    Settings.checkLinkKey(key, profile);
+    before.ifPresent(old -> Settings.checkLinkKey(old, profile));
+    return new LinkKeys(version, key, before.orElse(null));
   }
 
   private boolean isReallySent() {

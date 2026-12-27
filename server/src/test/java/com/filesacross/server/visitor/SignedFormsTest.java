@@ -43,6 +43,7 @@ import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -100,7 +101,7 @@ class SignedFormsTest {
   @Inject CleanUp cleanUp;
   @Inject EmailWorker emails;
 
-  private final FileStore folder = new LocalFileStore(StoredFiles.FOLDER);
+  private final FileStore folder = new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC());
 
   private Both both;
   private Person staff;
@@ -336,6 +337,11 @@ class SignedFormsTest {
     @Override
     public Optional<byte[]> read(Place place, UUID name, int most) {
       return folder.read(place, name, most);
+    }
+
+    @Override
+    public void lock(Place place, UUID name) {
+      folder.lock(place, name);
     }
 
     @Override

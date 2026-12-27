@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,6 +88,7 @@ class SigningForSomeoneElseTest {
     both = practices.add();
     practices.nothingIsSigned();
     practices.check(both.one(), remember("0255501199"));
+    practices.confirmAddress(both.one(), both.one().directoryEntry());
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
     pack = both.one().signingPack().toString();
@@ -676,7 +678,10 @@ class SigningForSomeoneElseTest {
   }
 
   private Set<MissingForSending> missing() {
-    return inPractice(connection -> MissingForSending.of(connection, UUID.fromString(pack)));
+    return openRequest().jsonPath().getList("sending.missing", String.class).stream()
+        .filter(what -> !what.equals("PRACTICE_NOT_CHECKED"))
+        .map(MissingForSending::valueOf)
+        .collect(Collectors.toSet());
   }
 
   // CHECKED
@@ -785,7 +790,7 @@ class SigningForSomeoneElseTest {
 
   private void endAs(Status end) {
     helper.asAdministrator(
-        "UPDATE transfers.request SET status = '%s', closed_reason = %s WHERE id = '%s'"
+        "UPDATE transfers.request SET status = '%s', closed_reason = %s, sent_to = 'a@old.example' WHERE id = '%s'"
             .formatted(end, end == Status.CLOSED ? "'CLOSED_BY_STAFF'" : "NULL", request));
   }
 

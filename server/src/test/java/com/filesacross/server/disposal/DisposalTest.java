@@ -81,6 +81,7 @@ class DisposalTest {
             "transfers.signer_check",
             "transfers.signer",
             "transfers.signed_form",
+            "transfers.signed_recipient",
             "core.stored_file")) {
       helper.asAdministrator(
           "DELETE FROM %s WHERE practice_id = '%s'".formatted(table, both.one().id()));
@@ -385,7 +386,13 @@ class DisposalTest {
             RequestEvent.SIGNED_FORM_OPENED,
             RequestEvent.SIGNED_FORM_CHANGED,
             RequestEvent.SIGNER_CHECKED,
-            RequestEvent.SIGNER_CHECK_CORRECTED);
+            RequestEvent.SIGNER_CHECK_CORRECTED,
+            RequestEvent.SENDING_STARTED,
+            RequestEvent.SENDING_UNDONE,
+            RequestEvent.SENDING_STOPPED,
+            RequestEvent.SENT_EMAIL_CAME_BACK,
+            RequestEvent.SENT_EMAIL_MARKED_AS_SPAM,
+            RequestEvent.SENT_EMAIL_NEVER_LEFT);
     assertThat(
             helper.asAdministrator(
                 """

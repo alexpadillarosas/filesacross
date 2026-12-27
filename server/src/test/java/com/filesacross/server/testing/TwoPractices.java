@@ -367,6 +367,15 @@ public class TwoPractices {
         practice.practiceAdmin(),
         now,
         id);
+    // Only a signature names an Old Practice, and there is none.
+    helper.asAdministrator(
+        """
+        ALTER TABLE transfers.signed_recipient DISABLE TRIGGER check_signed_recipient;
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+          VALUES ('%s', '%s', '%s');
+        ALTER TABLE transfers.signed_recipient ENABLE TRIGGER check_signed_recipient\
+        """
+            .formatted(practice.signingPack(), practice.directoryEntry(), id));
     checkPatient(practice, practice.signingPack());
     openForm(practice);
     return practice;
@@ -386,11 +395,44 @@ public class TwoPractices {
         practice.id());
   }
 
+  /**
+   * Somebody of the practice called this Old Practice, without which nothing can be sent there.
+   *
+   * @return its confirmed address
+   */
+  public String confirmAddress(Practice practice, UUID entry) {
+    var address = remember("records." + entry + "@old.example");
+    confirmAddress(practice, entry, address);
+    return address;
+  }
+
+  public void confirmAddress(Practice practice, UUID entry, String address) {
+    // In one transaction, because the database looks for the call at its end.
+    helper.asAdministrator(
+        """
+        UPDATE transfers.directory_call SET state = 'OVERTAKEN', ended_at = '%5$s'
+          WHERE entry_id = '%2$s' AND state = 'WAITING';
+        INSERT INTO transfers.directory_call (id, entry_id, form_id, phone, listing, address,
+            called_by, called_at, ended_at, needs_second, state, practice_id)
+          VALUES (gen_random_uuid(), '%2$s', gen_random_uuid(), '0255501001',
+            'https://listing.example/called', '%3$s', '%4$s', '%5$s', '%5$s', false, 'CONFIRMED',
+            '%1$s');
+        INSERT INTO transfers.directory_address (entry_id, address) VALUES ('%2$s', '%3$s')\
+        """
+            .formatted(
+                practice.id(),
+                entry,
+                remember(address),
+                practice.practiceAdmin(),
+                clock.instant()));
+  }
+
   /** Nobody has signed anything yet, so somebody can. The Patient was checked before that. */
   public void nothingIsSigned() {
     helper.asAdministrator("DELETE FROM transfers.signer_check");
     helper.asAdministrator("DELETE FROM transfers.signer");
     helper.asAdministrator("DELETE FROM transfers.signed_form");
+    helper.asAdministrator("DELETE FROM transfers.signed_recipient");
     helper.asAdministrator("DELETE FROM core.stored_file");
     StoredFiles.clear();
   }

@@ -156,6 +156,8 @@ class RestartIT {
                 emails.toString(),
                 "FILESACROSS_SENDING_ADDRESS",
                 SentEmails.FROM));
+    settings.put("FILESACROSS_LINK_KEY_VERSION", "1");
+    settings.put("FILESACROSS_LINK_KEY", "dev-only-link-key");
     settings.put("FILESACROSS_FILES", folder.resolve("files").toString());
     var log = Files.createTempFile(folder, "server", ".log");
     server = PackagedServerIT.builder(Path.of("."), log, settings).start();

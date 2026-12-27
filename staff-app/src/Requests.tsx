@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
 import { withPatientCheck, withSignerCheck } from './features/requests/checks';
-import { Missing } from './features/requests/Missing';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
 import { RequestList } from './features/requests/RequestList';
 import { SignedFormFile } from './features/requests/SignedFormFile';
+import { SendRequest } from './features/requests/SendRequest';
 import { SigningForm } from './features/requests/SigningForm';
 import { StopRequest } from './features/requests/StopRequest';
 import { ViewedBy } from './features/requests/ViewedBy';
@@ -162,7 +162,14 @@ function Opened(props: OneRequestProps & { request: string }) {
           <Link to={`/prepare/${found.shown.pack}`} className={LINK}>
             {t('requests.toForm')}
           </Link>
-          {found.shown.status === 'READY_TO_SEND' && <Missing missing={found.shown.missing} />}
+          <SendRequest
+            practice={practice}
+            email={email}
+            request={found.shown}
+            onChanged={onChanged}
+            reload={reload}
+            onSessionChanged={onSessionChanged}
+          />
           <PatientCheckPart
             practice={practice}
             pack={found.shown.pack}

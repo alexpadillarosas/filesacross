@@ -17,11 +17,13 @@ import java.util.stream.Stream;
  * other one:
  *
  * <pre>
- *   send &lt;address&gt; &lt;subject&gt; &lt;text&gt;, each as Base64
+ *   send &lt;address&gt; &lt;subject&gt; &lt;text&gt; [&lt;name of the sender&gt; &lt;address for replies&gt;], each as Base64
  *     →   ok &lt;message ID&gt;
  *     →   refused   when SES will never accept this email
  *     →   failed    after anything else
  * </pre>
+ *
+ * <p>With a sender, the program also makes the HTML part of it.
  *
  * <p>Tested with the real AWS command and a stand-in for SES, and not yet with AWS itself.
  */
@@ -54,7 +56,10 @@ public class SesEmailSender implements EmailSender {
   @Override
   public String send(Email email) {
     var question =
-        Stream.of(email.to(), email.subject(), email.text())
+        Stream.concat(
+                Stream.of(email.to(), email.subject(), email.text()),
+                Stream.ofNullable(email.sender())
+                    .flatMap(sender -> Stream.of(sender.name(), sender.replyTo())))
             .map(part -> Base64.getEncoder().encodeToString(part.getBytes(StandardCharsets.UTF_8)))
             .collect(Collectors.joining(" ", "send ", ""));
     var answer = service.ask(question);

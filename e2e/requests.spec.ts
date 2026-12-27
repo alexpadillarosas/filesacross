@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { expectAccessible } from './apps';
-import { newPerson, newPractice, signInAs } from './people';
+import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
-import { expectHeading, inDatabase, secret, STAFF } from './steps';
+import { expectHeading, inDatabase, inEmailTo, secret, STAFF } from './steps';
 
 /** All browsers use the same Directory at the same time, so each has names of its own. */
 const INVENTED = {
@@ -173,6 +173,18 @@ function newRequest(one: Invented): string {
     inDatabase(`UPDATE transfers.request SET status = '${status}' WHERE id = '${request}'`);
   }
   return request;
+}
+
+/** As the signature does it, with the Old Practice that the form names. */
+function sign(request: string) {
+  const one = `FROM transfers.request WHERE id = '${request}'`;
+  inDatabase(
+    `UPDATE transfers.signing_pack SET signed_at = now() WHERE id = (SELECT pack_id ${one});` +
+      ' INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)' +
+      ` SELECT pack_id, entry_id, practice_id ${one};` +
+      " UPDATE transfers.request SET status = 'READY_TO_SEND', status_since = now()," +
+      ` send_by = now() + interval '6 months' WHERE id = '${request}'`,
+  );
 }
 
 /** At the width of a phone, which a zoom of 200% also gives, every fact can still be read. */
@@ -370,7 +382,7 @@ for (const mode of MODES) {
       ...{ patient, number: 100_000 + place },
     });
     const REMINDER = /^No check of the patient counts yet/;
-    const MISSING = 'The check that this person is the patient';
+    const MISSING = 'The check that this person is the patient is missing.';
     const RECORD = 'Record the check of the patient';
     const choice = (name: string) => page.getByRole('combobox', { name });
     const seenInPerson = async () => {
@@ -426,12 +438,9 @@ for (const mode of MODES) {
     });
 
     await test.step('after the signature, the page says what is missing', async () => {
-      // As the signature does it.
-      const pack = `(SELECT pack_id FROM transfers.request WHERE id = '${request}')`;
-      inDatabase(`UPDATE transfers.signing_pack SET signed_at = now() WHERE id = ${pack}`);
-      inDatabase(`UPDATE transfers.request SET status = 'READY_TO_SEND' WHERE id = '${request}'`);
+      sign(request);
       await page.reload();
-      await expect(page.getByText(/^Nothing with this signature can be sent yet/)).toBeVisible();
+      await expect(page.getByText("This Request can't be sent now:")).toBeVisible();
       await expect(page.getByText(MISSING, { exact: true })).toBeVisible();
       await expectScreen(page, 'Request', mode);
       await seenInPerson();
@@ -482,6 +491,119 @@ for (const mode of MODES) {
       await button(page, 'Close this Request').press('Enter');
       await expect(page.getByText(`Closed by your practice: ${words}`).first()).toBeVisible();
       await expectScreen(page, 'Request', mode);
+    });
+
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+}
+
+/** SEND, UNDO, UNDO_THEN_SEND and RETURNED, and one that can't be sent yet. */
+for (const mode of MODES) {
+  test(`a Request is sent to the Old Practice in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(180_000);
+    const label = `${project.name} ${mode}`;
+    const browserName = project.name as keyof typeof INVENTED;
+    const place = Object.keys(INVENTED).indexOf(browserName) * 2 + MODES.indexOf(mode);
+    // As above, they look like no name of directory.spec.ts.
+    const oldPractice = newOldPractice(`Tawny ${label}`, `${String(place)}5`);
+    const unknown = newOldPractice(`Gecko ${label}`, `${String(place)}6`);
+    const { context, page, mistakes } = await open(browser, mode);
+    const practice = newPractice(`Sending ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Abe ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Sue ${label}`, 'STAFF');
+    const patient = `Wanted ${label}`;
+    const [request, other] = [oldPractice, unknown].map((name, index) => {
+      const one = newRequest({
+        ...{ practice: practice.id, oldPractice: name, email: staff.email },
+        ...{ patient, number: 200_000 + place * 10 + index },
+      });
+      sign(one);
+      inDatabase(
+        'INSERT INTO transfers.patient_check (pack_id, practice_id, state, kind, checked_by, checked_at)' +
+          " SELECT r.pack_id, r.practice_id, 'RECORDED', 'PHOTO_ID_IN_PERSON', p.id, now()" +
+          ` FROM transfers.request r, core.person p WHERE r.id = '${one}' AND p.email = '${staff.email}'`,
+      );
+      return one;
+    });
+    const address = secret(`records.${label.replace(' ', '.')}@old.example`);
+    inDatabase(
+      'INSERT INTO transfers.directory_call (id, practice_id, entry_id, form_id, phone, listing, address,' +
+        ' called_by, called_at, ended_at, needs_second, state)' +
+        ` SELECT gen_random_uuid(), '${practice.id}', e.id, gen_random_uuid(), e.phone,` +
+        ` 'https://listing.example/called', '${address}', p.id, now(), now(), false, 'CONFIRMED'` +
+        ' FROM core.person p, transfers.directory_entry e' +
+        ` WHERE p.email = '${staff.email}' AND e.name = '${oldPractice}';` +
+        ' INSERT INTO transfers.directory_address (entry_id, address)' +
+        ` SELECT id, '${address}' FROM transfers.directory_entry WHERE name = '${oldPractice}'`,
+    );
+    const title = page.getByRole('heading', { level: 2, name: 'Sending', exact: true });
+    const urgent = page.getByRole('checkbox', { name: 'Mark it as urgent' });
+
+    await signInAs(context, staff);
+    await page.goto(`${STAFF}/requests/${request ?? ''}`);
+
+    await test.step('Staff see where it goes, mark it as urgent and undo it', async () => {
+      await expect(page.getByRole('heading', { name: 'Send this Request' })).toBeVisible();
+      await expect(page.getByText(address, { exact: true })).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      await expectReadableOnPhone(page, [address, 'Mark it as urgent']);
+      await urgent.press('Space');
+      await button(page, 'Send the Request').press('Enter');
+      await expect(page.getByText(/^The Request leaves in a few seconds/)).toBeVisible();
+      await expect(title).toBeFocused();
+      await button(page, 'Undo').press('Enter');
+      await expect(page.getByText(/^It wasn't sent\./)).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Send this Request' })).toBeFocused();
+      await expect(urgent).toBeChecked();
+      await expectAccessible(page);
+    });
+
+    await test.step('it is sent once, and the page says so by itself', async () => {
+      await button(page, 'Send the Request').press('Enter');
+      await expect(button(page, 'Undo')).toBeVisible();
+      await expectAccessible(page);
+      await expect(page.getByText('The Request is sent.')).toBeVisible({ timeout: 40_000 });
+      await expect(title).toBeFocused();
+      await expect(
+        page.getByText('The status changed from "Ready to send" to "Sent".'),
+      ).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      await expectReadableOnPhone(page, [address]);
+    });
+
+    await test.step('the email says nothing about the patient', async () => {
+      const email = await inEmailTo(address, /^([^]+)$/);
+      secret(/\/upload#(\S+)/.exec(email)?.[1] ?? '');
+      expect(email).toContain(`\nSubject: Urgent: Records request from ${practice.name} (ref `);
+      expect(email).toContain(`\nSender: ${practice.name}, by FilesAcross\n`);
+      expect(email).toContain(`\nReply-To: inbox.${practice.id}@clinic.example\n`);
+      expect(email).toMatch(/\nhttps:\/\/secure\.localhost:\d+\/upload#[\w-]{43}\n/);
+      expect(email).toContain('\n**If you charge a fee, the patient pays it, not us.**\n');
+      for (const about of [patient, '1961', '@patient.example', staff.name]) {
+        expect(email).not.toContain(about);
+      }
+    });
+
+    await test.step('Staff see that it came back, and must phone', async () => {
+      inDatabase(`UPDATE core.email SET report = 'RETURNED' WHERE about_id = '${request ?? ''}'`);
+      await page.reload();
+      await expect(page.getByText(/^The email came back\. No practice can send/)).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      await link(page, 'All requests').press('Enter');
+      await expect(page.getByText('The email came back')).toBeVisible();
+      await expectScreen(page, 'All requests', mode);
+    });
+
+    await test.step('without a confirmed address, the page leads to the Old Practice', async () => {
+      await page.goto(`${STAFF}/requests/${other ?? ''}`);
+      await expect(page.getByText(/^Nobody has confirmed an email address/)).toBeVisible();
+      await expect(button(page, 'Send the Request')).toHaveCount(0);
+      await expectScreen(page, 'Request', mode);
+      await link(page, 'Open this Old Practice').press('Enter');
+      await expect(page.getByRole('main')).toContainText(unknown);
+      await expect(page.getByText(/^There is no confirmed email address/)).toBeVisible();
+      await expectAccessible(page);
     });
 
     expect(mistakes).toEqual([]);

@@ -21,7 +21,9 @@ final class DirectoryRows {
   private static final String COLUMNS =
       "id, name, suburb, state, phone, listing,"
           + " (SELECT a.address FROM transfers.directory_address a"
-          + " WHERE a.entry_id = directory_entry.id)";
+          + " WHERE a.entry_id = directory_entry.id AND "
+          + Addresses.IS_IN_USE
+          + ")";
 
   /** Fewer letters and digits than this fit too many entries. */
   private static final int FEWEST = 3;

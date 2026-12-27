@@ -9,7 +9,12 @@ public enum Audience {
   /** Whoever runs the platform. The address is looked up when the email is sent. */
   SUPER_ADMIN,
   /** The confirmed Reply Inbox of a practice. As above, it is looked up when the email is sent. */
-  REPLY_INBOX;
+  REPLY_INBOX,
+  /**
+   * Another business, which is no customer of ours and to which a practice writes through us. It
+   * learns only what stands in the fields for it, and never whom something is about.
+   */
+  OUTSIDER;
 
   /** Whether the address isn't stored with the email. */
   boolean isAskedLater() {

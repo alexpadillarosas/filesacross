@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
  * <pre>
  *   add evidence &lt;name&gt; &lt;size&gt;    →   ok
  *   read evidence &lt;name&gt; &lt;most&gt;   →   ok &lt;size&gt;, and then so many bytes, or missing
+ *   lock evidence &lt;name&gt;          →   ok
  *   remove evidence &lt;name&gt;        →   ok
  * </pre>
  *
@@ -79,6 +80,13 @@ public class S3FileStore implements FileStore {
       throw new TemporarilyUnavailableException("The file store could not read a file");
     }
     return Optional.of(Arrays.copyOfRange(answer, end + 1, answer.length));
+  }
+
+  /** For how long, the program decides itself: for as many days as {@link #LOCKED}. */
+  @Override
+  public void lock(Place place, UUID name) {
+    var question = line("lock", place, name) + "\n";
+    onlyOk(service.ask(question.getBytes(StandardCharsets.US_ASCII), LONGEST_LINE), "lock a file");
   }
 
   @Override

@@ -3,6 +3,7 @@ package com.filesacross.server.testing;
 import static com.filesacross.server.testing.KnownSecrets.remember;
 
 import com.filesacross.core.email.EmailSender.Email;
+import com.filesacross.core.email.EmailSender.Sender;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -18,8 +19,9 @@ public final class SentEmails {
   static final Path FOLDER = Path.of("target/test-emails");
 
   private static final Pattern FILE =
-      Pattern.compile("From: (.*)\nTo: (.*)\nSubject: (.*)\n\n((?s).*)");
-  private static final Pattern TOKEN = Pattern.compile("/(?:join|reset)#(\\S+)");
+      Pattern.compile(
+          "From: (.*)\nTo: (.*)\nSubject: (.*)\n(?:Sender: (.*)\nReply-To: (.*)\n)?\n((?s).*)");
+  private static final Pattern TOKEN = Pattern.compile("/(?:join|reset|upload)#(\\S+)");
 
   private static final Pattern CODE = Pattern.compile("(?m)^Your code is ([0-9]{6})$");
 
@@ -68,7 +70,8 @@ public final class SentEmails {
       if (!parts.matches()) {
         throw new AssertionError("This is no recorded email: " + file);
       }
-      return new Email(parts.group(1), parts.group(2), parts.group(3), parts.group(4));
+      var sender = parts.group(4) == null ? null : new Sender(parts.group(4), parts.group(5));
+      return new Email(parts.group(1), parts.group(2), parts.group(3), parts.group(6), sender);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

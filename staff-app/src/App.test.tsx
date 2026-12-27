@@ -4776,6 +4776,8 @@ describe('the Old Practices', () => {
       ['practice-suspended', 403, /your practice is suspended/],
       ['product-off', 403, /record transfers are switched off/],
       ['entry-doubtful', 409, /in the list twice/],
+      ['entry-address-stopped', 409, /the confirmed address of this Old Practice can't be used/],
+      ['entry-email-stopped', 409, /this email address can't be used\. Ask the Old Practice/],
       ['temporarily-unavailable', 503, /it took too long/],
     ])('says why it is refused: %s', async (code, number, why) => {
       await reviewCall();
@@ -4883,6 +4885,8 @@ describe('the Old Practices', () => {
       ['second-person-needed', /you made this call yourself/],
       ['entry-call-decided', /this call was decided already/],
       ['entry-doubtful', /in the list twice/],
+      ['entry-address-stopped', /the confirmed address of this Old Practice can't be used/],
+      ['entry-email-stopped', /this email address can't be used\. Ask the Old Practice/],
     ])('shows how it stands when nothing can be decided: %s', async (code, why) => {
       answers[ENTRY] = waits();
       await openEntry();
@@ -5181,6 +5185,18 @@ describe('the Old Practices', () => {
         await pass(0);
         expect(document.activeElement?.textContent).toContain(why);
         expect(text()).toContain(listed);
+      });
+
+      it.each([
+        ['entry-address-stopped', /the confirmed address of this Old Practice can't be used/],
+        ['entry-email-stopped', /this email address can't be used/],
+      ])('can only drop a call whose address was stopped: %s', async (code, why) => {
+        await open('/old-practice-calls');
+        await press(YES);
+        answers[DECIDE_ANY] = problem(409, code);
+        await press(YES_NOW);
+        expect(reason()).toMatch(why);
+        expect(reason()).toMatch(/You can only drop the call\.$/);
       });
 
       it('says that a call is gone, and loads the list again', async () => {
@@ -6725,10 +6741,18 @@ describe('the Requests', () => {
     ...{ at: '2026-12-23T13:30:00Z', method: 'DRAWN', device: 'TABLET' },
     ...{ helper: null, signer: null, check: null, canCheck: false },
   };
+  /** As the server says it of each one that is ready to be sent. */
+  const sendingOf = (shown: { status?: string; missing: string[] }) =>
+    shown.status === 'READY_TO_SEND' && {
+      sending: {
+        ...{ version: 0, address: 'records@harbour.example', urgent: false },
+        ...{ missing: shown.missing, others: [] },
+      },
+    };
   const one =
     (more: object = {}) =>
     () =>
-      Response.json({ ...ONE, ...more });
+      Response.json({ ...sendingOf({ ...ONE, ...more }), ...ONE, ...more });
   const as =
     (role: string, email = EMAIL) =>
     () =>
@@ -7049,9 +7073,9 @@ describe('the Requests', () => {
     expect(Object.keys(words.request.status).toSorted()).toEqual(known('Status'));
     expect(Object.keys(words.request.closed).toSorted()).toEqual(known('ClosedReason'));
     expect(Object.keys(words.stop.choice).toSorted()).toEqual(known('CloseChoice'));
-    const { start, ...missing } = words.missing;
-    expect(start).toBeTruthy();
-    expect(Object.keys(missing).toSorted()).toEqual(known('MissingForSending'));
+    expect(Object.keys(words.missing.why).toSorted()).toEqual(known('NotSent'));
+    expect(known('NotSent')).toEqual(expect.arrayContaining(known('MissingForSending') ?? []));
+    expect(Object.keys(words.sending.email).toSorted()).toEqual(known('EmailState'));
     expect(Object.keys(words.patientCheck.kind).toSorted()).toEqual(known('PatientCheckKind'));
     expect(['RECORDED', ...Object.keys(words.patientCheck.ended)].toSorted()).toEqual(
       known('PatientCheckState'),
@@ -7619,7 +7643,7 @@ describe('the Requests', () => {
     const CHANGE = 'Change the check of the patient';
     const TAKE_BACK = 'Withdraw the check of the patient';
     const IN_PERSON = 'Photo ID seen in person';
-    const NEEDED = 'The check that this person is the patient';
+    const NEEDED = 'The check that this person is the patient is missing.';
     const check = (version: number, more: object = {}) => ({
       ...{ version, state: 'RECORDED', kind: 'PHOTO_ID_IN_PERSON', by: 'Kim Invented' },
       at: '2026-12-23T13:30:00Z',
@@ -7817,7 +7841,7 @@ describe('the Requests', () => {
         signed({ signedForm: { ...SIGNED_FORM, signer: SIGNER, canCheck: true }, ...more });
       answers[OPEN] = byAda({ missing: ['PATIENT_CHECK', 'SIGNER_CHECK'] });
       await open('/requests/one');
-      expect(rows()).toEqual(expect.arrayContaining([NEEDED, words.missing.SIGNER_CHECK]));
+      expect(rows()).toEqual(expect.arrayContaining([NEEDED, words.missing.why.SIGNER_CHECK]));
       seenInPerson();
       // The page loads newer details because of something else.
       answers[OPEN] = byAda({ missing: ['PATIENT_CHECK'], patient: 'Zoë Other', packVersion: 2 });
@@ -7827,7 +7851,7 @@ describe('the Requests', () => {
       await press('Record the check');
       expect(text()).toContain('Zoë Other');
       expect(text()).toContain(NEEDED);
-      expect(text()).not.toContain(words.missing.SIGNER_CHECK);
+      expect(text()).not.toContain(words.missing.why.SIGNER_CHECK);
       expect(valueOf(WHERE)).toBe('PHOTO_ID_IN_PERSON');
       answers[RECORD] = problem(409, 'pack-changed');
       await press(GO);
@@ -8273,6 +8297,382 @@ describe('the Requests', () => {
       expect(has('Try again')).toBe(false);
       expect(text()).toContain('Closed: the permission was withdrawn');
       expect(times(WITHDRAW)).toBe(1);
+    });
+  });
+
+  describe('and their sending', () => {
+    const REQUEST = `POST practices/${PRACTICE}/requests/one`;
+    const SEND = `${REQUEST}/send`;
+    const UNDO = `${REQUEST}/undo`;
+    const GO = 'Send the Request';
+    const ADDRESS = 'records@harbour.example';
+    const said = words.sending;
+    const ready = (sending: object = {}, more: object = {}) =>
+      one({
+        ...{ status: 'READY_TO_SEND', signedForm: SIGNED_FORM },
+        sending: {
+          ...{ version: 0, address: ADDRESS, urgent: false, missing: [], others: [] },
+          ...sending,
+        },
+        ...more,
+      });
+    const leaving = (millisecondsLeft: number, more: object = {}) =>
+      ready({
+        ...{ version: 1, pending: { by: 'Kim Invented', address: ADDRESS, millisecondsLeft } },
+        ...more,
+      });
+    const gone = (emailState = 'NOT_SENT', more: object = {}) =>
+      one({
+        ...{ status: 'SENT', signedForm: SIGNED_FORM },
+        sent: { address: ADDRESS, urgent: false, emailState },
+        ...more,
+      });
+    const focused = () => document.activeElement?.textContent;
+    const button = (name: string) => screen.queryByRole('button', { name });
+
+    beforeEach(() => {
+      answers[OPEN] = ready();
+      answers[SEND] = () => {
+        answers[OPEN] = leaving(10_000);
+        return nothing();
+      };
+      answers[UNDO] = () => {
+        answers[OPEN] = ready({ version: 2 });
+        return nothing();
+      };
+    });
+
+    it('say to whom it goes, and count the seconds until it has left', async () => {
+      await open('/requests/one');
+      expect(text()).toContain('Goes toHarbour Medical, Nowra, NSW');
+      expect(text()).toContain(ADDRESS);
+      expect(text()).toContain('It says nothing about the patient.');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Mark it as urgent' }));
+      screen.getByRole('button', { name: GO }).focus();
+      await press(GO);
+      expect(bodies(SEND)).toEqual([
+        { pressedBy: EMAIL, address: ADDRESS, urgent: true, version: 0 },
+      ]);
+      expect(text()).toContain(said.pending);
+      expect(text()).toContain('10 seconds left');
+      // Nobody hears every second, and pressing the same key again doesn't undo it.
+      expect(screen.getByText('10 seconds left').getAttribute('aria-hidden')).toBe('true');
+      expect(focused()).toBe('Sending');
+      expect(button(GO)).toBeNull();
+      await pass(9_100);
+      expect(text()).toContain('1 second left');
+      const before = times(OPEN);
+      screen.getByRole('button', { name: 'Undo' }).focus();
+      answers[OPEN] = leaving(0);
+      await pass(1_000);
+      expect(text()).toContain('It is leaving now');
+      await pass(2_000);
+      expect(times(OPEN)).toBe(before + 1);
+      expect(focused()).toBe('Undo');
+      answers[OPEN] = gone();
+      await pass(2_000);
+      expect(text()).toContain('The Request is sent.');
+      expect(text()).toContain('About to leave');
+      expect(focused()).toBe('Sending');
+      expect(button('Undo')).toBeNull();
+      answers[OPEN] = gone('SENT');
+      await pass(2_000);
+      expect(text()).toContain('Has left');
+      const after = times(OPEN);
+      await pass(60_000);
+      expect(times(OPEN)).toBe(after);
+      expect(pages().size).toBe(1);
+    });
+
+    it('leave the focus where somebody is', async () => {
+      answers[OPEN] = leaving(1_000);
+      await open('/requests/one');
+      const elsewhere = screen.getByRole('link', { name: 'All requests' });
+      elsewhere.focus();
+      answers[OPEN] = gone('DELIVERED');
+      await pass(1_000);
+      await pass(2_000);
+      expect(text()).toContain('Delivered');
+      expect(document.activeElement).toBe(elsewhere);
+    });
+
+    it('ask at once when the computer slept', async () => {
+      answers[OPEN] = leaving(60_000);
+      await open('/requests/one');
+      const before = times(OPEN);
+      // The other clock of the browser stands still meanwhile.
+      vi.setSystemTime(Date.now() + 3_600_000);
+      answers[OPEN] = never;
+      await pass(200);
+      expect(times(OPEN)).toBe(before + 1);
+      expect(text()).toContain(said.leaving);
+      expect(text()).not.toContain('seconds left');
+    });
+
+    it.each(['visibilitychange', 'pageshow'])('ask at once on %s', async (event) => {
+      answers[OPEN] = leaving(9_000);
+      await open('/requests/one');
+      const before = times(OPEN);
+      answers[OPEN] = gone('SENT');
+      fireEvent(event === 'pageshow' ? window : document, new Event(event));
+      await pass(0);
+      expect(times(OPEN)).toBe(before + 1);
+      expect(text()).toContain('The Request is sent.');
+      // Nothing can be undone any more, so nothing asks.
+      fireEvent(document, new Event('visibilitychange'));
+      expect(times(OPEN)).toBe(before + 1);
+    });
+
+    it('say that nothing was sent when a colleague ended the Request', async () => {
+      answers[OPEN] = leaving(1_000);
+      await open('/requests/one');
+      screen.getByRole('button', { name: 'Undo' }).focus();
+      answers[OPEN] = one({ status: 'CLOSED', signedForm: SIGNED_FORM });
+      await pass(1_000);
+      await pass(2_000);
+      expect(text()).toContain(said.done.ended);
+      expect(focused()).toBe('Sending');
+      expect(button('Undo')).toBeNull();
+      cleanup();
+      await open('/requests/one');
+      expect(text()).not.toContain(said.done.ended);
+    });
+
+    it('say that an email is delayed, and ask for nothing', async () => {
+      answers[OPEN] = gone('DELAYED');
+      await open('/requests/one');
+      expect(text()).toContain(`Email${said.email.DELAYED}`);
+      expect(text()).not.toContain('Phone the Old Practice: ');
+    });
+
+    it.each(['ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED'] as const)(
+      'lead to the Old Practice: %s',
+      async (why) => {
+        answers[OPEN] = ready({ missing: [why], address: undefined });
+        await open('/requests/one');
+        expect(text()).toContain(words.missing.why[why]);
+        expect(screen.getByRole('link', { name: words.missing.toOldPractice })).toBeTruthy();
+      },
+    );
+
+    it('stop asking for an email that waits long', async () => {
+      answers[OPEN] = leaving(0);
+      await open('/requests/one');
+      answers[OPEN] = gone('NOT_SENT');
+      for (let second = 0; second < 30; second++) {
+        await pass(1_000);
+      }
+      const before = times(OPEN);
+      expect(before).toBeGreaterThan(5);
+      for (let second = 0; second < 30; second++) {
+        await pass(1_000);
+      }
+      expect(times(OPEN)).toBe(before);
+    });
+
+    it('can be undone, and then sent again', async () => {
+      await open('/requests/one');
+      await press(GO);
+      screen.getByRole('button', { name: 'Undo' }).focus();
+      await press('Undo');
+      expect(bodies(UNDO)).toEqual([{ pressedBy: EMAIL, version: 1 }]);
+      expect(text()).toContain(said.done.undone);
+      expect(text()).not.toContain('seconds left');
+      expect(focused()).toBe('Send this Request');
+      await press(GO);
+      expect(bodies(SEND)[1]).toMatchObject({ version: 2 });
+      expect(text()).toContain(said.pending);
+      expect(text()).not.toContain(said.done.undone);
+    });
+
+    it('never count on after an undo whose page did not load', async () => {
+      await open('/requests/one');
+      await press(GO);
+      answers[UNDO] = nothing;
+      answers[OPEN] = unreachable;
+      await press('Undo');
+      expect(text()).toContain(said.done.undone);
+      expect(text()).toContain(said.notLoaded);
+      expect(button('Undo')).toBeNull();
+      expect(text()).not.toContain('seconds left');
+      answers[OPEN] = ready({ version: 2 });
+      await press('Try again');
+      expect(button(GO)).toBeTruthy();
+      expect(text()).not.toContain(said.notLoaded);
+    });
+
+    it('are the same for a colleague who opens it meanwhile', async () => {
+      answers[OPEN] = leaving(4_000, { urgent: true });
+      await open('/requests/one');
+      expect(text()).toContain('4 seconds left');
+      expect(text()).toContain('Pressed byKim Invented');
+      expect(text()).toContain('Marked as urgentYes');
+      await press('Undo');
+      expect(bodies(UNDO)).toHaveLength(1);
+    });
+
+    it('say why it was not sent after all', async () => {
+      answers[OPEN] = leaving(0);
+      await open('/requests/one');
+      answers[OPEN] = ready({ version: 2, notSent: 'ADDRESS', missing: ['ADDRESS'] });
+      await pass(2_000);
+      expect(reason()).toContain(
+        `This Request wasn't sent after somebody pressed "Send". ${words.missing.why.ADDRESS}`,
+      );
+      expect(button(GO)).toBeNull();
+      expect(text()).not.toContain('The Request is sent.');
+    });
+
+    it('name everything that is missing, and lead there', async () => {
+      const missing = ['NEW_SIGNATURE', 'PATIENT_CHECK', 'ADDRESS', 'PRACTICE_NOT_CHECKED'];
+      answers[OPEN] = ready(
+        { missing: [...missing, 'INVENTED_LATER'], address: undefined },
+        { canCheckPatient: true },
+      );
+      await open('/requests/one');
+      for (const one of ['NEW_SIGNATURE', 'PATIENT_CHECK', 'ADDRESS', 'PRACTICE_NOT_CHECKED']) {
+        expect(rows()).toContain(words.missing.why[one as 'ADDRESS']);
+      }
+      expect(text()).not.toContain('INVENTED');
+      expect(button(GO)).toBeNull();
+      await press(words.missing.toPatientCheck);
+      expect(focused()).toBe('Check of the patient');
+      expect(
+        screen
+          .getAllByRole('link', { name: words.missing.toCorrected })
+          .map((link) => link.getAttribute('href')),
+      ).toContain('/prepare/pack-of-one/corrected');
+      const ENTRY = `GET practices/${PRACTICE}/directory/entries/harbour`;
+      answers[ENTRY] = () =>
+        Response.json({
+          ...{ oldPractice: ONE.oldPractice, address: 'STOPPED', missingChecks: [] },
+          needsSecond: false,
+        });
+      await follow(words.missing.toOldPractice);
+      expect(heading()).toBe('Old Practice');
+      expect(text()).toContain(words.call.stopped);
+      expect(text()).not.toContain('Email confirmed');
+      expect(screen.queryByRole('button', { name: 'Confirm its email address' })).toBeNull();
+      // Neither a reload nor whoever signs in next finds it.
+      expect((window.history.state as { usr: unknown }).usr).toBeNull();
+    });
+
+    it('show another open Request for the same patient first', async () => {
+      const others = [{ id: 'two', reference: '222-333', preparedAt: '2026-12-20T13:30:00Z' }];
+      answers[OPEN] = ready({ others });
+      await open('/requests/one');
+      expect(text()).toContain(said.others);
+      const link = screen.getByRole('link', { name: /^222-333, prepared on 21 December 2026/ });
+      expect(link.getAttribute('href')).toBe('/requests/two');
+      await press(GO);
+      expect(bodies(SEND)).toHaveLength(1);
+    });
+
+    it.each([
+      ['request-changed', 409],
+      ['address-changed', 409],
+      ['request-not-ready', 409],
+      ['request-sent', 409],
+      ['request-ended', 409],
+      ['practice-not-checked', 403],
+      ['product-off', 403],
+      ['practice-suspended', 403],
+      ['temporarily-unavailable', 503],
+    ] as const)('say that nothing was sent: %s', async (code, status) => {
+      await open('/requests/one');
+      const before = times(OPEN);
+      answers[SEND] = problem(status, code);
+      await press(GO);
+      expect(reason()).toContain(said.refused[code]);
+      expect(focused()).toBe(said.refused[code]);
+      // What is there now can be something else.
+      expect(times(OPEN) > before).toBe(code !== 'temporarily-unavailable');
+      expect(text()).not.toContain(said.pending);
+    });
+
+    it('say when it can be sent after too many times', async () => {
+      await open('/requests/one');
+      answers[SEND] = () =>
+        Response.json(
+          {
+            ...{ type: 'about:blank', status: 429, code: 'sending-limit' },
+            nextAt: '2026-12-24T01:00:00Z',
+          },
+          { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      await press(GO);
+      expect(reason()).toMatch(/too many times .* 24 December 2026/);
+    });
+
+    it('do not say that nothing happened when no answer came', async () => {
+      await open('/requests/one');
+      answers[SEND] = () => {
+        answers[OPEN] = leaving(9_000);
+        return unreachable();
+      };
+      await press(GO);
+      expect(reason()).toContain(said.refused.failed);
+      expect(text()).toContain('9 seconds left');
+    });
+
+    it('are not repeated while the answer or the page is on its way', async () => {
+      await open('/requests/one');
+      answers[SEND] = nothing;
+      answers[OPEN] = never;
+      await press(GO);
+      await press('Please wait');
+      expect(bodies(SEND)).toHaveLength(1);
+    });
+
+    it.each([
+      ['RETURNED', 'The email came back.'],
+      ['NO_MAILBOX', 'The email came back.'],
+      ['COMPLAINT', 'The email was marked as spam.'],
+      ['FAILED', 'The email never reached the Old Practice'],
+    ])('ask Staff to phone: %s', async (state, start) => {
+      answers[OPEN] = gone(state);
+      await open('/requests/one');
+      expect(text()).toContain(start);
+      expect(text()).toContain('Phone the Old Practice: (02) 5550 1234.');
+      expect(button(GO)).toBeNull();
+      cleanup();
+      // Later it doesn't matter any more.
+      answers[OPEN] = gone(state, { status: 'COMPLETE' });
+      await open('/requests/one');
+      expect(text()).toContain(`Sent to${ADDRESS}`);
+      expect(text()).not.toContain('Phone the Old Practice: ');
+    });
+
+    it('are in the list and in the History', async () => {
+      answers[LIST] = list([
+        row('a', { status: 'READY_TO_SEND', aboutToLeave: true }),
+        row('b', { emailState: 'NO_MAILBOX' }),
+        row('c', { emailState: 'DELIVERED' }),
+        row('d', { emailState: 'DELAYED' }),
+      ]);
+      await open('/requests');
+      expect(rows()[0]).toContain('Ready to sendAbout to be sent');
+      expect(rows()[1]).toContain('SentThe email came back');
+      expect(rows()[2]).not.toMatch(/email|About/);
+      expect(rows()[3]).toContain('SentThe email is delayed');
+      cleanup();
+      answers[OPEN] = gone('RETURNED', {
+        history: [
+          entry('6', { event: 'SENT_EMAIL_CAME_BACK' }),
+          entry('5', { event: 'SENT_EMAIL_NEVER_LEFT' }),
+          entry('4', { event: 'SENDING_STOPPED', notSent: 'OUR_FAULT' }),
+          entry('3', { event: 'SENDING_STOPPED', notSent: 'SENDER_LEFT' }),
+          entry('2', { event: 'SENDING_UNDONE' }),
+          entry('1', { event: 'SENDING_STARTED' }),
+        ],
+      });
+      await open('/requests/one');
+      expect(text()).toContain('The email to the Old Practice came back.');
+      expect(text()).toContain(`The Request wasn't sent. ${words.missing.why.SENDER_LEFT}`);
+      expect(text()).toContain(`The Request wasn't sent. ${words.missing.why.OUR_FAULT}`);
+      expect(text()).toContain('The email never reached the Old Practice.');
+      expect(text()).toContain('The sending was undone before the Request left.');
+      expect(text()).toContain('"Send" was pressed.');
     });
   });
 

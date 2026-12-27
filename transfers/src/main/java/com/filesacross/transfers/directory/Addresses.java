@@ -7,12 +7,22 @@ import java.util.UUID;
 /** The confirmed email addresses of Old Practices. Each has one at most. */
 public final class Addresses {
 
+  /**
+   * SQL: whether emails still go to the address "a". Two entries can have the same mailbox, and
+   * what came back from it counts for both.
+   */
+  static final String IS_IN_USE =
+      """
+      NOT EXISTS (SELECT FROM transfers.directory_address b
+        WHERE b.address = a.address AND b.problem IS NOT NULL)\
+      """;
+
   private Addresses() {}
 
   /**
    * Lets only one transaction at a time do something that depends on the address of an entry, until
-   * it ends. Always taken after {@link com.filesacross.core.practices.PracticeLock}, and only when
-   * nothing else is left to wait for, because every practice waits for the same one.
+   * it ends. Always taken after {@link com.filesacross.core.practices.PracticeLock}, and before a
+   * SigningPack or a Request. Every practice waits for the same one, so it is held only shortly.
    *
    * <p>Whatever marks an entry as a possible duplicate must take it too, or a call could confirm an
    * address at the same moment. Today only a new entry is marked, which nobody can call yet.
@@ -26,6 +36,30 @@ public final class Addresses {
   }
 
   /**
+   * Lets only one transaction at a time confirm this address or stop it, for whichever entry. Two
+   * entries can have the same mailbox. Always taken last, after {@link #hold}.
+   */
+  static void holdMailbox(Connection connection, String email) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+      question.setString(1, "filesacross mailbox " + email);
+      question.execute();
+    }
+  }
+
+  /** Whether emails to it came back or were marked as spam, for this entry or for another one. */
+  static boolean isStopped(Connection connection, String email) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM transfers.directory_address WHERE address = ? AND problem IS NOT NULL")) {
+      question.setString(1, email);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /**
    * The one answer to whether a Request may go to an Old Practice. Whoever sends asks it in the
    * same transaction, after {@link #hold}, and sends only to the address in it.
    */
@@ -34,7 +68,9 @@ public final class Addresses {
         connection.prepareStatement(
             """
             SELECT e.needs_approval, a.address, EXISTS (
-              SELECT FROM transfers.directory_call c WHERE c.entry_id = e.id AND c.state = 'WAITING')
+              SELECT FROM transfers.directory_call c WHERE c.entry_id = e.id AND c.state = 'WAITING'),
+              (SELECT min(b.problem) FROM transfers.directory_address b
+                WHERE b.address = a.address)
             FROM transfers.directory_entry e
               LEFT JOIN transfers.directory_address a ON a.entry_id = e.id
             WHERE e.id = ?\
@@ -47,6 +83,9 @@ public final class Addresses {
         if (answer.getBoolean(1)) {
           return SendingAddress.None.POSSIBLE_DUPLICATE;
         }
+        if (answer.getString(4) != null) {
+          return SendingAddress.None.valueOf(answer.getString(4));
+        }
         if (answer.getString(2) != null) {
           return new SendingAddress.Confirmed(answer.getString(2));
         }
@@ -58,7 +97,31 @@ public final class Addresses {
   }
 
   /**
-   * For every practice, unless the entry has an address already.
+   * No practice sends to this address any more. Nothing happens when the entry has another one by
+   * now. The database demands the report about an email of this practice. A complaint stays one.
+   */
+  public static void stop(Connection connection, UUID entry, String email, boolean isComplaint)
+      throws SQLException {
+    hold(connection, entry);
+    holdMailbox(connection, email);
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.directory_address SET problem = ?
+            WHERE entry_id = ? AND address = ? AND (problem IS NULL OR problem = 'RETURNED' AND ?)\
+            """)) {
+      change.setString(
+          1, (isComplaint ? SendingAddress.None.COMPLAINT : SendingAddress.None.RETURNED).name());
+      change.setObject(2, entry);
+      change.setString(3, email);
+      change.setBoolean(4, isComplaint);
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * For every practice, unless the entry has an address already, also one from which emails come
+   * back. To replace that one, somebody must check more than a call can (FR-9).
    *
    * @return whether this is its address now
    */

@@ -824,7 +824,8 @@ class DirectoryTest {
                 SELECT attname FROM pg_attribute WHERE attrelid = 'transfers.directory_address'::regclass
                   AND attnum > 0 AND NOT attisdropped ORDER BY attnum\
                 """))
-        .containsExactly("entry_id", "address");
+        // Nor whose email came back.
+        .containsExactly("entry_id", "address", "problem");
   }
 
   private int countAs(PracticeScope scope, String sql) {

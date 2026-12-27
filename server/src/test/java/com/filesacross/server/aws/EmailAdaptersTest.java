@@ -8,6 +8,7 @@ import com.filesacross.core.email.EmailRefusedException;
 import com.filesacross.core.email.EmailReports.Kind;
 import com.filesacross.core.email.EmailReports.Report;
 import com.filesacross.core.email.EmailSender.Email;
+import com.filesacross.core.email.EmailSender.Sender;
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
@@ -35,7 +36,11 @@ class EmailAdaptersTest {
 
   private static final Email EMAIL =
       new Email(
-          "no-reply@filesacross.com", "kim@clinic.example", "Your \"invitation\"", "Hello Zoë\n");
+          "no-reply@filesacross.com",
+          "kim@clinic.example",
+          "Your \"invitation\"",
+          "Hello Zoë\n",
+          null);
 
   private Path folder;
   private ServerSocketChannel server;
@@ -92,6 +97,24 @@ class EmailAdaptersTest {
     assertThat(question.subList(1, question.size()))
         .extracting(part -> new String(Base64.getDecoder().decode(part), StandardCharsets.UTF_8))
         .containsExactly("kim@clinic.example", "Your \"invitation\"", "Hello Zoë\n");
+  }
+
+  @Test
+  void anEmailOfAPracticeAlsoSaysWhoSendsItAndWhereAnswersGo() {
+    answerWith("ok 0108-invented-000000\n");
+    new SesEmailSender(service())
+        .send(
+            new Email(
+                EMAIL.from(),
+                EMAIL.to(),
+                EMAIL.subject(),
+                EMAIL.text(),
+                new Sender("Zoë's Practice, by FilesAcross", "inbox@clinic.example")));
+
+    assertThat(List.of(questions.getFirst().split(" ")).subList(4, 6))
+        .extracting(part -> new String(Base64.getDecoder().decode(part), StandardCharsets.UTF_8))
+        .containsExactly("Zoë's Practice, by FilesAcross", "inbox@clinic.example");
+    assertThat(questions.getFirst().split(" ")).hasSize(6);
   }
 
   @Test

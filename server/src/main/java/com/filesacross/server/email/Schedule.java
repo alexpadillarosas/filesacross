@@ -3,6 +3,7 @@ package com.filesacross.server.email;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.core.log.ErrorSummary;
+import com.filesacross.transfers.requests.Sendings;
 import io.quarkus.runtime.LaunchMode;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
@@ -29,10 +30,12 @@ public class Schedule {
   private final ScheduledExecutorService thread =
       Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("work").factory());
 
+  private final Sendings sendings;
   private final EmailWorker emails;
   private final CleanUp cleanUp;
 
-  Schedule(EmailWorker emails, CleanUp cleanUp) {
+  Schedule(Sendings sendings, EmailWorker emails, CleanUp cleanUp) {
+    this.sendings = sendings;
     this.emails = emails;
     this.cleanUp = cleanUp;
   }
@@ -40,6 +43,8 @@ public class Schedule {
   /** Tests call the work themselves, at the moment that they choose. */
   void start(@Observes StartupEvent event, LaunchMode mode) {
     if (mode != LaunchMode.TEST) {
+      // Before the emails, so that what is sent here leaves at once.
+      repeat("Sending Requests", sendings::runDue, Duration.ofSeconds(5));
       repeat("Sending emails", emails::sendDue, Duration.ofSeconds(5));
       repeat("Reading reports about emails", emails::readReports, Duration.ofMinutes(1));
       repeat("Cleaning up", cleanUp::runDue, Duration.ofMinutes(1));
@@ -62,6 +67,7 @@ public class Schedule {
   }
 
   void stop(@Observes ShutdownEvent event) throws InterruptedException {
+    sendings.stop();
     emails.stop();
     thread.shutdown();
     if (!thread.awaitTermination(LONGEST_STOP.toSeconds(), TimeUnit.SECONDS)) {

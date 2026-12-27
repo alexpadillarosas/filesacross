@@ -223,7 +223,33 @@ public enum Setting {
       12,
       ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START),
-  /** How long before the end of that one the practice is told. */
+  /** After somebody pressed "Send". Until then they, or a colleague, can undo it. */
+  TIME_TO_UNDO(
+      "request.undo-within",
+      Type.SECONDS,
+      10,
+      5,
+      60,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
+   * Of one request, undone or not. Each is kept in the History. Far more than anybody needs, so it
+   * stops only programs. Undoing always works.
+   */
+  SENDINGS_PER_DAY(
+      "request.sendings-per-day", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * For the link with which somebody sends files to the practice. The clock starts when it is sent.
+   */
+  UPLOAD_LINK(
+      "upload-link.length",
+      Type.DAYS,
+      60,
+      14,
+      180,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** How long before the end of {@link #REQUEST_TO_SEND} the practice is told. */
   REQUEST_WARNING("request.warning", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
    * How long a request that nobody signed stays after it was closed. Then it is deleted. The
@@ -249,6 +275,7 @@ public enum Setting {
 
   public enum Type {
     COUNT,
+    SECONDS,
     MINUTES,
     HOURS,
     DAYS,

@@ -24,6 +24,18 @@ public sealed interface CallResult {
   /** The Super Admin must first decide whether the entry is there twice. */
   record Doubtful() implements CallResult {}
 
+  /**
+   * It has an address already, and nothing is sent to it any more, because emails came back or were
+   * marked as spam. A call alone can't give it another one.
+   */
+  record AddressStopped() implements CallResult {}
+
+  /**
+   * Emails to the address that was given on the phone came back or were marked as spam, when it was
+   * the one of another entry. Nobody learns whose emails those were.
+   */
+  record EmailStopped() implements CallResult {}
+
   /** This form recorded a call with other details before. */
   record FormUsed() implements CallResult {}
 

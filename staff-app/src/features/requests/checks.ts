@@ -1,5 +1,6 @@
 import type { MissingForSending, PatientCheck } from '../../api/patientChecks';
 import type { SigningPack } from '../../api/requests';
+import type { RequestSending } from '../../api/sendings';
 import type { SignedForm, SignerCheck } from '../../api/signedForms';
 
 /** A Request or a SigningPack, as the server gave it. */
@@ -7,6 +8,25 @@ interface Checked {
   patientCheck?: PatientCheck;
   missing: MissingForSending[];
   signedForm?: SignedForm;
+  /** Of a Request that is ready to be sent, with every other reason too. */
+  sending?: RequestSending;
+}
+
+/** The first of the two is missing from now on, or not any more. The other reasons stay. */
+function missingNow(
+  shown: Checked,
+  what: 'PATIENT_CHECK' | 'SIGNER_CHECK',
+  isMissing: boolean,
+): Pick<Checked, 'missing' | 'sending'> {
+  const change = <Why extends string>(all: Why[]) => [
+    ...(isMissing ? [what as unknown as Why] : []),
+    ...all.filter((one) => one !== (what as string)),
+  ];
+  const { missing, sending } = shown;
+  return {
+    missing: change(missing),
+    ...(sending && { sending: { ...sending, missing: change(sending.missing) } }),
+  };
 }
 
 /** With what the server has just said about the check of the Patient. An older one changes nothing. */
@@ -14,11 +34,10 @@ export function withPatientCheck<T extends Checked>(shown: T, check: PatientChec
   if ((shown.patientCheck?.version ?? 0) > check.version) {
     return shown;
   }
-  const others = shown.missing.filter((one) => one !== 'PATIENT_CHECK');
   return {
     ...shown,
     patientCheck: check,
-    missing: check.state === 'RECORDED' ? others : ['PATIENT_CHECK', ...others],
+    ...missingNow(shown, 'PATIENT_CHECK', check.state !== 'RECORDED'),
   };
 }
 
@@ -31,7 +50,7 @@ export function withSignerCheck<T extends Checked>(shown: T, check: SignerCheck)
   return {
     ...shown,
     signedForm: { ...signedForm, check },
-    missing: shown.missing.filter((one) => one !== 'SIGNER_CHECK'),
+    ...missingNow(shown, 'SIGNER_CHECK', false),
   };
 }
 

@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.email.EmailState;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -14,6 +15,9 @@ import java.util.UUID;
  * @param since when it got its status
  * @param days since then, by the calendar of the practice
  * @param appointment or null
+ * @param isAboutToLeave whether somebody pressed "Send" and it hasn't left
+ * @param email what is known of the newest email, only while it is sent and nobody opened it, or
+ *     null
  */
 public record ListedRequest(
     UUID id,
@@ -24,4 +28,6 @@ public record ListedRequest(
     ClosedReason reason,
     Instant since,
     long days,
-    LocalDate appointment) {}
+    LocalDate appointment,
+    boolean isAboutToLeave,
+    EmailState email) {}

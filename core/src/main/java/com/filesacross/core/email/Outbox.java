@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -38,6 +39,7 @@ public class Outbox {
       CHECKED_DETAILS(Template.PRACTICE_CHANGED, "practice_identity_id"),
       CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
+      REQUEST(Template.REQUEST, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
 
       private final Template template;
@@ -70,6 +72,11 @@ public class Outbox {
     /** A request whose time is nearly over. */
     public static Subject endingRequest(UUID id) {
       return new Subject(Kind.ENDING_REQUEST, id);
+    }
+
+    /** A request to another business, which this email brings. */
+    public static Subject request(UUID id) {
+      return new Subject(Kind.REQUEST, id);
     }
 
     /** A stored file that isn't what it was. */
@@ -123,7 +130,8 @@ public class Outbox {
         recipient,
         secret.closed(),
         validUntil,
-        clock.instant());
+        clock.instant(),
+        null);
   }
 
   /**
@@ -155,7 +163,8 @@ public class Outbox {
         recipient,
         null,
         now.plus(NEWS),
-        now);
+        now,
+        null);
   }
 
   /**
@@ -181,7 +190,47 @@ public class Outbox {
         null,
         null,
         validUntil,
-        now);
+        now,
+        null);
+  }
+
+  /**
+   * How an email introduces itself that a practice sends through us, and what its link is for.
+   *
+   * @param grant of the link, which {@link EmailWorker} makes again when it sends
+   */
+  public record FromPractice(EmailSender.Sender sender, UUID grant) {}
+
+  /**
+   * To another business, with a link that nothing in the outbox tells. There is one at most for
+   * each grant, and the database sees to that.
+   *
+   * @param validUntil the end of the link
+   */
+  public void addFromPractice(
+      Connection connection,
+      Subject subject,
+      Letter letter,
+      String recipient,
+      FromPractice from,
+      Instant validUntil)
+      throws SQLException {
+    if (letter.template().audience() != Audience.OUTSIDER) {
+      throw new IllegalArgumentException(letter.template() + " is for somebody else");
+    }
+    var now = clock.instant();
+    insert(
+        connection,
+        Ids.next(now),
+        subject.kind().column,
+        subject.id(),
+        null,
+        letter,
+        recipient,
+        null,
+        validUntil,
+        now,
+        from);
   }
 
   private static void insert(
@@ -194,14 +243,15 @@ public class Outbox {
       String recipient,
       byte[] closed,
       Instant validUntil,
-      Instant now)
+      Instant now,
+      FromPractice from)
       throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             INSERT INTO core.email (id, template, %s, recipient, subject, body,
-              closed_link, valid_until, due_at, reader_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
+              closed_link, valid_until, due_at, reader_id, sender_name, reply_to, grant_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
             """
                 .formatted(column))) {
       change.setObject(1, id);
@@ -214,6 +264,9 @@ public class Outbox {
       change.setObject(8, validUntil.atOffset(ZoneOffset.UTC));
       change.setObject(9, now.atOffset(ZoneOffset.UTC));
       change.setObject(10, reader, Types.OTHER);
+      change.setString(11, from == null ? null : from.sender().name());
+      change.setString(12, from == null ? null : from.sender().replyTo());
+      change.setObject(13, from == null ? null : from.grant(), Types.OTHER);
       change.executeUpdate();
     }
   }
@@ -225,6 +278,23 @@ public class Outbox {
             "DELETE FROM core.email WHERE reader_id = ? AND person_id <> reader_id")) {
       change.setObject(1, reader);
       change.executeUpdate();
+    }
+  }
+
+  /** What became of the newest one, or nothing when there is none any more. */
+  public static Optional<EmailState> stateOf(Connection connection, Subject subject)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT %s FROM core.email e WHERE e.%s = ? AND e.template = ? ORDER BY e.id DESC LIMIT 1"
+                .formatted(EmailState.SQL, subject.kind().column))) {
+      question.setObject(1, subject.id());
+      question.setString(2, subject.kind().template.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(EmailState.valueOf(answer.getString(1)))
+            : Optional.empty();
+      }
     }
   }
 
@@ -261,6 +331,28 @@ public class Outbox {
   /** Whatever there is about these, which are deleted for good (AD-6). */
   public static void delete(Connection connection, Collection<UUID> about) throws SQLException {
     ForGood.delete(connection, "core.email", "about_id", about);
+  }
+
+  /**
+   * Its subject ended, so what hasn't left says something wrong. What left stays, for reports. So
+   * does one that a worker may be sending at this moment: when it has left, that is written down,
+   * and when it hasn't, the worker finds that it isn't valid any more.
+   */
+  public void removeWaiting(Connection connection, Subject subject) throws SQLException {
+    var now = clock.instant();
+    try (var change =
+        connection.prepareStatement(
+            """
+            DELETE FROM core.email WHERE %s = ? AND template = ? AND state = 'WAITING'
+              AND NOT (tries > 0 AND due_at > ? AND due_at <= ?)\
+            """
+                .formatted(subject.kind().column))) {
+      change.setObject(1, subject.id());
+      change.setString(2, subject.kind().template.name());
+      change.setObject(3, now.atOffset(ZoneOffset.UTC));
+      change.setObject(4, now.plus(EmailWorker.CLAIM).atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
   }
 
   /** Its subject ended or gets another email. Nothing of it stays, also when it waits. */

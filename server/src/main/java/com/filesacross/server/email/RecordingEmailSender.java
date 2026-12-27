@@ -24,8 +24,16 @@ public class RecordingEmailSender implements EmailSender {
   public String send(Email email) {
     var id = "recorded-" + UUID.randomUUID();
     var content =
-        "From: %s\nTo: %s\nSubject: %s\n\n%s"
-            .formatted(email.from(), email.to(), email.subject(), email.text());
+        "From: %s\nTo: %s\nSubject: %s\n%s\n%s"
+            .formatted(
+                email.from(),
+                email.to(),
+                email.subject(),
+                email.sender() == null
+                    ? ""
+                    : "Sender: %s\nReply-To: %s\n"
+                        .formatted(email.sender().name(), email.sender().replyTo()),
+                email.text());
     try {
       Files.createDirectories(folder);
       // Under another name first, so that nobody reads half of it.

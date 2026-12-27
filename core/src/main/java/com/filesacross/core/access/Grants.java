@@ -35,6 +35,9 @@ import java.util.UUID;
  * clock. What the subject is, and whether the visitor's answer is right, only the module knows that
  * the purpose belongs to.
  *
+ * <p>A link that is sent and can be opened again and again is something else: see {@link
+ * UploadLinks}. Nothing here finds one, ends one or removes one, except {@link #delete}.
+ *
  * <p>Rows are held in the order practice, whatever the subject is, person, grant, session. So
  * whoever changes a session holds its grant first.
  */
@@ -275,7 +278,8 @@ public class Grants {
         connection.prepareStatement(
             """
             SELECT id, purpose, subject_id FROM core.access_grant
-            WHERE token_hash = ? AND opened_at IS NULL AND ended_at IS NULL AND expires_at > ?\
+            WHERE token_hash = ? AND opened_at IS NULL AND ended_at IS NULL AND expires_at > ?
+              AND purpose <> 'UPLOAD'\
             """)) {
       question.setBytes(1, SecretToken.hash(token));
       question.setObject(2, at(clock.instant()));
@@ -635,6 +639,7 @@ public class Grants {
             """
             DELETE FROM core.access_grant WHERE id IN (
               SELECT id FROM core.access_grant WHERE ended_at <= ? AND made_at <= ?
+                AND purpose <> 'UPLOAD'
               FOR UPDATE SKIP LOCKED)\
             """)) {
       change.setObject(1, at(now.minus(DAY)));
@@ -643,7 +648,10 @@ public class Grants {
     }
   }
 
-  /** One that hasn't ended, held by this transaction. */
+  /**
+   * One that hasn't ended, held by this transaction. Never an Upload Link: whoever sent one can
+   * leave the practice, and it goes on (see {@link UploadLinks}).
+   */
   private record Live(
       UUID id, GrantPurpose purpose, UUID subject, boolean isOpened, Instant codeUntil) {}
 
@@ -651,7 +659,7 @@ public class Grants {
       """
       SELECT g.id, g.purpose, g.subject_id, g.opened_at IS NOT NULL, g.expires_at
       FROM core.access_grant g
-      WHERE g.ended_at IS NULL AND \
+      WHERE g.ended_at IS NULL AND g.purpose <> 'UPLOAD' AND \
       """;
 
   private static Optional<Live> live(Connection connection, UUID subject) throws SQLException {

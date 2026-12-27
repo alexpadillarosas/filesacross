@@ -81,7 +81,7 @@ class RequestListTest {
     signInAgain();
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signed_form,"
-            + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check");
   }
 
@@ -286,7 +286,11 @@ class RequestListTest {
             "closedReason",
             "since",
             "days",
-            "appointment")
+            "appointment",
+            "aboutToLeave",
+            "emailState")
+        .containsEntry("aboutToLeave", false)
+        .containsEntry("emailState", null)
         .containsEntry("id", id)
         .containsEntry("closedReason", null)
         .containsEntry("patient", PATIENT)

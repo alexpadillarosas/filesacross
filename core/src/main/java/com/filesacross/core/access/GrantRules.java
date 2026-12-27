@@ -5,7 +5,7 @@ import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.settings.Setting;
 
 /**
- * What depends on the purpose of a grant.
+ * What depends on the purpose of a grant that a code on a screen opens.
  *
  * @param code how long the code can be used
  * @param codesPerDay for one subject
@@ -49,6 +49,7 @@ record GrantRules(
     return switch (purpose) {
       case SIGN_ON_TABLET -> SIGN_ON_TABLET;
       case SIGN_ON_PHONE -> SIGN_ON_PHONE;
+      case UPLOAD -> throw new IllegalArgumentException("UploadLinks has the rules of " + purpose);
     };
   }
 }

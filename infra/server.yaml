@@ -16,6 +16,12 @@ Parameters:
     AllowedPattern: '[a-z0-9]+([.-][a-z0-9]+)*@filesacross\.com'
     ConstraintDescription: must be an address at filesacross.com
     Description: The address that every email comes from.
+  LinkKeyVersion:
+    Type: Number
+    MinValue: 1
+    MaxValue: 9999
+    Default: 1
+    Description: The number of the newest link-key in Parameter Store. Read only when the server is new.
   GitHubRepository:
     Type: String
     AllowedPattern: '[\w.-]+/[\w.-]+'
@@ -276,6 +282,8 @@ Resources:
                   - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/migration-db-password
                   - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/disposal-db-password
                   - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/backup-passphrase
+                  # Each key of the links has a number, so that a new one never takes the place of the one before.
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/filesacross/production/link-key-*
               - Sid: UseTheAuthenticatorKey
                 Effect: Allow
                 Action: [kms:Encrypt, kms:Decrypt]
@@ -384,6 +392,7 @@ Resources:
               AWS_REGION=${AWS::Region}
               DATA_VOLUME_ID=${DataDiskId}
               AUTHENTICATOR_KEY=${AuthenticatorKey.Arn}
+              LINK_KEY_VERSION=${LinkKeyVersion}
               SENDING_ADDRESS=${SendingAddress}
               EMAIL_REPORTS=https://sqs.${AWS::Region}.amazonaws.com/${AWS::AccountId}/filesacross-email-reports
               END

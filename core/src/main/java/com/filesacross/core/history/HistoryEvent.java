@@ -165,6 +165,27 @@ public enum HistoryEvent {
    * whom the practice names. So the check ended, for everything else that it was for, too.
    */
   PRIVATE_PERSON_NOT_BELIEVED,
+  /**
+   * Somebody pressed "Send", so it leaves after some seconds. Its subject is the Request, as in the
+   * five below. That it has left is a change of its status.
+   */
+  SENDING_STARTED,
+  /** By somebody of the practice, before it had left. */
+  SENDING_UNDONE,
+  /** When the seconds were over, something that it needs had ended. What, is the reason. */
+  SENDING_STOPPED,
+  /**
+   * The email to the other business couldn't be delivered, so nobody can send to that address any
+   * more. The address itself isn't in the History.
+   */
+  SENT_EMAIL_CAME_BACK,
+  /** Whoever got that email marked it as spam. As above. */
+  SENT_EMAIL_MARKED_AS_SPAM,
+  /**
+   * The email to the other business was given up before it had left, although what it is about is
+   * still sent. So the business knows nothing of it.
+   */
+  SENT_EMAIL_NEVER_LEFT,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

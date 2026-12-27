@@ -10,16 +10,18 @@ public class ServerTestResource implements QuarkusTestResourceLifecycleManager {
   @Override
   public Map<String, String> start() {
     database.start().migrate();
-    return Map.of(
-        "filesacross.email", SentEmails.FOLDER.toString(),
-        "filesacross.files", StoredFiles.FOLDER.toString(),
-        "filesacross.sending-address", SentEmails.FROM,
-        "filesacross.staff-origin", Sites.STAFF_ORIGIN,
-        "filesacross.visitor-origin", Sites.VISITOR_ORIGIN,
-        "filesacross.db.url", database.url(),
-        "filesacross.db.user", TestDatabase.APP,
-        "filesacross.db.password", TestDatabase.APP_PASSWORD,
-        "filesacross.authenticator-key", "dev-only-authenticator-key");
+    return Map.ofEntries(
+        Map.entry("filesacross.email", SentEmails.FOLDER.toString()),
+        Map.entry("filesacross.files", StoredFiles.FOLDER.toString()),
+        Map.entry("filesacross.sending-address", SentEmails.FROM),
+        Map.entry("filesacross.staff-origin", Sites.STAFF_ORIGIN),
+        Map.entry("filesacross.visitor-origin", Sites.VISITOR_ORIGIN),
+        Map.entry("filesacross.db.url", database.url()),
+        Map.entry("filesacross.db.user", TestDatabase.APP),
+        Map.entry("filesacross.db.password", TestDatabase.APP_PASSWORD),
+        Map.entry("filesacross.authenticator-key", "dev-only-authenticator-key"),
+        Map.entry("filesacross.link-key-version", "1"),
+        Map.entry("filesacross.link-key", "dev-only-link-key"));
   }
 
   @Override

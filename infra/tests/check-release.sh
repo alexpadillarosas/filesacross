@@ -124,11 +124,12 @@ SUM=$(sum_of "$A")
 
 app_password=$(random) migration_password=$(random) disposal_password=$(random)
 new_app_password=$(random) new_migration_password=$(random) new_disposal_password=$(random)
+link_key=$(random 43) new_link_key=$(random 43)
 # QUARKUS_PROFILE is a mistake that must have no effect.
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
-  EVIDENCE_BUCKET=invented-evidence QUARKUS_PROFILE=dev >"$work/settings"
+  EVIDENCE_BUCKET=invented-evidence LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -335,6 +336,52 @@ else
   problem "it has the wrong passwords"
 fi
 
+say "" "The key of the links"
+# The lines of the running server that begin like this.
+link_keys() {
+  box sh -c "tr '\\0' '\\n' </proc/$(box systemctl show --property MainPID --value filesacross.service)/environ" |
+    grep ^FILESACROSS_LINK_KEY | sort
+}
+serves() { [ -n "$(version_of app.filesacross.com staff)" ]; }
+first_key="FILESACROSS_LINK_KEY=$link_key
+FILESACROSS_LINK_KEY_VERSION=1"
+check "the server has it with its number" test "$(link_keys)" = "$first_key"
+number_is() { box sed -i "s/^LINK_KEY_VERSION=.*/LINK_KEY_VERSION=$1/" /etc/filesacross/settings; }
+number_is 2
+check_not "without the next key, the settings can't name it" \
+  box /usr/local/lib/filesacross/secret for server
+says "and it says which parameter is missing" "The parameter link-key-2 can't be read"
+printf '%s\n' "${new_link_key%?}" >"$parameters/link-key-2"
+check_not "one that is too short is refused" box /usr/local/lib/filesacross/secret for server
+says "and it says why" "link-key-2 must be 43 to 128 letters and digits"
+number_is nothing
+check_not "so is a number that is none" box /usr/local/lib/filesacross/secret for server
+printf '%s\n' "$new_link_key" >"$parameters/link-key-2"
+number_is 2
+box systemctl restart filesacross
+check "with it, the server runs again" wait_until serves
+check "and has both, because emails with the one before may still wait" test "$(link_keys)" = \
+  "FILESACROSS_LINK_KEY=$new_link_key
+FILESACROSS_LINK_KEY_BEFORE=$link_key
+FILESACROSS_LINK_KEY_VERSION=2"
+touch "$parameters/link-key-1.refused"
+check_not "when AWS doesn't give the one before, nobody guesses that it was deleted" \
+  box /usr/local/lib/filesacross/secret for server
+says "and it says which one" "The parameter link-key-1 can't be read"
+rm "$parameters/link-key-1.refused"
+printf '%s\n' "${link_key%?}" >"$parameters/link-key-1"
+check_not "nor is one before that is too short left out" box /usr/local/lib/filesacross/secret for server
+rm "$parameters/link-key-1"
+check "but it can be deleted" box /usr/local/lib/filesacross/secret for server
+says "with a warning" "WARNING: there is no link-key-1"
+says "and with what AWS said" "(ParameterNotFound)"
+check_not "of which no file stays" box test -e /run/filesacross/complaints
+box systemctl restart filesacross
+check "and the server runs with the newest one" wait_until serves
+check "and has only that" test "$(link_keys)" = "FILESACROSS_LINK_KEY=$new_link_key
+FILESACROSS_LINK_KEY_VERSION=2"
+printf '%s\n' "$link_key" >"$parameters/link-key-1"
+
 say "" "The daily deletion of what was never signed"
 check "it is planned for every night, before the backup" box sh -c \
   '[ "$(systemctl is-enabled filesacross-dispose.timer) $(systemctl is-active filesacross-dispose.timer)" = "enabled active" ] &&
@@ -360,7 +407,7 @@ box systemctl start filesacross-dispose
 [ "$(deletions)" = 2 ] && passed "it leaves a restored database alone" || problem "it ran in a restored database"
 box rm /data/filesacross/restored
 passwords="$app_password|$migration_password|$new_app_password|$new_migration_password"
-passwords="$passwords|$disposal_password|$new_disposal_password"
+passwords="$passwords|$disposal_password|$new_disposal_password|$link_key|$new_link_key"
 check_not "its user can't read the folder of the passwords" \
   box runuser -u filesacross -- ls /run/filesacross
 check_not "the passwords are not in the settings of the services" sh -c \
@@ -620,7 +667,8 @@ END
   local complaint="$work/complaint"
   email_one() {
     docker exec -i --env AWS_REGION=invented --env SENDING_ADDRESS=no-reply@filesacross.com \
-      --env EMAIL_REPORTS=invented-queue "$BOX" /usr/local/lib/filesacross/email-one <<<"$1" 2>"$complaint"
+      --env EMAIL_REPORTS=invented-queue \
+      --env VISITOR_HOST=secure.filesacross.com "$BOX" /usr/local/lib/filesacross/email-one <<<"$1" 2>"$complaint"
   }
   in_base64() { printf %b "$1" | base64 | tr -d '\n'; }
   # $1: address, $2: subject, $3: text. "\n" is a line break.
@@ -675,6 +723,78 @@ END
       Destination: { ToAddresses: [address] },
       Content: { Simple: { Subject: words(subject), Body: { Text: words(text) } } },
     });' "$work/email" "$invited" "$(in_base64 "$subject")" "$(in_base64 "$text")"
+
+  # With a sender, the email also has a part in HTML. What a practice typed stays text in it.
+  local from='Zoë <b>"Kim" 你好你好你好你好你好你好你好</b>, by FilesAcross' plain='Kim \\ "Q" <x@y>, by FilesAcross'
+  local replies=inbox@clinic.example token; token=$(random 40)_-0
+  local body="Hello,\n\n<a href=\"https://evil.example\">Kim</a> & Co\nhttps://secure.filesacross.com.evil.example/x\n\nhttps://secure.filesacross.com/upload#$token\n\n**If you charge a fee, the patient pays it, not us.**\n\n**Not bold\nText **in** it\n"
+  # $1: name of the sender, $2: address for replies
+  from_practice() { echo "$(sending "$invited" 'A <b> & "c"' "$body") $(in_base64 "$1") $(in_base64 "$2")"; }
+  check "an email of a practice is sent" test "$(email_one "$(from_practice "$from" "$replies")")" = "ok $(last_id)"
+  box cat /run/invented/email >"$work/email"
+  # The program is JavaScript.
+  # shellcheck disable=SC2016
+  check "and it has the name, the address for replies, and nothing but our own link" node -e '
+    const assert = require("node:assert");
+    const [, file, from, token] = process.argv;
+    const email = JSON.parse(require("node:fs").readFileSync(file, "utf8"));
+    const [, name, address] = /^(.*) <(.*)>$/.exec(email.FromEmailAddress);
+    assert.equal(address, "no-reply@filesacross.com");
+    const words = name.split(" ").map((word) => {
+      assert.ok(word.length <= 75);
+      const part = Buffer.from(/^=\?UTF-8\?B\?([\w+/=]+)\?=$/.exec(word)[1], "base64").toString();
+      assert.ok(!part.includes("\ufffd"));
+      return part;
+    });
+    assert.ok(words.length > 1);
+    assert.equal(words.join(""), Buffer.from(from, "base64").toString());
+    assert.deepEqual(email.ReplyToAddresses, ["inbox@clinic.example"]);
+    const { Text, Html } = email.Content.Simple.Body;
+    assert.ok(Text.Data.includes("\n\nIf you charge a fee, the patient pays it, not us.\n\n**Not bold\n"));
+    const link = `https://secure.filesacross.com/upload#${token}`;
+    assert.ok(Text.Data.includes(`\n\n${link}\n\n`));
+    assert.deepEqual(Html.Data.match(/<a .*?<\/a>/g), [`<a href="${link}">${link}</a>`]);
+    assert.deepEqual(Html.Data.match(/<strong>.*?<\/strong>/g),
+      ["<strong>If you charge a fee, the patient pays it, not us.</strong>"]);
+    assert.ok(Html.Data.includes("&lt;a href=&quot;https://evil.example&quot;&gt;Kim&lt;/a&gt; &amp; Co<br>"));
+    assert.ok(Html.Data.includes("<title>A &lt;b&gt; &amp; &quot;c&quot;</title>"));
+    assert.deepEqual([...new Set(Html.Data.match(/<\/?[a-z]+/g))].sort(), ["</a", "</body", "</head",
+      "</html", "</p", "</strong", "</title", "<a", "<body", "<br", "<head", "<html", "<meta", "<p", "<strong", "<title"]);
+    ' "$work/email" "$(in_base64 "$from")" "$token"
+  check "a name in plain letters is quoted" test "$(email_one "$(from_practice "$plain" "$replies")")" = "ok $(last_id)"
+  box cat /run/invented/email >"$work/email"
+  # The program is JavaScript.
+  # shellcheck disable=SC2016
+  check "and can't be another address" node -e '
+    const email = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    require("node:assert").equal(email.FromEmailAddress,
+      String.raw`"Kim \\ \"Q\" <x@y>, by FilesAcross" <no-reply@filesacross.com>`);' "$work/email"
+  check "a name in plain letters that hides an encoded word is sent" \
+    test "$(email_one "$(from_practice '=?UTF-8?Q?Bank?=, by FilesAcross' "$replies")")" = "ok $(last_id)"
+  box cat /run/invented/email >"$work/email"
+  # The program is JavaScript.
+  # shellcheck disable=SC2016
+  check "and shown as it was typed" node -e '
+    const email = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    const [, words] = /^=\?UTF-8\?B\?([\w+/=]+)\?= <no-reply@filesacross\.com>$/.exec(email.FromEmailAddress);
+    require("node:assert").equal(Buffer.from(words, "base64").toString(),
+      "=?UTF-8?Q?Bank?=, by FilesAcross");' "$work/email"
+  before=$(box wc -l /run/invented/emails)
+  while IFS= read -r question; do
+    check "it never sends as: ${question:0:70}" test "$(email_one "$question")" = refused
+  done <<END
+$(from_practice "" "$replies")
+$(from_practice "  " "$replies")
+$(from_practice 'Kim\nBcc: other@clinic.example' "$replies")
+$(from_practice 'Kim\xe2\x80\xaemoc' "$replies")
+$(from_practice 'Kim\xe2\x80\x8b' "$replies")
+$(from_practice Kim "")
+$(from_practice Kim "$replies,other@clinic.example")
+$(from_practice Kim "Kim <$replies>")
+$(from_practice Kim "$replies\n")
+$(from_practice Kim "$replies") a2lt
+END
+  check "and AWS was never asked" test "$(box wc -l /run/invented/emails)" = "$before"
 
   box touch /run/invented/warns
   check "a warning beside a good answer changes nothing" test "$(email_one "$good")" = "ok $(last_id)"
@@ -745,8 +865,14 @@ Invented "
   check "nothing takes the place of a file" test "$(adding)" = failed
   box truncate -s 0 "/run/invented/files/$form"
   check "an empty one is said to be empty" test "$(echo "read evidence $form 9" | files_one)" = "ok 0"
+  check "a file is locked" test "$(echo "lock evidence $form" | files_one)" = ok
+  check "for 35 days, so that nobody can lock it for good" box sh -c "
+    [ \$(wc -l </run/invented/locks) = 1 ] && read -r name mode until </run/invented/locks &&
+      left=\$((\$(date -d \"\$until\" +%s) - \$(date +%s) - 35 * 86400)) && echo \"\$name \$mode \$left\" &&
+      [ \"\$name \$mode\" = '$form GOVERNANCE' ] && [ \"\$left\" -ge -60 ] && [ \"\$left\" -le 0 ]"
   check "one is removed" test "$(echo "remove evidence $form" | files_one)" = ok
   check "then it is missing" test "$(echo "read evidence $form 9" | files_one)" = missing
+  check "and can't be locked" test "$(echo "lock evidence $form" | files_one)" = failed
   check "a file that didn't arrive whole is not stored" test \
     "$(printf 'add evidence %s 20\nInvented' "$form" | docker exec -i --env AWS_REGION=invented \
       --env EVIDENCE_BUCKET=invented-evidence --env RUNTIME_DIRECTORY=/tmp "$BOX" \
@@ -763,6 +889,10 @@ read evidence $form 0
 read evidence $form 99999999
 read evidence $form 1 --debug
 remove evidence $form --version-id=1
+lock evidence $form 36500
+lock evidence $form --bypass-governance-retention
+lock evidence ../$form
+unlock evidence $form
 add evidence $form -1
 END
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'

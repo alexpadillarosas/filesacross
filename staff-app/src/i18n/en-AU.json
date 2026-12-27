@@ -693,7 +693,7 @@
     "NOT_CONFIRMED": "Email not confirmed",
     "confirmedHelp": "A practice called and was given this address. Requests to this Old Practice can only go there.",
     "confirmedEmail": "Confirmed email address",
-    "notConfirmedHelp": "Nobody has confirmed an email address of this practice yet.",
+    "notConfirmedHelp": "There is no confirmed email address of this practice at the moment.",
     "openListing": "{{address}} (opens in a new tab)",
     "toSearch": "Back to the search",
     "addTitle": "Add an Old Practice",
@@ -756,6 +756,7 @@
     },
     "again": "Try again",
     "possibleDuplicate": "This Old Practice looks like another one in the list, or its name has unusual letters. FilesAcross decides about that first. Until then, nobody can confirm its address.",
+    "stopped": "The confirmed email address of this Old Practice can't be used any more, because an email to it came back or was marked as spam. Nobody can replace it here yet. Phone the Old Practice.",
     "notChecked": "Your practice can't confirm an address yet, because FilesAcross must check your practice first. Still missing: {{list}}.",
     "missingCheck": {
       "ABN": "the ABN check",
@@ -827,7 +828,9 @@
       "entry-doubtful": "Nothing was saved, because FilesAcross must first decide whether this Old Practice is in the list twice.",
       "form-used": "Nothing was saved now, because an earlier try had worked with other details. This is how it stands.",
       "second-person-needed": "Nothing was changed, because you made this call yourself. Somebody else must look at the web page.",
-      "entry-call-decided": "Nothing was changed, because this call was decided already, or another one took its place. This is how it stands."
+      "entry-call-decided": "Nothing was changed, because this call was decided already, or another one took its place. This is how it stands.",
+      "entry-address-stopped": "Nothing was saved, because the confirmed address of this Old Practice can't be used any more, and a call isn't enough to replace it. Phone the Old Practice about your Request.",
+      "entry-email-stopped": "Nothing was saved, because this email address can't be used. Ask the Old Practice for another one."
     },
     "waiting": "Waiting for a second person",
     "waitingHelp": "Somebody called these Old Practices and had added the phone number too. Somebody else must look at the web page before the address is used.",
@@ -885,7 +888,9 @@
       "practice-not-checked": "Nothing was saved. The practice that called isn't fully checked at the moment, so its call can't confirm an address. You can only drop the call, or check the practice first.",
       "practice-suspended": "Nothing was saved, because the practice that called is suspended. You can only drop the call.",
       "product-off": "Nothing was saved, because record transfers are switched off for the practice that called. You can only drop the call.",
-      "entry-doubtful": "Nothing was saved, because this Old Practice may be in the list twice. That must be decided first. Until then, you can only drop the call."
+      "entry-doubtful": "Nothing was saved, because this Old Practice may be in the list twice. That must be decided first. Until then, you can only drop the call.",
+      "entry-address-stopped": "Nothing was saved, because the confirmed address of this Old Practice can't be used any more, and a call isn't enough to replace it. You can only drop the call.",
+      "entry-email-stopped": "Nothing was saved, because this email address can't be used. You can only drop the call."
     }
   },
   "request": {
@@ -1074,6 +1079,15 @@
     "loading": "Loading",
     "more": "Show more Requests",
     "status": "Status",
+    "aboutToLeave": "About to be sent",
+    "emailProblem": {
+      "RETURNED": "The email came back",
+      "NO_MAILBOX": "The email came back",
+      "COMPLAINT": "The email was marked as spam",
+      "FAILED": "The email couldn't be sent",
+      "DELAYED": "The email is delayed",
+      "TRYING_AGAIN": "The email hasn't left yet"
+    },
     "waiting": "Waiting",
     "ended": "Ended on",
     "closedReason": "Reason",
@@ -1278,7 +1292,13 @@
       "PRIVATE_PERSON_CHECK_CHANGED": "The check of the patient was changed.",
       "PRIVATE_PERSON_CHECK_WITHDRAWN": "The check of the patient was withdrawn.",
       "PRIVATE_PERSON_CHECK_ENDED": "The check of the patient ended, because the full name or the date of birth was changed.",
-      "PRIVATE_PERSON_NOT_BELIEVED": "The check of the patient ended, because a Request of this signature was closed: somebody didn't believe that this person is the patient."
+      "PRIVATE_PERSON_NOT_BELIEVED": "The check of the patient ended, because a Request of this signature was closed: somebody didn't believe that this person is the patient.",
+      "SENDING_STARTED": "\"Send\" was pressed.",
+      "SENDING_UNDONE": "The sending was undone before the Request left.",
+      "SENDING_STOPPED": "The Request wasn't sent.",
+      "SENT_EMAIL_CAME_BACK": "The email to the Old Practice came back.",
+      "SENT_EMAIL_MARKED_AS_SPAM": "The email to the Old Practice was marked as spam.",
+      "SENT_EMAIL_NEVER_LEFT": "The email never reached the Old Practice."
     },
     "signed": {
       "PATIENT": {
@@ -1298,6 +1318,7 @@
     "statusFromTo": "The status changed from \"{{from}}\" to \"{{to}}\".",
     "closed": "The Request ended. {{reason}}.",
     "closedFor": "The Request ended. {{reason}}: {{choice}}.",
+    "notSent": "The Request wasn't sent. {{why}}",
     "partsChanged": "These details were changed: {{list}}.",
     "part": {
       "NAME": "full name",
@@ -1345,9 +1366,88 @@
     "entry": "{{name}}, {{moment}}"
   },
   "missing": {
-    "start": "Nothing with this signature can be sent yet. This is missing:",
-    "PATIENT_CHECK": "The check that this person is the patient",
-    "SIGNER_CHECK": "The check of who signed, and that they may sign for the patient"
+    "start": "Nothing with this signature can be sent yet:",
+    "startOne": "This Request can't be sent now:",
+    "why": {
+      "SIGNATURE_TOO_OLD": "The signature is too old, so a new one is needed.",
+      "NEW_SIGNATURE": "The signed form doesn't name this Old Practice, so a new signature is needed.",
+      "PATIENT_CHECK": "The check that this person is the patient is missing.",
+      "SIGNER_CHECK": "The check of who signed, and that they may sign for the patient, is missing.",
+      "ADDRESS": "Nobody has confirmed an email address of the Old Practice yet.",
+      "SECOND_PERSON": "The email address of the Old Practice waits for a second person.",
+      "POSSIBLE_DUPLICATE": "This Old Practice looks like another one in the list. FilesAcross decides about that first.",
+      "ADDRESS_STOPPED": "The email address of the Old Practice can't be used any more, because an email to it came back or was marked as spam. Phone the Old Practice.",
+      "ADDRESS_CHANGED": "The Old Practice has another confirmed email address now.",
+      "PRACTICE_SUSPENDED": "Your practice was suspended.",
+      "PRACTICE_NOT_CHECKED": "FilesAcross must check your practice first, or check it again.",
+      "PRODUCT_OFF": "Record transfers are switched off for your practice.",
+      "SENDER_LEFT": "Whoever pressed \"Send\" was removed from your practice or had their sign-in reset.",
+      "OUR_FAULT": "FilesAcross had a fault. You can send it again."
+    },
+    "toCorrected": "Prepare a corrected form",
+    "toOldPractice": "Open this Old Practice",
+    "toPatientCheck": "Go to the check of the patient",
+    "toSignerCheck": "Go to the check of who signed"
+  },
+  "sending": {
+    "title": "Send this Request",
+    "sentTitle": "Sending",
+    "to": "Goes to",
+    "sentTo": "Sent to",
+    "address": "Confirmed email address",
+    "help": "The Old Practice gets an email with the name and phone number of your practice, the reference and a link. It says nothing about the patient.",
+    "urgent": "Mark it as urgent",
+    "urgentHelp": "The email then starts with \"Urgent\". It doesn't say why.",
+    "others": "This patient has another open Request to the same Old Practice. Look at it before you send this one.",
+    "other": "{{reference}}, prepared on {{date}} (opens in a new tab)",
+    "send": "Send the Request",
+    "busy": "Please wait",
+    "pending": "The Request leaves in a few seconds. Until it has left, you can undo it.",
+    "seconds_one": "{{count}} second left",
+    "seconds_other": "{{count}} seconds left",
+    "leaving": "It is leaving now",
+    "pressedBy": "Pressed by",
+    "urgentIs": "Marked as urgent",
+    "undo": "Undo",
+    "done": {
+      "undone": "It wasn't sent. The Request is still ready to send.",
+      "sent": "The Request is sent.",
+      "ended": "It wasn't sent, because somebody ended this Request before it left. Its status says how."
+    },
+    "notSent": "This Request wasn't sent after somebody pressed \"Send\". {{why}}",
+    "emailIs": "Email",
+    "email": {
+      "NOT_SENT": "About to leave",
+      "TRYING_AGAIN": "Hasn't left yet. FilesAcross tries again",
+      "SENT": "Has left",
+      "DELIVERED": "Delivered",
+      "DELAYED": "Delayed. The mail service of the Old Practice hasn't accepted it yet",
+      "RETURNED": "Came back",
+      "NO_MAILBOX": "Came back, because there is no such mailbox",
+      "COMPLAINT": "Marked as spam by somebody at the Old Practice",
+      "FAILED": "Couldn't be sent"
+    },
+    "phone": {
+      "RETURNED": "The email came back. No practice can send a Request to this address any more. Phone the Old Practice: {{phone}}.",
+      "COMPLAINT": "The email was marked as spam. No practice can send a Request to this address any more. Phone the Old Practice: {{phone}}.",
+      "FAILED": "The email never reached the Old Practice, and nothing tries it again. Phone the Old Practice: {{phone}}."
+    },
+    "limit": "Nothing was sent, because \"Send\" was pressed too many times for this Request within 24 hours. You can send it at {{time}} on {{date}}.",
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again",
+    "refused": {
+      "failed": "We can't say whether this worked, because the server didn't answer. This page asks again how it stands. A Request is never sent twice.",
+      "request-changed": "Nothing was changed, because somebody sent this Request, undid that or changed something else meanwhile. This is how it stands now.",
+      "address-changed": "Nothing was sent, because the Old Practice has another confirmed email address now. Look at it before you send.",
+      "request-not-ready": "Nothing was sent, because something is missing now. Look at the reasons here.",
+      "request-sent": "Nothing was changed, because this Request has been sent already.",
+      "request-ended": "Nothing was changed, because this Request has ended. Its status says how.",
+      "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
+      "practice-not-checked": "Nothing was sent, because FilesAcross must check your practice first, or check it again.",
+      "product-off": "Nothing was sent, because record transfers are switched off for your practice.",
+      "practice-suspended": "Nothing was changed, because your practice is suspended.",
+      "not-found": "This Request wasn't found in your practice."
+    }
   },
   "patientCheck": {
     "title": "Check of the patient",

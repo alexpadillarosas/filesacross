@@ -8,9 +8,20 @@ public interface EmailSender {
 
   /**
    * @param from always the one {@link SendingAddress}
-   * @param text plain text. It can hold a secret link, so it belongs in no log
+   * @param text plain text. It can hold a secret link, so it belongs in no log. With a sender, a
+   *     line between two pairs of stars is bold, and there is an HTML part too, which the way to
+   *     the provider makes out of it
+   * @param sender how it introduces itself, or null for us
    */
-  record Email(String from, String to, String subject, String text) {}
+  record Email(String from, String to, String subject, String text, Sender sender) {}
+
+  /**
+   * For an email that a practice sends through us.
+   *
+   * @param name beside our own address
+   * @param replyTo where answers go
+   */
+  record Sender(String name, String replyTo) {}
 
   /**
    * @return the ID that the provider gives it, which its reports name

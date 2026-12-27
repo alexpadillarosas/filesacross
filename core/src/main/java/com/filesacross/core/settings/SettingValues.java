@@ -32,7 +32,7 @@ public final class SettingValues {
     return switch (setting.type()) {
       case DAYS -> Period.ofDays(value);
       case MONTHS -> Period.ofMonths(value);
-      case MINUTES, HOURS, COUNT ->
+      case SECONDS, MINUTES, HOURS, COUNT ->
           throw new IllegalArgumentException(setting + " is not a time by the calendar");
     };
   }
@@ -41,6 +41,7 @@ public final class SettingValues {
   public static Duration time(Connection connection, Setting setting) throws SQLException {
     var value = read(connection, setting);
     return switch (setting.type()) {
+      case SECONDS -> Duration.ofSeconds(value);
       case MINUTES -> Duration.ofMinutes(value);
       case HOURS -> Duration.ofHours(value);
       case DAYS -> Duration.ofDays(value);

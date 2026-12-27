@@ -4,21 +4,29 @@ import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.TimeZones;
+import com.filesacross.core.email.EmailState;
+import com.filesacross.core.email.Outbox;
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.History;
 import com.filesacross.core.people.Names;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
+import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.transfers.requests.Openings.Opening;
 import com.filesacross.transfers.requests.RequestPage.OpenOrFinished;
 import com.filesacross.transfers.requests.RequestPage.Place;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,10 +41,12 @@ public class Requests {
   static final int MOST = 50;
 
   private final Transactions transactions;
+  private final Gate gate;
   private final Clock clock;
 
-  public Requests(Transactions transactions, Clock clock) {
+  public Requests(Transactions transactions, Gate gate, Clock clock) {
     this.transactions = transactions;
+    this.gate = gate;
     this.clock = clock;
   }
 
@@ -87,8 +97,78 @@ public class Requests {
               RequestRows.days(found.since(), zone, LocalDate.ofInstant(clock.instant(), zone)),
               found.why(),
               RequestStops.canBeStopped(one.status()) ? stop(connection, pack) : null,
+              one.status() == Status.READY_TO_SEND ? sending(connection, who, pack, one) : null,
+              sent(connection, request),
               history);
         });
+  }
+
+  private OpenedRequest.Sending sending(
+      Connection connection, SignedIn who, SigningPack pack, SigningPack.Request one)
+      throws SQLException {
+    var conditions = SendingConditions.of(connection, pack, one.id(), clock.instant());
+    var missing = new ArrayList<>(conditions.missing().stream().map(NotSent::of).toList());
+    // What the gate says is about the practice, and comes last, because it can take days.
+    var refused =
+        NotSent.of(
+            gate.decide(Sessions.callerNow(connection, who, clock.instant()), Action.SEND_REQUEST));
+    if (refused != null) {
+      missing.add(refused);
+    }
+    var others =
+        PackRows.existing(connection, pack.patient(), List.of(one.oldPractice().id()), pack.id());
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT sending_version, is_urgent, not_sent, sending_at, sending_by, sending_to
+            FROM transfers.request WHERE id = ?\
+            """)) {
+      question.setObject(1, one.id());
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return new OpenedRequest.Sending(
+            answer.getInt(1),
+            conditions.address(),
+            missing,
+            answer.getBoolean(2),
+            pending(connection, answer),
+            Known.of(NotSent.class, answer.getString(3)),
+            others);
+      }
+    }
+  }
+
+  private OpenedRequest.Pending pending(Connection connection, ResultSet answer)
+      throws SQLException {
+    var at = answer.getObject(4, OffsetDateTime.class);
+    if (at == null) {
+      return null;
+    }
+    var by = answer.getObject(5, UUID.class);
+    var left = Duration.between(clock.instant(), at);
+    return new OpenedRequest.Pending(
+        Names.of(connection, List.of(by)).get(by),
+        answer.getString(6),
+        left.isNegative() ? Duration.ZERO : left);
+  }
+
+  /** Also after a later status, because the page still says where it went. */
+  private static OpenedRequest.Sent sent(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT sent_to, is_urgent FROM transfers.request WHERE id = ? AND sent_to IS NOT NULL")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        // The email is gone when something about the Request changed before it could leave.
+        return answer.next()
+            ? new OpenedRequest.Sent(
+                answer.getString(1),
+                answer.getBoolean(2),
+                Outbox.stateOf(connection, Outbox.Subject.request(request))
+                    .orElse(EmailState.FAILED))
+            : null;
+      }
+    }
   }
 
   private static OpenedRequest.Stop stop(Connection connection, SigningPack pack)

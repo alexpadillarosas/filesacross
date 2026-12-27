@@ -13,6 +13,13 @@ public sealed interface SendingAddress {
     /** The own practice called, and a second person must still find the number on the web page. */
     WAITS_FOR_SECOND_PERSON,
     /** The entry can be there twice, and the Super Admin hasn't decided about it yet. */
-    POSSIBLE_DUPLICATE
+    POSSIBLE_DUPLICATE,
+    /**
+     * It was confirmed, but an email to it came back. No practice may learn whose email that was,
+     * as with the next one.
+     */
+    RETURNED,
+    /** It was confirmed, but somebody there marked an email as spam. */
+    COMPLAINT
   }
 }

@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.access.Grants;
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.history.Actor;
@@ -10,6 +11,7 @@ import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
+import com.filesacross.transfers.directory.Addresses;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -26,7 +28,8 @@ import java.util.UUID;
 /**
  * The only writer of Requests and their status (AD-5). A build test finds any other one. Everything
  * happens in the transaction of whoever asks, who has asked the gate. Locks are taken in the order
- * practice, SigningPack, Request, and the form that is open for the pack.
+ * practice, entry of the Directory (only for sending), SigningPack, Request, and the form that is
+ * open for the pack.
  *
  * <p>The status table says what is possible at all. Two things depend on the signature too, which
  * is the moment when the first Request of a pack becomes ready to send: only what is signed is
@@ -47,9 +50,19 @@ public class RequestLifecycle {
   private final Clock clock;
   private final References references;
   private final Grants grants;
+  private final UploadLinks links;
+  private final Outbox outbox;
 
-  public RequestLifecycle(History history, Clock clock, References references, Grants grants) {
+  public RequestLifecycle(
+      History history,
+      Clock clock,
+      References references,
+      Grants grants,
+      UploadLinks links,
+      Outbox outbox) {
+    this.outbox = outbox;
     this.history = history;
+    this.links = links;
     this.grants = grants;
     this.clock = clock;
     this.references = references;
@@ -114,7 +127,8 @@ public class RequestLifecycle {
   }
 
   /**
-   * Moves one Request on.
+   * Moves one Request on. For {@link Status#SENT}, whoever asks makes the link and the email in the
+   * same transaction. It goes to the address that is the confirmed one now.
    *
    * @param reason for closing it, or null
    * @throws StatusRefusedException when the status table doesn't have this change. Then nothing was
@@ -162,6 +176,9 @@ public class RequestLifecycle {
     var pack =
         RequestRows.packOf(connection, request)
             .orElseThrow(() -> new IllegalArgumentException("This practice has no such Request"));
+    if (to == Status.SENT) {
+      Addresses.hold(connection, RequestRows.entryOf(connection, request).orElseThrow());
+    }
     PackRows.hold(connection, pack);
     var before = hold(connection, request);
     if (!StatusTable.allows(before.status(), to, reason == null ? before.reason() : reason)
@@ -175,18 +192,7 @@ public class RequestLifecycle {
         || before.status() == Status.COMPLETE && !isSigned) {
       throw new StatusRefusedException(before.status(), to);
     }
-    if (to == Status.SENT) {
-      // Also before the job has closed it. What was sent before can be sent again later.
-      if (before.status() == Status.READY_TO_SEND
-          && before.sendBy() != null
-          && !clock.instant().isBefore(before.sendBy().toInstant())) {
-        throw new SignatureTooOldException();
-      }
-      var missing = MissingForSending.of(connection, pack);
-      if (!missing.isEmpty()) {
-        throw new NotReadyToSendException(missing);
-      }
-    }
+    var address = to == Status.SENT ? addressFor(connection, pack, request) : null;
     if (isReopened && hasAnother(connection, request)) {
       throw new NewerRequestException();
     }
@@ -194,6 +200,11 @@ public class RequestLifecycle {
         && to == Status.READY_TO_SEND
         && !isSigned) {
       sign(connection, pack, clock.instant());
+    }
+    if (to == Status.READY_TO_SEND
+        && (before.status() == Status.WAITING_FOR_SIGNATURE
+            || before.status() == Status.NEW_FROM_WEBSITE)) {
+      nameOnForm(connection, request);
     }
     // One that stays where it is has been there since then.
     var since = before.status() == to ? before.since() : clock.instant().atOffset(ZoneOffset.UTC);
@@ -203,7 +214,10 @@ public class RequestLifecycle {
             """
             UPDATE transfers.request SET status = ?, status_since = ?, closed_reason = ?,
               closed_choice = ?, closed_note = ?, sign_by = ?, send_by = ?, delete_at = ?,
-              warned_at = CASE WHEN ? THEN NULL ELSE warned_at END
+              warned_at = CASE WHEN ? THEN NULL ELSE warned_at END, sent_to = coalesce(?, sent_to),
+              sending_version = sending_version + (sending_at IS NOT NULL)::int, sending_at = NULL,
+              sending_by = NULL, sending_to = NULL, sending_next = NULL, sending_tries = 0,
+              not_sent = NULL
             WHERE id = ?\
             """)) {
       change.setString(1, to.name());
@@ -227,11 +241,17 @@ public class RequestLifecycle {
           Types.TIMESTAMP_WITH_TIMEZONE);
       // One that is opened again later is warned about again.
       change.setBoolean(9, to == Status.CLOSED);
-      change.setObject(10, request);
+      change.setString(10, address);
+      change.setObject(11, request);
       change.executeUpdate();
     }
     if (before.status() == Status.READY_TO_SEND) {
       Outbox.remove(connection, Outbox.Subject.endingRequest(request));
+    }
+    if (to.isFinished()) {
+      // Nobody can send files for it any more, and an email that hasn't left brings a dead link.
+      links.endFor(connection, request);
+      outbox.removeWaiting(connection, Outbox.Subject.request(request));
     }
     if (isReopened || wasWaiting && to.isFinished()) {
       // A form that is open names other Old Practices.
@@ -253,6 +273,113 @@ public class RequestLifecycle {
     if (wasWaiting && to.isFinished() && holdWaiting(connection, pack).isEmpty()) {
       // Nothing is left to sign.
       grants.endFor(connection, pack, actor);
+    }
+  }
+
+  /** Where it goes. Everything that it needs is held, and is asked here for the last time. */
+  private String addressFor(Connection connection, UUID pack, UUID request) throws SQLException {
+    var conditions =
+        SendingConditions.of(
+            connection, PackRows.read(connection, pack).orElseThrow(), request, clock.instant());
+    if (conditions.missing().contains(MissingForSending.SIGNATURE_TOO_OLD)) {
+      throw new SignatureTooOldException();
+    }
+    if (!conditions.missing().isEmpty()) {
+      throw new NotReadyToSendException(conditions.missing());
+    }
+    return conditions.address();
+  }
+
+  /**
+   * The signature names its Old Practice: one that was just given, or the one on the website, which
+   * Staff have checked. The database takes this only between the signature and the new status. When
+   * two entries of the Directory are merged, the one that stays must get the same.
+   */
+  private static void nameOnForm(Connection connection, UUID request) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO transfers.signed_recipient (pack_id, entry_id)
+            SELECT pack_id, entry_id FROM transfers.request WHERE id = ? ON CONFLICT DO NOTHING\
+            """)) {
+      change.setObject(1, request);
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * Somebody pressed "Send". The status stays until it has left. Whoever calls this and the next
+   * two holds everything as for {@link Status#SENT}, and found it ready to be sent.
+   */
+  void startSending(
+      Connection connection, UUID person, UUID request, Instant at, String to, boolean isUrgent)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.request SET sending_version = sending_version + 1, sending_at = ?,
+              sending_next = ?, sending_tries = 0, sending_by = ?, sending_to = ?, is_urgent = ?,
+              not_sent = NULL
+            WHERE id = ?\
+            """)) {
+      change.setObject(1, at.atOffset(ZoneOffset.UTC));
+      change.setObject(2, at.atOffset(ZoneOffset.UTC));
+      change.setObject(3, person);
+      change.setString(4, to);
+      change.setBoolean(5, isUrgent);
+      change.setObject(6, request);
+      change.executeUpdate();
+    }
+    history.record(connection, HistoryEvent.SENDING_STARTED, Actor.person(person), request);
+  }
+
+  void undoSending(Connection connection, UUID person, UUID request) throws SQLException {
+    endSending(connection, request, null);
+    history.record(connection, HistoryEvent.SENDING_UNDONE, Actor.person(person), request);
+  }
+
+  /** Something that it needs had ended when it should leave. The page says what. */
+  void stopSending(Connection connection, UUID request, NotSent why) throws SQLException {
+    endSending(connection, request, why);
+    history.record(
+        connection,
+        HistoryEvent.SENDING_STOPPED,
+        Actor.JOB,
+        request,
+        Detail.of(Detail.Name.REASON, why));
+  }
+
+  /**
+   * We couldn't send it, by a fault of ours. It is still about to leave, and everybody can undo it.
+   *
+   * @param next when it is tried again
+   */
+  void delaySending(Connection connection, UUID request, Instant next) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.request SET sending_next = ?, sending_tries = sending_tries + 1
+            WHERE id = ?\
+            """)) {
+      change.setObject(1, next.atOffset(ZoneOffset.UTC));
+      change.setObject(2, request);
+      change.executeUpdate();
+    }
+  }
+
+  private static void endSending(Connection connection, UUID request, NotSent why)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.request SET sending_version = sending_version + 1, sending_at = NULL,
+              sending_by = NULL, sending_to = NULL, sending_next = NULL, sending_tries = 0,
+              not_sent = ?
+            WHERE id = ?\
+            """)) {
+      change.setString(1, why == null ? null : why.name());
+      change.setObject(2, request);
+      change.executeUpdate();
     }
   }
 

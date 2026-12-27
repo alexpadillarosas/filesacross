@@ -314,6 +314,7 @@ class RightsTest {
             "transfers.request INSERT SELECT",
             "transfers.request_opening INSERT SELECT",
             "transfers.signed_form INSERT SELECT",
+            "transfers.signed_recipient INSERT SELECT",
             "transfers.signer INSERT SELECT",
             "transfers.signer_check INSERT SELECT",
             "transfers.signing_pack INSERT SELECT");
@@ -326,7 +327,8 @@ class RightsTest {
         .containsExactly(
             "core.access_code ended_at tries",
             "core.access_grant confirmed_at end_reason ended_at opened_at tries wrong_answers",
-            "core.email body closed_link due_at message_id recipient report state subject tries try_failed",
+            "core.email body closed_link due_at message_id recipient reply_to report"
+                + " sender_name state subject tries try_failed",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
             "core.passkey counter first_used_at last_used_at",
@@ -343,12 +345,14 @@ class RightsTest {
             "core.session new_authenticator_secret",
             "core.set_up_link authenticator_secret browser_hash used_at",
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
-            "core.stored_file changed_at delete_at looked_at state",
+            "core.stored_file changed_at delete_at locked_until looked_at state",
             "core.visitor_session ends_at",
+            "transfers.directory_address problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.patient_check checked_at checked_by kind known_before state version",
-            "transfers.request closed_choice closed_note closed_reason delete_at send_by sign_by status"
-                + " status_since warned_at",
+            "transfers.request closed_choice closed_note closed_reason delete_at is_urgent not_sent"
+                + " send_by sending_at sending_by sending_next sending_to sending_tries sending_version"
+                + " sent_to sign_by status status_since warned_at",
             "transfers.signer_check checked_at checked_by seen version",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
@@ -654,7 +658,11 @@ class RightsTest {
         "request | status = 'CLOSED' | request_status_table",
         "request | closed_choice = 'NOT_NEEDED' | request_choice_only_of_staff_check",
         "request | delete_at = now() | request_delete_only_closed_check",
-        "request | closed_note = ' A' | request_closed_note_check"
+        "request | closed_note = ' A' | request_closed_note_check",
+        "request | sending_version = -1 | request_sending_version_check",
+        "request | sending_at = now() | request_sending_only_ready_check",
+        "request | not_sent = 'ADDRESS' | request_sending_only_ready_check",
+        "request | sent_to = 'Not one' | request_sent_to_check"
       })
   void theTablesOfRequestsRefuseWhatMakesNoSense(String table, String change, String rule) {
     practices.add();

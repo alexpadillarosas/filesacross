@@ -25,6 +25,7 @@ import java.util.UUID;
  * @param checkBefore how the Patient had been checked, or null
  * @param checkAfter how the Patient is checked since then, or null
  * @param wrongDates how many wrong dates of birth were given before that, or null
+ * @param notSent why it wasn't sent after somebody had pressed "Send", or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -44,6 +45,7 @@ public record RequestHistoryEntry(
     PatientCheckKind checkBefore,
     PatientCheckKind checkAfter,
     Integer wrongDates,
+    NotSent notSent,
     List<PackPart> changed) {
 
   static RequestHistoryEntry of(HistoryEntry entry) {
@@ -70,6 +72,7 @@ public record RequestHistoryEntry(
         Known.of(PatientCheckKind.class, entry.oldPrivatePersonCheck()),
         Known.of(PatientCheckKind.class, entry.newPrivatePersonCheck()),
         event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
+        event == RequestEvent.SENDING_STOPPED ? Known.of(NotSent.class, reason) : null,
         entry.changed().stream()
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)

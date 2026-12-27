@@ -158,6 +158,24 @@ class S3FileStoreTest {
     assertThat(question.get()).isEqualTo(expected);
   }
 
+  /** For how long, the question doesn't say. */
+  @Test
+  void aFileIsLockedByItsName() throws Exception {
+    var expected = bytes("lock evidence " + NAME + "\n", new byte[0]);
+    answerWith(expected.length, bytes("ok\n", new byte[0]));
+    store().lock(Place.EVIDENCE, NAME);
+    assertThat(question.get()).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "failed\n", "missing\n"})
+  void onlyOkMeansThatItIsLocked(String answer) {
+    answerWith(20, answer.getBytes(ISO_8859_1));
+    assertThatThrownBy(() -> store().lock(Place.EVIDENCE, NAME))
+        .isInstanceOf(TemporarilyUnavailableException.class)
+        .hasMessageContaining("could not lock a file");
+  }
+
   @Test
   void aServiceThatIsNotThereIsAFailure() {
     var nobody =

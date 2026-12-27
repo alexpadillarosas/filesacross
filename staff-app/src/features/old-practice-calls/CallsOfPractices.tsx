@@ -24,6 +24,8 @@ const OF_THE_PRACTICE = [
   'practice-suspended',
   'product-off',
   'entry-doubtful',
+  'entry-address-stopped',
+  'entry-email-stopped',
 ] as const;
 
 type List = 'waiting' | 'others';

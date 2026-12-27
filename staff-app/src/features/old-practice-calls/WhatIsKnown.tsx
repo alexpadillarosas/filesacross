@@ -52,6 +52,8 @@ export function WhatIsKnown(props: WhatIsKnownProps) {
   const start =
     address === 'POSSIBLE_DUPLICATE' ? (
       <p>{t('call.possibleDuplicate')}</p>
+    ) : address === 'STOPPED' ? (
+      <p>{t('call.stopped')}</p>
     ) : address === 'CONFIRMED' ? null : missingChecks.length > 0 ? (
       <p>
         {t('call.notChecked', {

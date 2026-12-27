@@ -77,6 +77,8 @@ class PatientChecksTest {
     both = practices.add();
     practices.nothingIsSigned();
     practices.check(both.one(), remember("0255501199"));
+    practices.confirmAddress(both.one(), both.one().directoryEntry());
+    practices.confirmAddress(both.one(), both.other().directoryEntry());
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
     pack = both.one().signingPack().toString();
@@ -811,6 +813,13 @@ class PatientChecksTest {
   void whoeverIsNotBelievedEndsTheCheckForAll(boolean isOneSent) {
     record(1, 0, "PHOTO_ID_IN_PERSON").then().statusCode(200);
     var third = another();
+    practices.confirmAddress(
+        both.one(),
+        UUID.fromString(
+            helper
+                .asAdministrator(
+                    "SELECT entry_id FROM transfers.request WHERE id = '%s'".formatted(third))
+                .getFirst()));
     sign();
     move(staff.id(), third, Status.READY_TO_SEND, null);
     if (isOneSent) {

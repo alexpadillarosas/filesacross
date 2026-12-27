@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.email.EmailState;
 import com.filesacross.transfers.directory.Directory;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.RequestPage.Place;
@@ -25,9 +26,12 @@ final class RequestRows {
   private static final String SELECT =
       """
       SELECT r.id, r.reference, p.patient_name, r.entry_id, r.status, r.closed_reason,
-        r.status_since, p.appointment_date, r.created_at
+        r.status_since, p.appointment_date, r.created_at, r.sending_at IS NOT NULL,
+        CASE WHEN r.status = 'SENT' THEN coalesce((SELECT %s FROM core.email e
+          WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED') END
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
-      """;
+      """
+          .formatted(EmailState.SQL);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -116,6 +120,8 @@ final class RequestRows {
         var reason = Known.of(ClosedReason.class, answer.getString(6));
         var since = answer.getObject(7, OffsetDateTime.class).toInstant();
         var appointment = answer.getObject(8, LocalDate.class);
+        var isAboutToLeave = answer.getBoolean(10);
+        var email = Known.of(EmailState.class, answer.getString(11));
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
@@ -135,7 +141,9 @@ final class RequestRows {
                         reason,
                         since,
                         days(since, zone, today),
-                        appointment)));
+                        appointment,
+                        isAboutToLeave,
+                        email)));
       }
     }
     var shown = rows.subList(0, Math.min(rows.size(), most));
@@ -157,6 +165,17 @@ final class RequestRows {
   static Optional<UUID> packOf(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT pack_id FROM transfers.request WHERE id = ?")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? Optional.of(answer.getObject(1, UUID.class)) : Optional.empty();
+      }
+    }
+  }
+
+  /** As above. The merge of two entries, when there is one, must hold both. */
+  static Optional<UUID> entryOf(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT entry_id FROM transfers.request WHERE id = ?")) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         return answer.next() ? Optional.of(answer.getObject(1, UUID.class)) : Optional.empty();

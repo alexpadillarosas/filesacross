@@ -119,6 +119,10 @@ function useSentence() {
         ? t('history.withWrongDates', { ended, count: entry.wrongDates })
         : ended;
     }
+    const { notSent } = entry;
+    if (event === 'SENDING_STOPPED' && notSent && i18n.exists(`missing.why.${notSent}`)) {
+      return t('history.notSent', { why: t(`missing.why.${notSent}`) });
+    }
     const { checkBefore, checkAfter } = entry;
     const check = `history.patientCheck.${event ?? ''}`;
     if (event && i18n.exists(check)) {

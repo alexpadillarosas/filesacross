@@ -13,6 +13,8 @@ NAME="filesacross-backup-check-$$"
 BUCKET=filesacross-invented-backups
 S3=s3.ap-southeast-2.amazonaws.com
 TEXT=InventedPatientZebedee
+# In minutes, for each command on a server. All of this file normally takes two or three.
+LIMIT=10
 work=$(mktemp -d "${TMPDIR:-/tmp}/filesacross-backup.XXXXXX") || exit 1
 result=0
 
@@ -31,6 +33,23 @@ trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# As in lib.sh, but nothing waits for ever, such as a backup whose changes never arrive. After one
+# command took too long, no other backup or restore of that server is tried.
+box() {
+  local status=0 began=$SECONDS late="$work/late-$BOX"
+  if [ -e "$late" ] && [[ "$1" = filesacross-backup || "$1" = filesacross-restore || "$*" = */make-backup* ]]; then
+    echo "NOT TRIED, because another command took too long before: $*" >&2
+    return 1
+  fi
+  docker exec "$BOX" timeout --kill-after=10 "${LIMIT}m" "$@" || status=$?
+  # Some commands here are stopped earlier on purpose.
+  if [ "$status" -ne 0 ] && [ $((SECONDS - began)) -ge $((LIMIT * 60)) ]; then
+    touch "$late"
+    echo "TOO SLOW: it was stopped after $LIMIT minutes: $*" >&2
+  fi
+  return "$status"
+}
+
 image_of() {
   node -e 'const { parse } = require("yaml");
     const file = require("node:fs").readFileSync("infra/tests/compose.yaml", "utf8");
@@ -43,11 +62,11 @@ A=$(printf '1.0.2-%040d' 2)
 mkdir -p "$work/aws/releases" "$work/aws/parameters" "$work/certificates"
 scripts/package-release.sh "$A" "$SERVER" "$work/aws/releases" || fail "The package was not built."
 app_password=$(random) migration_password=$(random) disposal_password=$(random) backup_passphrase=$(random)
-administrator=$(random) server_key=$(random)
+administrator=$(random) server_key=$(random) link_key=$(random 43)
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented "BACKUPS_BUCKET=$BUCKET" AWS_REGION=ap-southeast-2 HEALTH_SECONDS=90 \
   RETURN_SECONDS=90 AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com \
-  EMAIL_REPORTS=invented-queue EVIDENCE_BUCKET=invented-evidence >"$work/settings"
+  EMAIL_REPORTS=invented-queue EVIDENCE_BUCKET=invented-evidence LINK_KEY_VERSION=1 >"$work/settings"
 # $1: file, $2: names. Certificates that only the throwaway servers trust.
 certificate() {
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 -subj /CN=invented \

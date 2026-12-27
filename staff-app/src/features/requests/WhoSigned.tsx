@@ -14,6 +14,7 @@ import { Problem } from '../../shared/Problem';
 import { TextArea } from '../../shared/TextArea';
 import { TextButton } from '../../shared/TextButton';
 import { useMomentText } from '../../shared/useMomentText';
+import { SIGNER_CHECK } from './places';
 
 /** How it went to load what the server knows now. Nothing when what is there is the newest. */
 export type Reload = 'loading' | 'failed' | undefined;
@@ -46,7 +47,9 @@ export function WhoSigned(props: WhoSignedProps) {
   const ownWords = signer?.words;
   return (
     <section className="grid gap-3">
-      <h2 className="text-lg font-bold">{t(signer ? 'signer.title' : 'signer.helpTitle')}</h2>
+      <h2 id={SIGNER_CHECK} tabIndex={-1} className="text-lg font-bold">
+        {t(signer ? 'signer.title' : 'signer.helpTitle')}
+      </h2>
       <dl className="grid gap-3 sm:grid-cols-2">
         {helper && <Detail label={t('signer.helper')}>{helper}</Detail>}
         {signer && (
