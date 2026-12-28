@@ -51,6 +51,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/email-wordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Email Wordings */
+        get: operations["listEmailWordings"];
+        put?: never;
+        /** Save Email Wording */
+        post: operations["saveEmailWording"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/email-wordings/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List Earlier Email Wordings */
+        post: operations["listEarlierEmailWordings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/email-wordings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Email */
+        post: operations["previewEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/invitations/{invitation}": {
         parameters: {
             query?: never;
@@ -820,6 +872,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Own Settings */
+        get: operations["listOwnSettings"];
+        put?: never;
+        /** Save Own Setting */
+        post: operations["saveOwnSetting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/settings/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List Own Setting Changes */
+        post: operations["listOwnSettingChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/settings/open-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count Own Open Work */
+        post: operations["countOwnOpenWork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/signing-packs": {
         parameters: {
             query?: never;
@@ -1333,6 +1437,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Settings */
+        get: operations["listSettings"];
+        put?: never;
+        /** Save Setting */
+        post: operations["saveSetting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/settings/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List Setting Changes */
+        post: operations["listSettingChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/settings/open-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count Open Work */
+        post: operations["countOpenWork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/status": {
         parameters: {
             query?: never;
@@ -1377,6 +1533,8 @@ export interface components {
             page: string;
             appointment?: string;
         };
+        /** @enum {string} */
+        Audience: "PEOPLE_OF_A_PRACTICE" | "ACCOUNT_HOLDER" | "SUPER_ADMIN" | "REPLY_INBOX" | "OUTSIDER";
         /** @enum {string} */
         AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
         /** @enum {string} */
@@ -1473,6 +1631,14 @@ export interface components {
             palette?: components["schemas"]["Palette"];
             noPalette?: boolean;
         };
+        EarlierEmailWording: {
+            /** Format: int32 */
+            version: number;
+            at: components["schemas"]["Instant"];
+            by?: string;
+            subject?: string;
+            body?: string;
+        };
         EarlierHistory: {
             history: components["schemas"]["RequestHistoryEntry"][];
             moreHistory: boolean;
@@ -1482,8 +1648,59 @@ export interface components {
             openedBy: string;
             before: components["schemas"]["UUID"];
         };
+        EmailHistoryRequest: {
+            template: components["schemas"]["Template"];
+        };
+        /** @enum {string} */
+        EmailPart: "SUBJECT" | "BODY";
+        EmailPreview: {
+            subject: string;
+            body: string;
+        };
+        EmailPreviewRequest: {
+            template: components["schemas"]["Template"];
+            subject: string;
+            body: string;
+        };
         /** @enum {string} */
         EmailState: "NOT_SENT" | "TRYING_AGAIN" | "SENT" | "DELIVERED" | "DELAYED" | "RETURNED" | "NO_MAILBOX" | "COMPLAINT" | "FAILED";
+        EmailWording: {
+            template: components["schemas"]["Template"];
+            audience: components["schemas"]["Audience"];
+            /** Format: int32 */
+            version: number;
+            subject: string;
+            body: string;
+            standard: boolean;
+            fits: boolean;
+            standardSubject: string;
+            standardBody: string;
+            fields: components["schemas"]["Field"][];
+            sentences: string[];
+        };
+        EmailWordingHistory: {
+            versions: components["schemas"]["EarlierEmailWording"][];
+            more: boolean;
+        };
+        EmailWordingRequest: {
+            template: components["schemas"]["Template"];
+            subject?: string;
+            body?: string;
+            standard?: boolean;
+            /** Format: int32 */
+            seenVersion: number;
+            pressedBy: string;
+        };
+        EmailWordings: {
+            emails: components["schemas"]["EmailWording"][];
+        };
+        EmailWordsProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongEmailWords"][];
+        };
         /** @enum {string} */
         EndReason: "UNUSED" | "REPLACED" | "RETURNED" | "TIMED_OUT" | "WRONG_ANSWERS" | "LEFT" | "OTHER_CODE" | "NOT_POSSIBLE" | "ACCESS_ENDED" | "SIGNED";
         EntryExistsProblem: {
@@ -1508,6 +1725,8 @@ export interface components {
             oldPractice: components["schemas"]["OldPractice"];
             preparedAt: components["schemas"]["Instant"];
         };
+        /** @enum {string} */
+        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "URGENT" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE";
         FinishNewAppRequest: {
             code: string;
         };
@@ -1764,6 +1983,7 @@ export interface components {
             missingChecks: components["schemas"]["PracticeCheck"][];
             typedEmail?: string;
             needsSecond: boolean;
+            onlyFilesAcross: boolean;
             call?: components["schemas"]["OldPracticeCall"];
         };
         OldPracticeSearch: {
@@ -1780,6 +2000,13 @@ export interface components {
         };
         OpenSignedFormRequest: {
             openedBy: string;
+        };
+        OpenWorkCount: {
+            /** Format: int32 */
+            count?: number;
+        };
+        OpenWorkRequest: {
+            setting: components["schemas"]["Setting"];
         };
         OpenedNewApp: {
             email: string;
@@ -2056,7 +2283,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -2077,6 +2304,8 @@ export interface components {
             checkBefore?: components["schemas"]["PatientCheckKind"];
             checkAfter?: components["schemas"]["PatientCheckKind"];
             notSent?: components["schemas"]["NotSent"];
+            dayBefore?: components["schemas"]["LocalDate"];
+            dayAfter?: components["schemas"]["LocalDate"];
             changed: components["schemas"]["PackPart"][];
         };
         RequestLimitProblem: {
@@ -2157,8 +2386,14 @@ export interface components {
         RoleRequest: {
             role: components["schemas"]["TeamRole"];
         };
+        /** @enum {string} */
+        Running: "GIVES_ACCESS" | "GIVEN_DEADLINE" | "NOTHING" | "PROTECTS";
         SavedRecoveryCodesRequest: {
             set: components["schemas"]["UUID"];
+        };
+        SavedSetting: {
+            now: components["schemas"]["SettingNow"];
+            everywhere: boolean;
         };
         SendAgainRequest: {
             email: string;
@@ -2197,6 +2432,97 @@ export interface components {
         };
         /** @enum {string} */
         SessionState: "SIGNED_IN" | "NEW_APP" | "SAVE_CODES";
+        /** @enum {string} */
+        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM";
+        SettingChange: {
+            id: components["schemas"]["UUID"];
+            at: components["schemas"]["Instant"];
+            by?: string;
+            /** Format: int32 */
+            oldValue: number;
+            /** Format: int32 */
+            newValue: number;
+            oldSource?: components["schemas"]["SettingSource"];
+            newSource?: components["schemas"]["SettingSource"];
+            openWork: boolean;
+        };
+        SettingContradictsProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            other: components["schemas"]["Setting"];
+            /** Format: int32 */
+            otherValue: number;
+            /** Format: int32 */
+            lowest: number;
+            /** Format: int32 */
+            highest: number;
+        };
+        /** @enum {string} */
+        SettingGroup: "SIGNING_IN" | "ACCOUNTS" | "EMAILED_CODES" | "SIGNING" | "REQUESTS" | "SENDING" | "LINKS" | "OLD_PRACTICES";
+        SettingHistory: {
+            changes: components["schemas"]["SettingChange"][];
+            more: boolean;
+        };
+        SettingHistoryRequest: {
+            setting: components["schemas"]["Setting"];
+        };
+        SettingLimitProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            nextAt: components["schemas"]["Instant"];
+        };
+        SettingNow: {
+            setting: components["schemas"]["Setting"];
+            group: components["schemas"]["SettingGroup"];
+            unit: components["schemas"]["SettingUnit"];
+            /** Format: int32 */
+            value: number;
+            source: components["schemas"]["SettingSource"];
+            /** Format: int32 */
+            standard: number;
+            standardSource: components["schemas"]["SettingSource"];
+            /** Format: int32 */
+            lowest: number;
+            /** Format: int32 */
+            highest: number;
+            ofPractices: boolean;
+            running: components["schemas"]["Running"];
+            openWork: boolean;
+        };
+        SettingRangeProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            /** Format: int32 */
+            lowest: number;
+            /** Format: int32 */
+            highest: number;
+        };
+        SettingRequest: {
+            setting: components["schemas"]["Setting"];
+            /** Format: int32 */
+            value?: number;
+            standard?: boolean;
+            /** Format: int32 */
+            seenValue: number;
+            seenSource: components["schemas"]["SettingSource"];
+            /** Format: int32 */
+            seenStandard?: number;
+            openWork?: boolean;
+            pressedBy: string;
+        };
+        /** @enum {string} */
+        SettingSource: "PRACTICE" | "PLATFORM" | "STARTING_VALUE";
+        /** @enum {string} */
+        SettingUnit: "COUNT" | "CHOICE" | "SECONDS" | "MINUTES" | "HOURS" | "DAYS" | "MONTHS";
+        Settings: {
+            settings: components["schemas"]["SettingNow"][];
+        };
         SignInRequest: {
             email: string;
             password: string;
@@ -2315,18 +2641,24 @@ export interface components {
         };
         /** @enum {string} */
         TeamRole: "PRACTICE_ADMIN" | "STAFF";
+        /** @enum {string} */
+        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "FILE_CHANGED" | "REQUEST_ENDS_SOON" | "REQUEST" | "UPLOAD_CODE" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED";
         ThisComputer: {
             remembered: boolean;
+            possible: boolean;
         };
         /** Format: uuid */
         UUID: string;
         WaitingCalls: {
             calls: components["schemas"]["OldPracticeCall"][];
             more: boolean;
+            onlyFilesAcross: boolean;
         };
         WithdrawRequest: {
             inbox: components["schemas"]["UUID"];
         };
+        /** @enum {string} */
+        WordsProblem: "EMPTY" | "TOO_LONG" | "LINE_BREAK" | "ANGLE_BRACKET" | "UNSEEN_CHARACTER" | "UNKNOWN_FIELD" | "FIELD_NOT_FOR_READERS" | "LONE_BRACE" | "FIELD_TOO_OFTEN" | "FIELD_MISSING" | "SECRET_NOT_ONCE" | "LINK_NOT_ALONE" | "NAME_NOT_FREE" | "WEB_ADDRESS" | "ENCODED_WORD" | "STARS" | "TOO_MANY_EMPTY_LINES" | "SENTENCE_MISSING";
         /** @enum {string} */
         WrongCall: "NUMBER_WRONG" | "NUMBER_DIFFERENT" | "NOT_CONFIRMED";
         WrongCallProblem: {
@@ -2355,6 +2687,11 @@ export interface components {
             status: number;
             code: string;
             wrong: components["schemas"]["WrongDetail"][];
+        };
+        WrongEmailWords: {
+            problem: components["schemas"]["WordsProblem"];
+            part?: components["schemas"]["EmailPart"];
+            what?: string;
         };
         /** @enum {string} */
         WrongEntry: "NAME_MISSING" | "NAME_TOO_LONG" | "SUBURB_MISSING" | "SUBURB_TOO_LONG" | "STATE_MISSING" | "PHONE_WRONG" | "LISTING_WRONG" | "EMAIL_WRONG";
@@ -2573,6 +2910,269 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listEmailWordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The words of every kind of email that there is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailWordings"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveEmailWording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailWordingRequest"];
+            };
+        };
+        responses: {
+            /** @description They count for every email that is made from now on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailWording"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, when somebody else is signed in than pressed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description email-words-changed, when there is a newer version than the page showed. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description email-words-wrong, with everything that must be corrected. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["EmailWordsProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listEarlierEmailWordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailHistoryRequest"];
+            };
+        };
+        responses: {
+            /** @description The newest 50 versions, with who saved each and when */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailWordingHistory"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The email with invented values. Nothing was saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailPreview"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description email-words-wrong, with everything that must be corrected. Nothing was saved */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["EmailWordsProblem"];
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
@@ -4375,7 +4975,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved */
+            /** @description second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6349,6 +6949,304 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listOwnSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Those that the practice can choose, and no other */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveOwnSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved, also when the same was saved before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSetting"];
+                };
+            };
+            /** @description bad-request, also for a setting that the practice can't choose */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others, and when somebody else is signed in than pressed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description setting-changed, when it has another value than the page showed. Nothing was saved, as with everything below */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description setting-out-of-range */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SettingRangeProblem"];
+                };
+            };
+            /** @description setting-limit, with the moment when the practice can change one again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SettingLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listOwnSettingChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingHistoryRequest"];
+            };
+        };
+        responses: {
+            /** @description The newest 50 changes: who changed it, when, and the old and the new values */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingHistory"];
+                };
+            };
+            /** @description bad-request, also for a setting that the practice can't choose */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    countOwnOpenWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenWorkRequest"];
+            };
+        };
+        responses: {
+            /** @description How many open Requests a new value would count for now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenWorkCount"];
+                };
+            };
+            /** @description bad-request, also for a setting that the practice can't choose or that never does this */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8661,6 +9559,260 @@ export interface operations {
                 };
             };
             /** @description temporarily-unavailable or database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every setting that there is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved, also when the same was saved before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSetting"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, when somebody else is signed in than pressed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description setting-changed, when it has another value than the page showed. Nothing was saved, as with everything below */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description setting-out-of-range, or setting-contradicts with the setting that it doesn't fit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SettingRangeProblem"] | components["schemas"]["SettingContradictsProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSettingChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingHistoryRequest"];
+            };
+        };
+        responses: {
+            /** @description The newest 50 changes: who changed it, when, and the old and the new values */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingHistory"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    countOpenWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenWorkRequest"];
+            };
+        };
+        responses: {
+            /** @description How many open Requests a new value would count for now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenWorkCount"];
+                };
+            };
+            /** @description bad-request, also for a setting that never does this */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
             503: {
                 headers: {
                     [name: string]: unknown;

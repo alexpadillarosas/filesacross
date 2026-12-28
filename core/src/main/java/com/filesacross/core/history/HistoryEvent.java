@@ -86,6 +86,18 @@ public enum HistoryEvent {
   /** Somebody of the practice changed a detail that the checks were about, so none counts now. */
   PRACTICE_CHECKS_ENDED,
   /**
+   * With the old and the new value, and where each came from. By the Super Admin for the platform,
+   * without a subject, or by a Practice Admin. Then its subject is the practice, as in the next
+   * one.
+   */
+  SETTING_CHANGED,
+  /** Because a person wanted it, what was open has the deadline of the new value now. */
+  SETTING_APPLIED,
+  /** The same for one Request, with the old and the new day. */
+  REQUEST_DEADLINE_CHANGED,
+  /** By the Super Admin. Which email and which version are details, and never the words. */
+  EMAIL_WORDS_CHANGED,
+  /**
    * To a list that all practices share. Its subject is the entry. Only the History of the practice
    * that added it has this, so no other one learns who did.
    */

@@ -4,10 +4,10 @@ import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.Field;
-import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.files.FilePurpose.Place;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
@@ -249,7 +249,8 @@ public class FileVault {
     outbox.addWithoutAddress(
         connection,
         Subject.changedFile(file.id()),
-        Letter.of(Template.FILE_CHANGED, Map.of(Field.FILE, file.id().toString())),
+        Wordings.letter(
+            connection, Template.FILE_CHANGED, Map.of(Field.FILE, file.id().toString())),
         now.plus(NEWS));
     return isNews;
   }

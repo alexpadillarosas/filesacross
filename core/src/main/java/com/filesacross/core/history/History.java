@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -190,7 +191,8 @@ public class History {
                 THEN (h.details ->> 'WRONG_TRIES')::integer END,
               h.details ->> 'METHOD', h.details ->> 'DEVICE',
               h.details ->> 'SIGNER', h.details ->> 'CHOICE',
-              h.details #>> '{PRIVATE_PERSON_CHECK,OLD}', h.details #>> '{PRIVATE_PERSON_CHECK,NEW}'
+              h.details #>> '{PRIVATE_PERSON_CHECK,OLD}', h.details #>> '{PRIVATE_PERSON_CHECK,NEW}',
+              (h.details #>> '{DEADLINE,OLD}')::date, (h.details #>> '{DEADLINE,NEW}')::date
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -226,9 +228,45 @@ public class History {
                   answer.getString(16),
                   answer.getString(17),
                   answer.getObject(11, Integer.class),
+                  answer.getObject(18, LocalDate.class),
+                  answer.getObject(19, LocalDate.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }
         return entries;
+      }
+    }
+  }
+
+  /** The newest changes of one setting, the newest first, by the practice or for the platform. */
+  public static List<SettingChange> ofSetting(Connection connection, Enum<?> setting, int most)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT h.id, h.happened_at, coalesce(p.name, p.email), (h.details #>> '{VALUE,OLD}')::integer,
+              (h.details #>> '{VALUE,NEW}')::integer, h.details #>> '{SOURCE,OLD}',
+              h.details #>> '{SOURCE,NEW}', h.details ->> 'CHOICE' = 'OPEN_WORK_TOO'
+            FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
+            WHERE h.type = 'SETTING_CHANGED' AND h.details ->> 'SETTING' = ?
+            ORDER BY h.happened_at DESC, h.id DESC LIMIT ?\
+            """)) {
+      question.setString(1, setting.name());
+      question.setInt(2, most);
+      try (var answer = question.executeQuery()) {
+        var changes = new ArrayList<SettingChange>();
+        while (answer.next()) {
+          changes.add(
+              new SettingChange(
+                  answer.getObject(1, UUID.class),
+                  answer.getObject(2, OffsetDateTime.class).toInstant(),
+                  answer.getString(3),
+                  answer.getInt(4),
+                  answer.getInt(5),
+                  answer.getString(6),
+                  answer.getString(7),
+                  answer.getBoolean(8)));
+        }
+        return changes;
       }
     }
   }

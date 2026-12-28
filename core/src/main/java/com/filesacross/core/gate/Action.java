@@ -38,6 +38,15 @@ public enum Action implements Gate.Rule {
   RECORD_RESET_CALL(Who.SUPER_ADMIN),
   /** Only after such a call. Another Practice Admin can never do it. */
   RESET_PRACTICE_ADMIN(Who.SUPER_ADMIN),
+  /** What counts for the platform. No setting switches a protection off. */
+  SEE_SETTINGS(Who.SUPER_ADMIN),
+  CHANGE_SETTING(Who.SUPER_ADMIN),
+  /** What the own practice may choose itself. */
+  SEE_OWN_SETTINGS(Who.PRACTICE_ADMIN, Work.OPEN),
+  CHANGE_OWN_SETTING(Who.PRACTICE_ADMIN, Work.OPEN),
+  SEE_EMAIL_WORDS(Who.SUPER_ADMIN),
+  /** Never what must stay in them. */
+  CHANGE_EMAIL_WORDS(Who.SUPER_ADMIN),
   SEE_OWN_PRACTICE(Who.PERSON_OF_PRACTICE),
   SEE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN),
   /** Not while the practice is suspended, which freezes everything (FR-1). */

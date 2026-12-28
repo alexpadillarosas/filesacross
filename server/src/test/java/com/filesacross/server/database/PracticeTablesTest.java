@@ -442,6 +442,7 @@ class PracticeTablesTest {
             "core.is_platform()",
             "core.keep_passkeys_only()",
             "core.last_checked_identity(uuid)",
+            "core.refuse_later_end()",
             "core.refuse_link_for_super_admin()",
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",

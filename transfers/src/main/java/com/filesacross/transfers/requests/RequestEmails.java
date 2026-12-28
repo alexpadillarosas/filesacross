@@ -8,6 +8,7 @@ import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.ModuleEmails;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
@@ -31,8 +32,10 @@ import java.util.UUID;
 @ApplicationScoped
 public class RequestEmails implements ModuleEmails {
 
-  private static final Letter.Words WORDS =
+  static final Letter.Words WORDS =
       Letter.Words.beside(RequestEmails.class, "request-email.en-AU.properties");
+
+  private static final String URGENT = WORDS.line("urgent") + " ";
 
   /** Of the name of a practice in UTF-8. With the rest, it still fits in one header of an email. */
   private static final int LONGEST_NAME = 100;
@@ -70,7 +73,12 @@ public class RequestEmails implements ModuleEmails {
         outbox.addFromPractice(
             connection,
             Outbox.Subject.request(request),
-            letter(practice.name(), practice.phone(), answer.getString(1), answer.getBoolean(2)),
+            Wordings.letter(
+                connection,
+                Template.REQUEST,
+                values(
+                    practice.name(), practice.phone(), answer.getString(1), answer.getBoolean(2)),
+                WORDS),
             answer.getString(3),
             new Outbox.FromPractice(
                 new EmailSender.Sender(senderOf(practice.name()), practice.replyInbox()), grant),
@@ -79,19 +87,17 @@ public class RequestEmails implements ModuleEmails {
     }
   }
 
-  static Letter letter(String practice, String phone, String reference, boolean isUrgent) {
-    return Letter.of(
-        Template.REQUEST,
-        Map.of(
-            Field.PRACTICE_NAME,
-            practice,
-            Field.PHONE,
-            FormWords.grouped(phone),
-            Field.REFERENCE,
-            reference,
-            Field.URGENT,
-            isUrgent ? WORDS.line("urgent") + " " : ""),
-        WORDS);
+  static Map<Field, String> values(
+      String practice, String phone, String reference, boolean isUrgent) {
+    return Map.of(
+        Field.PRACTICE_NAME,
+        practice,
+        Field.PHONE,
+        FormWords.grouped(phone),
+        Field.REFERENCE,
+        reference,
+        Field.URGENT,
+        isUrgent ? URGENT : "");
   }
 
   /**
@@ -113,6 +119,16 @@ public class RequestEmails implements ModuleEmails {
       name = name.substring(0, space >= end / 2 ? space : end).strip();
     }
     return name + WORDS.line("sender");
+  }
+
+  @Override
+  public Letter.Words words() {
+    return WORDS;
+  }
+
+  @Override
+  public String urgent() {
+    return URGENT;
   }
 
   @Override

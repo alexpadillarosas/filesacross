@@ -7,6 +7,7 @@ import com.filesacross.core.email.Field;
 import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Caller.Step;
@@ -444,7 +445,8 @@ public class SignIn {
               person,
               person,
               email,
-              Letter.of(
+              Wordings.letter(
+                  connection,
                   Template.PASSWORD_CHANGED,
                   Map.of(Field.HELP, Letter.help(checked.account().orElseThrow().role()))),
               now);

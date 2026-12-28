@@ -87,16 +87,19 @@ class CleanUpTest {
     cleanUp.runDue();
     assertThat(helper.asAdministrator("SELECT count(*) FROM core.network_try"))
         .containsExactly("1");
+    // It was to stay open for a day. The clean-up gives it the time of the setting, so it ends now.
+    assertThat(rowsOf("link_visit")).containsExactly("1", "1");
     clock.forward(Duration.ofHours(15).plusSeconds(1));
     cleanUp.runDue();
-    for (var table : List.of("link_visit", "remembered_browser", "link_try")) {
+    assertThat(rowsOf("link_visit")).containsExactly("0", "0");
+    for (var table : List.of("remembered_browser", "link_try")) {
       assertThat(rowsOf(table)).as(table).containsExactly("1", "1");
     }
     assertThat(helper.asAdministrator("SELECT count(*) FROM core.network_try"))
         .containsExactly("0");
     clock.forward(Duration.ofHours(1));
     cleanUp.runDue();
-    for (var table : List.of("link_visit", "remembered_browser", "link_try")) {
+    for (var table : List.of("remembered_browser", "link_try")) {
       assertThat(rowsOf(table)).as(table).containsExactly("0", "0");
     }
     assertThat(rowsOf("access_code")).containsExactly("1", "1");
@@ -268,6 +271,55 @@ class CleanUpTest {
     clock.forward(Duration.ofMinutes(5));
     cleanUp.runDue();
     assertThat(rowsOf("session")).containsExactly("0", "0");
+  }
+
+  /** One shorter time can't be used now. Everything else of that practice is done all the same. */
+  @Test
+  void aTimeThatCannotBeShortenedStopsNothingElse() throws SQLException {
+    practices.nothingIsSigned();
+    unfinishedFile(both.one(), "STORING", "2026-12-24T01:00:00Z");
+    helper.asAdministrator(
+        "INSERT INTO core.setting VALUES ('invitation.length', 1), ('reset-link.length', 1)");
+    helper.asAdministrator(
+        """
+        UPDATE core.invitation SET expires_at = sent_at + interval '7 days',
+          times_sent = times_sent + 1\
+        """);
+    clock.forward(Duration.ofHours(8));
+    helper.whileHeld(
+        "SELECT 1 FROM core.invitation WHERE practice_id = '%s' FOR UPDATE"
+            .formatted(both.one().id()),
+        cleanUp::runDue);
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT extract(day FROM i.expires_at - i.sent_at) FROM core.invitation i
+                  JOIN core.practice p ON p.id = i.practice_id ORDER BY p.name\
+                """))
+        .containsExactly("7", "1");
+    // The sessions and the links are over, and no file is left.
+    assertThat(rowsOf("session")).containsExactly("0", "0");
+    assertThat(rowsOf("set_up_link")).containsExactly("0", "0");
+    assertThat(StoredFiles.names()).isEmpty();
+    assertThat(helper.asAdministrator("SELECT count(done_at) FROM core.job")).containsExactly("2");
+  }
+
+  /** The same for the platform, which comes first. */
+  @Test
+  void whatFailsForTheSuperAdminStopsNoPractice() throws SQLException {
+    helper.signedIn(helper.account());
+    helper.asAdministrator("INSERT INTO core.setting VALUES ('session.length', 1)");
+    clock.forward(Duration.ofHours(2));
+    helper.whileHeld(
+        "SELECT 1 FROM core.session WHERE practice_id IS NULL FOR UPDATE", cleanUp::runDue);
+    assertThat(rowsOf("session")).containsExactly("0", "0");
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT expires_at - started_at > interval '1 hour' FROM core.session
+                WHERE practice_id IS NULL\
+                """))
+        .containsExactly("t");
   }
 
   // Files that nothing belongs to (Story 2.9). What happens to one that is just being linked is in

@@ -126,6 +126,86 @@ async function addPractices(page: Page, scheme: string, abn: string) {
   await expectHeading(page, 'Home');
 }
 
+/** A time of the practice itself, and back to the one of FilesAcross. */
+async function changeTimes(page: Page) {
+  await press(page, 'Times and limits', 'link');
+  await expectHeading(page, 'Times and limits');
+  const name = 'Time to undo sending';
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+  await expectAccessible(page);
+  await press(page, `Change: ${name}`);
+  await fill(page, 'New time in seconds', '61');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/^Nothing was saved. Enter a whole number from/)).toBeVisible();
+  await expectAccessible(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('20');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Saved. The value is 20 seconds now.')).toBeFocused();
+  await expect(page.getByText('Chosen by your practice')).toBeVisible();
+  await expectAccessible(page);
+  await press(page, `Change: ${name}`);
+  await expect(page.getByText('From 10 seconds (standard) to 20 seconds')).toBeVisible();
+  await press(page, 'Use the standard value: 10 seconds', 'checkbox');
+  await press(page, 'Save this value');
+  await expect(page.getByText('Saved. The value is 10 seconds now.')).toBeFocused();
+  await press(page, 'Back to Home', 'link');
+  await expectHeading(page, 'Home');
+}
+
+/** What the Super Admin changes for all practices, and back to the standard. */
+async function changeForAll(page: Page) {
+  await press(page, 'Settings', 'link');
+  await expectHeading(page, 'Settings');
+  const setting = 'Invitations from one practice within 24 hours';
+  await expect(page.getByRole('heading', { name: setting })).toBeVisible();
+  await expectAccessible(page);
+  await fill(page, 'Search the settings', 'invitations');
+  await press(page, `Change: ${setting}`);
+  await fill(page, 'New number', '200');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Saved. The value is 200 now.')).toBeFocused();
+  await press(page, `Change: ${setting}`);
+  await expect(page.getByRole('checkbox', { name: /^Use the standard value/ })).toBeVisible();
+  await expectAccessible(page);
+  await tabTo(page, 'checkbox', 'Use the standard value: 30');
+  await page.keyboard.press('Space');
+  await press(page, 'Save this value');
+  await expect(page.getByText('Saved. The value is 30 now.')).toBeFocused();
+  await press(page, 'Back to Home', 'link');
+
+  await press(page, 'Words of the emails', 'link');
+  await expectHeading(page, 'Words of the emails');
+  const email = "A stored file isn't what it was";
+  await expect(page.getByRole('heading', { name: email })).toBeVisible();
+  await expectAccessible(page);
+  await press(page, `Change: ${email}`);
+  await fill(page, 'Subject', 'Look at www.elsewhere.example');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/^This looks like a web or email address/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Subject', exact: true })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Look at this file');
+  await page.keyboard.press('Enter');
+  const preview = page.getByRole('region', { name: 'This is how the email looks' });
+  await expect(preview).toBeFocused();
+  await expect(preview).toContainText('Look at this file');
+  await expectAccessible(page);
+  await press(page, 'Save these words');
+  await expect(page.getByText(/^Saved. Emails that are made from now on/)).toBeFocused();
+  await expect(page.getByText('Changed by the Super Admin')).toBeVisible();
+  await press(page, `Change: ${email}`);
+  await press(page, 'Fill in the standard words');
+  await press(page, 'Check it and show the email');
+  await expect(preview).toBeFocused();
+  await press(page, 'Save these words');
+  await expect(page.getByText(/^Saved. Emails that are made from now on/)).toBeFocused();
+  await expect(page.getByText('Changed by the Super Admin')).toHaveCount(0);
+  await press(page, 'Back to Home', 'link');
+  await expectHeading(page, 'Home');
+}
+
 /** Every step of the settings of a practice, as its new Practice Admin does them. */
 async function fillInSettings(page: Page, scheme: 'light' | 'dark') {
   const inbox = secret(`${scheme}.replies@clinic.example`);
@@ -537,6 +617,7 @@ async function inviteAndJoin(page: Page, browser: Browser, scheme: 'light' | 'da
   await press(guest, 'Back to Home', 'link');
   await expect(guest.getByText("Your practice can't send at the moment.")).toBeVisible();
   await expectAccessible(guest);
+  await changeTimes(guest);
   await resetPracticeAdmin(page, practice, name);
   await setUpAgain(guest, right, practice, secret(`sixth ${scheme} password`));
   expectOnlyRefusals(complaints);
@@ -780,6 +861,7 @@ for (const [colorScheme, option, abn] of [
     await expectAccessible(page);
     await press(page, 'Back to Home', 'link');
     await expectHeading(page, 'Home');
+    await changeForAll(page);
     await addPractices(page, colorScheme, abn);
     await inviteAndJoin(page, browser, colorScheme);
 

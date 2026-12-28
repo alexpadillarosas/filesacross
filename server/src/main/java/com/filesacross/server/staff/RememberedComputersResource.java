@@ -25,8 +25,11 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class RememberedComputersResource {
 
-  @Schema(requiredProperties = "remembered")
-  public record ThisComputer(boolean remembered) {}
+  /**
+   * @param possible whether any computer can be remembered now. It is the same for everybody
+   */
+  @Schema(requiredProperties = {"remembered", "possible"})
+  public record ThisComputer(boolean remembered, boolean possible) {}
 
   private final RememberedComputers computers;
   private final CurrentCaller caller;
@@ -52,7 +55,8 @@ public class RememberedComputersResource {
               schema = @Schema(implementation = Problem.class)))
   public ThisComputer isRemembered(@Context HttpHeaders headers) {
     return new ThisComputer(
-        computers.isRemembered(TokenCookie.COMPUTER.tokenIn(headers.getCookies())));
+        computers.isRemembered(TokenCookie.COMPUTER.tokenIn(headers.getCookies())),
+        computers.isPossible());
   }
 
   @DELETE

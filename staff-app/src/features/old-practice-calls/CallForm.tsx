@@ -85,7 +85,11 @@ export function CallForm(props: CallFormProps) {
     >
       <p className="font-semibold wrap-anywhere">{overview.oldPractice.name}</p>
       <p>{t('call.callHelp', { phone })}</p>
-      {overview.needsSecond && <p>{t('call.needsSecond')}</p>}
+      {overview.onlyFilesAcross ? (
+        <p>{t('call.onlyFilesAcross')}</p>
+      ) : (
+        overview.needsSecond && <p>{t('call.needsSecond')}</p>
+      )}
       {overview.typedEmail && (
         <p className="wrap-anywhere">{t('call.typedEmail', { address: overview.typedEmail })}</p>
       )}

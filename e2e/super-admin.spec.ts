@@ -10,7 +10,7 @@ import {
   newWaitingCall,
   signInAs,
 } from './people';
-import { button, expectScreen, field, link, MODES, open } from './screens';
+import { button, expectEverySetting, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, secret, STAFF, SUPER_ADMIN } from './steps';
 
 /** Right by their check digits, but of nobody. */
@@ -93,6 +93,27 @@ for (const mode of MODES) {
     await expect(page.getByText('The address is confirmed.')).toBeFocused();
     await expect(waiting).toContainText('Web page looked at by');
     await expect(waiting).toContainText(address);
+    await expectAccessible(page);
+
+    // What counts for every practice. sign-in.spec.ts changes some of it in Chrome.
+    await expectEverySetting(page, () => page.goto(`${STAFF}/settings`));
+    await button(page, 'Change: How long an invitation works').press('Enter');
+    await expect(page.getByText('Nobody has changed this yet.')).toBeVisible();
+    await expectScreen(page, 'Settings', mode);
+    await field(page, 'New time in days').fill('0');
+    await field(page, 'New time in days').press('Enter');
+    await expect(page.getByText(/^Nothing was saved. Enter a whole number/)).toBeVisible();
+    await expectAccessible(page);
+    await page.goto(`${STAFF}/email-words`);
+    await button(page, 'Change: Request to an Old Practice').press('Enter');
+    await expect(page.getByText('Nobody has changed these words yet.')).toBeVisible();
+    await expectScreen(page, 'Words of the emails', mode);
+    await field(page, 'Subject').press('Enter');
+    const preview = page.getByRole('region', { name: 'This is how the email looks' });
+    await expect(preview).toBeFocused();
+    await expect(preview.locator('strong')).toHaveText(
+      'If you charge a fee, the patient pays it, not us.',
+    );
     await expectAccessible(page);
 
     // Neither browser has a device for passkeys here, so the list is an invented one, and only the

@@ -56,7 +56,12 @@ public final class TimeZones {
    */
   public static Instant after(Connection connection, Instant start, Period time)
       throws SQLException {
-    return start.atZone(zone(connection)).plus(time).toInstant();
+    return after(zone(connection), start, time);
+  }
+
+  /** The same by a calendar that is known already. */
+  public static Instant after(ZoneId zone, Instant start, Period time) {
+    return start.atZone(zone).plus(time).toInstant();
   }
 
   /**

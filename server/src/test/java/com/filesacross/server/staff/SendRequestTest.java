@@ -1119,6 +1119,34 @@ class SendRequestTest {
     assertThat(history().getLast()).startsWith("SENT_EMAIL_CAME_BACK ");
   }
 
+  /** In the words that the Super Admin chose, with the same sender, link and bold line (G-25). */
+  @Test
+  void theEmailHasTheWordsThatCountWhenItIsMade() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email_wording (template, version, subject, body, made_by, made_at)
+        SELECT 'REQUEST', 1, '{URGENT}Records wanted by {PRACTICE_NAME} ({REFERENCE})',
+          E'Good day,\\n\\n{UPLOAD_LINK}\\n\\n'
+          '**If you charge a fee, the patient pays it, not us.**\\n\\n'
+          'Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on '
+          '{PHONE}. You can check that number on our website.', id, now()
+        FROM core.person LIMIT 1\
+        """);
+    sent(first, address);
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.subject()).startsWith("Records wanted by Invented Practice One (");
+          assertThat(email.text())
+              .startsWith("Good day,\n\nhttp")
+              .contains("\n**If you charge a fee, the patient pays it, not us.**\n")
+              .doesNotContain("{");
+          assertThat(email.sender().name()).endsWith(", by FilesAcross");
+          assertThat(SentEmails.tokenIn(email)).isNotBlank();
+        });
+  }
+
   // The outbox: only as long as it is true
 
   /** Whatever changed since then, the email that waits doesn't leave. */

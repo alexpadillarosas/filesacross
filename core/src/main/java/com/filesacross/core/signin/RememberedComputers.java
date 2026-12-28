@@ -90,6 +90,16 @@ public class RememberedComputers {
             });
   }
 
+  /** Whether any computer can be remembered now, whoever signs in. */
+  public boolean isPossible() {
+    return transactions.run(
+        PracticeScope.NONE,
+        connection ->
+            !SettingValues.time(connection, Setting.REMEMBERED_COMPUTER).isZero()
+                || !SettingValues.time(connection, Setting.REMEMBERED_COMPUTER_OF_SUPER_ADMIN)
+                    .isZero());
+  }
+
   private PracticeScope scopeOf(String token) {
     return transactions
         .run(PracticeScope.NONE, connection -> Lookups.rememberedComputer(connection, idOf(token)))

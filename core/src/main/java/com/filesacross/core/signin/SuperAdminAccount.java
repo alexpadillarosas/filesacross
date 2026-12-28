@@ -2,9 +2,9 @@ package com.filesacross.core.signin;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
-import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -169,7 +169,7 @@ public class SuperAdminAccount {
               person,
               person,
               account.email(),
-              Letter.of(Template.SUPER_ADMIN_RESET, Map.of()),
+              Wordings.letter(connection, Template.SUPER_ADMIN_RESET, Map.of()),
               now);
           return link;
         });

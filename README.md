@@ -42,7 +42,7 @@ If you lose the phone, choose **I lost my phone: use a recovery code** on the si
 
 On **Account security**, the Super Admin can add passkeys: two, on two separate devices, each used once. From then on only they work. The password, the app, the recovery codes and the remembered computers are gone, and `--reset` gives a link for two new passkeys. An older version of FilesAcross can't let the Super Admin in after that, because it knows only the password that is gone. They work at `http://app.localhost:15173` in Chrome and Firefox, but not in Safari, which knows that address only with HTTPS.
 
-After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details. On the live server the command is another one: see [infra/README.md](infra/README.md#create-or-reset-the-super-admin).
+After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details. These are the standard times and numbers: the Super Admin can change them on the page **Settings**. On the live server the command is another one: see [infra/README.md](infra/README.md#create-or-reset-the-super-admin).
 
 ### Invite somebody
 

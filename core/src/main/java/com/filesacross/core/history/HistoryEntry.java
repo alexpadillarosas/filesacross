@@ -1,6 +1,7 @@
 package com.filesacross.core.history;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,6 +22,8 @@ import java.util.UUID;
  * @param oldPrivatePersonCheck with what the details of a private person had been compared, or null
  * @param newPrivatePersonCheck with what they are compared since then, or null
  * @param wrongTries how many, or null
+ * @param oldDeadline the last day for something, or null
+ * @param newDeadline the last day since then, or null
  * @param changed which parts, or empty
  */
 public record HistoryEntry(
@@ -40,4 +43,6 @@ public record HistoryEntry(
     String oldPrivatePersonCheck,
     String newPrivatePersonCheck,
     Integer wrongTries,
+    LocalDate oldDeadline,
+    LocalDate newDeadline,
     List<String> changed) {}

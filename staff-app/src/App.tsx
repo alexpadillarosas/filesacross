@@ -18,6 +18,7 @@ import { PracticeAdminReset } from './features/people/PracticeAdminReset';
 import { ResetForm, useResetDone } from './features/people/ResetForm';
 import { PersonForm, RemoveForm, StaffForm } from './features/people/PersonForm';
 import { PracticeChecks } from './features/practice-checks/PracticeChecks';
+import { EmailList } from './features/email-words/EmailList';
 import { PracticeSettings } from './features/practice-settings/PracticeSettings';
 import { NewPracticeForm } from './features/practices/NewPracticeForm';
 import { PracticeList } from './features/practices/PracticeList';
@@ -29,6 +30,7 @@ import { RenewCodes } from './features/security/RenewCodes';
 import { SaveCodes } from './features/security/SaveCodes';
 import { NewApp } from './features/set-up/NewApp';
 import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
+import { SettingsList } from './features/settings/SettingsList';
 import { SignInForm } from './features/sign-in/SignInForm';
 import { Page } from './layout/Page';
 import type { DirectoryStart } from './shared/directoryStart';
@@ -51,6 +53,8 @@ export function App() {
       <Route path="/security" element={<Start screen="security" />} />
       <Route path="/appearance" element={<Start screen="appearance" />} />
       <Route path="/practice" element={<Start screen="practice" />} />
+      <Route path="/settings" element={<Start screen="settings" />} />
+      <Route path="/email-words" element={<Start screen="email-words" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
       <Route path="/old-practices" element={<Start screen="directory" />} />
       <Route path="/old-practice-calls" element={<Start screen="calls" />} />
@@ -76,6 +80,8 @@ type ScreenName =
   | 'security'
   | 'appearance'
   | 'practice'
+  | 'settings'
+  | 'email-words'
   | 'practices'
   | 'people'
   | 'team'
@@ -130,10 +136,20 @@ function Screen({ screen, found }: ScreenProps) {
   const { checkAgain, askNow, signedOut, changeTimeZone, mode, palette } = found;
   // Kept here, because the page of the passkeys is gone once its session has ended.
   const [unsure, setUnsure] = useState(false);
+  /** Somebody wanted this computer remembered, and the settings don't allow it for them. */
+  const [isForgotten, setForgotten] = useState(false);
+  // It has been read once somebody goes on to another page.
+  useEffect(
+    () => () => {
+      setForgotten(false);
+    },
+    [screen],
+  );
   const time = endsAt && timeOf(endsAt, i18n.language, found.timeZone);
   const news = [
     ...(problem ? [t('status.problem')] : []),
     ...(time ? [t('session.warning', { time })] : []),
+    ...(isForgotten && session === 'signed-in' ? [t('signIn.notRemembered')] : []),
     ...(mode.hasFailed ? [t('appearance.failed')] : []),
     ...(palette.hasFailed ? [t('appearance.palette.failed')] : []),
   ];
@@ -154,8 +170,9 @@ function Screen({ screen, found }: ScreenProps) {
             : status)}
         >
           <SignInForm
-            onSignedIn={() => {
+            onSignedIn={(notRemembered) => {
               setUnsure(false);
+              setForgotten(notRemembered);
               checkAgain();
             }}
           />
@@ -223,6 +240,37 @@ function Screen({ screen, found }: ScreenProps) {
               onSaved={askNow}
               onSessionChanged={checkAgain}
             />
+            <Link to="/" className={LINK}>
+              {t('security.toHome')}
+            </Link>
+          </Page>
+        );
+      }
+      if (screen === 'settings' && (isSuperAdmin || (isPracticeAdmin && practice)) && found.email) {
+        return (
+          <Page
+            key="settings"
+            title={t(isSuperAdmin ? 'limits.titleAll' : 'limits.title')}
+            {...status}
+          >
+            <SettingsList
+              // What somebody typed never stays for whoever signs in after them.
+              key={`${practice ?? ''} ${found.email}`}
+              {...(!isSuperAdmin && practice && { practice })}
+              email={found.email}
+              onSaved={askNow}
+              onSessionChanged={checkAgain}
+            />
+            <Link to="/" className={LINK}>
+              {t('security.toHome')}
+            </Link>
+          </Page>
+        );
+      }
+      if (screen === 'email-words' && isSuperAdmin && found.email) {
+        return (
+          <Page key="email-words" title={t('emailWords.title')} {...status}>
+            <EmailList key={found.email} email={found.email} onSessionChanged={checkAgain} />
             <Link to="/" className={LINK}>
               {t('security.toHome')}
             </Link>
@@ -319,6 +367,12 @@ function Screen({ screen, found }: ScreenProps) {
               <Link to="/old-practice-calls" className={LINK}>
                 {t('call.title')}
               </Link>
+              <Link to="/settings" className={LINK}>
+                {t('limits.titleAll')}
+              </Link>
+              <Link to="/email-words" className={LINK}>
+                {t('emailWords.title')}
+              </Link>
             </>
           ) : (
             // Another one after signing in as somebody else in another tab: never with the earlier name.
@@ -343,6 +397,9 @@ function Screen({ screen, found }: ScreenProps) {
             <>
               <Link to="/practice" className={LINK}>
                 {t('settings.title')}
+              </Link>
+              <Link to="/settings" className={LINK}>
+                {t('limits.title')}
               </Link>
               <Link to="/people" className={LINK}>
                 {t('people.title')}

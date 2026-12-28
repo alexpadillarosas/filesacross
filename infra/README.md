@@ -373,21 +373,21 @@ Only this command on the server can do it. No page of the website can.
 sudo filesacross-account
 ```
 
-It asks for the email address and shows a link that works once, for 30 minutes. Open it in your own browser at once, scan the QR code with an authenticator app, and choose a password. Then save the ten recovery codes, which are shown only once. Keep them in a password manager or on paper, not only on the phone.
+It asks for the email address and shows a link that works once, for 30 minutes unless you changed it. Open it in your own browser at once, scan the QR code with an authenticator app, and choose a password. Then save the ten recovery codes, which are shown only once. Keep them in a password manager or on paper, not only on the phone.
 
 - **When only the phone is lost:** choose **I lost my phone: use a recovery code** on the sign-in page. It needs no command. The old app, all remembered computers and all other sessions stop at once. Then connect a new app and save the new codes.
 - **When a computer is lost:** sign in on another one, choose **Account security**, then **Forget all my computers**. Every computer then needs a code again, and all other sessions end. If the recovery codes were on it, make new ones on the same page.
 - **The last way, when the password is lost, or the phone and all recovery codes:** `sudo filesacross-account --reset`. The old password, the old authenticator app, the recovery codes, all remembered computers, all sessions and a lock end immediately, and it shows a new link. The email address stays.
 - **The link is a secret until it is used.** The log `/filesacross/administration` keeps everything that the terminal shows, so it keeps the link and the email address too. Whoever can read that log could use the link before you. Use it at once. If it says that it can't be used although you never opened it, run the command with `--reset` immediately.
-- After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details.
+- After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with the right details. Both are the standard values, unless you changed them.
 
 **Passkeys take the place of all this.** On **Account security**, add two passkeys on two separate devices, and use each one once. With the second first use, the password, the authenticator app, the recovery codes and the remembered computers are removed, and only the passkeys let you in. Until then the old way works as before.
 
 - **When one device is lost:** sign in with the other one, add a new passkey, use it, then remove the lost one. Every session that it opened ends at once. Until then the lost one still works for whoever can unlock it. So if somebody else may have it and know its PIN, don't wait for a new device: run `sudo filesacross-account --reset` at once.
-- **When both devices are lost:** `sudo filesacross-account --reset`. It removes both passkeys, ends every session, and shows a link that sets up two new ones, in one browser and within its 30 minutes. There is no other way back in. So the way into AWS must never depend on the same two devices.
+- **When both devices are lost:** `sudo filesacross-account --reset`. It removes both passkeys, ends every session, and shows a link that sets up two new ones, in one browser and within its 30 minutes, unless you changed them. There is no other way back in. So the way into AWS must never depend on the same two devices.
 - **After restoring any backup** from before the last change of the passkeys, or before the last `--reset`, run the command with `--reset` at once. Otherwise what you removed works again: a lost or stolen passkey, or the old password.
 - **Never go back to a version from before the passkeys** once both have been used. It knows only the password, which is gone, so it lets the Super Admin in no more. Go on to a newer version instead.
-- **When the page says that there were too many tries,** this internet connection is blocked for 15 minutes, for example because somebody else on it tried. Try another network, such as the one of your phone.
+- **When the page says that there were too many tries,** this internet connection is blocked for 15 minutes, unless you changed that, for example because somebody else on it tried. Try another network, such as the one of your phone.
 - A passkey works only at the exact address of the staff app. If that address ever changes, no passkey works any more, and the command is the only way.
 - Signing in with a passkey doesn't need AWS KMS.
 
@@ -446,7 +446,7 @@ Links that were sent already keep working: the database knows them by a hash, wh
 
 The same keys protect the 6-digit codes in emails. A code from before a new key still works as long as the server has the key that made it. Without that key, the code counts as wrong, and whoever typed it can ask for another one.
 
-The server also counts wrong codes by the network they come from, under a hash made with the newest key. **A new key therefore starts that count again**, and a network that is blocked can try again at once. The count for each link goes on, so a link is still locked after 20 wrong codes.
+The server also counts wrong codes by the network they come from, under a hash made with the newest key. **A new key therefore starts that count again**, and a network that is blocked can try again at once. The count for each link goes on, so a link is still locked after 20 wrong codes, unless you changed that number.
 
 ### Before requests are really sent
 

@@ -63,6 +63,10 @@
           }
         }
       },
+      "Audience" : {
+        "type" : "string",
+        "enum" : [ "PEOPLE_OF_A_PRACTICE", "ACCOUNT_HOLDER", "SUPER_ADMIN", "REPLY_INBOX", "OUTSIDER" ]
+      },
       "AustralianState" : {
         "type" : "string",
         "enum" : [ "NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT" ]
@@ -336,6 +340,28 @@
           }
         }
       },
+      "EarlierEmailWording" : {
+        "required" : [ "version", "at" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "body" : {
+            "type" : "string"
+          }
+        }
+      },
       "EarlierHistory" : {
         "required" : [ "history", "moreHistory" ],
         "type" : "object",
@@ -366,9 +392,169 @@
           }
         }
       },
+      "EmailHistoryRequest" : {
+        "required" : [ "template" ],
+        "type" : "object",
+        "properties" : {
+          "template" : {
+            "$ref" : "#/components/schemas/Template"
+          }
+        }
+      },
+      "EmailPart" : {
+        "type" : "string",
+        "enum" : [ "SUBJECT", "BODY" ]
+      },
+      "EmailPreview" : {
+        "required" : [ "subject", "body" ],
+        "type" : "object",
+        "properties" : {
+          "subject" : {
+            "type" : "string"
+          },
+          "body" : {
+            "type" : "string"
+          }
+        }
+      },
+      "EmailPreviewRequest" : {
+        "required" : [ "template", "subject", "body" ],
+        "type" : "object",
+        "properties" : {
+          "template" : {
+            "$ref" : "#/components/schemas/Template"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "body" : {
+            "type" : "string"
+          }
+        }
+      },
       "EmailState" : {
         "type" : "string",
         "enum" : [ "NOT_SENT", "TRYING_AGAIN", "SENT", "DELIVERED", "DELAYED", "RETURNED", "NO_MAILBOX", "COMPLAINT", "FAILED" ]
+      },
+      "EmailWording" : {
+        "type" : "object",
+        "required" : [ "template", "audience", "version", "subject", "body", "standard", "fits", "standardSubject", "standardBody", "fields", "sentences" ],
+        "properties" : {
+          "template" : {
+            "$ref" : "#/components/schemas/Template"
+          },
+          "audience" : {
+            "$ref" : "#/components/schemas/Audience"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "body" : {
+            "type" : "string"
+          },
+          "standard" : {
+            "type" : "boolean"
+          },
+          "fits" : {
+            "type" : "boolean"
+          },
+          "standardSubject" : {
+            "type" : "string"
+          },
+          "standardBody" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Field"
+            }
+          },
+          "sentences" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "EmailWordingHistory" : {
+        "required" : [ "versions", "more" ],
+        "type" : "object",
+        "properties" : {
+          "versions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/EarlierEmailWording"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "EmailWordingRequest" : {
+        "required" : [ "template", "seenVersion", "pressedBy" ],
+        "type" : "object",
+        "properties" : {
+          "template" : {
+            "$ref" : "#/components/schemas/Template"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "body" : {
+            "type" : "string"
+          },
+          "standard" : {
+            "type" : "boolean"
+          },
+          "seenVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pressedBy" : {
+            "type" : "string"
+          }
+        }
+      },
+      "EmailWordings" : {
+        "required" : [ "emails" ],
+        "type" : "object",
+        "properties" : {
+          "emails" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/EmailWording"
+            }
+          }
+        }
+      },
+      "EmailWordsProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongEmailWords"
+            }
+          }
+        }
       },
       "EndReason" : {
         "type" : "string",
@@ -438,6 +624,10 @@
             "$ref" : "#/components/schemas/Instant"
           }
         }
+      },
+      "Field" : {
+        "type" : "string",
+        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "URGENT", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE" ]
       },
       "FinishNewAppRequest" : {
         "required" : [ "code" ],
@@ -1170,7 +1360,7 @@
         "enum" : [ "CONFIRMED", "NOT_CONFIRMED" ]
       },
       "OldPracticeOverview" : {
-        "required" : [ "oldPractice", "address", "missingChecks", "needsSecond" ],
+        "required" : [ "oldPractice", "address", "missingChecks", "needsSecond", "onlyFilesAcross" ],
         "type" : "object",
         "properties" : {
           "oldPractice" : {
@@ -1189,6 +1379,9 @@
             "type" : "string"
           },
           "needsSecond" : {
+            "type" : "boolean"
+          },
+          "onlyFilesAcross" : {
             "type" : "boolean"
           },
           "call" : {
@@ -1236,6 +1429,24 @@
         "properties" : {
           "openedBy" : {
             "type" : "string"
+          }
+        }
+      },
+      "OpenWorkCount" : {
+        "type" : "object",
+        "properties" : {
+          "count" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "OpenWorkRequest" : {
+        "required" : [ "setting" ],
+        "type" : "object",
+        "properties" : {
+          "setting" : {
+            "$ref" : "#/components/schemas/Setting"
           }
         }
       },
@@ -2055,7 +2266,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -2115,6 +2326,12 @@
           },
           "notSent" : {
             "$ref" : "#/components/schemas/NotSent"
+          },
+          "dayBefore" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "dayAfter" : {
+            "$ref" : "#/components/schemas/LocalDate"
           },
           "changed" : {
             "type" : "array",
@@ -2354,12 +2571,28 @@
           }
         }
       },
+      "Running" : {
+        "type" : "string",
+        "enum" : [ "GIVES_ACCESS", "GIVEN_DEADLINE", "NOTHING", "PROTECTS" ]
+      },
       "SavedRecoveryCodesRequest" : {
         "required" : [ "set" ],
         "type" : "object",
         "properties" : {
           "set" : {
             "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "SavedSetting" : {
+        "required" : [ "now", "everywhere" ],
+        "type" : "object",
+        "properties" : {
+          "now" : {
+            "$ref" : "#/components/schemas/SettingNow"
+          },
+          "everywhere" : {
+            "type" : "boolean"
           }
         }
       },
@@ -2459,6 +2692,243 @@
       "SessionState" : {
         "type" : "string",
         "enum" : [ "SIGNED_IN", "NEW_APP", "SAVE_CODES" ]
+      },
+      "Setting" : {
+        "type" : "string",
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM" ]
+      },
+      "SettingChange" : {
+        "required" : [ "id", "at", "oldValue", "newValue", "openWork" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "oldValue" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "newValue" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "oldSource" : {
+            "$ref" : "#/components/schemas/SettingSource"
+          },
+          "newSource" : {
+            "$ref" : "#/components/schemas/SettingSource"
+          },
+          "openWork" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "SettingContradictsProblem" : {
+        "required" : [ "type", "status", "code", "other", "otherValue", "lowest", "highest" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "other" : {
+            "$ref" : "#/components/schemas/Setting"
+          },
+          "otherValue" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "lowest" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "highest" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "SettingGroup" : {
+        "type" : "string",
+        "enum" : [ "SIGNING_IN", "ACCOUNTS", "EMAILED_CODES", "SIGNING", "REQUESTS", "SENDING", "LINKS", "OLD_PRACTICES" ]
+      },
+      "SettingHistory" : {
+        "required" : [ "changes", "more" ],
+        "type" : "object",
+        "properties" : {
+          "changes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SettingChange"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "SettingHistoryRequest" : {
+        "required" : [ "setting" ],
+        "type" : "object",
+        "properties" : {
+          "setting" : {
+            "$ref" : "#/components/schemas/Setting"
+          }
+        }
+      },
+      "SettingLimitProblem" : {
+        "required" : [ "type", "status", "code", "nextAt" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "SettingNow" : {
+        "type" : "object",
+        "required" : [ "setting", "group", "unit", "value", "source", "standard", "standardSource", "lowest", "highest", "ofPractices", "running", "openWork" ],
+        "properties" : {
+          "setting" : {
+            "$ref" : "#/components/schemas/Setting"
+          },
+          "group" : {
+            "$ref" : "#/components/schemas/SettingGroup"
+          },
+          "unit" : {
+            "$ref" : "#/components/schemas/SettingUnit"
+          },
+          "value" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "source" : {
+            "$ref" : "#/components/schemas/SettingSource"
+          },
+          "standard" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "standardSource" : {
+            "$ref" : "#/components/schemas/SettingSource"
+          },
+          "lowest" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "highest" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "ofPractices" : {
+            "type" : "boolean"
+          },
+          "running" : {
+            "$ref" : "#/components/schemas/Running"
+          },
+          "openWork" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "SettingRangeProblem" : {
+        "required" : [ "type", "status", "code", "lowest", "highest" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "lowest" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "highest" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "SettingRequest" : {
+        "required" : [ "setting", "seenValue", "seenSource", "pressedBy" ],
+        "type" : "object",
+        "properties" : {
+          "setting" : {
+            "$ref" : "#/components/schemas/Setting"
+          },
+          "value" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "standard" : {
+            "type" : "boolean"
+          },
+          "seenValue" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "seenSource" : {
+            "$ref" : "#/components/schemas/SettingSource"
+          },
+          "seenStandard" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "openWork" : {
+            "type" : "boolean"
+          },
+          "pressedBy" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SettingSource" : {
+        "type" : "string",
+        "enum" : [ "PRACTICE", "PLATFORM", "STARTING_VALUE" ]
+      },
+      "SettingUnit" : {
+        "type" : "string",
+        "enum" : [ "COUNT", "CHOICE", "SECONDS", "MINUTES", "HOURS", "DAYS", "MONTHS" ]
+      },
+      "Settings" : {
+        "required" : [ "settings" ],
+        "type" : "object",
+        "properties" : {
+          "settings" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SettingNow"
+            }
+          }
+        }
       },
       "SignInRequest" : {
         "required" : [ "email", "password" ],
@@ -2797,11 +3267,18 @@
         "type" : "string",
         "enum" : [ "PRACTICE_ADMIN", "STAFF" ]
       },
+      "Template" : {
+        "type" : "string",
+        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "FILE_CHANGED", "REQUEST_ENDS_SOON", "REQUEST", "UPLOAD_CODE", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED" ]
+      },
       "ThisComputer" : {
-        "required" : [ "remembered" ],
+        "required" : [ "remembered", "possible" ],
         "type" : "object",
         "properties" : {
           "remembered" : {
+            "type" : "boolean"
+          },
+          "possible" : {
             "type" : "boolean"
           }
         }
@@ -2812,7 +3289,7 @@
         "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
       },
       "WaitingCalls" : {
-        "required" : [ "calls", "more" ],
+        "required" : [ "calls", "more", "onlyFilesAcross" ],
         "type" : "object",
         "properties" : {
           "calls" : {
@@ -2822,6 +3299,9 @@
             }
           },
           "more" : {
+            "type" : "boolean"
+          },
+          "onlyFilesAcross" : {
             "type" : "boolean"
           }
         }
@@ -2834,6 +3314,10 @@
             "$ref" : "#/components/schemas/UUID"
           }
         }
+      },
+      "WordsProblem" : {
+        "type" : "string",
+        "enum" : [ "EMPTY", "TOO_LONG", "LINE_BREAK", "ANGLE_BRACKET", "UNSEEN_CHARACTER", "UNKNOWN_FIELD", "FIELD_NOT_FOR_READERS", "LONE_BRACE", "FIELD_TOO_OFTEN", "FIELD_MISSING", "SECRET_NOT_ONCE", "LINK_NOT_ALONE", "NAME_NOT_FREE", "WEB_ADDRESS", "ENCODED_WORD", "STARS", "TOO_MANY_EMPTY_LINES", "SENTENCE_MISSING" ]
       },
       "WrongCall" : {
         "type" : "string",
@@ -2914,6 +3398,21 @@
             "items" : {
               "$ref" : "#/components/schemas/WrongDetail"
             }
+          }
+        }
+      },
+      "WrongEmailWords" : {
+        "type" : "object",
+        "required" : [ "problem" ],
+        "properties" : {
+          "problem" : {
+            "$ref" : "#/components/schemas/WordsProblem"
+          },
+          "part" : {
+            "$ref" : "#/components/schemas/EmailPart"
+          },
+          "what" : {
+            "type" : "string"
           }
         }
       },
@@ -3254,6 +3753,308 @@
         },
         "summary" : "Decide Call Of Practice",
         "tags" : [ "Directory Calls Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/email-wordings" : {
+      "post" : {
+        "operationId" : "saveEmailWording",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailWordingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "They count for every email that is made from now on",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailWording"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when somebody else is signed in than pressed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "email-words-changed, when there is a newer version than the page showed. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "email-words-wrong, with everything that must be corrected. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailWordsProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Save Email Wording",
+        "tags" : [ "Email Words Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      },
+      "get" : {
+        "operationId" : "listEmailWordings",
+        "responses" : {
+          "200" : {
+            "description" : "The words of every kind of email that there is",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailWordings"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Email Wordings",
+        "tags" : [ "Email Words Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/email-wordings/history" : {
+      "post" : {
+        "operationId" : "listEarlierEmailWordings",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailHistoryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The newest 50 versions, with who saved each and when",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailWordingHistory"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Earlier Email Wordings",
+        "tags" : [ "Email Words Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/email-wordings/preview" : {
+      "post" : {
+        "operationId" : "previewEmail",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailPreviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The email with invented values. Nothing was saved",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailPreview"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "email-words-wrong, with everything that must be corrected. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailWordsProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Preview Email",
+        "tags" : [ "Email Words Resource" ],
         "x-sign-in" : "SUPER_ADMIN",
         "x-roles" : [ ]
       }
@@ -5361,7 +6162,7 @@
             }
           },
           "409" : {
-            "description" : "second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
+            "description" : "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -7847,6 +8648,370 @@
         "summary" : "Withdraw Request",
         "tags" : [ "Request Stop Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/settings" : {
+      "post" : {
+        "operationId" : "saveOwnSetting",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SettingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Saved, also when the same was saved before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedSetting"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request, also for a setting that the practice can't choose",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others, and when somebody else is signed in than pressed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "setting-changed, when it has another value than the page showed. Nothing was saved, as with everything below",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "setting-out-of-range",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SettingRangeProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "setting-limit, with the moment when the practice can change one again",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SettingLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Save Own Setting",
+        "tags" : [ "Own Settings Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      },
+      "get" : {
+        "operationId" : "listOwnSettings",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Those that the practice can choose, and no other",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Own Settings",
+        "tags" : [ "Own Settings Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/settings/history" : {
+      "post" : {
+        "operationId" : "listOwnSettingChanges",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SettingHistoryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The newest 50 changes: who changed it, when, and the old and the new values",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SettingHistory"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request, also for a setting that the practice can't choose",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Own Setting Changes",
+        "tags" : [ "Own Settings Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/settings/open-work" : {
+      "post" : {
+        "operationId" : "countOwnOpenWork",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OpenWorkRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "How many open Requests a new value would count for now",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenWorkCount"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request, also for a setting that the practice can't choose or that never does this",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Count Own Open Work",
+        "tags" : [ "Own Settings Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
         "x-roles" : [ ]
       }
     },
@@ -10636,6 +11801,302 @@
         "summary" : "Start Set Up Passkey",
         "tags" : [ "Passkey Set Up Resource" ],
         "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/settings" : {
+      "post" : {
+        "operationId" : "saveSetting",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SettingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Saved, also when the same was saved before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedSetting"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, when somebody else is signed in than pressed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "setting-changed, when it has another value than the page showed. Nothing was saved, as with everything below",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "setting-out-of-range, or setting-contradicts with the setting that it doesn't fit",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "oneOf" : [ {
+                    "$ref" : "#/components/schemas/SettingRangeProblem"
+                  }, {
+                    "$ref" : "#/components/schemas/SettingContradictsProblem"
+                  } ]
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Save Setting",
+        "tags" : [ "Settings Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      },
+      "get" : {
+        "operationId" : "listSettings",
+        "responses" : {
+          "200" : {
+            "description" : "Every setting that there is",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Settings",
+        "tags" : [ "Settings Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/settings/history" : {
+      "post" : {
+        "operationId" : "listSettingChanges",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SettingHistoryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The newest 50 changes: who changed it, when, and the old and the new values",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SettingHistory"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Setting Changes",
+        "tags" : [ "Settings Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/settings/open-work" : {
+      "post" : {
+        "operationId" : "countOpenWork",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OpenWorkRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "How many open Requests a new value would count for now",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenWorkCount"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request, also for a setting that never does this",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Count Open Work",
+        "tags" : [ "Settings Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
         "x-roles" : [ ]
       }
     },

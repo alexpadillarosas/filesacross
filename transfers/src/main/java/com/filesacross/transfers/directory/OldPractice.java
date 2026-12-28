@@ -10,6 +10,8 @@ import java.util.Set;
  * @param typedEmail what somebody of the own practice typed when they added the entry, or null.
  *     Nobody confirmed it
  * @param needsSecond whether a call of whoever asks would wait for a second person
+ * @param onlySuperAdmin whether no call is enough now, whoever makes it, until the Super Admin has
+ *     decided about it
  * @param call the one of the own practice that says most, or null
  */
 public record OldPractice(
@@ -18,4 +20,5 @@ public record OldPractice(
     Set<PracticeCheck> missingChecks,
     String typedEmail,
     boolean needsSecond,
+    boolean onlySuperAdmin,
     RecordedCall call) {}

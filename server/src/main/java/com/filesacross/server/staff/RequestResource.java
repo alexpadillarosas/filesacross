@@ -240,6 +240,8 @@ public class RequestResource {
    * @param checkBefore how the Patient had been checked, when that was changed or ended. As above
    * @param checkAfter how the Patient is checked since then. As above
    * @param notSent why it wasn't sent after somebody had pressed "Send". As above
+   * @param dayBefore the last day to sign or to send it, before that was changed. As above
+   * @param dayAfter the last day since then. As above
    * @param changed only which parts, never what they say
    */
   @Schema(
@@ -264,6 +266,8 @@ public class RequestResource {
       PatientCheckKind checkBefore,
       PatientCheckKind checkAfter,
       NotSent notSent,
+      LocalDate dayBefore,
+      LocalDate dayAfter,
       List<PackPart> changed) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
@@ -286,6 +290,8 @@ public class RequestResource {
           entry.checkBefore(),
           entry.checkAfter(),
           entry.notSent(),
+          entry.dayBefore(),
+          entry.dayAfter(),
           entry.changed());
     }
   }

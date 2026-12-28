@@ -134,18 +134,26 @@ public class DirectoryCallResource {
    *     confirmed it
    * @param needsSecond whether a call of whoever asks would wait for a second person, because they
    *     added the number
+   * @param onlyFilesAcross whether every call waits until the Super Admin has decided about it
    * @param call of the own practice, if there is one. After recording or deciding, exactly that
    *     call
    */
   @Schema(
       name = "OldPracticeOverview",
-      requiredProperties = {"oldPractice", "address", "missingChecks", "needsSecond"})
+      requiredProperties = {
+        "oldPractice",
+        "address",
+        "missingChecks",
+        "needsSecond",
+        "onlyFilesAcross"
+      })
   public record OverviewAnswer(
       OldPracticeAnswer oldPractice,
       OldPracticeAddress address,
       List<PracticeCheck> missingChecks,
       String typedEmail,
       boolean needsSecond,
+      boolean onlyFilesAcross,
       CallAnswer call) {
 
     static OverviewAnswer of(OldPractice found) {
@@ -155,6 +163,7 @@ public class DirectoryCallResource {
           found.missingChecks().stream().sorted().toList(),
           found.typedEmail(),
           found.needsSecond(),
+          found.onlySuperAdmin(),
           found.call() == null ? null : CallAnswer.of(found.call()));
     }
   }
@@ -162,11 +171,12 @@ public class DirectoryCallResource {
   /**
    * @param calls the oldest first, at most 50
    * @param more whether others wait too
+   * @param onlyFilesAcross whether only the Super Admin can decide about them now
    */
   @Schema(
       name = "WaitingCalls",
-      requiredProperties = {"calls", "more"})
-  public record WaitingAnswer(List<CallAnswer> calls, boolean more) {}
+      requiredProperties = {"calls", "more", "onlyFilesAcross"})
+  public record WaitingAnswer(List<CallAnswer> calls, boolean more, boolean onlyFilesAcross) {}
 
   /**
    * @param called whether the person says that they called the number of the entry
@@ -308,7 +318,10 @@ public class DirectoryCallResource {
       @PathParam("practice") UUID practice, @QueryParam("before") UUID before) {
     onlyOwn(practice);
     var waiting = calls.waiting(caller.scope(), caller.id(), before);
-    return new WaitingAnswer(waiting.calls().stream().map(CallAnswer::of).toList(), waiting.more());
+    return new WaitingAnswer(
+        waiting.calls().stream().map(CallAnswer::of).toList(),
+        waiting.more(),
+        waiting.onlySuperAdmin());
   }
 
   /** So that the page can show which address will be confirmed, before it is. */
@@ -505,7 +518,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "second-person-needed when whoever decides made the call, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
+          "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -563,6 +576,8 @@ public class DirectoryCallResource {
       case CallResult.FormUsed() -> throw new ProblemException(ProblemCode.FORM_USED);
       case CallResult.SecondPersonNeeded() ->
           throw new ProblemException(ProblemCode.SECOND_PERSON_NEEDED);
+      case CallResult.OnlySuperAdmin() ->
+          throw new ProblemException(ProblemCode.ONLY_FILESACROSS_CONFIRMS);
       case CallResult.DecidedBefore() -> throw new ProblemException(ProblemCode.ENTRY_CALL_DECIDED);
       case CallResult.Done _, CallResult.CanBeRecorded _ ->
           throw new IllegalArgumentException("This wasn't refused");

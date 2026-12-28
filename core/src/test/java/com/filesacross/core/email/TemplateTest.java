@@ -16,11 +16,13 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,15 +49,107 @@ class TemplateTest {
   void theWordsUseExactlyTheDeclaredFields(Template template) {
     var used = new TreeSet<String>();
     for (var part : List.of("subject", "body")) {
-      var words = Letter.words(template, part);
+      var words = standard(template, part);
       assertThat(words).isNotBlank();
       FIELD.matcher(words).results().forEach(field -> used.add(field.group(1)));
     }
     assertThat(used)
         .containsExactlyInAnyOrderElementsOf(template.fields().stream().map(Field::name).toList());
     // The Reference is the only one that nobody typed.
-    assertThat(Letter.words(template, "subject").replace("{REFERENCE}", ""))
-        .doesNotContain("{", "\n");
+    assertThat(standard(template, "subject").replace("{REFERENCE}", "")).doesNotContain("{", "\n");
+  }
+
+  private static String standard(Template template, String part) {
+    var text = Letter.OURS.text(template);
+    return part.equals("subject") ? text.subject() : text.body();
+  }
+
+  /** What the Super Admin may not write isn't in our own words either. */
+  @ParameterizedTest
+  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = OF_A_MODULE)
+  void theStandardWordsAreRightThemselves(Template template) {
+    assertThat(WordsCheck.of(template, Letter.OURS, Letter.OURS.text(template))).isEmpty();
+    assertThat(Letter.OURS.sentences(template)).isNotEmpty();
+  }
+
+  /** By hand, so that none of them can vanish from the file. RequestEmailTest has the other two. */
+  @Test
+  void everyFixedSentenceIsThere() {
+    var link = "Don't forward this email, because whoever opens the link first can use it.";
+    var ifYou = "If that was you, you don't have to do anything. If not, ";
+    var command = "it at once with the private command on the server.";
+    var passkey = ifYou + "somebody else can use your sign-in, so reset " + command;
+    var expected =
+        Map.ofEntries(
+            Map.entry(
+                Template.INVITATION,
+                List.of(
+                    "It works once, for {DAYS}.",
+                    link,
+                    "If you didn't expect this invitation, you can ignore it.")),
+            Map.entry(
+                Template.REPLY_INBOX_CODE,
+                List.of(
+                    "It works for {MINUTES}.",
+                    "If you didn't expect this email, you can ignore it. Replies then don't come"
+                        + " here.")),
+            Map.entry(
+                Template.UPLOAD_CODE,
+                List.of(
+                    "It works once, for {MINUTES}.",
+                    "Didn't ask for a code? You can ignore this email.")),
+            Map.entry(
+                Template.PRACTICE_CHANGED,
+                List.of("The practice can't send anything until you check it again.")),
+            Map.entry(
+                Template.FILE_CHANGED,
+                List.of("Nobody should rely on this file until you know what happened.")),
+            Map.entry(
+                Template.REQUEST_ENDS_SOON,
+                List.of(
+                    "If nobody sends it before {DATE}, FilesAcross closes it on that day. After"
+                        + " that, nobody can send it or open it again, and a new request needs a"
+                        + " new signature.")),
+            Map.entry(
+                Template.SIGN_IN_RESET,
+                List.of(
+                    "It works once, for {HOURS}.",
+                    link,
+                    "If you didn't expect this, ask at your practice who wanted it before you open"
+                        + " the link.")),
+            Map.entry(
+                Template.COLLEAGUE_RESET,
+                List.of(
+                    "If you know about it, you don't have to do anything. If not, sign in to"
+                        + " FilesAcross, open the list of people to see who it is, and talk to that"
+                        + " person.")),
+            Map.entry(
+                Template.SUPER_ADMIN_RESET,
+                List.of("If that wasn't you, somebody else can use the server, so act at once.")),
+            Map.entry(
+                Template.PASSWORD_CHANGED,
+                List.of(
+                    ifYou
+                        + "somebody else knows your password, so your sign-in must be reset at"
+                        + " once. {HELP}.")),
+            Map.entry(Template.PASSKEY_ADDED, List.of(passkey)),
+            Map.entry(Template.PASSKEY_REMOVED, List.of(passkey)),
+            Map.entry(
+                Template.PASSKEYS_COMPLETE,
+                List.of(
+                    "If that wasn't you, somebody else can use your sign-in, so reset " + command)),
+            Map.entry(
+                Template.PASSKEY_COPIED,
+                List.of(
+                    "If you didn't use any, reset your sign-in at once with the private command on"
+                        + " the server.")));
+    for (var template : Template.values()) {
+      if (!template.name().equals(OF_A_MODULE)) {
+        assertThat(Letter.OURS.sentences(template))
+            .as(template.name())
+            .isEqualTo(expected.get(template));
+      }
+    }
   }
 
   @ParameterizedTest
@@ -75,7 +169,11 @@ class TemplateTest {
             Stream.concat(
                     Stream.of(Template.values())
                         .filter(template -> !template.name().equals(OF_A_MODULE))
-                        .flatMap(template -> Stream.of(template + ".subject", template + ".body")),
+                        .flatMap(template ->
+                            Stream.concat(
+                                Stream.of(template + ".subject", template + ".body"),
+                                IntStream.rangeClosed(1, Letter.OURS.sentences(template).size())
+                                    .mapToObj(number -> template + ".keep." + number))),
                     Stream.of(
                         "ROLE.PRACTICE_ADMIN",
                         "ROLE.STAFF",
@@ -125,12 +223,16 @@ class TemplateTest {
     }
   }
 
+  private static Letter of(Template template, Map<Field, String> values) {
+    return Letter.of(template, values, Letter.OURS.text(template));
+  }
+
   private static Letter letter(Template template, String typed) {
     var values = new EnumMap<Field, String>(Field.class);
     template.fields().stream()
         .filter(field -> !field.isSecret())
         .forEach(field -> values.put(field, typed));
-    return Letter.of(template, values);
+    return of(template, values);
   }
 
   /** AD-9. Of a private person there is no field at all, and another business gets only these. */
@@ -157,7 +259,7 @@ class TemplateTest {
     var values = new EnumMap<Field, String>(Field.class);
     values.put(Field.REFERENCE, "7KQ-4TX");
     values.put(Field.MINUTES, Letter.minutes(20));
-    var letter = Letter.of(Template.UPLOAD_CODE, values);
+    var letter = Letter.of(Template.UPLOAD_CODE, values, Letter.OURS.text(Template.UPLOAD_CODE));
     assertThat(letter.subject()).isEqualTo("Your code for request 7KQ-4TX");
     assertThat(Letter.withSecret(Template.UPLOAD_CODE, letter.body(), "482 913"))
         .isEqualTo(
@@ -170,7 +272,7 @@ class TemplateTest {
 
             Didn't ask for a code? You can ignore this email.
 
-            FilesAcross
+            FilesAcross\
             """);
   }
 
@@ -193,7 +295,7 @@ class TemplateTest {
   void aLetterNeedsExactlyItsFields() {
     var values = new EnumMap<Field, String>(Field.class);
     values.put(Field.DAYS, Letter.days(7));
-    assertThatIllegalArgumentException().isThrownBy(() -> Letter.of(Template.INVITATION, values));
+    assertThatIllegalArgumentException().isThrownBy(() -> of(Template.INVITATION, values));
   }
 
   /** Its address may be a wrong one too, so it doesn't hold the name that somebody typed. */
@@ -204,7 +306,7 @@ class TemplateTest {
     values.put(Field.ROLE, Letter.role(role));
     values.put(Field.PRACTICE_NAME, "Invented $1 Practice");
     values.put(Field.DAYS, Letter.days(7));
-    var letter = Letter.of(Template.INVITATION, values);
+    var letter = of(Template.INVITATION, values);
 
     assertThat(Template.INVITATION.fields())
         .containsExactlyInAnyOrder(Field.ROLE, Field.PRACTICE_NAME, Field.DAYS, Field.LINK);
@@ -223,7 +325,7 @@ class TemplateTest {
   @Test
   void theCodeForAReplyInboxReadsWell() {
     var template = Template.REPLY_INBOX_CODE;
-    var letter = Letter.of(template, java.util.Map.of(Field.MINUTES, Letter.minutes(20)));
+    var letter = of(template, Map.of(Field.MINUTES, Letter.minutes(20)));
 
     assertThat(template.fields()).containsExactlyInAnyOrder(Field.MINUTES, Field.CODE);
     assertThat(letter.subject()).isEqualTo("Confirm your Reply Inbox for FilesAcross");
@@ -238,9 +340,7 @@ class TemplateTest {
   @Test
   void theEmailAboutAChangedPracticeReadsWell() {
     var letter =
-        Letter.of(
-            Template.PRACTICE_CHANGED,
-            java.util.Map.of(Field.PRACTICE_NAME, "Invented Harbour Practice"));
+        of(Template.PRACTICE_CHANGED, Map.of(Field.PRACTICE_NAME, "Invented Harbour Practice"));
 
     assertThat(Template.PRACTICE_CHANGED.audience()).isEqualTo(Audience.SUPER_ADMIN);
     assertThat(letter.subject()).isEqualTo("A checked practice has other details now");
@@ -253,7 +353,7 @@ class TemplateTest {
   @Test
   void theEmailAboutAChangedFileReadsWell() {
     var file = UUID.randomUUID().toString();
-    var letter = Letter.of(Template.FILE_CHANGED, java.util.Map.of(Field.FILE, file));
+    var letter = of(Template.FILE_CHANGED, Map.of(Field.FILE, file));
 
     assertThat(Template.FILE_CHANGED.fields()).containsExactly(Field.FILE);
     assertThat(Template.FILE_CHANGED.audience()).isEqualTo(Audience.SUPER_ADMIN);
@@ -265,10 +365,9 @@ class TemplateTest {
   @Test
   void theEmailAboutARequestThatEndsSoonReadsWell() {
     var letter =
-        Letter.of(
+        of(
             Template.REQUEST_ENDS_SOON,
-            java.util.Map.of(
-                Field.REFERENCE, "7KQ-4TX", Field.DATE, Letter.date(LocalDate.of(2027, 2, 28))));
+            Map.of(Field.REFERENCE, "7KQ-4TX", Field.DATE, Letter.date(LocalDate.of(2027, 2, 28))));
 
     assertThat(Template.REQUEST_ENDS_SOON.fields())
         .containsExactlyInAnyOrder(Field.REFERENCE, Field.DATE);
@@ -283,10 +382,9 @@ class TemplateTest {
   @Test
   void theEmailsAboutAResetReadWell() {
     var reset =
-        Letter.of(
+        of(
             Template.SIGN_IN_RESET,
-            java.util.Map.of(
-                Field.PRACTICE_NAME, "Invented Practice", Field.HOURS, Letter.hours(24)));
+            Map.of(Field.PRACTICE_NAME, "Invented Practice", Field.HOURS, Letter.hours(24)));
     assertThat(Letter.withSecret(Template.SIGN_IN_RESET, reset.body(), LINKS.toSetUpAgain("abc")))
         .contains("Your sign-in for Invented Practice was reset.")
         .contains("\n\nhttps://app.filesacross.com/reset#abc\n\n")
@@ -295,9 +393,9 @@ class TemplateTest {
     assertThat(Letter.hours(1)).isEqualTo("1 hour");
 
     var colleague =
-        Letter.of(
+        of(
             Template.COLLEAGUE_RESET,
-            java.util.Map.of(
+            Map.of(
                 Field.ROLE,
                 Letter.role(Role.STAFF),
                 Field.RESET_BY,
@@ -383,8 +481,7 @@ class TemplateTest {
     "SUPER_ADMIN,Use the private command on the server for that."
   })
   void aChangedPasswordSaysWhoCanHelp(Role role, String words) {
-    var letter =
-        Letter.of(Template.PASSWORD_CHANGED, java.util.Map.of(Field.HELP, Letter.help(role)));
+    var letter = of(Template.PASSWORD_CHANGED, Map.of(Field.HELP, Letter.help(role)));
     assertThat(letter.body()).contains("your sign-in must be reset at once. " + words);
   }
 }

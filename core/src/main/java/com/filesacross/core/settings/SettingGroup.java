@@ -1,0 +1,64 @@
+package com.filesacross.core.settings;
+
+/** Where a setting stands on the screen. A new one without a group doesn't compile. */
+public enum SettingGroup {
+  SIGNING_IN,
+  ACCOUNTS,
+  EMAILED_CODES,
+  SIGNING,
+  REQUESTS,
+  SENDING,
+  LINKS,
+  OLD_PRACTICES;
+
+  public static SettingGroup of(Setting setting) {
+    return switch (setting) {
+      case WRONG_SIGN_IN_TRIES,
+          WRONG_SIGN_IN_TRIES_PER_ADDRESS,
+          SIGN_IN_LOCK,
+          SESSION_LENGTH,
+          SESSION_WARNING,
+          REMEMBERED_COMPUTER,
+          REMEMBERED_COMPUTER_OF_SUPER_ADMIN,
+          RECOVERY_CODES,
+          PASSWORD_CHANGES_PER_DAY,
+          PASSKEY_CHALLENGE ->
+          SIGNING_IN;
+      case SET_UP_LINK,
+          INVITATION,
+          INVITATION_EMAILS_PER_DAY,
+          RESET_LINK,
+          RESET_CALL,
+          RESET_LINKS_PER_PERSON,
+          RESET_LINKS_PER_PRACTICE ->
+          ACCOUNTS;
+      case EMAILED_CODE, EMAILED_CODES_PER_HOUR, WRONG_EMAILED_CODE_TRIES -> EMAILED_CODES;
+      case SIGNING_CODE,
+          SIGNING_CODES_PER_DAY,
+          WRONG_SIGNING_ANSWERS,
+          TABLET_IDLE,
+          PHONE_IDLE,
+          SIGNING_LONGEST,
+          SIGNING_WARNING ->
+          SIGNING;
+      case RECIPIENTS_PER_FORM,
+          NEW_REQUESTS_PER_DAY,
+          REQUEST_OPENINGS_PER_DAY,
+          REQUEST_TO_SIGN,
+          REQUEST_TO_SEND,
+          REQUEST_WARNING,
+          UNSIGNED_REQUEST_KEPT ->
+          REQUESTS;
+      case TIME_TO_UNDO, SENDINGS_PER_DAY, UPLOAD_LINK -> SENDING;
+      case WRONG_LINK_CODES_BY_NETWORK,
+          LINK_CODE_BLOCK,
+          WRONG_LINK_CODES_UNTIL_LOCK,
+          LINK_IDLE,
+          LINK_WARNING,
+          REMEMBERED_BROWSER ->
+          LINKS;
+      case SHARED_ENTRIES_PER_DAY, SHARED_ENTRY_CALLS_PER_DAY, UNFINISHED_FILES, WHO_MAY_CONFIRM ->
+          OLD_PRACTICES;
+    };
+  }
+}

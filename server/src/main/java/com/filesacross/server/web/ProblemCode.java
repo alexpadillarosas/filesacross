@@ -67,6 +67,18 @@ public enum ProblemCode {
   DETAILS_CHANGED(409, "details-changed"),
   /** Somebody, or another window, recorded something else for this check of a practice. */
   CHECK_CHANGED(409, "check-changed"),
+  /** A value that isn't in the range of the setting. The answer names the range. */
+  SETTING_OUT_OF_RANGE(422, "setting-out-of-range"),
+  /** It makes no sense together with another setting. The answer names that one. */
+  SETTING_CONTRADICTS(422, "setting-contradicts"),
+  /** The setting has another value than the page showed. */
+  SETTING_CHANGED(409, "setting-changed"),
+  /** The practice can change no more settings for now. The answer says when it can. */
+  SETTING_LIMIT(429, "setting-limit"),
+  /** The words of an email. The answer names everything that must be corrected. */
+  EMAIL_WORDS_WRONG(422, "email-words-wrong"),
+  /** The email has other words than the page showed. */
+  EMAIL_WORDS_CHANGED(409, "email-words-changed"),
   /** Something is missing in the details of the practice, so it can't be checked yet. */
   PRACTICE_NOT_READY(409, "practice-not-ready"),
   /** A person or an open invitation has it, in any practice. The answer never says which. */
@@ -97,6 +109,8 @@ public enum ProblemCode {
   ENTRY_ADDRESS_STOPPED(409, "entry-address-stopped"),
   /** Whoever called, and added the number, can't be the one who says that it is listed. */
   SECOND_PERSON_NEEDED(409, "second-person-needed"),
+  /** The Super Admin decides about every call to an Old Practice now. */
+  ONLY_FILESACROSS_CONFIRMS(409, "only-filesacross-confirms"),
   /** Somebody decided already, or a newer call took the place of this one. */
   ENTRY_CALL_DECIDED(409, "entry-call-decided"),
   /** Open Requests for the same Patient and Old Practice that the person wasn't shown yet. */

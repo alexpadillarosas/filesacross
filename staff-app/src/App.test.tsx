@@ -36,7 +36,7 @@ const session =
       warnInSeconds,
     });
 const signedIn = session('SIGNED_IN');
-const remembered = (answer: boolean) => () => Response.json({ remembered: answer });
+const remembered = (answer: boolean) => () => Response.json({ remembered: answer, possible: true });
 const signedOut = problem(401, 'not-signed-in');
 /** What the people of a practice see of its checks. */
 const NOT_CHECKED = { version: 1, checked: false, stopped: false, changed: [] };
@@ -4222,6 +4222,7 @@ describe('the Old Practices', () => {
     missingChecks: [] as string[],
     typedEmail: null,
     needsSecond: false,
+    onlyFilesAcross: false,
     call: null,
   };
   const seen =
@@ -4231,7 +4232,7 @@ describe('the Old Practices', () => {
   const waitingCalls =
     (calls: object[] = [], more = false) =>
     () =>
-      Response.json({ calls, more });
+      Response.json({ calls, more, onlyFilesAcross: false });
   const HILL = { ...HARBOUR, id: 'hill', name: 'Invented Hill Clinic', phone: '0255509876' };
   const DETAILS = {
     name: 'Harbour Medical',
@@ -4836,7 +4837,7 @@ describe('the Old Practices', () => {
       await press('Save it for a second person');
       expect(status()).toBe('The address is saved. It waits for a second person.');
       expect(text()).toContain(
-        'somebody else in your practice, or FilesAcross, must first look at',
+        'Somebody else in your practice, or FilesAcross, must first look at',
       );
       expect(button(/^Yes/)).toBeNull();
       expect(button('Record another call')).not.toBeNull();
@@ -5101,6 +5102,54 @@ describe('the Old Practices', () => {
         expect(heading()).toBe('Sign in');
       },
     );
+
+    /** The Super Admin chose that no practice confirms any more. */
+    it('waits for FilesAcross when only FilesAcross confirms', async () => {
+      answers[ENTRY] = seen({ onlyFilesAcross: true });
+      await openEntry();
+      await press('Confirm its email address');
+      expect(text()).toContain('Only FilesAcross confirms addresses now.');
+      fireEvent.click(screen.getByRole('checkbox', { name: /^I called/ }));
+      type(PAGE, CHECKED.listing);
+      type(GIVEN, ADDRESS);
+      answers[CALL_CHECK] = () => Response.json(CHECKED);
+      await press('Check before saving');
+      expect(text()).toContain('After you save it, it waits for FilesAcross.');
+      answers[RECORD] = seen({
+        ...{ address: 'WAITS_FOR_SECOND_PERSON', onlyFilesAcross: true },
+        call: call({ own: true }),
+      });
+      await press('Save it for FilesAcross');
+
+      expect(status()).toBe('The address is saved. It waits for FilesAcross.');
+      expect(text()).toContain('FilesAcross must look at the web page before the address is used.');
+      expect(text()).not.toContain('Somebody else in your practice');
+    });
+
+    it('gives nobody in the practice a question that only FilesAcross answers', async () => {
+      answers[ENTRY] = seen({
+        ...{ address: 'WAITS_FOR_SECOND_PERSON', onlyFilesAcross: true },
+        call: call(),
+      });
+      await openEntry();
+      expect(button(YES)).toBeNull();
+      expect(button(NO)).toBeNull();
+    });
+
+    it('says so when the choice was made meanwhile', async () => {
+      answers[ENTRY] = waits();
+      await openEntry();
+      await press(YES);
+      answers[DECIDE] = problem(409, 'only-filesacross-confirms');
+      answers[ENTRY] = seen({
+        ...{ address: 'WAITS_FOR_SECOND_PERSON', onlyFilesAcross: true },
+        call: call(),
+      });
+      await press(YES_NOW);
+      await pass(0);
+      expect(status()).toContain('only FilesAcross confirms addresses now');
+      expect(button(YES)).toBeNull();
+    });
 
     describe('for the Super Admin', () => {
       const ALL_WAITING = 'GET directory/calls/waiting';
@@ -8547,6 +8596,7 @@ describe('the Requests', () => {
         Response.json({
           ...{ oldPractice: ONE.oldPractice, address: 'STOPPED', missingChecks: [] },
           needsSecond: false,
+          onlyFilesAcross: false,
         });
       await follow(words.missing.toOldPractice);
       expect(heading()).toBe('Old Practice');

@@ -18,6 +18,8 @@ interface ChoiceProps<T extends string> {
   problem?: string | undefined;
   /** When it takes the place of what had the focus. */
   startsWithFocus?: boolean;
+  /** While it is being sent. It keeps the focus. */
+  readOnly?: boolean;
   /** Not for the later ones when several fields have a problem. */
   problemTakesFocus?: boolean;
 }
@@ -25,7 +27,7 @@ interface ChoiceProps<T extends string> {
 /** One of a list. The browser's own, which every keyboard and screen reader knows. */
 export function Choice<T extends string>(props: ChoiceProps<T>) {
   const { label, help, value, options, none, onChange, offer, picture, problem } = props;
-  const { problemTakesFocus = true, startsWithFocus = false } = props;
+  const { problemTakesFocus = true, startsWithFocus = false, readOnly = false } = props;
   const id = useId();
   const list = useRef<HTMLSelectElement>(null);
   useLayoutEffect(() => {
@@ -58,7 +60,12 @@ export function Choice<T extends string>(props: ChoiceProps<T>) {
             undefined
           }
           aria-invalid={problem !== undefined}
+          // A list has no "readonly". It goes back to its value by itself.
+          aria-disabled={readOnly}
           onChange={(event) => {
+            if (readOnly) {
+              return;
+            }
             onChange(options.find((one) => one.value === event.target.value)?.value ?? '');
           }}
           className="w-full min-w-0 rounded-xl border border-soft bg-paper px-4 py-3 text-ink"

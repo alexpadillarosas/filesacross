@@ -11,6 +11,7 @@ import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Outbox.ClosedSecret;
 import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
@@ -625,7 +626,8 @@ public class Invitations {
     outbox.add(
         connection,
         Subject.invitation(invitation),
-        Letter.of(
+        Wordings.letter(
+            connection,
             Template.INVITATION,
             Map.of(
                 Field.ROLE,

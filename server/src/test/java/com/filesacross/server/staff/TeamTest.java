@@ -782,6 +782,7 @@ class TeamTest {
     REMOVE,
     RESET,
     SAVE_DETAILS,
+    CHANGE_SETTING,
     SAVE_REPLY_INBOX,
     WITHDRAW_REPLY_INBOX,
     CONFIRM_REPLY_INBOX,
@@ -925,6 +926,21 @@ class TeamTest {
                   Map.of("timesSent", 0, "open", false));
           case SAVE_DETAILS ->
               postIn(session, own + "/details", Map.of("version", 1, "name", "Invented Other"));
+          case CHANGE_SETTING ->
+              postIn(
+                  session,
+                  own + "/settings",
+                  Map.of(
+                      "setting",
+                      "SIGNING_CODE",
+                      "value",
+                      9,
+                      "seenValue",
+                      10,
+                      "seenSource",
+                      "STARTING_VALUE",
+                      "pressedBy",
+                      admin.email()));
           case SAVE_REPLY_INBOX ->
               postIn(
                   session,

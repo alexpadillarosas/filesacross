@@ -96,15 +96,25 @@ class RightsTest {
         "UPDATE core.email SET reader_id = gen_random_uuid()",
         "UPDATE core.reset_call SET person_id = gen_random_uuid()",
         "DELETE FROM core.reset_call",
-        "UPDATE core.set_up_link SET expires_at = now()",
         "UPDATE core.set_up_link SET token_hash = ''",
-        "UPDATE core.session SET expires_at = now()",
         "UPDATE core.session SET step = NULL",
         "UPDATE core.recovery_code SET code_hash = ''",
         "UPDATE core.recovery_code SET person_id = gen_random_uuid()",
-        "UPDATE core.remembered_computer SET ends_at = now()",
         "UPDATE core.remembered_computer SET person_id = gen_random_uuid()",
-        "INSERT INTO core.setting VALUES ('sign-in.lock', 5)",
+        "UPDATE core.setting SET key = 'session.length'",
+        "TRUNCATE core.setting",
+        "UPDATE core.practice_setting SET practice_id = gen_random_uuid()",
+        "UPDATE core.practice_setting SET key = 'session.length'",
+        "UPDATE core.setting_for_open_work SET key = 'session.length'",
+        "UPDATE core.setting_for_open_work SET value = 60",
+        "UPDATE core.practice_setting_for_open_work SET value = 60",
+        "UPDATE core.email_wording SET body = 'A'",
+        "DELETE FROM core.email_wording",
+        "ALTER TABLE core.session DISABLE TRIGGER refuse_later_end",
+        "UPDATE core.session SET started_at = now()",
+        "UPDATE core.remembered_computer SET made_at = now()",
+        "UPDATE core.set_up_link SET made_at = now()",
+        "UPDATE core.access_grant SET made_at = now()",
         "UPDATE core.practice SET status = 'ACTIVE'",
         "UPDATE core.practice SET abn = '28999999902'",
         "UPDATE core.practice SET given_name = 'A'",
@@ -123,13 +133,13 @@ class RightsTest {
         "UPDATE core.remembered_browser SET grant_id = gen_random_uuid()",
         "UPDATE core.link_try SET made_at = now()",
         "UPDATE core.network_try SET made_at = now()",
-        "UPDATE core.access_code SET expires_at = now()",
+        "UPDATE core.link_visit SET started_at = now()",
+        "UPDATE core.remembered_browser SET made_at = now()",
         "UPDATE core.access_code SET made_at = now()",
         "UPDATE core.access_code SET reply_inbox_id = gen_random_uuid()",
         "UPDATE core.email SET access_code_id = gen_random_uuid()",
         "UPDATE core.access_grant SET token_hash = ''",
         "UPDATE core.access_grant SET subject_id = gen_random_uuid()",
-        "UPDATE core.access_grant SET expires_at = now()",
         "UPDATE core.access_grant SET purpose = 'SIGN_ON_TABLET'",
         "UPDATE core.access_grant SET purpose = 'SIGN_ON_PHONE'",
         "UPDATE transfers.signed_form SET device = 'PHONE'",
@@ -143,7 +153,6 @@ class RightsTest {
         "DELETE FROM transfers.patient_check",
         "UPDATE core.visitor_session SET grant_id = gen_random_uuid()",
         "UPDATE core.visitor_session SET token_hash = ''",
-        "INSERT INTO core.practice_setting (key, value) VALUES ('signing-code.length', 30)",
         "DELETE FROM core.practice",
         "UPDATE core.practice_product SET switched_on = true",
         "UPDATE core.session SET passkey_id = gen_random_uuid()",
@@ -296,6 +305,7 @@ class RightsTest {
             "core.access_code DELETE INSERT SELECT",
             "core.access_grant DELETE INSERT SELECT",
             "core.email DELETE INSERT SELECT",
+            "core.email_wording INSERT SELECT",
             "core.history INSERT SELECT",
             "core.invitation INSERT SELECT",
             "core.job INSERT SELECT",
@@ -309,7 +319,8 @@ class RightsTest {
             "core.practice_check INSERT SELECT",
             "core.practice_identity INSERT SELECT",
             "core.practice_product INSERT SELECT",
-            "core.practice_setting SELECT",
+            "core.practice_setting DELETE INSERT SELECT",
+            "core.practice_setting_for_open_work DELETE INSERT SELECT",
             "core.recovery_code DELETE INSERT SELECT",
             "core.remembered_browser DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
@@ -317,7 +328,8 @@ class RightsTest {
             "core.reset_call INSERT SELECT",
             "core.session DELETE INSERT SELECT",
             "core.set_up_link DELETE SELECT",
-            "core.setting SELECT",
+            "core.setting DELETE INSERT SELECT",
+            "core.setting_for_open_work DELETE INSERT SELECT",
             "core.sign_in_try DELETE INSERT SELECT UPDATE",
             "core.stored_file DELETE INSERT SELECT",
             "core.visitor_session DELETE INSERT SELECT",
@@ -340,9 +352,9 @@ class RightsTest {
             "core.set_up_link expires_at id invitation_id made_at person_id token_hash");
     assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
-            "core.access_code ended_at tries",
-            "core.access_grant codes_sent confirmed_at end_reason ended_at locked_at opened_at tries"
-                + " unlocked_at wrong_answers",
+            "core.access_code ended_at expires_at tries",
+            "core.access_grant codes_sent confirmed_at end_reason ended_at expires_at locked_at"
+                + " opened_at tries unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient reply_to report"
                 + " sender_name state subject tries try_failed",
             "core.invitation email expires_at invited_by sent_at state times_sent",
@@ -355,13 +367,15 @@ class RightsTest {
             "core.practice colour details_version identity_version name palette phone software state time_zone",
             "core.practice_check admin_email admin_name checked_at checked_by listing"
                 + " practice_admin_id register_name times_recorded",
+            "core.practice_setting value",
             "core.recovery_code saved_at used_at",
             "core.remembered_browser ends_at",
-            "core.remembered_computer token_hash",
+            "core.remembered_computer ends_at token_hash",
             "core.reply_inbox codes_sent confirmed_at state",
             "core.reset_call called_at called_by expires_at phone used_at",
-            "core.session new_authenticator_secret",
-            "core.set_up_link authenticator_secret browser_hash used_at",
+            "core.session expires_at new_authenticator_secret",
+            "core.set_up_link authenticator_secret browser_hash expires_at used_at",
+            "core.setting value",
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
             "core.stored_file changed_at delete_at locked_until looked_at state",
             "core.visitor_session ends_at",
@@ -374,6 +388,176 @@ class RightsTest {
             "transfers.signer_check checked_at checked_by seen version",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
+  }
+
+  /** What counts for every practice is written only by a transaction of the platform. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "INSERT INTO core.setting VALUES ('session.length', 2)",
+        "INSERT INTO core.setting VALUES ('sign-in.lock', 6)"
+            + " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        "INSERT INTO core.setting_for_open_work VALUES ('request.sign-within', 6, now())",
+        "INSERT INTO core.email_wording VALUES ('INVITATION', 2, 'A', 'A', gen_random_uuid(), now())"
+      })
+  void noPracticeWritesForThePlatform(String statement) {
+    var practice = practices.add().one();
+    runIn(PracticeScope.PLATFORM, "INSERT INTO core.setting VALUES ('sign-in.lock', 5)");
+    runIn(
+        PracticeScope.PLATFORM,
+        "INSERT INTO core.setting_for_open_work VALUES ('request.send-within', 6, now())");
+    var before = platform();
+    for (var scope : List.of(PracticeScope.of(practice.id()), PracticeScope.NONE)) {
+      assertThatThrownBy(() -> runIn(scope, statement))
+          .cause()
+          .isInstanceOfSatisfying(
+              SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("42501"));
+      // These find nothing that they may change.
+      runIn(scope, "UPDATE core.setting SET value = 60");
+      runIn(scope, "DELETE FROM core.setting");
+      runIn(scope, "DELETE FROM core.setting_for_open_work");
+    }
+    assertThat(platform()).isEqualTo(before);
+  }
+
+  private List<String> platform() {
+    return helper.asAdministrator(
+        """
+        SELECT s::text FROM core.setting s UNION ALL SELECT w::text FROM core.setting_for_open_work w
+        UNION ALL SELECT e::text FROM core.email_wording e\
+        """);
+  }
+
+  @Test
+  void aPracticeWritesOnlyItsOwnSettings() {
+    var both = practices.add();
+    runIn(
+        PracticeScope.of(both.other().id()),
+        "UPDATE core.practice_setting SET value = 20 WHERE key = 'signing-code.length'");
+    var own = PracticeScope.of(both.one().id());
+    runIn(own, "UPDATE core.practice_setting SET value = 5");
+    runIn(own, "DELETE FROM core.practice_setting");
+    runIn(own, "INSERT INTO core.practice_setting (key, value) VALUES ('upload-link.length', 14)");
+    for (var scope : List.of(own, PracticeScope.PLATFORM, PracticeScope.NONE)) {
+      assertThatThrownBy(() ->
+              runIn(
+                  scope,
+                  "INSERT INTO core.practice_setting VALUES ('%s', 'upload-link.length', 14)"
+                      .formatted(both.other().id())))
+          .cause()
+          .isInstanceOfSatisfying(
+              SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("42501"));
+    }
+    assertThat(helper.asAdministrator("SELECT key || value FROM core.practice_setting"))
+        .containsExactlyInAnyOrder("signing-code.length20", "upload-link.length14");
+  }
+
+  private void runIn(PracticeScope scope, String statement) {
+    transactions.run(
+        scope,
+        connection -> {
+          try (var command = connection.createStatement()) {
+            return command.execute(statement);
+          }
+        });
+  }
+
+  /** No setting shortens a link that was sent, so its end moves in neither direction. */
+  @ParameterizedTest
+  @ValueSource(strings = {"-", "+"})
+  void theEndOfAnUploadLinkNeverMoves(String direction) {
+    var scope = PracticeScope.of(practices.add().one().id());
+    var change =
+        "UPDATE core.access_grant SET expires_at = expires_at %s interval '1 second'"
+            + " WHERE purpose = 'UPLOAD'";
+    assertThatThrownBy(() -> runIn(scope, change.formatted(direction)))
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error ->
+                assertThat(error.getServerErrorMessage().getConstraint())
+                    .isEqualTo("end_never_later"));
+  }
+
+  /** G-16: what gives access can end sooner, and never later. */
+  @ParameterizedTest
+  @CsvSource({
+    "core.session, expires_at",
+    "core.remembered_computer, ends_at",
+    "core.remembered_browser, ends_at",
+    "core.set_up_link, expires_at",
+    "core.access_code, expires_at",
+    "core.access_grant, expires_at",
+    "core.invitation, expires_at",
+    "core.reset_call, expires_at"
+  })
+  void anEndNeverMovesLater(String table, String end) {
+    var scope = PracticeScope.of(practices.add().one().id());
+    // The end of an Upload Link never moves at all.
+    var which = table.equals("core.access_grant") ? "purpose <> 'UPLOAD'" : "true";
+    var change = "UPDATE %s SET %s = %s %s interval '1 second' WHERE " + which;
+    runIn(scope, change.formatted(table, end, end, "-"));
+    assertThatThrownBy(() -> runIn(scope, change.formatted(table, end, end, "+")))
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error ->
+                assertThat(error.getServerErrorMessage().getConstraint())
+                    .isEqualTo("end_never_later"));
+  }
+
+  /** For another try, the same row holds the next question. Then it has its own time. */
+  @Test
+  void aQuestionForAPasskeyNeverWorksLonger() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.passkey_challenge (holder_hash, purpose, challenge, address_hash, expires_at)
+        VALUES (sha256('a'), 'SIGN_IN', sha256('b'), sha256('c'), now() + interval '1 minute')\
+        """);
+    var later = "UPDATE core.passkey_challenge SET expires_at = expires_at + interval '1 minute'";
+    assertThatThrownBy(() -> runIn(PracticeScope.PLATFORM, later))
+        .cause()
+        .hasMessageContaining("never gets longer");
+    runIn(PracticeScope.PLATFORM, later + ", challenge = sha256('d')");
+  }
+
+  /** An invitation that is sent again, and a call before another reset. */
+  @Test
+  void whatIsUsedAgainHasItsOwnTime() {
+    var scope = PracticeScope.of(practices.add().one().id());
+    runIn(
+        scope,
+        "UPDATE core.invitation SET times_sent = times_sent + 1,"
+            + " expires_at = expires_at + interval '1 day'");
+    runIn(
+        scope,
+        "UPDATE core.reset_call SET called_at = called_at + interval '1 minute',"
+            + " expires_at = expires_at + interval '1 minute'");
+  }
+
+  @Test
+  void theEndOfAnUploadLinkStays() {
+    var practice = practices.add().one();
+    helper.asAdministrator(
+        """
+        INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at, expires_at,
+          key_version, practice_id)
+        SELECT gen_random_uuid(), 'UPLOAD', gen_random_uuid(), sha256('invented'), made_by, made_at,
+          made_at + interval '60 days', 1, practice_id
+        FROM core.access_grant WHERE practice_id = '%s' LIMIT 1\
+        """
+            .formatted(practice.id()));
+    for (var sign : List.of("+", "-")) {
+      assertThatThrownBy(() ->
+              runIn(
+                  PracticeScope.of(practice.id()),
+                  "UPDATE core.access_grant SET expires_at = expires_at %s interval '1 second'"
+                          .formatted(sign)
+                      + " WHERE purpose = 'UPLOAD'"))
+          .cause()
+          .isInstanceOf(PSQLException.class)
+          .hasMessageContaining("never gets longer");
+    }
   }
 
   @Test

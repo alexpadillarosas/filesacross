@@ -6,6 +6,7 @@ import {
   type OpenedBy,
   type OpenedRequest,
 } from '../../api/requests';
+import { longDate } from '../../shared/dates';
 import { useMomentText } from '../../shared/useMomentText';
 import { PartsEnd } from './PartsEnd';
 import { useDeviceText } from './useDeviceText';
@@ -119,7 +120,13 @@ function useSentence() {
         ? t('history.withWrongDates', { ended, count: entry.wrongDates })
         : ended;
     }
-    const { notSent } = entry;
+    const { dayBefore, dayAfter, notSent } = entry;
+    if (event === 'REQUEST_DEADLINE_CHANGED' && dayBefore && dayAfter) {
+      return t('history.deadline', {
+        before: longDate(dayBefore, i18n.language),
+        after: longDate(dayAfter, i18n.language),
+      });
+    }
     if (event === 'SENDING_STOPPED' && notSent && i18n.exists(`missing.why.${notSent}`)) {
       return t('history.notSent', { why: t(`missing.why.${notSent}`) });
     }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isComputerRemembered } from '../../api/computers';
+import { findThisComputer, isNotRemembered } from '../../api/computers';
 import { signInWithPasskey } from '../../api/passkeys';
 import { signIn, type Proof } from '../../api/session';
 import { digitsOf, isCode, isRecoveryCode } from '../../shared/code';
@@ -14,9 +14,14 @@ import { usePasskeyText, type PasskeyReason } from '../../shared/usePasskeyText'
 type Method = 'code' | 'recovery' | 'remembered';
 type Reason = 'incomplete' | 'refused' | 'too-many-tries' | 'problem';
 
-const askServer = () => isComputerRemembered(AbortSignal.timeout(20_000));
+const askServer = () => findThisComputer(AbortSignal.timeout(20_000));
 
-export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
+interface SignInFormProps {
+  /** With whether somebody wanted this computer remembered, and it wasn't. */
+  onSignedIn: (isForgotten: boolean) => void;
+}
+
+export function SignInForm({ onSignedIn }: SignInFormProps) {
   const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,6 +29,8 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
   const [recoveryCode, setRecoveryCode] = useState('');
   const [remember, setRemember] = useState(false);
   const [remembered, setRemembered] = useState(false);
+  /** Not when the settings let nobody do that. */
+  const [canRemember, setCanRemember] = useState(true);
   const [chosen, setChosen] = useState<'code' | 'recovery'>();
   const [reason, setReason] = useState<{ why: Reason; method: Method }>();
   const [passkeyReason, setPasskeyReason] = useState<PasskeyReason>();
@@ -35,7 +42,8 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
     let closed = false;
     void askServer().then((answer) => {
       if (!closed) {
-        setRemembered(answer);
+        setRemembered(answer.remembered);
+        setCanRemember(answer.possible);
       }
     });
     return () => {
@@ -56,7 +64,7 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
     setPasskeyReason(undefined);
     const result = await signInWithPasskey().catch(() => 'problem' as const);
     if (result === 'signed-in') {
-      onSignedIn();
+      onSignedIn(false);
       return;
     }
     setBusy(false);
@@ -76,12 +84,12 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
       () => 'problem' as const,
     );
     if (result === 'signed-in') {
-      onSignedIn();
+      onSignedIn(method === 'code' && remember && (await isNotRemembered()));
       return;
     }
     if (method === 'remembered') {
       // Perhaps not any more, and then the code is asked.
-      setRemembered(await askServer());
+      setRemembered((await askServer()).remembered);
     }
     setBusy(false);
     setReason({ why: result, method });
@@ -168,12 +176,14 @@ export function SignInForm({ onSignedIn }: { onSignedIn: () => void }) {
             }}
             wrong={incomplete && !complete.code}
           />
-          <Tick
-            label={t('signIn.remember')}
-            help={t('signIn.rememberHelp')}
-            checked={remember}
-            onChange={setRemember}
-          />
+          {canRemember && (
+            <Tick
+              label={t('signIn.remember')}
+              help={t('signIn.rememberHelp')}
+              checked={remember}
+              onChange={setRemember}
+            />
+          )}
         </>
       )}
       {method === 'recovery' && (

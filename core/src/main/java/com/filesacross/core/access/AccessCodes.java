@@ -6,6 +6,7 @@ import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Outbox.ClosedSecret;
 import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.names.Pasted;
 import com.filesacross.core.settings.Setting;
@@ -215,7 +216,7 @@ public class AccessCodes {
     outbox.add(
         connection,
         purpose.email(code.id()),
-        Letter.of(purpose.template, values),
+        Wordings.letter(connection, purpose.template, values),
         address,
         code.closed(),
         now.plus(length));

@@ -24,6 +24,11 @@ public final class TypedName {
 
   private TypedName() {}
 
+  /** Whether there is anything in it that nobody can see. */
+  public static boolean hasUnseen(String text) {
+    return UNSEEN.matcher(text).find();
+  }
+
   /**
    * On one line, with single spaces. Empty when nothing is left.
    *

@@ -2,7 +2,8 @@ package com.filesacross.core.settings;
 
 /**
  * Every setting, declared once (AD-11). Each one is a number with a range, so none can switch a
- * protection off (Q-18).
+ * protection off (Q-18). The screen is made from this list: {@link SettingGroup} and {@link
+ * Running} don't compile without a new one, and neither does the staff app without its words.
  */
 public enum Setting {
   WRONG_SIGN_IN_TRIES(
@@ -309,10 +310,18 @@ public enum Setting {
       2,
       10,
       ChangedBy.SUPER_ADMIN,
-      Behaviour.FIXED_AT_START);
+      Behaviour.FIXED_AT_START),
+  /**
+   * Whose word is enough to take an address for a list that all practices share: 1 is a person of a
+   * checked practice, and 2 only the Super Admin.
+   */
+  WHO_MAY_CONFIRM(
+      "shared-entry.who-may-confirm", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,
+    /** One of a few ways, each with a number. None is 0, and none means "off". */
+    CHOICE,
     SECONDS,
     MINUTES,
     HOURS,

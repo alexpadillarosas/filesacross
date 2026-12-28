@@ -9,16 +9,22 @@ import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.ids.Ids;
+import com.filesacross.core.settings.OpenWork;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.transfers.directory.Addresses;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.Period;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -45,6 +51,12 @@ public class RequestLifecycle {
 
   /** So many References in use one after the other can't be chance. */
   private static final int MOST_TRIES = 20;
+
+  /** From now, for a deadline that was given and is changed (as in V20). */
+  static final Duration SOONEST = Duration.ofDays(7);
+
+  /** Deadlines in one transaction, so that the practice isn't held for long. */
+  static final int MOST_AT_ONCE = 200;
 
   private final History history;
   private final Clock clock;
@@ -99,8 +111,9 @@ public class RequestLifecycle {
 
   private void insert(Connection connection, UUID id, UUID pack, UUID entry, Status first)
       throws SQLException {
-    var now = clock.instant().atOffset(ZoneOffset.UTC);
-    var signBy = first == Status.WAITING_FOR_SIGNATURE ? signBy(connection) : null;
+    var start = clock.instant();
+    var now = start.atOffset(ZoneOffset.UTC);
+    var signBy = first == Status.WAITING_FOR_SIGNATURE ? signBy(connection, start) : null;
     // Another practice can have the same Reference, which only the database sees.
     try (var change =
         connection.prepareStatement(
@@ -207,7 +220,8 @@ public class RequestLifecycle {
       nameOnForm(connection, request);
     }
     // One that stays where it is has been there since then.
-    var since = before.status() == to ? before.since() : clock.instant().atOffset(ZoneOffset.UTC);
+    var now = clock.instant();
+    var since = before.status() == to ? before.since() : now.atOffset(ZoneOffset.UTC);
     var wasWaiting = before.status() == Status.WAITING_FOR_SIGNATURE;
     try (var change =
         connection.prepareStatement(
@@ -227,7 +241,7 @@ public class RequestLifecycle {
       change.setString(5, why == null ? null : why.note());
       change.setObject(
           6,
-          to == Status.WAITING_FOR_SIGNATURE ? signBy(connection) : null,
+          to == Status.WAITING_FOR_SIGNATURE ? signBy(connection, now) : null,
           Types.TIMESTAMP_WITH_TIMEZONE);
       change.setObject(
           7,
@@ -383,8 +397,8 @@ public class RequestLifecycle {
     }
   }
 
-  private OffsetDateTime signBy(Connection connection) throws SQLException {
-    return after(connection, clock.instant(), Setting.REQUEST_TO_SIGN);
+  private static OffsetDateTime signBy(Connection connection, Instant start) throws SQLException {
+    return after(connection, start, Setting.REQUEST_TO_SIGN);
   }
 
   private static OffsetDateTime sendBy(Connection connection, UUID pack) throws SQLException {
@@ -407,6 +421,157 @@ public class RequestLifecycle {
       throws SQLException {
     return TimeZones.after(connection, start, SettingValues.period(connection, setting))
         .atOffset(ZoneOffset.UTC);
+  }
+
+  /** How many wait for what this setting gives a time for, and still have some of it. */
+  int countOpen(Connection connection, Setting setting) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT count(*) FROM (" + openWith(setting) + ") open")) {
+      question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getInt(1);
+      }
+    }
+  }
+
+  /**
+   * Those whose deadline of this setting counts, with its start and its end. Not one that is over,
+   * which only waits for the job to close it, or that an older release gave no end.
+   */
+  private static String openWith(Setting setting) {
+    return switch (setting) {
+      case REQUEST_TO_SIGN ->
+          """
+          SELECT r.id, r.pack_id, r.status_since, r.sign_by FROM transfers.request r
+          WHERE r.status = 'WAITING_FOR_SIGNATURE' AND r.sign_by > ?\
+          """;
+      case REQUEST_TO_SEND ->
+          """
+          SELECT r.id, r.pack_id, p.signed_at, r.send_by
+          FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+          WHERE r.status = 'READY_TO_SEND' AND r.send_by > ?\
+          """;
+      default -> throw new IllegalArgumentException(setting + " gives open Requests no deadline");
+    };
+  }
+
+  private record Open(UUID id, UUID pack, Instant started, Instant end) {
+    static Open of(ResultSet answer) throws SQLException {
+      return new Open(
+          answer.getObject(1, UUID.class),
+          answer.getObject(2, UUID.class),
+          answer.getObject(3, OffsetDateTime.class).toInstant(),
+          answer.getObject(4, OffsetDateTime.class).toInstant());
+    }
+  }
+
+  /**
+   * Because a person wants a new value to count for what is open, too. The practice is held. None
+   * ends sooner than {@link #SOONEST} because of it, unless it would have done so anyway. Only what
+   * gets another day is changed, so one that began with the new value stays as it is, and it can be
+   * repeated until nothing is left.
+   */
+  OpenWork.Part changeDeadlines(Connection connection, Actor actor, Setting setting, int value)
+      throws SQLException {
+    var time = SettingValues.periodOf(setting, value);
+    var zone = TimeZones.zone(connection);
+    var now = clock.instant();
+    var found = new ArrayList<Open>();
+    try (var question =
+        connection.prepareStatement(openWith(setting) + " ORDER BY r.pack_id, r.id")) {
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        while (found.size() <= MOST_AT_ONCE && answer.next()) {
+          var one = Open.of(answer);
+          if (getsAnotherDay(one, time, zone, now)) {
+            found.add(one);
+          }
+        }
+      }
+    }
+    var changed = 0;
+    for (var one : found.subList(0, Math.min(found.size(), MOST_AT_ONCE))) {
+      PackRows.hold(connection, one.pack());
+      if (changeDeadline(connection, actor, setting, one.id(), time, zone, now)) {
+        changed++;
+      }
+    }
+    return new OpenWork.Part(changed, found.size() > MOST_AT_ONCE);
+  }
+
+  private static boolean getsAnotherDay(Open one, Period time, ZoneId zone, Instant now) {
+    var next = newEnd(TimeZones.after(zone, one.started(), time), one.end(), now);
+    return !LocalDate.ofInstant(next, zone).equals(LocalDate.ofInstant(one.end(), zone));
+  }
+
+  private boolean changeDeadline(
+      Connection connection,
+      Actor actor,
+      Setting setting,
+      UUID request,
+      Period time,
+      ZoneId zone,
+      Instant now)
+      throws SQLException {
+    Open one;
+    try (var question =
+        connection.prepareStatement(openWith(setting) + " AND r.id = ? FOR NO KEY UPDATE OF r")) {
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      question.setObject(2, request);
+      try (var answer = question.executeQuery()) {
+        // It went on meanwhile.
+        if (!answer.next()) {
+          return false;
+        }
+        one = Open.of(answer);
+      }
+    }
+    if (!getsAnotherDay(one, time, zone, now)) {
+      return false;
+    }
+    var next = newEnd(TimeZones.after(zone, one.started(), time), one.end(), now);
+    var isToSign = setting == Setting.REQUEST_TO_SIGN;
+    try (var change =
+        connection.prepareStatement(
+            isToSign
+                ? "UPDATE transfers.request SET sign_by = ? WHERE id = ?"
+                // The practice is warned again, about the new day.
+                : "UPDATE transfers.request SET send_by = ?, warned_at = NULL WHERE id = ?")) {
+      change.setObject(1, next.atOffset(ZoneOffset.UTC));
+      change.setObject(2, request);
+      change.executeUpdate();
+    }
+    if (!isToSign) {
+      Outbox.remove(connection, Outbox.Subject.endingRequest(request));
+    }
+    history.record(
+        connection,
+        HistoryEvent.REQUEST_DEADLINE_CHANGED,
+        actor,
+        request,
+        Detail.changed(
+            Detail.Name.DEADLINE,
+            LocalDate.ofInstant(one.end(), zone),
+            LocalDate.ofInstant(next, zone)));
+    return true;
+  }
+
+  /**
+   * @param wanted by the new value
+   * @param end so far. One that is over stays over
+   */
+  static Instant newEnd(Instant wanted, Instant end, Instant now) {
+    if (!end.isAfter(now)) {
+      return end;
+    }
+    var soonest = now.plus(SOONEST);
+    if (wanted.isAfter(end)) {
+      return wanted.isAfter(soonest) ? wanted : soonest;
+    }
+    // What would end before that anyway isn't made longer by a shorter time.
+    var latest = end.isBefore(soonest) ? end : soonest;
+    return wanted.isAfter(latest) ? wanted : latest;
   }
 
   /** An email says now that the time of this one is nearly over. It is held already. */

@@ -29,7 +29,7 @@ interface WhatIsKnownProps {
 export function WhatIsKnown(props: WhatIsKnownProps) {
   const { practice, email, overview, onStart, onDecided, onOutdated, onSessionChanged } = props;
   const { t } = useTranslation();
-  const { address, missingChecks, call } = overview;
+  const { address, missingChecks, onlyFilesAcross, call } = overview;
 
   async function decide(id: string, listed: boolean) {
     const result = await decideCall(practice, id, listed, email).catch(() => 'failed' as const);
@@ -66,7 +66,7 @@ export function WhatIsKnown(props: WhatIsKnownProps) {
         <TextButton label={t(isWaiting ? 'call.startAgain' : 'call.start')} onClick={onStart} />
       </>
     );
-  if (call && isWaiting && !call.own) {
+  if (call && isWaiting && !call.own && !onlyFilesAcross) {
     return (
       <CallQuestion
         key={call.id}
@@ -81,7 +81,7 @@ export function WhatIsKnown(props: WhatIsKnownProps) {
   }
   return (
     <>
-      {call && <CallFacts call={call} />}
+      {call && <CallFacts call={call} onlyFilesAcross={onlyFilesAcross} />}
       {start}
     </>
   );

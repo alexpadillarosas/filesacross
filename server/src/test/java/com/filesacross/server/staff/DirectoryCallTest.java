@@ -441,6 +441,85 @@ class DirectoryCallTest {
     see(asAdmin, both.one(), own).then().body("call.decidedBySuperAdmin", equalTo(true));
   }
 
+  private static final String ONLY_FILES_ACROSS =
+      "INSERT INTO core.setting VALUES ('shared-entry.who-may-confirm', 2)";
+
+  /** The setting says that no practice's word is enough, also when nobody added the number. */
+  @Test
+  void theSuperAdminCanKeepTheLastWord() {
+    helper.asAdministrator(ONLY_FILES_ACROSS);
+    see(asStaff, both.one(), theirs)
+        .then()
+        .body("onlyFilesAcross", equalTo(true))
+        .body("needsSecond", equalTo(false));
+    var answer = staffCalls(theirs, ADDRESS);
+    answer.then().statusCode(200).body("address", equalTo("WAITS_FOR_SECOND_PERSON"));
+    var call = answer.jsonPath().getString("call.id");
+    waiting(asAdmin, both.one())
+        .then()
+        .body("onlyFilesAcross", equalTo(true))
+        .body("calls.id", contains(call));
+
+    // Neither answer counts, whoever gives it.
+    for (var listed : List.of(true, false)) {
+      assertRefused(decide(asAdmin, admin, call, listed), 409, "only-filesacross-confirms");
+      assertRefused(staffDecide(call, listed), 409, "only-filesacross-confirms");
+    }
+    assertThat(calls()).containsExactly("WAITING %s %s".formatted(ADDRESS, staff.id()));
+    assertThat(addresses()).isEmpty();
+    assertThat(history()).containsExactly(historyOf("SHARED_ENTRY_CALLED", staff.id(), theirs));
+
+    superAdminDecides(helper.signedIn(helper.account()), both.one(), call, true)
+        .then()
+        .statusCode(200)
+        .body("state", equalTo("CONFIRMED"));
+    assertThat(addresses()).containsExactly(theirs + " " + ADDRESS);
+  }
+
+  /** The answer was lost, and the Super Admin changed the setting before the next try. */
+  @Test
+  void whatWasDecidedBeforeStaysDecided() {
+    var call = waitingCall();
+    staffDecide(call, true).then().statusCode(200);
+    helper.asAdministrator(ONLY_FILES_ACROSS);
+    staffDecide(call, true).then().statusCode(200).body("address", equalTo("CONFIRMED"));
+    assertRefused(staffDecide(call, false), 409, "entry-call-decided");
+    assertRefused(staffDecide(UUID.randomUUID().toString(), true), 404, "not-found");
+  }
+
+  /** What waited because of it doesn't confirm itself when it is changed back. */
+  @Test
+  void aCallThatWaitsStaysWhenPracticesMayConfirmAgain() {
+    helper.asAdministrator(ONLY_FILES_ACROSS);
+    var call = staffCalls(theirs, ADDRESS).jsonPath().getString("call.id");
+    helper.asAdministrator("DELETE FROM core.setting");
+    assertThat(calls()).containsExactly("WAITING %s %s".formatted(ADDRESS, staff.id()));
+    assertThat(addresses()).isEmpty();
+    assertRefused(staffDecide(call, true), 409, "second-person-needed");
+    decide(asAdmin, admin, call, true).then().statusCode(200).body("address", equalTo("CONFIRMED"));
+  }
+
+  /** Asked again after the wait. */
+  @Test
+  void theLastWordCanChangeWhileSomebodyWaits() throws Exception {
+    var call = waitingCall();
+    var decided =
+        helper.whileOneWaits(
+            lockOf(own),
+            () -> staffDecide(call, true),
+            () -> helper.asAdministrator(ONLY_FILES_ACROSS));
+    assertRefused(decided, 409, "only-filesacross-confirms");
+    assertThat(addresses()).isEmpty();
+    helper.asAdministrator("DELETE FROM core.setting");
+    var recorded =
+        helper.whileOneWaits(
+            lockOf(theirs),
+            () -> staffCalls(theirs, OTHER_ADDRESS),
+            () -> helper.asAdministrator(ONLY_FILES_ACROSS));
+    recorded.then().statusCode(200).body("address", equalTo("WAITS_FOR_SECOND_PERSON"));
+    assertThat(addresses()).isEmpty();
+  }
+
   /** SAME_PERSON: in another window, with another role, and with either answer. */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})

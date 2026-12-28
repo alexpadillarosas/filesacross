@@ -8,8 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
@@ -23,7 +25,7 @@ import java.util.regex.Pattern;
  */
 public record Letter(Template template, String subject, String body) {
 
-  private static final Words OURS = Words.beside(Letter.class, "en-AU.properties");
+  static final Words OURS = Words.beside(Letter.class, "en-AU.properties");
   private static final DateTimeFormatter DATE =
       DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("en-AU"));
   private static final Pattern PLACE = Pattern.compile("\\{([A-Z_]+)}");
@@ -65,23 +67,33 @@ public record Letter(Template template, String subject, String body) {
       return words;
     }
 
-    String line(Template template, String part) {
-      return line(template + "." + part);
+    /** The standard words of this kind of email. */
+    public EmailText text(Template template) {
+      return EmailText.cleaned(line(template + ".subject"), line(template + ".body"));
+    }
+
+    /**
+     * Those that stay whatever somebody writes around them, because they keep the readers safe. A
+     * release can change them.
+     */
+    List<String> sentences(Template template) {
+      var sentences = new ArrayList<String>();
+      for (var number = 1; ; number++) {
+        var sentence = lines.getProperty(template + ".keep." + number);
+        if (sentence == null) {
+          return sentences;
+        }
+        sentences.add(sentence);
+      }
     }
   }
 
   /**
+   * Only for {@link Wordings}, which knows the words that count.
+   *
    * @param values exactly the fields of the template, without the secret one
    */
-  public static Letter of(Template template, Map<Field, String> values) {
-    return of(template, values, OURS);
-  }
-
-  /**
-   * @param values as above
-   * @param words of the module that brings its own
-   */
-  public static Letter of(Template template, Map<Field, String> values, Words words) {
+  static Letter of(Template template, Map<Field, String> values, EmailText text) {
     var wanted = EnumSet.noneOf(Field.class);
     wanted.addAll(template.fields());
     if (template.secret() != null) {
@@ -95,10 +107,7 @@ public record Letter(Template template, String subject, String body) {
     if (template.secret() != null) {
       harmless.put(template.secret(), placeOf(template.secret()));
     }
-    return new Letter(
-        template,
-        fill(words.line(template, "subject"), harmless),
-        fill(words.line(template, "body"), harmless));
+    return new Letter(template, fill(text.subject(), harmless), fill(text.body(), harmless));
   }
 
   /**
@@ -170,24 +179,23 @@ public record Letter(Template template, String subject, String body) {
     return DATE.format(date);
   }
 
-  static String words(Template template, String part) {
-    return OURS.line(template, part);
-  }
-
   private static String words(String name) {
     return OURS.line(name);
   }
 
   private static String fill(String words, Map<Field, String> values) {
     // One pass, so that nothing in a value is taken for a field.
-    return PLACE
-        .matcher(words)
-        .replaceAll(place -> {
-          var value = values.get(Field.valueOf(place.group(1)));
-          if (value == null) {
-            throw new IllegalStateException(place.group() + " is not declared");
-          }
-          return java.util.regex.Matcher.quoteReplacement(value);
-        });
+    var filled =
+        PLACE
+            .matcher(words)
+            .replaceAll(place -> {
+              var value = values.get(Field.valueOf(place.group(1)));
+              if (value == null) {
+                throw new IllegalStateException(place.group() + " is not declared");
+              }
+              return java.util.regex.Matcher.quoteReplacement(value);
+            });
+    // A name that ends with one sign, before the other one in the words.
+    return filled.replace(ENCODED_START, "= ?");
   }
 }

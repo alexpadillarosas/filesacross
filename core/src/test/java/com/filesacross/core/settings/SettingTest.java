@@ -80,6 +80,8 @@ class SettingTest {
     assertThat(Setting.SESSION_LENGTH.type()).isEqualTo(Setting.Type.HOURS);
     assertThat(Setting.RESET_LINK.type()).isEqualTo(Setting.Type.HOURS);
     assertThat(Setting.RESET_CALL.type()).isEqualTo(Setting.Type.MINUTES);
+    assertRange(Setting.WHO_MAY_CONFIRM, 1, 1, 2);
+    assertThat(Setting.WHO_MAY_CONFIRM.type()).isEqualTo(Setting.Type.CHOICE);
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {
@@ -102,8 +104,8 @@ class SettingTest {
   }
 
   /**
-   * Remembering a computer or a browser is no protection: 0 means that no more are remembered. The
-   * ones that are remembered already keep their end.
+   * Remembering a computer or a browser is no protection: 0 means that no more are remembered, and
+   * that the ones that are remembered already are forgotten (G-16).
    */
   @ParameterizedTest
   @EnumSource(
@@ -135,6 +137,57 @@ class SettingTest {
             Setting.REQUEST_TO_SIGN,
             Setting.TIME_TO_UNDO,
             Setting.UPLOAD_LINK);
+  }
+
+  /** Written by hand, because a wrong kind would leave something open for too long. */
+  @Test
+  void whatRunsAlready() {
+    assertThat(Setting.values())
+        .filteredOn(setting -> Running.of(setting) == Running.GIVES_ACCESS)
+        .containsExactlyInAnyOrder(
+            Setting.SESSION_LENGTH,
+            Setting.REMEMBERED_COMPUTER,
+            Setting.REMEMBERED_COMPUTER_OF_SUPER_ADMIN,
+            Setting.PASSKEY_CHALLENGE,
+            Setting.SET_UP_LINK,
+            Setting.INVITATION,
+            Setting.RESET_LINK,
+            Setting.RESET_CALL,
+            Setting.EMAILED_CODE,
+            Setting.SIGNING_CODE,
+            Setting.TABLET_IDLE,
+            Setting.PHONE_IDLE,
+            Setting.SIGNING_LONGEST,
+            Setting.LINK_IDLE,
+            Setting.REMEMBERED_BROWSER);
+    assertThat(Setting.values())
+        .filteredOn(setting -> Running.of(setting) == Running.GIVEN_DEADLINE)
+        .containsExactlyInAnyOrder(
+            Setting.REQUEST_TO_SIGN,
+            Setting.REQUEST_TO_SEND,
+            Setting.UNSIGNED_REQUEST_KEPT,
+            Setting.UPLOAD_LINK);
+    assertThat(Setting.values())
+        .filteredOn(setting -> Running.of(setting) == Running.PROTECTS)
+        .containsExactly(Setting.SIGN_IN_LOCK);
+    assertThat(Setting.values())
+        .filteredOn(Running::canCountForOpenWork)
+        .containsExactlyInAnyOrder(Setting.REQUEST_TO_SIGN, Setting.REQUEST_TO_SEND);
+  }
+
+  /** G-16: a kind alone does nothing, so each needs a statement that shortens what runs. */
+  @ParameterizedTest
+  @EnumSource(Setting.class)
+  void exactlyWhatGivesAccessIsShortened(Setting setting) {
+    assertThat(!ShorterTimes.of(setting).isEmpty())
+        .isEqualTo(Running.of(setting) == Running.GIVES_ACCESS);
+  }
+
+  @Test
+  void everyGroupHasSettingsAndEverySettingAGroup() {
+    assertThat(Arrays.stream(Setting.values()).map(SettingGroup::of))
+        .doesNotContainNull()
+        .contains(SettingGroup.values());
   }
 
   @Test

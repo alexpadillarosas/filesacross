@@ -34,6 +34,7 @@ const REFUSALS = [
   'entry-email-stopped',
   'form-used',
   'second-person-needed',
+  'only-filesacross-confirms',
   'entry-call-decided',
   'temporarily-unavailable',
 ] as const;

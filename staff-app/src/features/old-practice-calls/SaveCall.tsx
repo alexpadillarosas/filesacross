@@ -39,7 +39,8 @@ export function SaveCall(props: SaveCallProps) {
   const limitText = useLimitText('call.limit');
   const [reason, setReason] = useState<CallRefusal | 'failed' | { nextAt: string }>();
   const [busy, setBusy] = useState(false);
-  const { oldPractice, needsSecond } = overview;
+  const { oldPractice, needsSecond, onlyFilesAcross } = overview;
+  const waitsFor = onlyFilesAcross ? 'FilesAcross' : needsSecond ? 'Second' : '';
 
   async function save() {
     setBusy(true);
@@ -70,7 +71,7 @@ export function SaveCall(props: SaveCallProps) {
 
   return (
     <>
-      <p>{t(needsSecond ? 'call.reviewHelpSecond' : 'call.reviewHelp')}</p>
+      <p>{t(`call.reviewHelp${waitsFor}`)}</p>
       <dl className="grid gap-2">
         <Detail label={t('directory.field.name')}>{oldPractice.name}</Detail>
         <Detail label={t('call.phoneCalled')}>{groupPhone(oldPractice.phone)}</Detail>
@@ -89,7 +90,15 @@ export function SaveCall(props: SaveCallProps) {
         }
       />
       <MainButton
-        label={t(busy ? 'call.saving' : needsSecond ? 'call.saveSecond' : 'call.save')}
+        label={t(
+          busy
+            ? 'call.saving'
+            : waitsFor === 'FilesAcross'
+              ? 'call.saveForFilesAcross'
+              : waitsFor
+                ? 'call.saveSecond'
+                : 'call.save',
+        )}
         busy={busy}
         onClick={() => void save()}
       />

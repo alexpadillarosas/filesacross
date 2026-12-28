@@ -325,6 +325,12 @@ public class TwoPractices {
         "INSERT INTO core.practice_setting (practice_id, key, value)"
             + " VALUES (?, 'signing-code.length', 10)",
         id);
+    // This setting never counts for what is open, so nothing reads it.
+    run(
+        "INSERT INTO core.practice_setting_for_open_work (practice_id, key, value, asked_by)"
+            + " VALUES (?, 'signing-code.length', 10, ?)",
+        id,
+        practice.practiceAdmin());
     var content = "An invented signed form".getBytes(StandardCharsets.UTF_8);
     var file = UUID.randomUUID();
     var stored = UUID.randomUUID();

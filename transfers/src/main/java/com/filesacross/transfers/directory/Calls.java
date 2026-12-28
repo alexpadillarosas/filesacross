@@ -17,6 +17,8 @@ import com.filesacross.core.ids.Ids;
 import com.filesacross.core.people.SamePerson;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.practices.PracticeStates;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.transfers.directory.CallRows.Found;
 import com.filesacross.transfers.directory.CallRows.Row;
@@ -41,13 +43,17 @@ import java.util.stream.Stream;
 @ApplicationScoped
 public class Calls {
 
+  /** The value of {@link Setting#WHO_MAY_CONFIRM} with which no practice's word is enough. */
+  private static final int ONLY_SUPER_ADMIN = 2;
+
   /** Of one list. */
   private static final int MOST = 50;
 
   /**
    * @param more whether others wait too
+   * @param onlySuperAdmin whether nobody of the practice can decide about them now
    */
-  public record Waiting(List<RecordedCall> calls, boolean more) {}
+  public record Waiting(List<RecordedCall> calls, boolean more, boolean onlySuperAdmin) {}
 
   /** For the Super Admin, who sees which practice it was. */
   public record OfPractice(UUID practice, String practiceName, RecordedCall call) {}
@@ -93,8 +99,14 @@ public class Calls {
           var rows = CallRows.waiting(connection, before, MOST + 1);
           return new Waiting(
               CallRows.shown(connection, rows.stream().limit(MOST).toList(), Optional.of(person)),
-              rows.size() > MOST);
+              rows.size() > MOST,
+              onlySuperAdminConfirms(connection));
         });
+  }
+
+  /** A choice of the Super Admin. Calls that wait because of it still wait when it changes back. */
+  private static boolean onlySuperAdminConfirms(Connection connection) throws SQLException {
+    return SettingValues.choice(connection, Setting.WHO_MAY_CONFIRM) == ONLY_SUPER_ADMIN;
   }
 
   /** What would be saved. It saves nothing. */
@@ -115,8 +127,9 @@ public class Calls {
   }
 
   /**
-   * The address is the one of the entry at once, unless the caller added the number too. A call of
-   * the same practice that waited before is over, so nobody is stuck with a wrong address.
+   * The address is the one of the entry at once, unless the caller added the number too, or only
+   * the Super Admin confirms. A call of the same practice that waited before is over, so nobody is
+   * stuck with a wrong address.
    *
    * @param form the same each time that this form is sent
    */
@@ -151,7 +164,7 @@ public class Calls {
     if (wait.isPresent()) {
       return new CallResult.Limit(wait.get());
     }
-    var needsSecond = Additions.isBy(connection, wanted, who.person());
+    var isByCaller = Additions.isBy(connection, wanted, who.person());
     var before = CallRows.waitingFor(connection, wanted);
     Additions.holdPerson(connection, who.person());
     Addresses.hold(connection, wanted);
@@ -162,6 +175,7 @@ public class Calls {
     if (refusalNow.isPresent()) {
       return refusalNow.get();
     }
+    var needsSecond = isByCaller || onlySuperAdminConfirms(connection);
     var now = clock.instant();
     if (before.isPresent()) {
       CallRows.end(connection, before.get().id(), CallState.OVERTAKEN, now, null, null);
@@ -224,6 +238,10 @@ public class Calls {
       return new CallResult.NotFound();
     }
     var call = found.get();
+    // One that was decided before, perhaps by a try whose answer was lost, stays so.
+    if (call.state() == CallState.WAITING && !isSuperAdmin && onlySuperAdminConfirms(connection)) {
+      return new CallResult.OnlySuperAdmin();
+    }
     if (SamePerson.is(connection, call.calledBy(), who.person())) {
       return new CallResult.SecondPersonNeeded();
     }
@@ -245,6 +263,10 @@ public class Calls {
     Addresses.hold(connection, call.entry());
     Addresses.holdMailbox(connection, call.call().email());
     PracticeLock.check(connection, clock, who, action);
+    // It can have been changed while this waited.
+    if (!isSuperAdmin && onlySuperAdminConfirms(connection)) {
+      return new CallResult.OnlySuperAdmin();
+    }
     var state = CallState.NOT_LISTED;
     if (isListed) {
       onlyWhenPracticeMayConfirm(connection);
@@ -353,6 +375,7 @@ public class Calls {
         PracticeStates.current(connection).missingChecks(),
         Additions.typedEmail(connection, entry.id()).orElse(null),
         Additions.isBy(connection, entry.id(), person),
+        onlySuperAdminConfirms(connection),
         call);
   }
 

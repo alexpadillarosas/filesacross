@@ -2,9 +2,12 @@ package com.filesacross.transfers.requests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.email.EmailText;
 import com.filesacross.core.email.Field;
 import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.Links;
+import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.List;
@@ -23,7 +26,12 @@ class RequestEmailTest {
   private static final Pattern LINK_LIKE = Pattern.compile("\\S*(://|\\w\\.+\\w)\\S*");
 
   private static Letter letter(String practice, boolean isUrgent) {
-    return RequestEmails.letter(practice, "0255501199", "7KQ-4TX", isUrgent);
+    return letter(practice, isUrgent, RequestEmails.WORDS.text(Template.REQUEST));
+  }
+
+  private static Letter letter(String practice, boolean isUrgent, EmailText text) {
+    var values = RequestEmails.values(practice, "0255501199", "7KQ-4TX", isUrgent);
+    return Wordings.example(Template.REQUEST, values, text);
   }
 
   /** As the worker sends it. */
@@ -108,6 +116,28 @@ class RequestEmailTest {
     assertThat(letter(typed, false).subject() + RequestEmails.senderOf(typed))
         .contains("= ?UTF-8?B?SW52ZW50ZWQ= ?=")
         .doesNotContain("=?");
+  }
+
+  /** Whatever the Super Admin writes, an Old Practice reads this (FR-9). */
+  @Test
+  void theSentencesOnTheFeeAndTheCheckStay() {
+    var standard = RequestEmails.WORDS.text(Template.REQUEST);
+    for (var sentence :
+        List.of(
+            "**If you charge a fee, the patient pays it, not us.**",
+            "Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on"
+                + " {PHONE}. You can check that number on our website.")) {
+      assertThat(standard.body()).contains(sentence);
+      assertThat(RequestEmails.WORDS.lines()).containsValue(sentence);
+    }
+  }
+
+  /** Q-12: there is no field that says whom it is about. */
+  @Test
+  void noFieldSaysWhomItIsAbout() {
+    assertThat(Template.REQUEST.fields())
+        .containsExactlyInAnyOrder(
+            Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.URGENT, Field.UPLOAD_LINK);
   }
 
   /** A whole word at the end is worth less than most of the name. */

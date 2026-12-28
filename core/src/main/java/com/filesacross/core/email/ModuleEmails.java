@@ -31,6 +31,16 @@ public interface ModuleEmails {
   /** Whether the module adds emails of this kind. At most one module does. */
   boolean isFor(Template template);
 
+  /** The standard words of its kinds. Core has them, unless they belong to a trade. */
+  default Letter.Words words() {
+    return Letter.OURS;
+  }
+
+  /** What {@link Field#URGENT} says in an urgent email, or nothing when no kind has that field. */
+  default String urgent() {
+    return "";
+  }
+
   /**
    * Asked in the transaction that takes the email to send it, after the gate.
    *

@@ -97,7 +97,9 @@ export function OldPracticePage(props: OldPracticePageProps) {
   };
   const showNow = (now: OldPracticeOverview) => {
     setOverview(now);
-    show(now.call ? { status: t(`call.done.${resultOf(now.call)}`) } : {});
+    const result = now.call && resultOf(now.call);
+    const how = result === 'WAITING' && now.onlyFilesAcross ? 'WAITING_FOR_FILES_ACROSS' : result;
+    show(how ? { status: t(`call.done.${how}`) } : {});
   };
 
   if (open?.what === 'call' && overview) {

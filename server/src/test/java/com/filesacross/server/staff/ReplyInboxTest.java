@@ -768,7 +768,10 @@ class ReplyInboxTest {
     clean();
     assertRefused(anotherCode(inbox, 1), 409, "address-hopeless");
     assertThat(codeRows("id")).hasSize(1);
-    assertThat(helper.history()).containsExactly("REPLY_INBOX_CHANGED PERSON");
+    assertThat(helper.history())
+        // The invented forms were open for longer than any form can be, so the clean-up ended them.
+        .filteredOn(entry -> !entry.startsWith("SIGNING_ENDED "))
+        .containsExactly("REPLY_INBOX_CHANGED PERSON");
 
     confirm(saved(OTHER_INBOX), sentCode()).then().statusCode(200);
   }

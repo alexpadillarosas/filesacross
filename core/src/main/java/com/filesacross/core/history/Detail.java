@@ -3,13 +3,14 @@ package com.filesacross.core.history;
 import static java.util.stream.Collectors.joining;
 
 import com.filesacross.core.gate.Role;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 
 /**
- * One structured detail of a History entry. Its value can only be a number or one of our own fixed
- * words, so a name or a code can't get in (AD-6). The one exception is what a practice says about
- * itself, and what a check of it found: there the History keeps the old and the new value.
+ * One structured detail of a History entry. Its value can only be a number, a day or one of our own
+ * fixed words, so a name or a code can't get in (AD-6). The one exception is what a practice says
+ * about itself, and what a check of it found: there the History keeps the old and the new value.
  */
 public final class Detail {
 
@@ -37,7 +38,19 @@ public final class Detail {
     /** What somebody chose from a short list as the reason. Never their own words. */
     CHOICE,
     /** Which parts changed, without what they say, because that is about a private person. */
-    CHANGED
+    CHANGED,
+    SETTING,
+    VALUE,
+    /** Where the value of a setting came from: chosen, or the standard one. */
+    SOURCE,
+    /** How many open pieces of work a new value was used for. */
+    OPEN_WORK,
+    /** The last day for something. */
+    DEADLINE,
+    /** Which email. */
+    TEMPLATE,
+    /** Of its words. What they say is stored beside the History. */
+    VERSION
   }
 
   /**
@@ -108,6 +121,14 @@ public final class Detail {
    */
   public static Detail changed(Name name, Enum<?> before, Enum<?> after) {
     return change(name, before == null ? null : before.name(), after == null ? null : after.name());
+  }
+
+  public static Detail changed(Name name, long before, long after) {
+    return new Detail(name, "{\"OLD\":%d,\"NEW\":%d}".formatted(before, after));
+  }
+
+  public static Detail changed(Name name, LocalDate before, LocalDate after) {
+    return change(name, before.toString(), after.toString());
   }
 
   public static Detail of(Name name, Collection<? extends Enum<?>> values) {

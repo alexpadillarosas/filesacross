@@ -9,7 +9,7 @@ import { expectReadable, paletteColour } from './contrast';
 import { codeOf, untilCodeLasts } from './authenticator';
 import { cornerOf, holdApp } from './firstFrame';
 import { backgroundOf, invite, linkFor, newPerson, newPractice } from './people';
-import { button, expectScreen, field, link, MODES, open } from './screens';
+import { button, expectEverySetting, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, inDatabase, secret, STAFF } from './steps';
 
 /** How every button, link and field looks with the focus, and under the mouse. */
@@ -101,6 +101,21 @@ for (const mode of MODES) {
     await expect(page.getByText('The details are saved.')).toBeVisible();
     await expectAccessible(page);
     await expectReadableStates(page, hasMouse);
+    await link(page, 'Back to Home').press('Enter');
+    await expectEverySetting(page, () => link(page, 'Times and limits').press('Enter'));
+    await button(page, 'Change: Time to undo sending').press('Enter');
+    await expect(page.getByText('Nobody has changed this yet.')).toBeVisible();
+    await expectScreen(page, 'Times and limits', mode);
+    await field(page, 'New time in seconds').fill('20');
+    await field(page, 'New time in seconds').press('Enter');
+    await expect(page.getByText('Saved. The value is 20 seconds now.')).toBeFocused();
+    await expectAccessible(page);
+    await button(page, 'Change: Time to sign a Request').press('Enter');
+    await expect(page.getByText(/ 0 Requests are open now\.$/)).toBeVisible();
+    await page.getByLabel('Also change the deadlines of open Requests').press('Space');
+    await expectAccessible(page);
+    await field(page, 'New time in days').press('Enter');
+    await expect(page.getByText(/^Saved\. The value is \d+ days now\./)).toBeFocused();
     await link(page, 'Back to Home').press('Enter');
     await link(page, 'People').press('Enter');
     await expect(page.getByRole('listitem')).toHaveCount(3);

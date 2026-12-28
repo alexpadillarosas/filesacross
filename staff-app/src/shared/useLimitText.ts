@@ -10,6 +10,7 @@ export function useLimitText(
     | 'newPassword.limit'
     | 'directory.limit'
     | 'call.limit'
+    | 'limits.limit'
     | 'request.limit'
     | 'requests.limit'
     | 'signing.limit'

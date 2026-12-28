@@ -1,10 +1,10 @@
 package com.filesacross.core.identity;
 
 import com.filesacross.core.email.Field;
-import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.gate.PracticeCheck;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
@@ -97,8 +97,10 @@ public class Identities {
       outbox.addWithoutAddress(
           connection,
           Subject.checkedDetails(checked.id()),
-          Letter.of(
-              Template.PRACTICE_CHANGED, Map.of(Field.PRACTICE_NAME, checked.identity().name())),
+          Wordings.letter(
+              connection,
+              Template.PRACTICE_CHANGED,
+              Map.of(Field.PRACTICE_NAME, checked.identity().name())),
           clock.instant().plus(LONGEST_WAIT));
     }
   }

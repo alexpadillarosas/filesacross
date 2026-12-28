@@ -11,6 +11,7 @@ import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Outbox.ClosedSecret;
 import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.history.Actor;
@@ -464,7 +465,8 @@ public class SignInResets {
     outbox.add(
         connection,
         Subject.signInReset(person),
-        Letter.of(
+        Wordings.letter(
+            connection,
             Template.SIGN_IN_RESET,
             Map.of(
                 Field.PRACTICE_NAME,
@@ -480,7 +482,8 @@ public class SignInResets {
   private static void tellPracticeAdmins(
       Connection connection, Resetter by, UUID person, Role role, Instant now) throws SQLException {
     var letter =
-        Letter.of(
+        Wordings.letter(
+            connection,
             Template.COLLEAGUE_RESET,
             Map.of(
                 Field.ROLE,

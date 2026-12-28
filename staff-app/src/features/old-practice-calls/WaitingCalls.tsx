@@ -64,7 +64,7 @@ export function WaitingCalls({ practice, onChoose, onSessionChanged }: WaitingCa
     }
     setBusy(false);
     if (typeof answer === 'object') {
-      setFound({ calls: [...shown.calls, ...answer.calls], more: answer.more });
+      setFound({ ...answer, calls: [...shown.calls, ...answer.calls] });
       return;
     }
     setMoreFailed(true);
@@ -90,10 +90,13 @@ export function WaitingCalls({ practice, onChoose, onSessionChanged }: WaitingCa
   if (!found || found.calls.length === 0) {
     return null;
   }
+  const { onlyFilesAcross } = found;
   return (
     <section className="grid gap-3">
-      <h2 className="font-bold">{t('call.waiting')}</h2>
-      <p>{t('call.waitingHelp')}</p>
+      <h2 className="font-bold">
+        {t(onlyFilesAcross ? 'call.waitingForFilesAcross' : 'call.waiting')}
+      </h2>
+      <p>{t(onlyFilesAcross ? 'call.waitingForFilesAcrossHelp' : 'call.waitingHelp')}</p>
       <ul className="grid gap-3">
         {found.calls.map(({ id, oldPractice, calledBy, calledAt, own, possibleDuplicate }) => (
           <li key={id} className="grid gap-1 rounded-xl border border-line px-4 py-3 wrap-anywhere">
@@ -109,7 +112,7 @@ export function WaitingCalls({ practice, onChoose, onSessionChanged }: WaitingCa
             />
             <p className="text-sm text-soft">
               {own
-                ? t('call.waitingYours')
+                ? t(onlyFilesAcross ? 'call.waitingYoursForFilesAcross' : 'call.waitingYours')
                 : t('call.waitingFrom', {
                     by: calledBy ?? t('call.somebody'),
                     moment: momentText(calledAt),

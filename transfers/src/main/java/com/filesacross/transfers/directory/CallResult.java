@@ -49,6 +49,9 @@ public sealed interface CallResult {
   /** Whoever wants to decide made the call. */
   record SecondPersonNeeded() implements CallResult {}
 
+  /** The setting says that only the Super Admin decides about calls. */
+  record OnlySuperAdmin() implements CallResult {}
+
   /** In another way or by somebody else, or a newer call took its place. */
   record DecidedBefore() implements CallResult {}
 }

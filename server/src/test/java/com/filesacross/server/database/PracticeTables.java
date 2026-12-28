@@ -16,7 +16,9 @@ final class PracticeTables {
    * Tables that belong to no practice. Each needs a reason:
    *
    * <ul>
-   *   <li>setting: numbers of the platform
+   *   <li>setting: numbers of the platform. Only its own transactions write them
+   *   <li>setting_for_open_work: which of them count for open work, too. As above
+   *   <li>email_wording: the words of emails, for every practice. As above
    *   <li>sign_in_try: counts by hashes of what was typed, also for people who don't exist
    *   <li>network_try: counts by a keyed hash of an address over all practices, and says nothing
    *       about any of them
@@ -29,6 +31,8 @@ final class PracticeTables {
   static final Set<String> SHARED =
       Set.of(
           "core.setting",
+          "core.setting_for_open_work",
+          "core.email_wording",
           "core.sign_in_try",
           "core.network_try",
           "transfers.directory_entry",
@@ -59,8 +63,8 @@ final class PracticeTables {
    *
    * <ul>
    *   <li>history: an entry stays when what it is about is deleted
-   *   <li>practice_check.checked_by, reset_call.called_by, directory_call.decided_by_platform: the
-   *       Super Admin belongs to no practice
+   *   <li>practice_check.checked_by, reset_call.called_by, directory_call.decided_by_platform,
+   *       email_wording.made_by: the Super Admin belongs to no practice
    *   <li>access_grant.subject_id: what a visitor may see belongs to another module, which looks
    *       for it only in the practice of the grant
    *   <li>stored_file.subject_id: what a file belongs to is in another module, as above
@@ -81,6 +85,7 @@ final class PracticeTables {
           "core.history.practice_id",
           "core.access_grant.subject_id",
           "core.email.about_id",
+          "core.email_wording.made_by",
           "core.stored_file.subject_id",
           "core.stored_file.stored_name",
           "core.recovery_code.set_id",

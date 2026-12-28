@@ -640,7 +640,13 @@ class LinkTest {
   /** Either SQL, or the confirmed address of the first Request goes and there is one again. */
   private void happens(String what) {
     if (!what.equals(ANOTHER_ADDRESS) && !what.equals(SAME_ADDRESS)) {
-      helper.asAdministrator(what);
+      // The end of a link never moves, and a trigger refuses it. So the time that was sent is
+      // shortened behind the back of the database.
+      helper.asAdministrator(
+          what.contains("SET expires_at")
+              ? "SET session_replication_role = replica; %s; SET session_replication_role = DEFAULT"
+                  .formatted(what)
+              : what);
       return;
     }
     var entry = both.one().directoryEntry();
@@ -883,7 +889,95 @@ class LinkTest {
         .body("visit.secondsUntilWarning", equalTo(600));
   }
 
+  /** What the Super Admin saved, and the clean-up brings to every practice. */
+  private void countsNow(String key, int value) {
+    helper.asAdministrator(
+        "INSERT INTO core.setting VALUES ('%s', %d) ON CONFLICT (key) DO UPDATE SET value = %2$d"
+            .formatted(key, value));
+    helper.asAdministrator("UPDATE core.job SET due_at = '%s'".formatted(clock.instant()));
+    cleanUp.runDue();
+  }
+
+  /** G-16, D-69. */
+  @Test
+  void aShorterTimeEndsWhatIsOpenAndALongerOneNeedsActivity() {
+    var browser = new Browser();
+    browser.isIn(first);
+    countsNow("link.idle", 15);
+    browser.look(first).then().body("secondsLeft", equalTo(900));
+    countsNow("link.idle", 120);
+    browser.look(first).then().body("secondsLeft", equalTo(900));
+    browser.stay(first).then().body("secondsLeft", equalTo(7200));
+    countsNow("link.idle", 15);
+    clock.forward(Duration.ofMinutes(15));
+    assertRefused(browser.look(first), 401, "not-signed-in");
+    assertRefused(browser.stay(first), 401, "not-signed-in");
+  }
+
   // REMEMBERED
+
+  @Test
+  void aBrowserIsForgottenAfterTheShorterTime() {
+    var browser = new Browser();
+    browser.enter(first, browser.code(first), true).then().statusCode(200);
+    browser.close();
+    countsNow("remembered-browser.length", 2);
+    clock.forward(Duration.ofDays(2).minusSeconds(1));
+    browser.open(first).then().body("visit.secondsLeft", equalTo(3600));
+    browser.close();
+    clock.forward(Duration.ofSeconds(1));
+    browser.open(first).then().statusCode(200).body("visit", nullValue());
+  }
+
+  /** So nothing comes back when it is possible again. */
+  @Test
+  void whatWasForgottenStaysForgotten() {
+    var browser = new Browser();
+    browser.enter(first, browser.code(first), true).then().statusCode(200);
+    browser.close();
+    countsNow("remembered-browser.length", 0);
+    assertThat(count("core.remembered_browser")).isEqualTo("0");
+    countsNow("remembered-browser.length", 30);
+    browser.open(first).then().statusCode(200).body("visit", nullValue());
+  }
+
+  @Test
+  void aShorterTimeForCodesCountsForOneThatWasSent() {
+    var browser = new Browser();
+    var code = browser.code(first);
+    countsNow("emailed-code.length", 5);
+    clock.forward(Duration.ofMinutes(5));
+    assertRefused(browser.enter(first, code), 422, "code-too-old");
+  }
+
+  /** G-25: the words that the Super Admin chose, with the fields and the code. */
+  @Test
+  void theCodeComesWithTheChosenWords() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email_wording VALUES ('UPLOAD_CODE', 1, 'Invented words for {REFERENCE}',
+          'Good day.' || E'\\n\\n' || 'Your code is {CODE}' || E'\\n\\n'
+          || 'It works once, for {MINUTES}.' || E'\\n\\n'
+          || 'Didn''t ask for a code? You can ignore this email.', gen_random_uuid(), now())\
+        """);
+    var browser = new Browser();
+    var code = browser.code(first);
+    var email =
+        SentEmails.all().stream()
+            .filter(sent -> sent.text().contains("Good day"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(email.subject())
+        .isEqualTo(
+            "Invented words for "
+                + one(
+                    "SELECT reference FROM transfers.request WHERE id = '%s'"
+                        .formatted(first.request())));
+    assertThat(email.text())
+        .contains("Your code is " + code, "It works once, for 20 minutes.")
+        .doesNotContain("{");
+    browser.enter(first, code).then().statusCode(200);
+  }
 
   @Test
   void aRememberedBrowserNeedsNoCodeForThisRequest() {
@@ -1241,6 +1335,23 @@ class LinkTest {
     clock.forward(Duration.ofMinutes(30).minusSeconds(1));
     assertRefused(browser.enter(first, code), 429, "too-many-tries");
     clock.forward(Duration.ofSeconds(1));
+    browser.isIn(first);
+  }
+
+  /** Nothing keeps the old length, as the page with the settings says. */
+  @Test
+  void anotherLengthCountsAlsoForABlockThatRuns() {
+    var browser = new Browser();
+    var code = browser.code(first);
+    for (var time = 0; time < 5; time++) {
+      browser.enter(first, wrong(code));
+    }
+    clock.forward(Duration.ofMinutes(15));
+    assertRefused(browser.enter(first, code), 429, "too-many-tries");
+    countsNow("link-code.block", 240);
+    clock.forward(Duration.ofMinutes(60));
+    assertRefused(browser.enter(first, browser.code(first)), 429, "too-many-tries");
+    countsNow("link-code.block", 30);
     browser.isIn(first);
   }
 

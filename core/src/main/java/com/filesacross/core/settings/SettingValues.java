@@ -5,7 +5,8 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Period;
-import java.util.OptionalInt;
+import java.util.ArrayList;
+import java.util.List;
 import org.jboss.logging.Logger;
 
 /**
@@ -28,11 +29,15 @@ public final class SettingValues {
 
   /** By the calendar, for {@link Setting.Type#DAYS} and {@link Setting.Type#MONTHS}. */
   public static Period period(Connection connection, Setting setting) throws SQLException {
-    var value = read(connection, setting);
+    return periodOf(setting, read(connection, setting));
+  }
+
+  /** What a value of such a setting means, whether it is stored or not. */
+  public static Period periodOf(Setting setting, int value) {
     return switch (setting.type()) {
       case DAYS -> Period.ofDays(value);
       case MONTHS -> Period.ofMonths(value);
-      case SECONDS, MINUTES, HOURS, COUNT ->
+      case SECONDS, MINUTES, HOURS, COUNT, CHOICE ->
           throw new IllegalArgumentException(setting + " is not a time by the calendar");
     };
   }
@@ -45,38 +50,87 @@ public final class SettingValues {
       case MINUTES -> Duration.ofMinutes(value);
       case HOURS -> Duration.ofHours(value);
       case DAYS -> Duration.ofDays(value);
-      case MONTHS, COUNT -> throw new IllegalArgumentException(setting + " is not always as long");
+      case MONTHS, COUNT, CHOICE ->
+          throw new IllegalArgumentException(setting + " is not always as long");
     };
   }
 
-  /** The practice's own value comes first, when the setting is one of those it may choose. */
-  private static int read(Connection connection, Setting setting) throws SQLException {
-    if (setting.changedBy() == ChangedBy.PRACTICE_ADMIN) {
-      var own =
-          stored(connection, setting, "SELECT value FROM core.practice_setting WHERE key = ?");
-      if (own.isPresent()) {
-        return own.getAsInt();
-      }
+  /** For a {@link Setting.Type#CHOICE}. */
+  public static int choice(Connection connection, Setting setting) throws SQLException {
+    if (setting.type() != Setting.Type.CHOICE) {
+      throw new IllegalArgumentException(setting + " is not a choice");
     }
-    return stored(connection, setting, "SELECT value FROM core.setting WHERE key = ?")
-        .orElse(setting.startingValue());
+    return read(connection, setting);
   }
 
-  /** Nothing when there is none, or one that isn't allowed. */
-  private static OptionalInt stored(Connection connection, Setting setting, String sql)
+  /**
+   * What is stored for a setting.
+   *
+   * @param practice what the practice of the transaction chose, or null
+   * @param platform what the Super Admin chose, or null
+   */
+  public record Stored(Setting setting, Integer practice, Integer platform) {
+
+    /** The one that counts. */
+    public int value() {
+      return practice != null ? practice : withoutPractice();
+    }
+
+    public SettingSource source() {
+      return practice != null ? SettingSource.PRACTICE : sourceWithoutPractice();
+    }
+
+    /** What counts for a practice that chose nothing. */
+    public int withoutPractice() {
+      return platform != null ? platform : setting.startingValue();
+    }
+
+    public SettingSource sourceWithoutPractice() {
+      return platform != null ? SettingSource.PLATFORM : SettingSource.STARTING_VALUE;
+    }
+  }
+
+  /**
+   * The practice's own value comes first, when the setting is one of those it may choose. Without a
+   * practice in the transaction, there is none.
+   */
+  public static Stored stored(Connection connection, Setting setting) throws SQLException {
+    return new Stored(
+        setting,
+        setting.changedBy() == ChangedBy.PRACTICE_ADMIN
+            ? stored(connection, setting, "SELECT value FROM core.practice_setting WHERE key = ?")
+            : null,
+        stored(connection, setting, "SELECT value FROM core.setting WHERE key = ?"));
+  }
+
+  /** Every one, in the order of the registry. */
+  public static List<Stored> all(Connection connection) throws SQLException {
+    var all = new ArrayList<Stored>();
+    for (var setting : Setting.values()) {
+      all.add(stored(connection, setting));
+    }
+    return all;
+  }
+
+  private static int read(Connection connection, Setting setting) throws SQLException {
+    return stored(connection, setting).value();
+  }
+
+  /** Null when there is none, or one that isn't allowed. */
+  private static Integer stored(Connection connection, Setting setting, String sql)
       throws SQLException {
     try (var question = connection.prepareStatement(sql)) {
       question.setString(1, setting.key());
       try (var answer = question.executeQuery()) {
         if (!answer.next()) {
-          return OptionalInt.empty();
+          return null;
         }
         var value = answer.getInt(1);
         if (!setting.allows(value)) {
           LOG.errorf("A stored value of %s is out of its range and not used", setting.key());
-          return OptionalInt.empty();
+          return null;
         }
-        return OptionalInt.of(value);
+        return value;
       }
     }
   }

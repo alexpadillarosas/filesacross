@@ -9,6 +9,7 @@ import com.filesacross.core.email.Field;
 import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Template;
+import com.filesacross.core.email.Wordings;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -199,7 +200,8 @@ public class Deadlines implements TimedWork {
     outbox.addWithoutAddress(
         connection,
         subject,
-        Letter.of(
+        Wordings.letter(
+            connection,
             Template.REQUEST_ENDS_SOON,
             Map.of(Field.REFERENCE, one.reference(), Field.DATE, Letter.date(day))),
         one.sendBy());

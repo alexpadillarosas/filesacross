@@ -7,22 +7,27 @@ interface TextAreaProps {
   onChange: (value: string) => void;
   /** Why it wasn't accepted. It stands under the field, which then takes the focus. */
   problem: string | undefined;
+  /** Not for a later one when several fields have a problem. */
+  problemTakesFocus?: boolean;
+  /** How many lines are seen at once. */
+  rows?: number;
   /** For a field that takes the place of what had the focus. */
   startsWithFocus: boolean;
   /** While what stands in it is being sent. It keeps the focus. */
   readOnly: boolean;
 }
 
-/** For a few sentences. */
+/** For a few sentences, or a whole text. */
 export function TextArea(props: TextAreaProps) {
   const { label, help, value, onChange, problem, startsWithFocus, readOnly } = props;
+  const { rows = 3, problemTakesFocus = true } = props;
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    if (problem || startsWithFocus) {
+    if ((problem && problemTakesFocus) || startsWithFocus) {
       field.current?.focus();
     }
-  }, [problem, startsWithFocus]);
+  }, [problem, problemTakesFocus, startsWithFocus]);
   return (
     <div className="grid w-full gap-1">
       <label htmlFor={id} className="font-semibold">
@@ -34,7 +39,7 @@ export function TextArea(props: TextAreaProps) {
       <textarea
         ref={field}
         id={id}
-        rows={3}
+        rows={rows}
         autoComplete="off"
         readOnly={readOnly}
         value={value}
@@ -46,7 +51,10 @@ export function TextArea(props: TextAreaProps) {
         className="w-full rounded-xl border border-soft bg-paper px-4 py-3 text-ink"
       />
       {problem && (
-        <p id={`${id}-problem`} className="rounded-xl bg-needbg px-4 py-3 text-need">
+        <p
+          id={`${id}-problem`}
+          className="rounded-xl bg-needbg px-4 py-3 whitespace-pre-line text-need"
+        >
           {problem}
         </p>
       )}

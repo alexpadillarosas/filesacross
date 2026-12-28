@@ -13,6 +13,7 @@ import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.jobs.CleanUp;
+import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.StoredFiles;
@@ -21,6 +22,7 @@ import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.Disposal;
+import com.filesacross.transfers.requests.OpenRequests;
 import com.filesacross.transfers.requests.RequestEvent;
 import com.filesacross.transfers.requests.RequestLifecycle;
 import com.filesacross.transfers.requests.Status;
@@ -62,6 +64,7 @@ class DisposalTest {
   @Inject TwoPractices practices;
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
+  @Inject OpenRequests openRequests;
   @Inject CleanUp cleanUp;
 
   private Both both;
@@ -415,6 +418,32 @@ class DisposalTest {
                 """))
         .containsExactlyInAnyOrderElementsOf(
             EnumSet.complementOf(onlySigned).stream().map(Enum::name).toList());
+  }
+
+  /** DELETE: the History of the Request then has an entry that no other unsigned one has. */
+  @Test
+  void aRequestThatGotAnotherDeadlineGoesToo() {
+    helper.asAdministrator(
+        "UPDATE transfers.request SET sign_by = status_since + interval '20 days' WHERE id = '%s'"
+            .formatted(request));
+    var part =
+        transactions.run(
+            PracticeScope.of(both.one().id()),
+            connection ->
+                openRequests.apply(
+                    connection,
+                    Actor.person(both.one().practiceAdmin()),
+                    Setting.REQUEST_TO_SIGN,
+                    Setting.REQUEST_TO_SIGN.highest()));
+    assertThat(part.changed()).isEqualTo(1);
+    var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
+    assertThat(helper.asAdministrator(entries)).contains("REQUEST_DEADLINE_CHANGED");
+    closeWithWords();
+    after(30);
+    assertThat(dispose()).isTrue();
+
+    assertThat(left()).isEmpty();
+    assertThat(helper.asAdministrator(entries)).isEmpty();
   }
 
   /** DELETE: also what was withdrawn, and what nobody signed in time. */

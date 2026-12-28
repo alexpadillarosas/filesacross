@@ -4,6 +4,7 @@ import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.core.history.HistoryEntry;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -26,6 +27,8 @@ import java.util.UUID;
  * @param checkAfter how the Patient is checked since then, or null
  * @param wrongDates how many wrong dates of birth were given before that, or null
  * @param notSent why it wasn't sent after somebody had pressed "Send", or null
+ * @param dayBefore the last day to sign or to send it before, or null
+ * @param dayAfter the last day since then, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -46,6 +49,8 @@ public record RequestHistoryEntry(
     PatientCheckKind checkAfter,
     Integer wrongDates,
     NotSent notSent,
+    LocalDate dayBefore,
+    LocalDate dayAfter,
     List<PackPart> changed) {
 
   static RequestHistoryEntry of(HistoryEntry entry) {
@@ -73,6 +78,8 @@ public record RequestHistoryEntry(
         Known.of(PatientCheckKind.class, entry.newPrivatePersonCheck()),
         event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
         event == RequestEvent.SENDING_STOPPED ? Known.of(NotSent.class, reason) : null,
+        entry.oldDeadline(),
+        entry.newDeadline(),
         entry.changed().stream()
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)
