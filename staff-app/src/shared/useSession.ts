@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { findSession, type FoundSession } from '../api/session';
 import { isSystemRunning } from '../api/status';
+import { useHelp } from './useHelp';
 import { useMode } from './useMode';
 import { usePalette } from './usePalette';
 
@@ -98,6 +99,11 @@ export function useSession() {
   const checkAgain = useCallback(() => {
     change('checking');
   }, [change]);
+  const askAgain = useCallback(() => {
+    askNow.current?.();
+  }, []);
+  const help = useHelp(checkAgain, askAgain);
+  const { found: helpFound } = help;
   const mode = useMode(checkAgain);
   const { found: modeFound, mark: markMode } = mode;
   const palette = usePalette(checkAgain);
@@ -117,6 +123,7 @@ export function useSession() {
       const zonesBefore = zoneChanges.current;
       const modeAsked = markMode();
       const paletteAsked = markPalette();
+      const asked = Date.now();
       const answer = await question(signal).catch(() => undefined);
       // An older answer could undo what happened since, such as a sign-in. What was asked earlier can
       // also be answered later than the next question.
@@ -143,6 +150,9 @@ export function useSession() {
         }
         setTimes((before) => (isSame(before, answer.times) ? before : answer.times));
         setWarned(answer.times !== undefined && Date.now() >= answer.times.warnAt);
+        if (question === whoIsSignedIn) {
+          helpFound(answer.found, asked);
+        }
       }
       clearTimeout(next);
       next = setTimeout(() => void ask(usual), PAUSE);
@@ -173,7 +183,17 @@ export function useSession() {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('pageshow', onShow);
     };
-  }, [session, round, checkAgain, modeFound, markMode, paletteFound, markPalette, forgetPalette]);
+  }, [
+    session,
+    round,
+    checkAgain,
+    helpFound,
+    modeFound,
+    markMode,
+    paletteFound,
+    markPalette,
+    forgetPalette,
+  ]);
 
   // A short step each time, because a computer that slept would be late with a long one.
   useEffect(() => {
@@ -197,8 +217,9 @@ export function useSession() {
   const signedOut = useCallback(() => {
     forgetPalette();
     setTimes(undefined);
+    helpFound(undefined, 0);
     change('signed-out');
-  }, [change, forgetPalette]);
+  }, [change, forgetPalette, helpFound]);
   /** Saved on this page, so there is no need to wait for the next answer. */
   const changeTimeZone = useCallback((zone: string | undefined) => {
     zoneChanges.current++;
@@ -212,15 +233,14 @@ export function useSession() {
     email,
     practice,
     timeZone,
+    help,
     mode,
     palette,
     problem,
     endsAt,
     checkAgain,
     /** As checkAgain, but the page stays as it is until the answer comes. */
-    askNow: useCallback(() => {
-      askNow.current?.();
-    }, []),
+    askNow: askAgain,
     signedOut,
     changeTimeZone,
   };

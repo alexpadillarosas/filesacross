@@ -72,7 +72,7 @@ public class SettingsResource {
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
   public AllAnswer listSettings() {
-    return AllAnswer.of(changes.all());
+    return AllAnswer.of(changes.all(), false);
   }
 
   @POST
@@ -146,7 +146,7 @@ public class SettingsResource {
     if (!caller.session().email().equals(ProblemException.unlessPresent(typed.pressedBy()))) {
       throw new ProblemException(ProblemCode.NOT_FOUND);
     }
-    return SettingAnswers.answer(changes.save(caller.signedIn(), wanted));
+    return SettingAnswers.answer(changes.save(caller.signedIn(), wanted), false);
   }
 
   /** A body, because the setting is no ID. */

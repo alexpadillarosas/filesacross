@@ -13,8 +13,9 @@ import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
 import com.filesacross.core.email.Wordings;
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Decision;
+import com.filesacross.core.gate.RefusedException;
 import com.filesacross.core.gate.Role;
-import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
@@ -45,9 +46,10 @@ import java.util.UUID;
 
 /**
  * Resets the sign-in of somebody in a practice: Staff by a Practice Admin of the same one, and a
- * Practice Admin by the Super Admin, after a call to the checked number of the practice. What ends
- * then is in {@link EndedSignIns}, for the private command too. The person gets a link by email,
- * and nobody else does.
+ * Practice Admin by the Super Admin, after a call to the checked number of the practice. While
+ * acting in the practice, the Super Admin can reset both, and the call is needed all the same. What
+ * ends then is in {@link EndedSignIns}, for the private command too. The person gets a link by
+ * email, and nobody else does.
  */
 @ApplicationScoped
 public class SignInResets {
@@ -61,9 +63,15 @@ public class SignInResets {
   public record Seen(int timesSent, boolean open) {}
 
   /**
-   * @param ofThePractice false for the Super Admin
+   * @param ofThePractice whether it was asked for in the list of the practice, by its Practice
+   *     Admin or by the Super Admin who acts in it. It never says whether a call is needed
    */
   private record Resetter(SignedIn who, PracticeScope scope, boolean ofThePractice) {
+    /** Whether it is somebody of the practice, and not the Super Admin. */
+    boolean isOfPractice() {
+      return ofThePractice && !who.isHelping();
+    }
+
     Action action() {
       return ofThePractice ? Action.RESET_STAFF : Action.RESET_PRACTICE_ADMIN;
     }
@@ -114,12 +122,12 @@ public class SignInResets {
 
   /** Before the Super Admin resets a Practice Admin. Nothing when there is nobody like that. */
   public Optional<ResetOverview> find(SignedIn superAdmin, UUID practice, UUID person) {
-    return scopeOf(practice)
+    return scopeOf(superAdmin, practice)
         .flatMap(scope ->
             transactions.run(
                 scope,
                 connection -> {
-                  var member = find(connection, superAdmin, person);
+                  var member = findPracticeAdmin(connection, superAdmin, person);
                   return member.isEmpty()
                       ? Optional.empty()
                       : Optional.of(overview(connection, person, member.get()));
@@ -133,7 +141,7 @@ public class SignInResets {
   public ResetCallResult recordCall(
       SignedIn superAdmin, UUID practice, UUID person, String typedNumber, boolean confirmed) {
     var number = PhoneNumber.of(typedNumber).map(PhoneNumber::digits);
-    var scope = scopeOf(practice);
+    var scope = scopeOf(superAdmin, practice);
     if (scope.isEmpty()) {
       return new ResetCallResult.NotFound();
     }
@@ -141,7 +149,7 @@ public class SignInResets {
         scope.get(),
         connection -> {
           PracticeLock.hold(connection, clock, superAdmin, Action.RECORD_RESET_CALL);
-          var member = find(connection, superAdmin, person);
+          var member = findPracticeAdmin(connection, superAdmin, person);
           if (member.isEmpty()) {
             return new ResetCallResult.NotFound();
           }
@@ -167,7 +175,7 @@ public class SignInResets {
             history.record(
                 connection,
                 HistoryEvent.RESET_CALL_RECORDED,
-                Actor.person(superAdmin.person()),
+                superAdmin.actor(),
                 person,
                 Detail.changed(Detail.OfCheck.NUMBER_CALLED, null, checked));
           }
@@ -177,7 +185,7 @@ public class SignInResets {
 
   /** A Practice Admin, by the Super Admin. */
   public ResetResult reset(SignedIn superAdmin, UUID practice, UUID person, Seen seen) {
-    return scopeOf(practice)
+    return scopeOf(superAdmin, practice)
         .map(scope -> prepareAndReset(new Resetter(superAdmin, scope, false), person, seen))
         .orElseGet(ResetResult.NotFound::new);
   }
@@ -218,9 +226,15 @@ public class SignInResets {
   private ResetResult reset(
       Connection connection, Resetter by, UUID person, Seen seen, NewLink link)
       throws SQLException {
-    if (find(connection, by.who(), person).isEmpty()) {
+    var found =
+        by.ofThePractice()
+            ? find(connection, by.who(), person)
+            : findPracticeAdmin(connection, by.who(), person);
+    if (found.isEmpty()) {
       return new ResetResult.NotFound();
     }
+    // Whoever asks, and in whichever list. Only the Super Admin comes this far with one.
+    var needsCall = people.person(connection, person).resetNeedsCall();
     var now = clock.instant();
     // A new set-up can finish at this moment. Only then it is sure whether a reset is still open.
     EndedSignIns.hold(connection, person, now);
@@ -235,7 +249,7 @@ public class SignInResets {
     if (isOpen && shown != null && shown.isHopeless()) {
       return new ResetResult.AddressHopeless();
     }
-    if (!by.ofThePractice()) {
+    if (needsCall) {
       if (checkedPhone(connection) == null) {
         return new ResetResult.NumberNotChecked();
       }
@@ -252,15 +266,15 @@ public class SignInResets {
     }
     if (!isOpen) {
       // Whoever had the sign-in could have sent them, to bring in somebody else.
-      people.cancelAllBy(connection, person, by.who().person());
+      people.cancelAllBy(connection, person, by.who().actor());
     }
     var ended = EndedSignIns.reset(connection, person, isOpen ? before.resetAt() : now, now);
-    grants.endAllBy(connection, person, by.who().person());
-    if (!by.ofThePractice()) {
+    grants.endAllBy(connection, person, by.who().actor());
+    if (needsCall) {
       useCall(connection, person, now);
     }
     addLinkAndEmail(connection, person, before.email(), link, now);
-    var actor = Actor.person(by.who().person());
+    var actor = by.who().actor();
     if (isOpen) {
       history.record(connection, HistoryEvent.RESET_LINK_SENT_AGAIN, actor, person);
     } else {
@@ -278,8 +292,8 @@ public class SignInResets {
 
   /**
    * Whoever may do this depends on the role of the person: another Practice Admin can't reset one,
-   * and the Super Admin can't reset Staff. Somebody who was made Staff a short time ago still
-   * counts as a Practice Admin.
+   * and the Super Admin resets Staff only while acting in the practice. Somebody who was made Staff
+   * a short time ago still counts as a Practice Admin.
    */
   private Optional<Member> find(Connection connection, SignedIn who, UUID person)
       throws SQLException {
@@ -296,13 +310,23 @@ public class SignInResets {
     return member;
   }
 
+  /** For the page of the Super Admin, which is never about anybody else. */
+  private Optional<Member> findPracticeAdmin(Connection connection, SignedIn who, UUID person)
+      throws SQLException {
+    var member = find(connection, who, person);
+    if (member.isPresent() && !people.person(connection, person).resetNeedsCall()) {
+      throw new RefusedException(Decision.NOT_ALLOWED);
+    }
+    return member;
+  }
+
   /** Nothing for somebody who was removed, or who isn't of this practice. */
   private static Optional<Member> read(Connection connection, UUID person) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
             SELECT role, email, reset_at, reset_links FROM core.person
-            WHERE id = ? AND practice_id = core.current_practice() AND removed_at IS NULL\
+            WHERE id = ? AND practice_id = (SELECT id FROM core.practice) AND removed_at IS NULL\
             """)) {
       question.setObject(1, person);
       try (var answer = question.executeQuery()) {
@@ -416,10 +440,19 @@ public class SignInResets {
             connection,
             // In this transaction only the people of the practice can be seen.
             "h.subject_id = ? AND %s EXISTS (SELECT FROM core.person p WHERE p.id = h.actor_id)"
-                .formatted(by.ofThePractice() ? "" : "NOT"),
+                .formatted(by.isOfPractice() ? "" : "NOT"),
             person,
             Setting.RESET_LINKS_PER_PERSON,
             now);
+    // In whichever list. A reset after a call counts too, so that this isn't a way round the limit.
+    if (forPerson.isEmpty() && by.who().isHelping()) {
+      return waitUntil(
+          connection,
+          "h.actor_kind = 'SUPPORT' AND h.actor_id = ?",
+          by.who().person(),
+          Setting.RESET_LINKS_PER_PRACTICE,
+          now);
+    }
     if (forPerson.isPresent() || !by.ofThePractice()) {
       return forPerson;
     }
@@ -489,14 +522,14 @@ public class SignInResets {
                 Field.ROLE,
                 Letter.role(role),
                 Field.RESET_BY,
-                Letter.resetBy(by.ofThePractice() ? Role.PRACTICE_ADMIN : Role.SUPER_ADMIN),
+                Letter.resetBy(by.isOfPractice() ? Role.PRACTICE_ADMIN : Role.SUPER_ADMIN),
                 Field.PRACTICE_NAME,
                 Identities.nameForEmails(connection)));
     try (var question =
         connection.prepareStatement(
             """
             SELECT id, email FROM core.person
-            WHERE practice_id = core.current_practice() AND role = 'PRACTICE_ADMIN'
+            WHERE practice_id = (SELECT id FROM core.practice) AND role = 'PRACTICE_ADMIN'
               AND removed_at IS NULL AND id <> ?
             ORDER BY id\
             """)) {
@@ -515,7 +548,11 @@ public class SignInResets {
     }
   }
 
-  private Optional<PracticeScope> scopeOf(UUID practice) {
+  /** Whoever acts in a practice sees only that one, and the gate asks which one it is. */
+  private Optional<PracticeScope> scopeOf(SignedIn who, UUID practice) {
+    if (who.isHelping()) {
+      return Optional.of(PracticeScope.helping(practice));
+    }
     return transactions.run(
         PracticeScope.NONE, connection -> Lookups.practice(connection, practice));
   }

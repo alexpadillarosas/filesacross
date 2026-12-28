@@ -33,39 +33,55 @@ public enum Action implements Gate.Rule {
   SEND_INVITATION_AGAIN(Who.SUPER_ADMIN),
   CANCEL_INVITATION(Who.SUPER_ADMIN),
   /** Whether a Practice Admin can be reset now, and which number to call before. */
-  SEE_RESET_OF_PRACTICE_ADMIN(Who.SUPER_ADMIN),
+  SEE_RESET_OF_PRACTICE_ADMIN(Who.SUPER_ADMIN_OR_SUPPORT),
   /** A call to the checked number of the practice, which confirmed that a reset is wanted. */
-  RECORD_RESET_CALL(Who.SUPER_ADMIN),
+  RECORD_RESET_CALL(Who.SUPER_ADMIN_OR_SUPPORT),
   /** Only after such a call. Another Practice Admin can never do it. */
-  RESET_PRACTICE_ADMIN(Who.SUPER_ADMIN),
+  RESET_PRACTICE_ADMIN(Who.SUPER_ADMIN_OR_SUPPORT),
   /** What counts for the platform. No setting switches a protection off. */
   SEE_SETTINGS(Who.SUPER_ADMIN),
   CHANGE_SETTING(Who.SUPER_ADMIN),
   /** What the own practice may choose itself. */
-  SEE_OWN_SETTINGS(Who.PRACTICE_ADMIN, Work.OPEN),
-  CHANGE_OWN_SETTING(Who.PRACTICE_ADMIN, Work.OPEN),
+  SEE_OWN_SETTINGS(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
+  CHANGE_OWN_SETTING(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
+  /**
+   * How many Requests a new time would count for. Not for the Super Admin, who never changes a
+   * Request of a practice.
+   */
+  COUNT_OWN_OPEN_WORK(Who.PRACTICE_ADMIN, Work.OPEN),
+  /** What was changed in the details of the own practice, and by whom. */
+  SEE_CHANGES_OF_DETAILS(Who.PRACTICE_ADMIN_OR_SUPPORT),
+  /** The same for its people. */
+  SEE_CHANGES_OF_PEOPLE(Who.PRACTICE_ADMIN_OR_SUPPORT),
+  /** Begin to act in a practice, with its settings and accounts only. In one tab. */
+  HELP_PRACTICE(Who.SUPER_ADMIN),
+  /** The person did something, so the time without activity begins again. */
+  GO_ON_HELPING(Who.SUPPORT),
+  STOP_HELPING(Who.SUPPORT),
+  /** Where the Super Admin acted, when, and which pages were looked at. No practice sees it. */
+  SEE_HELP_HISTORY(Who.SUPER_ADMIN),
   SEE_EMAIL_WORDS(Who.SUPER_ADMIN),
   /** Never what must stay in them. */
   CHANGE_EMAIL_WORDS(Who.SUPER_ADMIN),
   SEE_OWN_PRACTICE(Who.PERSON_OF_PRACTICE),
-  SEE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN),
+  SEE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN_OR_SUPPORT),
   /** Not while the practice is suspended, which freezes everything (FR-1). */
-  CHANGE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN, Work.OPEN),
+  CHANGE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** A new address, another code for it, or giving it up. */
-  CHANGE_REPLY_INBOX(Who.PRACTICE_ADMIN, Work.OPEN),
+  CHANGE_REPLY_INBOX(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** With the code from that email. */
-  CONFIRM_REPLY_INBOX(Who.PRACTICE_ADMIN, Work.OPEN),
+  CONFIRM_REPLY_INBOX(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** Everybody of the own practice, and who is invited. */
-  LIST_OWN_PEOPLE(Who.PRACTICE_ADMIN),
-  INVITE_TO_OWN_PRACTICE(Who.PRACTICE_ADMIN, Work.OPEN),
-  SEND_OWN_INVITATION_AGAIN(Who.PRACTICE_ADMIN, Work.OPEN),
-  CANCEL_OWN_INVITATION(Who.PRACTICE_ADMIN, Work.OPEN),
+  LIST_OWN_PEOPLE(Who.PRACTICE_ADMIN_OR_SUPPORT),
+  INVITE_TO_OWN_PRACTICE(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
+  SEND_OWN_INVITATION_AGAIN(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
+  CANCEL_OWN_INVITATION(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** Of somebody in the own practice, also the own one. */
-  CHANGE_ROLE(Who.PRACTICE_ADMIN, Work.OPEN),
+  CHANGE_ROLE(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** From the own practice, also oneself. */
-  REMOVE_PERSON(Who.PRACTICE_ADMIN, Work.OPEN),
+  REMOVE_PERSON(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** Of the own practice. */
-  RESET_STAFF(Who.PRACTICE_ADMIN, Work.OPEN),
+  RESET_STAFF(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** In a list that all practices share, whichever product has one. */
   FIND_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
   /** For everybody, although only the own practice and the Super Admin may know who did it. */
@@ -193,8 +209,14 @@ public enum Action implements Gate.Rule {
     PERSON_OF_PRACTICE,
     /** Signed in completely, for the own practice. */
     PRACTICE_ADMIN,
-    /** Signed in completely. */
+    /** Signed in completely, outside every practice. */
     SUPER_ADMIN,
+    /** A Practice Admin, or the Super Admin who acts in the practice. */
+    PRACTICE_ADMIN_OR_SUPPORT,
+    /** The Super Admin, whether acting in a practice or not. */
+    SUPER_ADMIN_OR_SUPPORT,
+    /** Only the Super Admin who acts in a practice. */
+    SUPPORT,
     /** A visitor who opened a form to sign with its code, and nothing else. */
     SIGNER,
     /** That one, after the right answer to the question that comes first. */

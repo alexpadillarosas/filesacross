@@ -37,6 +37,7 @@ public class Sessions {
    * @param email of that person
    * @param mode of that person
    * @param palette of that person, and of the practice
+   * @param helped the practice that the Super Admin acts in, or null
    */
   public record Found(
       Caller caller,
@@ -45,7 +46,14 @@ public class Sessions {
       String timeZone,
       String email,
       Mode.Stored mode,
-      Palette.Stored palette) {}
+      Palette.Stored palette,
+      Helped helped) {}
+
+  /**
+   * @param name as it is now
+   * @param endsAt unless the person does something before
+   */
+  public record Helped(UUID practice, String name, Instant endsAt) {}
 
   /**
    * @param untilWarning zero when the warning is due
@@ -108,18 +116,81 @@ public class Sessions {
                       answer.getBoolean(12) ? TimeZones.inUse(answer.getString(5)) : null,
                       answer.getString(6),
                       new Mode.Stored(Mode.valueOf(answer.getString(7)), answer.getInt(8)),
-                      Palette.Stored.read(answer, 9)));
+                      Palette.Stored.read(answer, 9),
+                      null));
             }
           }
         });
   }
 
   /**
+   * Whose session a token belongs to, when the request says that it acts in a practice. An entry
+   * that doesn't count is never left out: see {@link Caller.FormerHelper}.
+   *
+   * @param help the entry that the request names. Null for one that can't be read
+   */
+  public Optional<Found> findHelping(String token, UUID help) {
+    return find(token)
+        .map(session ->
+            helping(session, SecretToken.hash(token), help)
+                .orElseGet(() ->
+                    new Found(
+                        new Caller.FormerHelper(session.caller()),
+                        session.endsAt(),
+                        PracticeScope.NONE,
+                        session.timeZone(),
+                        session.email(),
+                        session.mode(),
+                        session.palette(),
+                        null)));
+  }
+
+  private Optional<Found> helping(Found session, byte[] tokenHash, UUID help) {
+    if (help == null
+        || !(session.caller() instanceof Caller.Person(var person, var role, _))
+        || role != Role.SUPER_ADMIN) {
+      return Optional.empty();
+    }
+    var now = clock.instant();
+    return transactions
+        .run(
+            PracticeScope.NONE,
+            connection -> Lookups.practiceHelp(connection, tokenHash, help, now))
+        .map(found -> {
+          var scope = PracticeScope.helping(found.practice());
+          return transactions.run(
+              scope,
+              connection -> {
+                try (var question =
+                        connection.prepareStatement("SELECT name, time_zone FROM core.practice");
+                    var answer = question.executeQuery()) {
+                  answer.next();
+                  return new Found(
+                      new Caller.Helper(person, help, PracticeStates.current(connection)),
+                      session.endsAt(),
+                      scope,
+                      TimeZones.inUse(answer.getString(2)),
+                      session.email(),
+                      session.mode(),
+                      session.palette(),
+                      new Helped(found.practice(), answer.getString(1), found.endsAt()));
+                }
+              });
+        });
+  }
+
+  /**
    * Who somebody is at this moment, or a visitor when that session has ended or still misses a
    * step. A transaction for a practice can't see the Super Admin, so there a lookup asks the same.
+   *
+   * <p>Whoever acts in a practice is asked only about that: when it has ended, the same person
+   * can't go on as the Super Admin, or in another practice.
    */
   public static Caller callerNow(Connection connection, SignedIn who, Instant now)
       throws SQLException {
+    if (who.isHelping()) {
+      return helperNow(connection, who, now);
+    }
     try (var question =
         connection.prepareStatement(
             """
@@ -140,6 +211,16 @@ public class Sessions {
     return Lookups.isSuperAdmin(connection, who.session(), who.person(), now)
         ? new Caller.Person(who.person(), Role.SUPER_ADMIN, null)
         : new Caller.Visitor();
+  }
+
+  private static Caller helperNow(Connection connection, SignedIn who, Instant now)
+      throws SQLException {
+    HelpLock.share(connection, who.help());
+    var found = Lookups.practiceHelp(connection, who.session(), who.help(), now);
+    var practice = PracticeStates.current(connection);
+    return found.isPresent() && practice != null && practice.id().equals(found.get().practice())
+        ? new Caller.Helper(who.person(), who.help(), practice)
+        : new Caller.FormerHelper(new Caller.Visitor());
   }
 
   /** Without a session, nothing can be seen. */
@@ -179,12 +260,41 @@ public class Sessions {
    * @param session the hash of its token
    */
   void end(Connection connection, byte[] session, Instant now) throws SQLException {
+    leavePractices(connection, session, now);
     try (var change =
         connection.prepareStatement(
             "DELETE FROM core.session WHERE token_hash = ? AND expires_at > ? RETURNING person_id")) {
       change.setBytes(1, session);
       change.setObject(2, now.atOffset(ZoneOffset.UTC));
       recordEach(connection, change, HistoryEvent.SIGNED_OUT);
+    }
+  }
+
+  /**
+   * Whoever signs out leaves every practice in which that session acts. When a session ends in any
+   * other way, its entries count for nothing, and the clean-up writes down their end.
+   */
+  private void leavePractices(Connection connection, byte[] session, Instant now)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            DELETE FROM core.practice_help h USING core.session s
+            WHERE s.id = h.session_id AND s.token_hash = ? AND s.expires_at > ? AND h.ends_at > ?
+            RETURNING s.person_id, h.helped_practice_id\
+            """)) {
+      change.setBytes(1, session);
+      change.setObject(2, now.atOffset(ZoneOffset.UTC));
+      change.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = change.executeQuery()) {
+        while (answer.next()) {
+          history.record(
+              connection,
+              HistoryEvent.PRACTICE_HELP_LEFT,
+              Actor.person(answer.getObject(1, UUID.class)),
+              answer.getObject(2, UUID.class));
+        }
+      }
     }
   }
 

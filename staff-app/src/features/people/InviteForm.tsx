@@ -43,11 +43,11 @@ export function InviteForm({ place, onSent, onSessionChanged, onBack }: InviteFo
       onSent(email.trim());
       return;
     }
+    setBusy(false);
     if (result === 'session-changed') {
       onSessionChanged();
       return;
     }
-    setBusy(false);
     if (typeof result === 'object' && 'wrong' in result) {
       setWrong(result.wrong);
     } else {

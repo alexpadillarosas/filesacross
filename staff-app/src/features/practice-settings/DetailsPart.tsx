@@ -72,6 +72,7 @@ export function DetailsPart({ practice, start, onSaved, onSessionChanged }: Deta
       ...(palette ? { palette: nameOfPalette(palette) } : { noPalette: true }),
     }).catch(() => undefined);
     if (answer?.result === 'session-changed') {
+      setBusy(false);
       onSessionChanged();
       return;
     }

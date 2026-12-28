@@ -5,6 +5,11 @@ public enum ProblemCode {
   BAD_REQUEST(400, "bad-request"),
   NOT_SIGNED_IN(401, "not-signed-in"),
   NOT_ALLOWED(403, "not-allowed"),
+  /**
+   * The Super Admin doesn't act in the practice of this tab any more, and nothing was changed. Also
+   * for an entry of another session: the answer never says which.
+   */
+  HELP_ENDED(403, "help-ended"),
   PRACTICE_SUSPENDED(403, "practice-suspended"),
   /** The practice has the product of this action switched off. */
   PRODUCT_OFF(403, "product-off"),

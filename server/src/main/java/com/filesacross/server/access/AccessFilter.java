@@ -6,6 +6,8 @@ import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.Role;
+import com.filesacross.core.help.PracticeHelps;
+import com.filesacross.core.help.PracticeHelps.Page;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
@@ -41,6 +43,16 @@ public class AccessFilter {
           Action.UNDO_SENDING,
           Action.UNLOCK_LINK);
 
+  /**
+   * The header with which one tab says that the Super Admin acts in a practice. It holds the ID of
+   * an entry, which counts only with the session that made it. Which practice that is, the entry
+   * says and never the request.
+   */
+  public static final String HELP = "FilesAcross-Help";
+
+  /** What the path of an endpoint calls the ID of a practice. */
+  private static final String PRACTICE = "practice";
+
   /** What the path of an endpoint calls the ID of an Upload Link. */
   public static final String LINK = "link";
 
@@ -51,6 +63,7 @@ public class AccessFilter {
   private final CurrentVisitor visitor;
   private final RequestLinks links;
   private final CurrentLinkVisitor linkVisitor;
+  private final PracticeHelps helps;
 
   AccessFilter(
       Gate gate,
@@ -59,7 +72,8 @@ public class AccessFilter {
       Grants grants,
       CurrentVisitor visitor,
       RequestLinks links,
-      CurrentLinkVisitor linkVisitor) {
+      CurrentLinkVisitor linkVisitor,
+      PracticeHelps helps) {
     this.gate = gate;
     this.sessions = sessions;
     this.current = current;
@@ -67,6 +81,7 @@ public class AccessFilter {
     this.visitor = visitor;
     this.links = links;
     this.linkVisitor = linkVisitor;
+    this.helps = helps;
   }
 
   @ServerRequestFilter
@@ -89,7 +104,8 @@ public class AccessFilter {
     // An open endpoint doesn't need to know who asks, and works while the database is down.
     var token =
         access.signIn() == SignIn.NONE ? null : TokenCookie.SESSION.tokenIn(request.getCookies());
-    var session = sessions.find(token);
+    var help = request.getHeaderString(HELP);
+    var session = help == null ? sessions.find(token) : sessions.findHelping(token, entryIn(help));
     var caller = session.map(Sessions.Found::caller).orElseGet(Caller.Visitor::new);
     var decision = gate.decide(caller, access.action());
     if (decision != Decision.ALLOWED) {
@@ -97,6 +113,32 @@ public class AccessFilter {
           isHidden(caller, access.action()) ? ProblemCode.NOT_FOUND : problemOf(decision));
     }
     session.ifPresent(found -> current.set(found, token));
+    if (caller instanceof Caller.Helper helper) {
+      checkHelper(request, access.action(), helper);
+    }
+  }
+
+  /** What was looked at is recorded before it is given, and a change begins the time again. */
+  private void checkHelper(ContainerRequestContext request, Action action, Caller.Helper helper) {
+    var practice = request.getUriInfo().getPathParameters().getFirst(PRACTICE);
+    if (practice != null && !helper.practice().id().equals(idIn(practice))) {
+      throw new ProblemException(ProblemCode.NOT_FOUND);
+    }
+    var page = Page.of(action);
+    if (page.isPresent()) {
+      helps.look(current.signedIn(), page.get());
+    } else if (action.who() != Action.Who.ANY_SESSION && action != Action.STOP_HELPING) {
+      helps.goOn(current.signedIn());
+    }
+  }
+
+  /** Null for something that no entry can have. That is no reason to leave it out. */
+  private static UUID entryIn(String header) {
+    try {
+      return UUID.fromString(header);
+    } catch (IllegalArgumentException _) {
+      return null;
+    }
   }
 
   /** The session of a person means nothing here, and the one of a visitor nothing above. */
@@ -133,14 +175,15 @@ public class AccessFilter {
   }
 
   private static boolean isHidden(Caller caller, Action action) {
-    return caller instanceof Caller.Person person
-        && person.role() == Role.SUPER_ADMIN
+    return (caller instanceof Caller.Helper
+            || caller instanceof Caller.Person person && person.role() == Role.SUPER_ADMIN)
         && HIDDEN_FROM_SUPER_ADMIN.contains(action);
   }
 
   static ProblemCode problemOf(Decision refusal) {
     return switch (refusal) {
       case NOT_SIGNED_IN -> ProblemCode.NOT_SIGNED_IN;
+      case HELP_ENDED -> ProblemCode.HELP_ENDED;
       case PRACTICE_SUSPENDED -> ProblemCode.PRACTICE_SUSPENDED;
       case PRODUCT_OFF -> ProblemCode.PRODUCT_OFF;
       case PRACTICE_NOT_CHECKED -> ProblemCode.PRACTICE_NOT_CHECKED;

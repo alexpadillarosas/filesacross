@@ -25,6 +25,9 @@ class SettingTest {
     assertRange(Setting.RESET_LINKS_PER_PERSON, 5, 2, 20);
     assertRange(Setting.RESET_LINKS_PER_PRACTICE, 30, 10, 200);
     assertRange(Setting.PASSWORD_CHANGES_PER_DAY, 5, 3, 20);
+    assertRange(Setting.HELP_IDLE, 60, 5, 60);
+    assertThat(Setting.HELP_IDLE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.HELP_IDLE.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
     assertRange(Setting.EMAILED_CODE, 20, 5, 30);
     assertRange(Setting.EMAILED_CODES_PER_HOUR, 3, 1, 5);
     assertRange(Setting.WRONG_EMAILED_CODE_TRIES, 5, 3, 5);
@@ -146,6 +149,7 @@ class SettingTest {
         .filteredOn(setting -> Running.of(setting) == Running.GIVES_ACCESS)
         .containsExactlyInAnyOrder(
             Setting.SESSION_LENGTH,
+            Setting.HELP_IDLE,
             Setting.REMEMBERED_COMPUTER,
             Setting.REMEMBERED_COMPUTER_OF_SUPER_ADMIN,
             Setting.PASSKEY_CHALLENGE,

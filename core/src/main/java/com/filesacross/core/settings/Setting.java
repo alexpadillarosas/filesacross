@@ -55,10 +55,25 @@ public enum Setting {
       240,
       ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START),
+  /**
+   * How long the Super Admin can act in a practice without doing anything. The clock starts again
+   * with everything that the person does.
+   */
+  HELP_IDLE(
+      "practice-help.idle",
+      Type.MINUTES,
+      60,
+      5,
+      60,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
   /** Links to one person. Those of the practice and those of the Super Admin are counted apart. */
   RESET_LINKS_PER_PERSON(
       "reset-link.per-person-per-day", Type.COUNT, 5, 2, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
-  /** Links that the people of one practice send. The Super Admin isn't limited by it. */
+  /**
+   * Links that the people of one practice send. The Super Admin has as many while acting in it, and
+   * isn't limited elsewhere.
+   */
   RESET_LINKS_PER_PRACTICE(
       "reset-link.per-practice-per-day",
       Type.COUNT,
@@ -69,7 +84,7 @@ public enum Setting {
       Behaviour.LIVE),
   /**
    * What the people of one practice send, again too, and what is refused because somebody has the
-   * address. The Super Admin isn't limited.
+   * address. As above for the Super Admin.
    */
   INVITATION_EMAILS_PER_DAY(
       "invitation.emails-per-day", Type.COUNT, 30, 10, 200, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),

@@ -24,7 +24,10 @@ import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
-/** What a practice says about itself, for its Practice Admin. */
+/**
+ * What a practice says about itself, for its Practice Admin, and for the Super Admin who acts in
+ * it.
+ */
 @Path("/api/staff/practices/{practice}/details")
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class PracticeDetailsResource {
@@ -77,7 +80,7 @@ public class PracticeDetailsResource {
 
   @GET
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.SEE_PRACTICE_DETAILS, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.SEE_PRACTICE_DETAILS, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "The details, with what is still missing",
@@ -117,10 +120,53 @@ public class PracticeDetailsResource {
         .orElseThrow(() -> new ProblemException(ProblemCode.NOT_FOUND));
   }
 
+  @GET
+  @Path("history")
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_CHANGES_OF_DETAILS, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
+  @APIResponse(
+      responseCode = "200",
+      description = "The newest 50 changes: who changed what, when, and the old and the new values",
+      content = @Content(schema = @Schema(implementation = ChangesAnswer.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for a practice of others",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public ChangesAnswer listDetailsChanges(@PathParam("practice") UUID practice) {
+    if (!caller.belongsTo(practice)) {
+      throw new ProblemException(ProblemCode.NOT_FOUND);
+    }
+    return ChangesAnswer.of(details.changes(caller.scope()));
+  }
+
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CHANGE_PRACTICE_DETAILS, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.CHANGE_PRACTICE_DETAILS, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "Saved, also when the same was saved before",

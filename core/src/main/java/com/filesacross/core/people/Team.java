@@ -6,10 +6,10 @@ import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Role;
-import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.history.PracticeChange;
 import com.filesacross.core.invitations.Invitations;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.EndedSignIns;
@@ -19,12 +19,13 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * The people of a practice, changed by a Practice Admin of the same one. The practice is held
- * first, so that two at the same moment can't leave it without a Practice Admin. Who is invited is
- * in {@link Invitations}.
+ * The people of a practice, changed by a Practice Admin of the same one, or by the Super Admin who
+ * acts in it. The practice is held first, so that two at the same moment can't leave it without a
+ * Practice Admin. Who is invited is in {@link Invitations}.
  */
 @ApplicationScoped
 public class Team {
@@ -64,6 +65,25 @@ public class Team {
     this.clock = clock;
   }
 
+  /** What {@link #changes} shows. */
+  public static final Set<HistoryEvent> CHANGES =
+      Set.of(
+          HistoryEvent.INVITATION_SENT,
+          HistoryEvent.INVITATION_SENT_AGAIN,
+          HistoryEvent.EMAIL_CHANGED,
+          HistoryEvent.INVITATION_CANCELLED,
+          HistoryEvent.INVITATION_ACCEPTED,
+          HistoryEvent.ROLE_CHANGED,
+          HistoryEvent.PERSON_REMOVED,
+          HistoryEvent.SIGN_IN_RESET,
+          HistoryEvent.RESET_LINK_SENT_AGAIN,
+          HistoryEvent.RESET_CALL_RECORDED);
+
+  /** What was changed about the people and the invitations, and by whom. */
+  public PracticeChange.Newest changes(PracticeScope own) {
+    return transactions.run(own, connection -> History.changes(connection, CHANGES));
+  }
+
   /** It counts from the next request, because the gate reads the role each time. */
   public Result changeRole(PracticeScope own, SignedIn practiceAdmin, UUID person, Role role) {
     if (role == Role.SUPER_ADMIN) {
@@ -87,7 +107,7 @@ public class Team {
             return Result.RESET_OPEN;
           }
           if (role != Role.PRACTICE_ADMIN) {
-            invitations.cancelAllBy(connection, person, practiceAdmin.person());
+            invitations.cancelAllBy(connection, person, practiceAdmin.actor());
           }
           try (var change =
               connection.prepareStatement("UPDATE core.person SET role = ? WHERE id = ?")) {
@@ -95,14 +115,14 @@ public class Team {
             change.setObject(2, person);
             change.executeUpdate();
           }
-          grants.endAllBy(connection, person, practiceAdmin.person());
+          grants.endAllBy(connection, person, practiceAdmin.actor());
           if (role != Role.PRACTICE_ADMIN) {
             Outbox.removeNewsTo(connection, person);
           }
           history.record(
               connection,
               HistoryEvent.ROLE_CHANGED,
-              Actor.person(practiceAdmin.person()),
+              practiceAdmin.actor(),
               person,
               Detail.changed(before.get().role(), role));
           return Result.DONE;
@@ -129,13 +149,13 @@ public class Team {
           if (isLastPracticeAdmin(connection, person, before.get())) {
             return Result.LAST_PRACTICE_ADMIN;
           }
-          invitations.cancelAllBy(connection, person, practiceAdmin.person());
+          invitations.cancelAllBy(connection, person, practiceAdmin.actor());
           var ended = EndedSignIns.remove(connection, person, clock.instant());
-          grants.endAllBy(connection, person, practiceAdmin.person());
+          grants.endAllBy(connection, person, practiceAdmin.actor());
           history.record(
               connection,
               HistoryEvent.PERSON_REMOVED,
-              Actor.person(practiceAdmin.person()),
+              practiceAdmin.actor(),
               person,
               Detail.of(Detail.Name.ROLE, before.get().role()),
               Detail.of(Detail.Name.COMPUTERS, ended.computers()),

@@ -12,6 +12,13 @@ export interface FoundSession {
   email: string | undefined;
   /** The ID of the practice of whoever belongs to one and is signed in completely. */
   practice: string | undefined;
+  /**
+   * The practice that the Super Admin acts in, in this tab. Never the one above, which opens the pages
+   * about Requests.
+   */
+  helped: { practice: string; name: string; endsInSeconds: number; suspended: boolean } | undefined;
+  /** This tab says that somebody acts in a practice, but that is over. */
+  helpEnded: boolean;
   /** Of the practice, once it has chosen one. Also there before the sign-in is complete. */
   timeZone: string | undefined;
   mode: StoredMode;
@@ -35,13 +42,15 @@ export async function findSession(signal: AbortSignal): Promise<FoundSession | u
   if (data?.role) {
     const { role, state, email, practice, timeZone, mode, modeVersion } = data;
     const { palette, ownPalette, startPalette, paletteVersion } = data;
-    const { endsInSeconds, warnInSeconds } = data;
+    const { endsInSeconds, warnInSeconds, helped, helpEnded } = data;
     return {
       state: STATES[state],
       isSuperAdmin: role === 'SUPER_ADMIN',
       isPracticeAdmin: role === 'PRACTICE_ADMIN',
       email: email ?? undefined,
       practice: practice ?? undefined,
+      helped: helped ?? undefined,
+      helpEnded,
       timeZone: timeZone ?? undefined,
       mode: storedMode(mode, modeVersion),
       palette: storedPalette(palette, ownPalette, startPalette, paletteVersion),

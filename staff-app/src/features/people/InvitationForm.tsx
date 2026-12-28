@@ -56,11 +56,11 @@ export function InvitationForm(props: InvitationFormProps) {
   }
 
   function end(result: InvitationProblem | InvitationLimit | 'problem' | 'session-changed') {
+    setBusy(undefined);
     if (result === 'session-changed') {
       onSessionChanged();
       return;
     }
-    setBusy(undefined);
     setReason(result);
   }
 

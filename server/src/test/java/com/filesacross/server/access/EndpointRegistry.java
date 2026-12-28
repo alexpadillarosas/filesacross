@@ -12,7 +12,7 @@ import java.util.function.Function;
  * when this list differs. {@link AccessTest} tries each one with every role and condition (Q-2),
  * and {@link SeparationTest} from the wrong practice (Q-1).
  */
-final class EndpointRegistry {
+public final class EndpointRegistry {
 
   /**
    * @param work what the condition of a practice does to it, from the table in AD-4
@@ -142,6 +142,39 @@ final class EndpointRegistry {
 
   private static final Separation NOTHING = new NamesNothing();
 
+  /**
+   * What the Super Admin reaches while acting in a practice: its settings and accounts, and nothing
+   * that leads to a Request, a Patient or a Record. {@link AccessTest} tries every endpoint and
+   * expects "no" from any other, so a new one is refused until somebody writes it here.
+   */
+  public static final Set<String> WHILE_HELPING =
+      Set.of(
+          "GET /api/staff/practices/{practice}/details",
+          "POST /api/staff/practices/{practice}/details",
+          "GET /api/staff/practices/{practice}/details/history",
+          "GET /api/staff/practices/{practice}/settings",
+          "POST /api/staff/practices/{practice}/settings",
+          "POST /api/staff/practices/{practice}/settings/history",
+          "POST /api/staff/practices/{practice}/reply-inbox",
+          "POST /api/staff/practices/{practice}/reply-inbox/another-code",
+          "POST /api/staff/practices/{practice}/reply-inbox/confirm",
+          "POST /api/staff/practices/{practice}/reply-inbox/withdraw",
+          "GET /api/staff/practices/{practice}/team",
+          "GET /api/staff/practices/{practice}/team/history",
+          "POST /api/staff/practices/{practice}/team/invitations",
+          "DELETE /api/staff/practices/{practice}/team/invitations/{invitation}",
+          "POST /api/staff/practices/{practice}/team/invitations/{invitation}/send-again",
+          "DELETE /api/staff/practices/{practice}/team/people/{person}",
+          "POST /api/staff/practices/{practice}/team/people/{person}/reset",
+          "POST /api/staff/practices/{practice}/team/people/{person}/role",
+          "GET /api/staff/practices/{practice}/people/{person}/reset",
+          "POST /api/staff/practices/{practice}/people/{person}/reset",
+          "POST /api/staff/practices/{practice}/people/{person}/reset/call",
+          "DELETE /api/staff/practice-help",
+          "POST /api/staff/practice-help/active",
+          "GET /api/staff/session",
+          "DELETE /api/staff/session");
+
   static final List<Entry> ENTRIES =
       List.of(
           // As for a new practice: only the role is proved here. What the IDs do is in
@@ -190,14 +223,28 @@ final class EndpointRegistry {
           entry(
               "GET",
               "/api/staff/practices/{practice}/details",
-              SignIn.PRACTICE_ADMIN,
+              SignIn.PRACTICE_ADMIN_OR_SUPPORT,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/details/history",
+              SignIn.PRACTICE_ADMIN_OR_SUPPORT,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           changeOfPractice("details"),
           // A practice that names a setting of the Super Admin is tried in SettingsTest.
           changeOfPractice("GET", "settings"),
           changeOfPractice("settings"),
           changeOfPractice("settings/history"),
-          changeOfPractice("settings/open-work"),
+          onlyForItsPracticeAdmin("POST", "settings/open-work"),
+          // Only the role is proved here. What the ID does is in PracticeHelpTest.
+          entry(
+              "POST",
+              "/api/staff/practices/{practice}/help",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("practice", Practice::id)), 403)),
+          entry("DELETE", "/api/staff/practice-help", SignIn.SUPPORT, NOTHING),
+          entry("POST", "/api/staff/practice-help/active", SignIn.SUPPORT, NOTHING),
+          entry("GET", "/api/staff/practice-help/history", SignIn.SUPER_ADMIN, NOTHING),
           entry("GET", "/api/staff/settings", SignIn.SUPER_ADMIN, NOTHING),
           entry("POST", "/api/staff/settings", SignIn.SUPER_ADMIN, NOTHING),
           entry("POST", "/api/staff/settings/history", SignIn.SUPER_ADMIN, NOTHING),
@@ -283,7 +330,12 @@ final class EndpointRegistry {
           entry(
               "GET",
               "/api/staff/practices/{practice}/team",
-              SignIn.PRACTICE_ADMIN,
+              SignIn.PRACTICE_ADMIN_OR_SUPPORT,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          entry(
+              "GET",
+              "/api/staff/practices/{practice}/team/history",
+              SignIn.PRACTICE_ADMIN_OR_SUPPORT,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           changeOfPractice("team/invitations", new Id("form", Practice::inviteForm)),
           changeOfPractice(
@@ -371,7 +423,7 @@ final class EndpointRegistry {
           // And of this one in LinkTest.
           openWorkOfPractice(
               "POST", "requests/{request}/unlock", new Id("request", Practice::request)),
-          changeOfPractice(
+          onlyForItsPracticeAdmin(
               "GET",
               "requests/{request}/viewed-by",
               new Id("request", Practice::request),
@@ -478,24 +530,35 @@ final class EndpointRegistry {
     return entry(
         method,
         "/api/staff/practices/{practice}/people/{person}/reset" + path,
-        SignIn.SUPER_ADMIN,
+        SignIn.SUPER_ADMIN_OR_SUPPORT,
         new Names(
             List.of(new Id("practice", Practice::id), new Id("person", Practice::practiceAdmin)),
             403));
   }
 
-  /** Also what only a Practice Admin may see, and not while the practice is suspended. */
+  /**
+   * By a Practice Admin while the practice isn't suspended, or by the Super Admin who acts in it.
+   */
   private static Entry changeOfPractice(String path, Id... more) {
     return changeOfPractice("POST", path, more);
   }
 
   private static Entry changeOfPractice(String method, String path, Id... more) {
+    return ofPracticeAdmin(SignIn.PRACTICE_ADMIN_OR_SUPPORT, method, path, more);
+  }
+
+  /** What the Super Admin can't do for the practice, because it is about Requests. */
+  private static Entry onlyForItsPracticeAdmin(String method, String path, Id... more) {
+    return ofPracticeAdmin(SignIn.PRACTICE_ADMIN, method, path, more);
+  }
+
+  private static Entry ofPracticeAdmin(SignIn signIn, String method, String path, Id... more) {
     var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
     ids.addAll(List.of(more));
     return new Entry(
         method,
         "/api/staff/practices/{practice}/" + path,
-        SignIn.PRACTICE_ADMIN,
+        signIn,
         List.of(),
         Work.OPEN,
         new Names(ids, 404));
@@ -543,6 +606,10 @@ final class EndpointRegistry {
         List.of(),
         signIn == SignIn.NONE ? Work.NOT_OF_A_PRACTICE : Work.SHOWN_TO_VISITORS,
         new Names(List.of(new Id("link", Practice::link)), answer));
+  }
+
+  static boolean isReachedWhileHelping(Endpoints.Endpoint endpoint) {
+    return WHILE_HELPING.contains(endpoint.method() + " " + endpoint.path());
   }
 
   static Entry of(Endpoints.Endpoint endpoint) {

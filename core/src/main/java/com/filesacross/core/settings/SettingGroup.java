@@ -29,6 +29,7 @@ public enum SettingGroup {
           INVITATION_EMAILS_PER_DAY,
           RESET_LINK,
           RESET_CALL,
+          HELP_IDLE,
           RESET_LINKS_PER_PERSON,
           RESET_LINKS_PER_PRACTICE ->
           ACCOUNTS;

@@ -11,6 +11,7 @@ import java.util.List;
  * One structured detail of a History entry. Its value can only be a number, a day or one of our own
  * fixed words, so a name or a code can't get in (AD-6). The one exception is what a practice says
  * about itself, and what a check of it found: there the History keeps the old and the new value.
+ * The other is the address that an invitation went to.
  */
 public final class Detail {
 
@@ -50,7 +51,9 @@ public final class Detail {
     /** Which email. */
     TEMPLATE,
     /** Of its words. What they say is stored beside the History. */
-    VERSION
+    VERSION,
+    /** Of a practice that the Super Admin acts in. */
+    PAGE
   }
 
   /**
@@ -78,6 +81,14 @@ public final class Detail {
     PRACTICE_ADMIN,
     /** The checked number of the practice. */
     NUMBER_CALLED
+  }
+
+  /**
+   * Of an invitation. Whoever can read emails to that address can join the practice, so its people
+   * must see it.
+   */
+  public enum OfInvitation {
+    EMAIL
   }
 
   private final Enum<?> name;
@@ -108,6 +119,13 @@ public final class Detail {
    * @param before null when there was none
    */
   public static Detail changed(OfCheck what, String before, String after) {
+    return change(what, before, after);
+  }
+
+  /**
+   * @param before null for a new one
+   */
+  public static Detail changed(OfInvitation what, String before, String after) {
     return change(what, before, after);
   }
 

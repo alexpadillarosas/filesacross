@@ -1062,6 +1062,8 @@ class DisposalTest {
                 """))
         .containsExactly(
             "core.current_practice()",
+            // The policies of its tables ask for it (V26), and the deletion never names one.
+            "core.helped_practice()",
             "core.is_platform()",
             "transfers.find_due_deletions(timestamp with time zone)",
             "transfers.may_be_forgotten(uuid)");

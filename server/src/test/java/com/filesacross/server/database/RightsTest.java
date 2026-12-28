@@ -317,6 +317,7 @@ class RightsTest {
             "core.person SELECT",
             "core.practice INSERT SELECT",
             "core.practice_check INSERT SELECT",
+            "core.practice_help DELETE INSERT SELECT",
             "core.practice_identity INSERT SELECT",
             "core.practice_product INSERT SELECT",
             "core.practice_setting DELETE INSERT SELECT",
@@ -367,6 +368,7 @@ class RightsTest {
             "core.practice colour details_version identity_version name palette phone software state time_zone",
             "core.practice_check admin_email admin_name checked_at checked_by listing"
                 + " practice_admin_id register_name times_recorded",
+            "core.practice_help ends_at looked_at",
             "core.practice_setting value",
             "core.recovery_code saved_at used_at",
             "core.remembered_browser ends_at",

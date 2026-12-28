@@ -612,7 +612,7 @@ public class Grants {
    * @param by who changed the access of that person. Holds the practice, so that no new one is made
    *     meanwhile
    */
-  public void endAllBy(Connection connection, UUID person, UUID by) throws SQLException {
+  public void endAllBy(Connection connection, UUID person, Actor by) throws SQLException {
     List<Live> grants;
     try (var question =
         connection.prepareStatement(LIVE + "g.made_by = ? ORDER BY g.id FOR NO KEY UPDATE")) {
@@ -621,7 +621,7 @@ public class Grants {
     }
     for (var grant : grants) {
       if (!endWhenOver(connection, grant)) {
-        end(connection, grant, EndReason.ACCESS_ENDED, Actor.person(by));
+        end(connection, grant, EndReason.ACCESS_ENDED, by);
       }
     }
   }

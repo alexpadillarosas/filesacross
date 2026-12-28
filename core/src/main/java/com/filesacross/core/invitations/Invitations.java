@@ -97,12 +97,13 @@ public class Invitations {
   /**
    * Who invites.
    *
-   * @param ofThePractice false for the Super Admin
+   * @param ofThePractice for a Practice Admin, and for the Super Admin who acts in the practice.
+   *     Both have the same rules
    */
   private record Inviter(SignedIn who, PracticeScope scope, boolean ofThePractice) {
 
-    UUID id() {
-      return who.person();
+    Actor actor() {
+      return who.actor();
     }
 
     /** The rule of the gate for this one. */
@@ -110,9 +111,9 @@ public class Invitations {
       return ofThePractice ? forPracticeAdmin : forSuperAdmin;
     }
 
-    /** Null for the Super Admin, who belongs to no practice. */
+    /** Null for the Super Admin, who belongs to no practice, also while acting in one. */
     UUID idInPractice() {
-      return ofThePractice ? id() : null;
+      return ofThePractice && !who.isHelping() ? who.person() : null;
     }
   }
 
@@ -239,9 +240,10 @@ public class Invitations {
     history.record(
         connection,
         HistoryEvent.INVITATION_SENT,
-        Actor.person(inviter.id()),
+        inviter.actor(),
         id,
-        Detail.of(Detail.Name.ROLE, wanted.role()));
+        Detail.of(Detail.Name.ROLE, wanted.role()),
+        Detail.changed(Detail.OfInvitation.EMAIL, null, wanted.email()));
     return new InvitationResult.Sent(person(connection, id));
   }
 
@@ -327,15 +329,17 @@ public class Invitations {
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE core.invitation SET email = ?, sent_at = ?, expires_at = ?, invited_by = ?,
-              times_sent = times_sent + 1
+            UPDATE core.invitation SET email = ?, sent_at = ?, expires_at = ?,
+              invited_by = CASE WHEN ? THEN invited_by ELSE ? END, times_sent = times_sent + 1
             WHERE id = ? AND state = 'OPEN'\
             """)) {
       change.setString(1, address);
       change.setObject(2, now.atOffset(ZoneOffset.UTC));
       change.setObject(3, now.plus(length).atOffset(ZoneOffset.UTC));
-      change.setObject(4, inviter.idInPractice(), Types.OTHER);
-      change.setObject(5, invitation);
+      // Whoever helps doesn't take it over. It is still cancelled when that person leaves.
+      change.setBoolean(4, inviter.who().isHelping());
+      change.setObject(5, inviter.idInPractice(), Types.OTHER);
+      change.setObject(6, invitation);
       if (change.executeUpdate() == 0) {
         // The person joined while this waited for the link.
         return new InvitationResult.Ended();
@@ -345,10 +349,13 @@ public class Invitations {
     addLinkAndEmail(connection, invitation, link, now);
     if (!before.get().email().equals(address)) {
       history.record(
-          connection, HistoryEvent.EMAIL_CHANGED, Actor.person(inviter.id()), invitation);
+          connection,
+          HistoryEvent.EMAIL_CHANGED,
+          inviter.actor(),
+          invitation,
+          Detail.changed(Detail.OfInvitation.EMAIL, before.get().email(), address));
     }
-    history.record(
-        connection, HistoryEvent.INVITATION_SENT_AGAIN, Actor.person(inviter.id()), invitation);
+    history.record(connection, HistoryEvent.INVITATION_SENT_AGAIN, inviter.actor(), invitation);
     return new InvitationResult.Sent(person(connection, invitation));
   }
 
@@ -381,7 +388,7 @@ public class Invitations {
               clock,
               inviter.who(),
               inviter.allowed(Action.CANCEL_OWN_INVITATION, Action.CANCEL_INVITATION));
-          if (cancelOpen(connection, invitation, inviter.id())) {
+          if (cancelOpen(connection, invitation, inviter.actor())) {
             return Cancelled.DONE;
           }
           return switch (stateOf(connection, invitation)) {
@@ -396,7 +403,7 @@ public class Invitations {
    * Everything that somebody sent and nobody has used, because that person leaves or may not invite
    * any more. The practice is held.
    */
-  public void cancelAllBy(Connection connection, UUID inviter, UUID actor) throws SQLException {
+  public void cancelAllBy(Connection connection, UUID inviter, Actor actor) throws SQLException {
     var open = new ArrayList<UUID>();
     try (var question =
         connection.prepareStatement(
@@ -417,7 +424,7 @@ public class Invitations {
    * The link stops working at once, and an email that still waits isn't sent. False when it ended
    * before.
    */
-  private boolean cancelOpen(Connection connection, UUID invitation, UUID actor)
+  private boolean cancelOpen(Connection connection, UUID invitation, Actor actor)
       throws SQLException {
     SetUpLinks.end(connection, invitation, clock.instant());
     try (var change =
@@ -429,7 +436,7 @@ public class Invitations {
       }
     }
     Outbox.remove(connection, Subject.invitation(invitation));
-    history.record(connection, HistoryEvent.INVITATION_CANCELLED, Actor.person(actor), invitation);
+    history.record(connection, HistoryEvent.INVITATION_CANCELLED, actor, invitation);
     return true;
   }
 
@@ -507,14 +514,13 @@ public class Invitations {
       Connection connection, Inviter inviter, UUID invitation, String email, Instant now)
       throws SQLException {
     if (inviter.ofThePractice()) {
-      var wait = waitUntil(connection, now);
+      var wait = waitUntil(connection, inviter, now);
       if (wait.isPresent()) {
         return new InvitationResult.Limit(wait.get());
       }
     }
     if (isTaken(connection, email, invitation, now)) {
-      history.record(
-          connection, HistoryEvent.INVITATION_REFUSED, Actor.person(inviter.id()), invitation);
+      history.record(connection, HistoryEvent.INVITATION_REFUSED, inviter.actor(), invitation);
       return new InvitationResult.EmailTaken();
     }
     return null;
@@ -522,19 +528,23 @@ public class Invitations {
 
   /**
    * Nothing when the practice can send another email now, or else the moment when it can. It counts
-   * in the History, which stays when an invitation is cancelled or a person is removed.
+   * in the History, which stays when an invitation is cancelled or a person is removed. What the
+   * Super Admin sends while acting in the practice is counted apart, so that neither can use up the
+   * emails of the other.
    */
-  private static Optional<Instant> waitUntil(Connection connection, Instant now)
+  private static Optional<Instant> waitUntil(Connection connection, Inviter inviter, Instant now)
       throws SQLException {
     var limit = SettingValues.count(connection, Setting.INVITATION_EMAILS_PER_DAY);
     try (var question =
         connection.prepareStatement(
             """
             SELECT h.happened_at FROM core.history h
-            JOIN core.person p ON p.id = h.actor_id AND p.practice_id = h.practice_id
-            WHERE h.happened_at > ? AND h.type IN (?, ?, ?)
+            LEFT JOIN core.person p ON p.id = h.actor_id AND p.practice_id = h.practice_id
+            WHERE h.happened_at > ? AND h.type IN (?, ?, ?) AND %s
             ORDER BY h.happened_at DESC OFFSET ? LIMIT 1\
-            """)) {
+            """
+                .formatted(
+                    inviter.who().isHelping() ? "h.actor_kind = 'SUPPORT'" : "p.id IS NOT NULL"))) {
       question.setObject(1, now.minus(DAY).atOffset(ZoneOffset.UTC));
       question.setString(2, HistoryEvent.INVITATION_SENT.name());
       question.setString(3, HistoryEvent.INVITATION_SENT_AGAIN.name());

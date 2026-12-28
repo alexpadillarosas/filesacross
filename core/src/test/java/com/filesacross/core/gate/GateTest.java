@@ -1,6 +1,7 @@
 package com.filesacross.core.gate;
 
 import static com.filesacross.core.gate.Decision.ALLOWED;
+import static com.filesacross.core.gate.Decision.HELP_ENDED;
 import static com.filesacross.core.gate.Decision.NOT_ALLOWED;
 import static com.filesacross.core.gate.Decision.NOT_SIGNED_IN;
 import static com.filesacross.core.gate.Decision.PRACTICE_NOT_CHECKED;
@@ -15,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.core.gate.Action.Who;
 import com.filesacross.core.gate.Caller.Step;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,8 +33,9 @@ class GateTest {
 
   /**
    * In this order: a visitor, two unfinished sign-ins, the Super Admin, the private command, a
-   * Practice Admin, Staff, the worker, and a visitor with a form before and after the right answer.
-   * The practice is checked.
+   * Practice Admin, Staff, the worker, a visitor with a form before and after the right answer, the
+   * Super Admin who acts in a practice, and one whose entry for that doesn't count. The practice is
+   * checked.
    */
   private static final List<Caller> CALLERS =
       List.of(
@@ -45,7 +48,9 @@ class GateTest {
           new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(false, TRANSFERS)),
           new Caller.Worker(practice(false, TRANSFERS)),
           signer(practice(false, TRANSFERS), false),
-          signer(practice(false, TRANSFERS), true));
+          signer(practice(false, TRANSFERS), true),
+          helperOf(practice(false, TRANSFERS)),
+          new Caller.FormerHelper(new Caller.Person(UUID.randomUUID(), Role.SUPER_ADMIN, null)));
 
   private static final List<Decision> ANYONE =
       List.of(
@@ -57,6 +62,8 @@ class GateTest {
           ALLOWED,
           ALLOWED,
           NOT_ALLOWED,
+          ALLOWED,
+          ALLOWED,
           ALLOWED,
           ALLOWED);
   private static final List<Decision> ANY_SESSION =
@@ -70,7 +77,9 @@ class GateTest {
           ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
-          NOT_ALLOWED);
+          NOT_ALLOWED,
+          ALLOWED,
+          ALLOWED);
   private static final List<Decision> SUPER_ADMIN =
       List.of(
           NOT_SIGNED_IN,
@@ -82,7 +91,9 @@ class GateTest {
           NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
-          NOT_ALLOWED);
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          HELP_ENDED);
   private static final List<Decision> COMMAND =
       List.of(
           NOT_ALLOWED,
@@ -90,6 +101,8 @@ class GateTest {
           NOT_ALLOWED,
           NOT_ALLOWED,
           ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
@@ -106,7 +119,9 @@ class GateTest {
           ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
-          NOT_ALLOWED);
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          HELP_ENDED);
   private static final List<Decision> PERSON_OF_PRACTICE =
       List.of(
           NOT_SIGNED_IN,
@@ -118,7 +133,9 @@ class GateTest {
           ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
-          NOT_ALLOWED);
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          HELP_ENDED);
   private static final List<Decision> PRACTICE_ADMIN =
       List.of(
           NOT_SIGNED_IN,
@@ -130,7 +147,9 @@ class GateTest {
           NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
-          NOT_ALLOWED);
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          HELP_ENDED);
   private static final List<Decision> WORKER =
       List.of(
           NOT_ALLOWED,
@@ -141,6 +160,8 @@ class GateTest {
           NOT_ALLOWED,
           NOT_ALLOWED,
           ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED);
 
@@ -155,7 +176,9 @@ class GateTest {
           NOT_ALLOWED,
           NOT_ALLOWED,
           ALLOWED,
-          ALLOWED);
+          ALLOWED,
+          NOT_ALLOWED,
+          HELP_ENDED);
   private static final List<Decision> CONFIRMED_SIGNER =
       List.of(
           NOT_SIGNED_IN,
@@ -167,7 +190,33 @@ class GateTest {
           NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
-          ALLOWED);
+          ALLOWED,
+          NOT_ALLOWED,
+          HELP_ENDED);
+
+  private static final List<Decision> PRACTICE_ADMIN_OR_SUPPORT = withHelper(PRACTICE_ADMIN);
+  private static final List<Decision> SUPER_ADMIN_OR_SUPPORT = withHelper(SUPER_ADMIN);
+  private static final List<Decision> SUPPORT =
+      List.of(
+          NOT_SIGNED_IN,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          ALLOWED,
+          HELP_ENDED);
+
+  /** The same, and also for the Super Admin who acts in the practice. */
+  private static List<Decision> withHelper(List<Decision> decisions) {
+    var changed = new ArrayList<>(decisions);
+    assertThat(changed.set(10, ALLOWED)).isEqualTo(NOT_ALLOWED);
+    return changed;
+  }
 
   /** None of these has a link. */
   private static final List<Decision> LINK_HOLDER =
@@ -181,7 +230,9 @@ class GateTest {
           NOT_ALLOWED,
           NOT_ALLOWED,
           NOT_ALLOWED,
-          NOT_ALLOWED);
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          HELP_ENDED);
 
   private static final Map<Action, List<Decision>> EXPECTED =
       Map.ofEntries(
@@ -203,7 +254,9 @@ class GateTest {
                   NOT_ALLOWED,
                   NOT_ALLOWED,
                   NOT_ALLOWED,
-                  NOT_ALLOWED)),
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  HELP_ENDED)),
           entry(
               Action.MAKE_FIRST_RECOVERY_CODES,
               List.of(
@@ -216,7 +269,9 @@ class GateTest {
                   NOT_ALLOWED,
                   NOT_ALLOWED,
                   NOT_ALLOWED,
-                  NOT_ALLOWED)),
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  HELP_ENDED)),
           entry(
               Action.CONFIRM_RECOVERY_CODES,
               List.of(
@@ -229,7 +284,9 @@ class GateTest {
                   ALLOWED,
                   NOT_ALLOWED,
                   NOT_ALLOWED,
-                  NOT_ALLOWED)),
+                  NOT_ALLOWED,
+                  NOT_ALLOWED,
+                  HELP_ENDED)),
           entry(Action.MAKE_NEW_RECOVERY_CODES, SIGNED_IN),
           entry(Action.FORGET_COMPUTERS, SIGNED_IN),
           entry(Action.CHANGE_OWN_PASSWORD, SIGNED_IN),
@@ -243,27 +300,34 @@ class GateTest {
           entry(Action.INVITE_PRACTICE_ADMIN, SUPER_ADMIN),
           entry(Action.SEND_INVITATION_AGAIN, SUPER_ADMIN),
           entry(Action.CANCEL_INVITATION, SUPER_ADMIN),
-          entry(Action.SEE_RESET_OF_PRACTICE_ADMIN, SUPER_ADMIN),
-          entry(Action.RECORD_RESET_CALL, SUPER_ADMIN),
-          entry(Action.RESET_PRACTICE_ADMIN, SUPER_ADMIN),
+          entry(Action.SEE_RESET_OF_PRACTICE_ADMIN, SUPER_ADMIN_OR_SUPPORT),
+          entry(Action.RECORD_RESET_CALL, SUPER_ADMIN_OR_SUPPORT),
+          entry(Action.RESET_PRACTICE_ADMIN, SUPER_ADMIN_OR_SUPPORT),
           entry(Action.SEE_SETTINGS, SUPER_ADMIN),
           entry(Action.CHANGE_SETTING, SUPER_ADMIN),
-          entry(Action.SEE_OWN_SETTINGS, PRACTICE_ADMIN),
-          entry(Action.CHANGE_OWN_SETTING, PRACTICE_ADMIN),
+          entry(Action.SEE_OWN_SETTINGS, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.CHANGE_OWN_SETTING, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.COUNT_OWN_OPEN_WORK, PRACTICE_ADMIN),
+          entry(Action.SEE_CHANGES_OF_DETAILS, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.SEE_CHANGES_OF_PEOPLE, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.HELP_PRACTICE, SUPER_ADMIN),
+          entry(Action.SEE_HELP_HISTORY, SUPER_ADMIN),
+          entry(Action.GO_ON_HELPING, SUPPORT),
+          entry(Action.STOP_HELPING, SUPPORT),
           entry(Action.SEE_EMAIL_WORDS, SUPER_ADMIN),
           entry(Action.CHANGE_EMAIL_WORDS, SUPER_ADMIN),
           entry(Action.SEE_OWN_PRACTICE, PERSON_OF_PRACTICE),
-          entry(Action.SEE_PRACTICE_DETAILS, PRACTICE_ADMIN),
-          entry(Action.CHANGE_PRACTICE_DETAILS, PRACTICE_ADMIN),
-          entry(Action.CHANGE_REPLY_INBOX, PRACTICE_ADMIN),
-          entry(Action.CONFIRM_REPLY_INBOX, PRACTICE_ADMIN),
-          entry(Action.LIST_OWN_PEOPLE, PRACTICE_ADMIN),
-          entry(Action.INVITE_TO_OWN_PRACTICE, PRACTICE_ADMIN),
-          entry(Action.SEND_OWN_INVITATION_AGAIN, PRACTICE_ADMIN),
-          entry(Action.CANCEL_OWN_INVITATION, PRACTICE_ADMIN),
-          entry(Action.CHANGE_ROLE, PRACTICE_ADMIN),
-          entry(Action.REMOVE_PERSON, PRACTICE_ADMIN),
-          entry(Action.RESET_STAFF, PRACTICE_ADMIN),
+          entry(Action.SEE_PRACTICE_DETAILS, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.CHANGE_PRACTICE_DETAILS, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.CHANGE_REPLY_INBOX, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.CONFIRM_REPLY_INBOX, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.LIST_OWN_PEOPLE, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.INVITE_TO_OWN_PRACTICE, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.SEND_OWN_INVITATION_AGAIN, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.CANCEL_OWN_INVITATION, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.CHANGE_ROLE, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.REMOVE_PERSON, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.RESET_STAFF, PRACTICE_ADMIN_OR_SUPPORT),
           entry(Action.EMAIL_REPLY_INBOX_CODE, WORKER),
           entry(Action.EMAIL_PRACTICE_CHANGED, WORKER),
           entry(Action.EMAIL_FILE_CHANGED, WORKER),
@@ -317,6 +381,10 @@ class GateTest {
     return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, true, Set.of(switchedOn));
   }
 
+  private static Caller helperOf(PracticeState practice) {
+    return new Caller.Helper(UUID.randomUUID(), UUID.randomUUID(), practice);
+  }
+
   private static Caller signer(PracticeState practice, boolean isConfirmed) {
     return signer(GrantPurpose.SIGN_ON_TABLET, practice, isConfirmed);
   }
@@ -337,6 +405,28 @@ class GateTest {
   void decides(Action action) {
     assertThat(CALLERS.stream().map(caller -> gate.decide(caller, action)))
         .containsExactlyElementsOf(EXPECTED.get(action));
+  }
+
+  /** SUSPENDED and FORBIDDEN: the state of the practice gives the Super Admin nothing more. */
+  @ParameterizedTest
+  @EnumSource(Action.class)
+  void whoeverHelpsAPracticeMayDoTheSameInEachCondition(Action action) {
+    var expected = EXPECTED.get(action).get(10);
+    for (var practice :
+        List.of(
+            checkedWith(Set.of()), practice(false), practice(true, TRANSFERS), practice(true))) {
+      assertThat(gate.decide(helperOf(practice), action)).isEqualTo(expected);
+    }
+  }
+
+  /** What a story adds by mistake for settings and accounts still needs the practice's state. */
+  @Test
+  void whoeverHelpsAPracticeDoesNoWorkForVisitorsOrSendsWhileItIsSuspended() {
+    for (var work : Work.values()) {
+      var needsMore = !Set.of(Work.NOT_OF_A_PRACTICE, Work.OPEN, Work.CLEAN_UP).contains(work);
+      assertThat(gate.decide(helperOf(practice(true, TRANSFERS)), rule(Who.SUPPORT, work)))
+          .isEqualTo(needsMore ? PRACTICE_SUSPENDED : ALLOWED);
+    }
   }
 
   /** AD-2. The device changes nothing about what somebody may do. */
@@ -460,9 +550,10 @@ class GateTest {
             .filter(caller ->
                 caller instanceof Caller.Worker
                     || caller instanceof Caller.GrantHolder
+                    || caller instanceof Caller.Helper
                     || caller instanceof Caller.Person person && person.practice() != null)
             .toList();
-    assertThat(ofAPractice).hasSize(5);
+    assertThat(ofAPractice).hasSize(6);
     for (var caller : CALLERS) {
       for (var one : who) {
         var withoutPractice = gate.decide(caller, rule(one, Work.NOT_OF_A_PRACTICE));

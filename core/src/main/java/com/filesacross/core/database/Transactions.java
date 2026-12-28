@@ -44,10 +44,16 @@ public class Transactions {
     }
   }
 
+  /** Both every time, so that neither can be left over from anything else. */
   private static void setScope(Connection connection, PracticeScope scope) throws SQLException {
     try (var command =
-        connection.prepareStatement("SELECT set_config('filesacross.practice', ?, true)")) {
+        connection.prepareStatement(
+            """
+            SELECT set_config('filesacross.practice', ?, true),
+              set_config('filesacross.helped_practice', ?, true)\
+            """)) {
       command.setString(1, scope.setting());
+      command.setString(2, scope.helped());
       command.execute();
     }
   }

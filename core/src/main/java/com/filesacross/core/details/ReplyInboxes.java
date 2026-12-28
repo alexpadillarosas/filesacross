@@ -9,6 +9,8 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.PracticeOverview.NewInbox;
 import com.filesacross.core.gate.Action;
+import com.filesacross.core.gate.Decision;
+import com.filesacross.core.gate.RefusedException;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.Detail.OfPractice;
@@ -17,6 +19,7 @@ import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.practices.PracticeStates;
 import com.filesacross.core.signin.EmailAddress;
 import com.filesacross.core.signin.RunningTries;
 import com.filesacross.core.signin.SignedIn;
@@ -90,7 +93,7 @@ public class ReplyInboxes {
         own,
         who,
         practice,
-        (connection, code) -> save(connection, who.person(), practice, seen, address, code));
+        (connection, code) -> save(connection, who.actor(), practice, seen, address, code));
   }
 
   /**
@@ -112,7 +115,7 @@ public class ReplyInboxes {
           }
           var now = details.read(connection, practice).orElseThrow();
           return now.newInbox().codesSent() == codesSent
-              ? sendAnother(connection, who.person(), practice, now.newInbox(), code)
+              ? sendAnother(connection, who.actor(), practice, now.newInbox(), code)
               : new DetailsResult.Done(now);
         });
   }
@@ -135,12 +138,12 @@ public class ReplyInboxes {
     return running.run(
         practice,
         () -> {
-          var withoutCode = locked(own, who, connection -> change.apply(connection, null));
+          var withoutCode = lockedForCode(own, who, connection -> change.apply(connection, null));
           if (withoutCode != null) {
             return withoutCode;
           }
           var code = codes.prepare(Purpose.CONFIRM_REPLY_INBOX);
-          return locked(own, who, connection -> change.apply(connection, code));
+          return lockedForCode(own, who, connection -> change.apply(connection, code));
         });
   }
 
@@ -154,8 +157,24 @@ public class ReplyInboxes {
         });
   }
 
+  /**
+   * The same for whatever needs a code. The code for a suspended practice is never sent, so nothing
+   * may wait for one. Its own people can't come this far, and whoever helps it can.
+   */
+  private <T> T lockedForCode(PracticeScope own, SignedIn who, Transactions.Work<T> work) {
+    return locked(
+        own,
+        who,
+        connection -> {
+          if (PracticeStates.current(connection).suspended()) {
+            throw new RefusedException(Decision.PRACTICE_SUSPENDED);
+          }
+          return work.run(connection);
+        });
+  }
+
   private DetailsResult save(
-      Connection connection, UUID person, UUID practice, UUID seen, String address, NewCode code)
+      Connection connection, Actor by, UUID practice, UUID seen, String address, NewCode code)
       throws SQLException {
     var before = details.read(connection, practice);
     if (before.isEmpty()) {
@@ -166,7 +185,7 @@ public class ReplyInboxes {
       // Saved already, by a try whose answer was lost or by somebody with the same idea.
       return shown.newInbox() == null || canBeConfirmed(shown.newInbox())
           ? new DetailsResult.Done(shown)
-          : sendAnother(connection, person, practice, shown.newInbox(), code);
+          : sendAnother(connection, by, practice, shown.newInbox(), code);
     }
     if (!Objects.equals(seen, shown.shownInbox())) {
       return new DetailsResult.ChangedMeanwhile();
@@ -192,7 +211,7 @@ public class ReplyInboxes {
     history.record(
         connection,
         HistoryEvent.REPLY_INBOX_CHANGED,
-        Actor.person(person),
+        by,
         subject,
         Detail.changed(OfPractice.REPLY_INBOX, shown.shownAddress(), address));
     return done(connection, practice);
@@ -208,7 +227,7 @@ public class ReplyInboxes {
 
   /** Null when it needs a code that isn't prepared yet. */
   private DetailsResult sendAnother(
-      Connection connection, UUID person, UUID practice, NewInbox waiting, NewCode code)
+      Connection connection, Actor by, UUID practice, NewInbox waiting, NewCode code)
       throws SQLException {
     if (isHopeless(waiting)) {
       return new DetailsResult.AddressHopeless();
@@ -223,7 +242,7 @@ public class ReplyInboxes {
     InboxRows.countCode(connection, waiting.id());
     codes.send(
         connection, Purpose.CONFIRM_REPLY_INBOX, waiting.id(), waiting.address(), Map.of(), code);
-    history.record(connection, HistoryEvent.CODE_SENT_AGAIN, Actor.person(person), waiting.id());
+    history.record(connection, HistoryEvent.CODE_SENT_AGAIN, by, waiting.id());
     return done(connection, practice);
   }
 
@@ -250,7 +269,7 @@ public class ReplyInboxes {
             history.record(
                 connection,
                 HistoryEvent.REPLY_INBOX_WITHDRAWN,
-                Actor.person(who.person()),
+                who.actor(),
                 inbox,
                 Detail.changed(
                     OfPractice.REPLY_INBOX,
@@ -275,32 +294,32 @@ public class ReplyInboxes {
         practice,
         () -> {
           var begun =
-              locked(
-                  own, who, connection -> begin(connection, who.person(), practice, inbox, digits));
+              lockedForCode(
+                  own, who, connection -> begin(connection, who.actor(), practice, inbox, digits));
           if (begun.result() != null) {
             return begun.result();
           }
           var right = codes.isRight(begun.counted(), digits.orElseThrow());
-          return locked(
+          return lockedForCode(
               own,
               who,
               connection -> {
                 // The address can have changed while the code was compared.
-                var ended = unlessWaitingForCode(connection, who.person(), practice, inbox);
+                var ended = unlessWaitingForCode(connection, who.actor(), practice, inbox);
                 if (ended != null) {
                   return ended;
                 }
                 return right
-                    ? confirm(connection, who.person(), practice, inbox)
-                    : refuseWrong(connection, who.person(), inbox, begun.counted());
+                    ? confirm(connection, who.actor(), practice, inbox)
+                    : refuseWrong(connection, who.actor(), inbox, begun.counted());
               });
         });
   }
 
   private Begun begin(
-      Connection connection, UUID person, UUID practice, UUID inbox, Optional<String> digits)
+      Connection connection, Actor by, UUID practice, UUID inbox, Optional<String> digits)
       throws SQLException {
-    var ended = unlessWaitingForCode(connection, person, practice, inbox);
+    var ended = unlessWaitingForCode(connection, by, practice, inbox);
     if (ended != null) {
       return new Begun(ended, null);
     }
@@ -312,32 +331,32 @@ public class ReplyInboxes {
     return switch (counted.state()) {
       case WORKS -> new Begun(null, counted);
       case TOO_OLD -> {
-        refuseOnce(connection, person, inbox, WhyRefused.TOO_OLD);
+        refuseOnce(connection, by, inbox, WhyRefused.TOO_OLD);
         yield new Begun(new DetailsResult.CodeTooOld(), null);
       }
       case TOO_MANY_TRIES -> {
-        refuseOnce(connection, person, inbox, WhyRefused.TOO_MANY_TRIES);
+        refuseOnce(connection, by, inbox, WhyRefused.TOO_MANY_TRIES);
         yield new Begun(new DetailsResult.TooManyTries(), null);
       }
     };
   }
 
-  private DetailsResult refuseWrong(Connection connection, UUID person, UUID inbox, Try counted)
+  private DetailsResult refuseWrong(Connection connection, Actor by, UUID inbox, Try counted)
       throws SQLException {
     history.record(
         connection,
         HistoryEvent.CODE_REFUSED,
-        Actor.person(person),
+        by,
         inbox,
         Detail.of(Detail.Name.REASON, WhyRefused.WRONG),
         Detail.of(Detail.Name.WRONG_TRIES, counted.number()));
     return counted.last() ? new DetailsResult.TooManyTries() : new DetailsResult.WrongCode();
   }
 
-  private DetailsResult confirm(Connection connection, UUID person, UUID practice, UUID inbox)
+  private DetailsResult confirm(Connection connection, Actor by, UUID practice, UUID inbox)
       throws SQLException {
     var before = details.read(connection, practice).orElseThrow();
-    identities.beforeChange(connection, person, practice);
+    identities.beforeChange(connection, by, practice);
     if (before.inbox() != null) {
       InboxRows.end(connection, before.inbox().id());
     }
@@ -346,7 +365,7 @@ public class ReplyInboxes {
     history.record(
         connection,
         HistoryEvent.REPLY_INBOX_CONFIRMED,
-        Actor.person(person),
+        by,
         inbox,
         Detail.changed(
             OfPractice.REPLY_INBOX,
@@ -374,24 +393,20 @@ public class ReplyInboxes {
 
   /** As {@link #unlessWaiting}, for whoever enters a code. */
   private DetailsResult unlessWaitingForCode(
-      Connection connection, UUID person, UUID practice, UUID inbox) throws SQLException {
+      Connection connection, Actor by, UUID practice, UUID inbox) throws SQLException {
     var ended = unlessWaiting(connection, practice, inbox);
     if (ended instanceof DetailsResult.ChangedMeanwhile) {
-      refuseOnce(connection, person, inbox, WhyRefused.REPLACED);
+      refuseOnce(connection, by, inbox, WhyRefused.REPLACED);
     }
     return ended;
   }
 
   /** A try that can't succeed says nothing new when it is repeated. */
-  private void refuseOnce(Connection connection, UUID person, UUID inbox, WhyRefused reason)
+  private void refuseOnce(Connection connection, Actor by, UUID inbox, WhyRefused reason)
       throws SQLException {
     if (!History.has(connection, HistoryEvent.CODE_REFUSED, inbox, reason)) {
       history.record(
-          connection,
-          HistoryEvent.CODE_REFUSED,
-          Actor.person(person),
-          inbox,
-          Detail.of(Detail.Name.REASON, reason));
+          connection, HistoryEvent.CODE_REFUSED, by, inbox, Detail.of(Detail.Name.REASON, reason));
     }
   }
 

@@ -5,6 +5,8 @@ public enum Decision {
   ALLOWED,
   NOT_SIGNED_IN,
   NOT_ALLOWED,
+  /** The Super Admin doesn't act in that practice any more, so nothing of it can be changed. */
+  HELP_ENDED,
   PRACTICE_SUSPENDED,
   PRODUCT_OFF,
   /**

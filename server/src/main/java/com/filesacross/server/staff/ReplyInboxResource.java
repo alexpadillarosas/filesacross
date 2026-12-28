@@ -61,7 +61,7 @@ public class ReplyInboxResource {
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CHANGE_REPLY_INBOX, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.CHANGE_REPLY_INBOX, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description =
@@ -138,7 +138,7 @@ public class ReplyInboxResource {
   @Path("another-code")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CHANGE_REPLY_INBOX, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.CHANGE_REPLY_INBOX, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description =
@@ -208,7 +208,7 @@ public class ReplyInboxResource {
   @Path("confirm")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CONFIRM_REPLY_INBOX, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.CONFIRM_REPLY_INBOX, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "This Reply Inbox is in use now, or was confirmed before",
@@ -281,7 +281,7 @@ public class ReplyInboxResource {
   @Path("withdraw")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CHANGE_REPLY_INBOX, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.CHANGE_REPLY_INBOX, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "It is given up, or was before. The one in use stays",

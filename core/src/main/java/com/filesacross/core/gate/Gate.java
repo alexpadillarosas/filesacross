@@ -2,10 +2,15 @@ package com.filesacross.core.gate;
 
 import com.filesacross.core.gate.Caller.Step;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.util.EnumSet;
+import java.util.Set;
 
 /** The one place that decides whether somebody may do something (AD-4). */
 @ApplicationScoped
 public class Gate {
+
+  /** The other kinds of work need more than settings and accounts, whoever does it. */
+  private static final Set<Work> HELPS_ALWAYS = EnumSet.of(Work.NOT_OF_A_PRACTICE, Work.OPEN);
 
   /** What the gate reads of an {@link Action}. */
   interface Rule {
@@ -25,6 +30,10 @@ public class Gate {
     if (decision != Decision.ALLOWED) {
       return decision;
     }
+    // FilesAcross can change the settings and accounts of a practice that it has suspended.
+    if (caller instanceof Caller.Helper && HELPS_ALWAYS.contains(rule.work())) {
+      return Decision.ALLOWED;
+    }
     // Whoever works for no practice can only do what belongs to none.
     var condition =
         rule.work()
@@ -33,7 +42,12 @@ public class Gate {
                   case Caller.Person person -> person.practice();
                   case Caller.Worker worker -> worker.practice();
                   case Caller.GrantHolder holder -> holder.practice();
-                  case Caller.Visitor _, Caller.Unfinished _, Caller.ServerCommand _ -> null;
+                  case Caller.Helper helper -> helper.practice();
+                  case Caller.Visitor _,
+                      Caller.Unfinished _,
+                      Caller.FormerHelper _,
+                      Caller.ServerCommand _ ->
+                      null;
                 });
     var mayKnowWhy = !(caller instanceof Caller.GrantHolder holder) || holder.isConfirmed();
     return condition == Decision.ALLOWED || mayKnowWhy ? condition : Decision.NOT_POSSIBLE_NOW;
@@ -44,7 +58,12 @@ public class Gate {
       case ANYONE -> allowedWhen(!isTheServer(caller));
       case SERVER_COMMAND -> allowedWhen(caller instanceof Caller.ServerCommand);
       case ANY_SESSION ->
-          withSession(caller, hasARole(caller) || caller instanceof Caller.Unfinished);
+          withSession(
+              caller,
+              hasARole(caller)
+                  || caller instanceof Caller.Unfinished
+                  || caller instanceof Caller.Helper
+                  || caller instanceof Caller.FormerHelper);
       case CONNECTING_APP -> withSession(caller, misses(Step.NEW_APP, caller));
       case SAVING_CODES -> withSession(caller, misses(Step.SAVE_CODES, caller));
       case SAVING_CODES_OR_SIGNED_IN ->
@@ -53,6 +72,11 @@ public class Gate {
       case PERSON_OF_PRACTICE -> withSession(caller, hasARole(caller) && !isSuperAdmin(caller));
       case PRACTICE_ADMIN -> withSession(caller, isPracticeAdmin(caller));
       case SUPER_ADMIN -> withSession(caller, isSuperAdmin(caller));
+      case PRACTICE_ADMIN_OR_SUPPORT ->
+          withSession(caller, isPracticeAdmin(caller) || caller instanceof Caller.Helper);
+      case SUPER_ADMIN_OR_SUPPORT ->
+          withSession(caller, isSuperAdmin(caller) || caller instanceof Caller.Helper);
+      case SUPPORT -> withSession(caller, caller instanceof Caller.Helper);
       case SIGNER -> withSession(caller, isSigner(caller));
       case CONFIRMED_SIGNER ->
           withSession(
@@ -104,7 +128,11 @@ public class Gate {
   }
 
   private static Decision withSession(Caller caller, boolean allowed) {
-    return caller instanceof Caller.Visitor ? Decision.NOT_SIGNED_IN : allowedWhen(allowed);
+    return switch (caller) {
+      case Caller.Visitor _ -> Decision.NOT_SIGNED_IN;
+      case Caller.FormerHelper _ when !allowed -> Decision.HELP_ENDED;
+      default -> allowedWhen(allowed);
+    };
   }
 
   private static Decision allowedWhen(boolean allowed) {

@@ -30,7 +30,7 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
  * Resetting a Practice Admin, after a call to the checked number of the practice. Only for the
- * Super Admin.
+ * Super Admin, who can act in the practice meanwhile.
  */
 @Path("/api/staff/practices/{practice}/people/{person}/reset")
 @Extension(name = "x-smallrye-profile-staff", value = "")
@@ -82,7 +82,7 @@ public class PracticeAdminResetResource {
 
   @GET
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.SEE_RESET_OF_PRACTICE_ADMIN, signIn = SignIn.SUPER_ADMIN)
+  @Access(action = Action.SEE_RESET_OF_PRACTICE_ADMIN, signIn = SignIn.SUPER_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "Which number to call, and whether a call was recorded",
@@ -129,7 +129,7 @@ public class PracticeAdminResetResource {
   @Path("call")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.RECORD_RESET_CALL, signIn = SignIn.SUPER_ADMIN)
+  @Access(action = Action.RECORD_RESET_CALL, signIn = SignIn.SUPER_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "Recorded now, or before when that call still counts",
@@ -209,7 +209,7 @@ public class PracticeAdminResetResource {
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.RESET_PRACTICE_ADMIN, signIn = SignIn.SUPER_ADMIN)
+  @Access(action = Action.RESET_PRACTICE_ADMIN, signIn = SignIn.SUPER_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description =

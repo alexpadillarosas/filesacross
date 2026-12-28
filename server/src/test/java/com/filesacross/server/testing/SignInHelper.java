@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -68,7 +69,7 @@ public class SignInHelper {
             + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
             + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
             + " core.practice_identity, core.practice_check, core.reset_call,"
-            + " core.setting_for_open_work, core.email_wording,"
+            + " core.setting_for_open_work, core.email_wording, core.practice_help,"
             + " core.practice_setting, core.practice_setting_for_open_work, core.access_grant,"
             + " core.visitor_session, core.link_visit, core.remembered_browser, core.link_try,"
             + " core.network_try,"
@@ -340,6 +341,29 @@ public class SignInHelper {
         .contentType("application/json")
         .body(body)
         .post(path);
+  }
+
+  /** The Super Admin of this session begins to act in a practice. Gives the ID of the entry. */
+  public static String startHelping(String session, UUID practice) {
+    var answer = postIn(session, "/api/staff/practices/%s/help".formatted(practice), "{}");
+    answer.then().statusCode(200);
+    return answer.jsonPath().getString("entry");
+  }
+
+  /**
+   * As the tab that says with the header that the Super Admin acts in a practice.
+   *
+   * @param body or null
+   */
+  public static Response callHelping(
+      String session, String entry, String method, String path, Object body) {
+    var request =
+        Sites.on(STAFF_HOST)
+            .header("Origin", STAFF_ORIGIN)
+            .header("Cookie", COOKIE + "=" + session)
+            .header("FilesAcross-Help", entry)
+            .contentType("application/json");
+    return (body == null ? request : request.body(body)).request(method, path);
   }
 
   /**

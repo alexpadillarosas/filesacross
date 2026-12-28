@@ -215,7 +215,9 @@ class TeamTest {
     assertThat(SentEmails.all()).isEmpty();
     assertThat(entries("%"))
         .containsExactly(
-            "INVITATION_SENT %s %s {\"ROLE\": \"%s\"}".formatted(admin.id(), id, role));
+            // With the address, so that the practice sees where its link went.
+            "INVITATION_SENT %s %s {\"ROLE\": \"%s\", \"EMAIL\": {\"NEW\": \"%s\", \"OLD\": null}}"
+                .formatted(admin.id(), id, role, GUEST));
 
     var account = helper.accountWithCodes(sentToken());
     assertThat(SentEmails.all().getFirst().text())

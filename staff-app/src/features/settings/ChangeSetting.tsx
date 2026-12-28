@@ -134,7 +134,6 @@ export function ChangeSetting(props: ChangeSettingProps) {
         await showNewer();
         break;
       case 'session-changed':
-        setProblem(t('limits.problem'));
         onSessionChanged();
         break;
       default:
@@ -152,9 +151,10 @@ export function ChangeSetting(props: ChangeSettingProps) {
       onChanged(newer);
       setProblem(t('limits.changed'));
     } else {
-      setProblem(t('limits.problem'));
       if (found === 'session-changed') {
         onSessionChanged();
+      } else {
+        setProblem(t('limits.problem'));
       }
     }
   }

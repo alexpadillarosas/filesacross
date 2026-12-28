@@ -285,6 +285,8 @@ for (const mode of MODES) {
     ]);
     await link(page, 'Open the form of this Request').press('Enter');
     await expectHeading(page, 'Request details');
+    // It counts as an opening only once the form is there.
+    await expect(field(page, 'Full name')).toHaveValue(`Soon ${label}`);
     await page.goBack();
     await expectHeading(page, 'Request');
     await expect(page.getByText(`Soon ${label}`)).toBeVisible();

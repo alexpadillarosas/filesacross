@@ -4,8 +4,8 @@ package com.filesacross.core.history;
 public enum HistoryEvent {
   ACCOUNT_CREATED,
   /**
-   * Before the set-up was finished, or in an invitation. The addresses themselves are not in the
-   * History.
+   * Before the set-up was finished, or in an invitation. Of an invitation, the old and the new one
+   * are details, so that the practice sees where its link went. An entry without them is older.
    */
   EMAIL_CHANGED,
   SET_UP_LINK_MADE,
@@ -47,7 +47,10 @@ public enum HistoryEvent {
   ALL_COMPUTERS_FORGOTTEN,
   /** By the Super Admin. It is the first entry of that practice. */
   PRACTICE_CREATED,
-  /** With the role. Its subject is the ID that the person gets with joining. */
+  /**
+   * With the role, and the address that got the link. An entry without the address is older. Its
+   * subject is the ID that the person gets with joining.
+   */
   INVITATION_SENT,
   /** With a new link. The one before stopped working. */
   INVITATION_SENT_AGAIN,
@@ -233,5 +236,19 @@ public enum HistoryEvent {
    * code remove them too. How many, and how many sessions ended with them, are details. A reset has
    * its own entry.
    */
-  PASSKEY_REMOVED
+  PASSKEY_REMOVED,
+  /**
+   * The Super Admin began to act in a practice, in one tab. Its subject is that practice, as in the
+   * three below. They belong to the platform, so no practice sees them.
+   */
+  PRACTICE_HELP_STARTED,
+  /** By the person, with "Leave" or by signing out. */
+  PRACTICE_HELP_LEFT,
+  /**
+   * Without that: nobody did anything for some time, the session ended, or the same person began to
+   * act in too many at once.
+   */
+  PRACTICE_HELP_ENDED,
+  /** Which page is a detail. Once for each page and visit. */
+  PRACTICE_PAGE_SEEN
 }

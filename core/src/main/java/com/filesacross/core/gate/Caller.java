@@ -38,6 +38,23 @@ public sealed interface Caller {
   record GrantHolder(UUID grant, GrantPurpose purpose, PracticeState practice, boolean isConfirmed)
       implements Caller {}
 
+  /**
+   * The Super Admin, who acts in one practice to help with its settings and accounts. This is no
+   * {@link Person}, so whatever doesn't name it refuses it.
+   *
+   * @param entry the stored one that says so, for one tab
+   * @param practice as it is at this moment
+   */
+  record Helper(UUID id, UUID entry, PracticeState practice) implements Caller {}
+
+  /**
+   * Somebody whose request names an entry that doesn't count, because it ended or was never theirs.
+   * They can't do what they could without it: that would be with other rights than the page shows.
+   *
+   * @param person who it is without the entry
+   */
+  record FormerHelper(Caller person) implements Caller {}
+
   /** The private command, which only an administrator of the server can run. */
   record ServerCommand() implements Caller {}
 

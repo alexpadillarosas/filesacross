@@ -1,5 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { HelpBar } from './HelpBar';
+import { Helping } from './helping';
 
 interface PageProps {
   title: string;
@@ -18,18 +20,27 @@ export function Page(props: PageProps) {
   const { title, step, status = '', statusKind = 'neutral', isWide = false, children } = props;
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
+  const helping = useContext(Helping);
+  const practice = helping?.name;
 
   // A new screen: the keyboard and a screen reader continue at its beginning.
   // In the same moment as it appears (here and in the shared parts), because a late change would take
   // the focus away from somebody who has already pressed Tab.
   useLayoutEffect(() => {
-    document.title = t('pageTitle', { page: title });
     heading.current?.focus();
-  }, [t, title, step]);
+  }, [title, step]);
+  // The practice too, so that several tabs can be told apart.
+  useLayoutEffect(() => {
+    document.title = practice
+      ? t('help.tab', { page: title, practice })
+      : t('pageTitle', { page: title });
+  }, [t, title, practice]);
 
   const colours = statusKind === 'problem' ? 'bg-needbg text-need' : 'bg-sea text-ink';
-  return (
-    <main className="grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink">
+  const page = (
+    <main
+      className={`grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink ${helping ? '[&_*]:scroll-mt-40' : ''}`}
+    >
       <p className="text-lg font-bold">{t('product')}</p>
       <section
         className={`grid w-full ${isWide ? 'max-w-5xl' : 'max-w-md'} gap-5 rounded-3xl border border-line bg-paper p-6 sm:p-8`}
@@ -46,5 +57,11 @@ export function Page(props: PageProps) {
         {children}
       </section>
     </main>
+  );
+  return (
+    <>
+      {helping && <HelpBar {...helping} />}
+      {page}
+    </>
   );
 }

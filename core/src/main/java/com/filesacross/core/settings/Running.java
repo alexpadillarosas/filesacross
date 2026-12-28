@@ -27,6 +27,7 @@ public enum Running {
           INVITATION,
           RESET_LINK,
           RESET_CALL,
+          HELP_IDLE,
           EMAILED_CODE,
           SIGNING_CODE,
           TABLET_IDLE,

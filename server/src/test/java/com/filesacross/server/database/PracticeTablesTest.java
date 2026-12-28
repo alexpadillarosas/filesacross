@@ -6,6 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.filesacross.core.database.DatabaseException;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.Template;
+import com.filesacross.core.gate.GrantPurpose;
+import com.filesacross.core.settings.Running;
+import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.PasskeyHelper;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -19,6 +23,8 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,6 +59,16 @@ class PracticeTablesTest {
     passkeys.complete();
     passkeys.ask();
     both = practices.add();
+    helper.asAdministrator(
+        """
+        INSERT INTO core.practice_help (id, session_id, helped_practice_id, started_at, ends_at)
+        SELECT gen_random_uuid(), id, '%s', started_at, expires_at FROM core.session
+        WHERE practice_id IS NULL LIMIT 1\
+        """
+            .formatted(both.one().id()));
+    for (var practice : List.of(both.one(), both.other())) {
+      practices.confirmAddress(practice, practice.directoryEntry());
+    }
   }
 
   @AfterEach
@@ -93,6 +109,16 @@ class PracticeTablesTest {
           ALTER TABLE core.session ADD others uuid[] | core.session.others needs a foreign key, or a reason
           CREATE TABLE core.new_one (practice_id uuid NOT NULL) | core.new_one.practice_id needs a foreign key, or a reason
           ALTER TABLE core.session ADD other_id uuid REFERENCES core.practice | core.session links to core.practice from other_id
+          CREATE TABLE core.new_one (practice_id uuid NOT NULL REFERENCES core.practice); ALTER TABLE core.new_one ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY; CREATE POLICY own ON core.new_one USING (practice_id = core.current_practice()) | core.new_one needs a reason in PracticeTables why it is closed
+          CREATE POLICY helping ON core.stored_file USING (practice_id = core.helped_practice()) | core.stored_file needs exactly the policies for helping []
+          CREATE POLICY helping ON transfers.request FOR SELECT USING (practice_id = core.helped_practice()) | transfers.request needs exactly the policies for helping []
+          CREATE POLICY helping_too ON core.email FOR SELECT USING (practice_id = core.helped_practice()) | core.email needs exactly the policies for helping
+          ALTER POLICY helping ON core.email USING (practice_id = core.helped_practice() AND template IN ('INVITATION', 'REQUEST')) | core.email needs exactly the policies for helping
+          ALTER POLICY helping ON core.person USING (core.helped_practice() IS NOT NULL) | core.person needs exactly the policies for helping
+          ALTER POLICY helping ON core.person USING (practice_id = core.helped_practice() OR practice_id IS NOT NULL) | core.person needs exactly the policies for helping
+          CREATE POLICY helping_adds ON core.session FOR INSERT WITH CHECK (practice_id = core.helped_practice()) | core.session needs exactly the policies for helping
+          DROP POLICY helping ON core.recovery_code; CREATE POLICY helping ON core.recovery_code USING (practice_id = core.helped_practice()) | core.recovery_code needs exactly the policies for helping
+          DROP POLICY helping ON core.session | core.session needs exactly the policies for helping
           ALTER TABLE core.practice DROP CONSTRAINT practice_id_check | core.practice needs a CHECK that its practice isn't
           ALTER TABLE core.session DROP CONSTRAINT session_practice_id_check | core.session needs a CHECK that its practice isn't
           """)
@@ -120,7 +146,11 @@ class PracticeTablesTest {
           ALTER TABLE transfers.new_one ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
           CREATE POLICY own ON transfers.new_one USING (practice_id = core.current_practice())\
           """);
-      assertThat(PracticeTables.problems(connection)).isEmpty();
+      // Whoever adds it must still say that it stays closed while the Super Admin helps.
+      assertThat(PracticeTables.problems(connection))
+          .singleElement()
+          .asString()
+          .startsWith("transfers.new_one needs a reason in PracticeTables why it is closed");
       connection.rollback();
     }
   }
@@ -178,6 +208,347 @@ class PracticeTablesTest {
     }
   }
 
+  /**
+   * AD-3: whoever helps a practice reaches its settings and accounts, and nothing else. The test
+   * above shows that each of these tables has a row of that practice. Only the list of Old
+   * Practices stays readable, because its search would lose its index: see the next test.
+   */
+  @Test
+  void whoeverHelpsAPracticeSeesNothingOfRequestsOrPatients() throws SQLException {
+    var all = new ArrayList<>(tables());
+    all.addAll(PracticeTables.ONLY_PLATFORM);
+    assertThat(all).filteredOn(table -> table.startsWith("transfers.")).hasSizeGreaterThan(9);
+    // So that no table of transfers looks closed only because it is empty.
+    var ofTransfers =
+        helper.asAdministrator(
+            """
+            SELECT table_schema || '.' || table_name FROM information_schema.tables
+            WHERE table_schema = 'transfers' ORDER BY 1\
+            """);
+    assertThat(ofTransfers)
+        .contains("transfers.directory_address")
+        .allSatisfy(table ->
+            assertThat(helper.asAdministrator("SELECT count(*) FROM " + table))
+                .as("Rows of %s. Add one to TwoPractices", table)
+                .isNotEqualTo(List.of("0")));
+    for (var role : List.of(transactions, new Transactions(helper.ownerDatabase()))) {
+      for (var practice : List.of(both.one(), both.other())) {
+        var helping = PracticeScope.helping(practice.id());
+        for (var table : all) {
+          var column = table.equals(PracticeTables.PRACTICE) ? "id" : "practice_id";
+          var seen = readAs(role, helping, table, column);
+          if (PracticeTables.OPEN_WHILE_HELPING.containsKey(table)) {
+            assertThat(seen).as(table).isSubsetOf(practice.id().toString());
+          } else {
+            assertThat(seen).as(table).isEmpty();
+          }
+          if (table.startsWith("transfers.")) {
+            assertThat(seen).as(table).isEmpty();
+          }
+        }
+        assertThat(readAs(role, helping, "core.person", "practice_id"))
+            .containsExactly(practice.id().toString());
+      }
+    }
+  }
+
+  /** The addresses belong to no practice, so nothing but this one policy hides them. */
+  @Test
+  void theAddressesOfOldPracticesAreClosedWhileHelping() {
+    var all = "SELECT address FROM transfers.directory_address ORDER BY 1";
+    var addresses = helper.asAdministrator(all);
+    assertThat(addresses).hasSize(2);
+    var own = both.one().id();
+    var owner = new Transactions(helper.ownerDatabase());
+    for (var role : List.of(transactions, owner)) {
+      assertThat(rowsAs(role, PracticeScope.of(own), all)).isEqualTo(addresses);
+      assertThat(rowsAs(role, PracticeScope.helping(own), all)).isEmpty();
+    }
+    for (var change :
+        List.of(
+            "UPDATE transfers.directory_address SET address = 'invented@old.example'",
+            "DELETE FROM transfers.directory_address")) {
+      assertThat(execute(owner, PracticeScope.helping(own), change)).as(change).isZero();
+    }
+    assertRefusedByAPolicy(
+        "transfers.directory_address",
+        () ->
+            execute(
+                owner,
+                PracticeScope.helping(own),
+                """
+                INSERT INTO transfers.directory_address (entry_id, address)
+                VALUES ('%s', 'invented@old.example')\
+                """
+                    .formatted(both.one().directoryEntry())));
+    assertThat(helper.asAdministrator(all)).isEqualTo(addresses);
+  }
+
+  /** The only exception, which says nothing about any practice of ours or any Patient. */
+  @Test
+  void onlyTheListOfOldPracticesStaysReadableWhileHelping() {
+    var helping = PracticeScope.helping(both.one().id());
+    var shared =
+        helper.asAdministrator(
+            """
+            SELECT table_schema || '.' || table_name FROM information_schema.tables
+            WHERE table_schema = 'transfers' ORDER BY 1\
+            """);
+    assertThat(shared)
+        .filteredOn(table ->
+            !rowsAs(transactions, helping, "SELECT '1' FROM " + table + " LIMIT 1").isEmpty())
+        .containsExactly("transfers.directory_entry");
+    // The reason: with a policy that asks something, this would read every entry.
+    List<String> plan =
+        transactions.run(
+            PracticeScope.of(both.one().id()),
+            connection -> {
+              PracticeTables.rows(connection, "SELECT set_config('enable_seqscan', 'off', true)");
+              return PracticeTables.rows(
+                  connection,
+                  "EXPLAIN SELECT id FROM transfers.directory_entry WHERE search_words LIKE '%norwood%'"
+                      + " OR 'norwood' OPERATOR(transfers.<%) search_words");
+            });
+    assertThat(plan).anySatisfy(line -> assertThat(line).contains("directory_entry_search"));
+    assertRefusedByAPolicy(
+        "transfers.directory_entry",
+        () ->
+            execute(
+                transactions,
+                helping,
+                """
+                INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing,
+                  needs_approval) VALUES (gen_random_uuid(), 'A', 'B', 'NSW', '0255501234',
+                  'https://a.example', false)\
+                """));
+    var owner = new Transactions(helper.ownerDatabase());
+    for (var change :
+        List.of(
+            "UPDATE transfers.directory_entry SET name = 'A'",
+            "DELETE FROM transfers.directory_entry")) {
+      assertThat(execute(owner, helping, change)).as(change).isZero();
+    }
+  }
+
+  /** Also with the role that owns the tables, so only the policies can refuse it. */
+  @Test
+  void whoeverHelpsAPracticeChangesNothingElse() {
+    var owner = new Transactions(helper.ownerDatabase());
+    var own = both.one().id();
+    var helping = PracticeScope.helping(own);
+    for (var table : PracticeTables.CLOSED_WHILE_HELPING) {
+      if (!PracticeTables.ONLY_PLATFORM.contains(table)) {
+        assertRefusedByAPolicy(table, () -> execute(owner, helping, sameRow(table, own)));
+      }
+      assertThat(execute(owner, helping, "DELETE FROM " + table)).as(table).isZero();
+      assertThat(
+              execute(owner, helping, "UPDATE %s SET practice_id = practice_id".formatted(table)))
+          .as(table)
+          .isZero();
+    }
+    for (var table : PracticeTables.OPEN_WHILE_HELPING.keySet()) {
+      assertRefusedByAPolicy(
+          table, () -> execute(owner, helping, sameRow(table, both.other().id())));
+      if (!table.equals(PracticeTables.PRACTICE)) {
+        assertThat(
+                execute(
+                    owner,
+                    helping,
+                    "DELETE FROM %s WHERE practice_id = '%s'".formatted(table, both.other().id())))
+            .as(table)
+            .isZero();
+      }
+    }
+  }
+
+  /** An INSERT of a row that this practice has already. A policy is asked before a key. */
+  private String sameRow(String table, UUID practice) {
+    var column = table.equals(PracticeTables.PRACTICE) ? "id" : "practice_id";
+    var columns =
+        helper
+            .asAdministrator(
+                """
+                SELECT string_agg(quote_ident(attname), ', ') FROM pg_attribute
+                WHERE attrelid = '%s'::regclass AND attnum > 0 AND NOT attisdropped
+                  AND attgenerated = ''\
+                """
+                    .formatted(table))
+            .getFirst();
+    var row =
+        helper
+            .asAdministrator(
+                "SELECT to_jsonb(t) FROM %s t WHERE %s = '%s' LIMIT 1"
+                    .formatted(table, column, practice))
+            .getFirst();
+    return "INSERT INTO %s (%s) SELECT %s FROM jsonb_populate_record(NULL::%s, '%s')"
+        .formatted(table, columns, columns, table, row.replace("'", "''"));
+  }
+
+  /**
+   * Each table that is open is tried with each command, on rows of the practice itself. What the
+   * mode doesn't need is refused, also to the role that owns the tables.
+   */
+  @Test
+  void whoeverHelpsAPracticeHasOnlyTheCommandsThatAreNamed() {
+    var owner = new Transactions(helper.ownerDatabase());
+    var own = both.one().id();
+    var helping = PracticeScope.helping(own);
+    PracticeTables.OPEN_WHILE_HELPING.forEach((table, commands) -> {
+      if (table.equals("core.history") || commands.equals(List.of("ALL"))) {
+        return;
+      }
+      var isOpen = commands.stream().map(command -> command.split(" ")[0]).toList();
+      var column = table.equals(PracticeTables.PRACTICE) ? "id" : "practice_id";
+      if (!isOpen.contains("INSERT")) {
+        assertRefusedByAPolicy(table, () -> execute(owner, helping, sameRow(table, own)));
+      }
+      if (!isOpen.contains("UPDATE")) {
+        assertThat(execute(owner, helping, "UPDATE %s SET %s = %2$s".formatted(table, column)))
+            .as("UPDATE of %s", table)
+            .isZero();
+      }
+      if (!isOpen.contains("DELETE")) {
+        assertThat(execute(owner, helping, "DELETE FROM " + table))
+            .as("DELETE from %s", table)
+            .isZero();
+      }
+    });
+    for (var table :
+        List.of(
+            "session", "recovery_code", "remembered_computer", "access_grant", "visitor_session")) {
+      assertThat(PracticeTables.OPEN_WHILE_HELPING.get("core." + table))
+          .as(table)
+          .noneMatch(command -> command.startsWith("INSERT") || command.startsWith("ALL"));
+    }
+  }
+
+  /** The names in the policies are the ones that the program has, and each later one is decided. */
+  @Test
+  void eachKindOfGrantEmailAndWorkIsOpenOrClosedForAReason() {
+    var signing =
+        Arrays.stream(GrantPurpose.values())
+            .filter(purpose -> purpose.device() != null)
+            .map(Enum::name)
+            .toList();
+    for (var command : PracticeTables.OPEN_WHILE_HELPING.get("core.access_grant")) {
+      assertThat(kindsIn(command)).containsExactlyInAnyOrderElementsOf(signing);
+    }
+    var emails = new HashSet<String>();
+    PracticeTables.OPEN_WHILE_HELPING
+        .get("core.email")
+        .forEach(command -> emails.addAll(kindsIn(command)));
+    assertThat(emails).doesNotContainAnyElementsOf(PracticeTables.EMAILS_CLOSED_WHILE_HELPING);
+    emails.addAll(PracticeTables.EMAILS_CLOSED_WHILE_HELPING);
+    assertThat(emails)
+        .containsExactlyInAnyOrderElementsOf(
+            Arrays.stream(Template.values()).map(Enum::name).toList());
+    assertThat(kindsIn(PracticeTables.OPEN_WHILE_HELPING.get("core.job").getFirst()))
+        .containsExactlyInAnyOrderElementsOf(
+            Arrays.stream(Setting.values())
+                .filter(Running::canCountForOpenWork)
+                .map(Enum::name)
+                .toList());
+  }
+
+  private static List<String> kindsIn(String command) {
+    var words = List.of(command.split(" "));
+    return words.subList(1, words.size());
+  }
+
+  /** What another business opened stays hidden, also when it were in the table of the signers. */
+  @Test
+  void aSessionOfAGrantForSomethingElseStaysHidden() {
+    var own = both.one().id();
+    var helping = PracticeScope.helping(own);
+    var ofSigners = "SELECT count(*) FROM core.visitor_session";
+    var before = rowsAs(transactions, helping, ofSigners);
+    assertThat(before).isNotEqualTo(List.of("0"));
+    helper.asAdministrator(
+        """
+        INSERT INTO core.visitor_session (id, grant_id, token_hash, started_at, ends_at, practice_id)
+        VALUES (gen_random_uuid(), '%s', sha256('invented'), now(), now() + interval '1 day', '%s')\
+        """
+            .formatted(both.one().link(), own));
+    assertThat(rowsAs(transactions, PracticeScope.of(own), ofSigners)).isNotEqualTo(before);
+    assertThat(rowsAs(transactions, helping, ofSigners)).isEqualTo(before);
+    assertThat(
+            execute(
+                transactions,
+                helping,
+                "DELETE FROM core.visitor_session WHERE grant_id = '%s'"
+                    .formatted(both.one().link())))
+        .isZero();
+  }
+
+  /** These tables are open, but not what they hold about Requests. */
+  @Test
+  void whoeverHelpsAPracticeSeesNoRowAboutARequest() {
+    var own = both.one().id();
+    helper.asAdministrator(
+        """
+        INSERT INTO core.history (id, type, happened_at, actor_kind, details, practice_id)
+        SELECT gen_random_uuid(), type, now(), 'JOB', '{}', '%s'
+        FROM unnest(ARRAY['REQUEST_STATUS_CHANGED', 'SIGNING_ENDED', 'LINK_OPENED', 'SIGNED_IN',
+          'SETTING_APPLIED', 'ROLE_CHANGED', 'SOMETHING_LATER']) type\
+        """
+            .formatted(own));
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email (id, template, about_id, state, message_id, valid_until, due_at,
+          practice_id)
+        VALUES (gen_random_uuid(), 'REQUEST_ENDS_SOON', gen_random_uuid(), 'SENT', 'invented-1',
+          now(), now(), '%s')\
+        """
+            .formatted(own));
+    var helping = PracticeScope.helping(own);
+    // How many Requests a new time was used for isn't told either.
+    assertThat(
+            rowsAs(transactions, PracticeScope.of(own), "SELECT DISTINCT type FROM core.history"))
+        .contains("SETTING_APPLIED");
+    assertThat(rowsAs(transactions, helping, "SELECT DISTINCT type FROM core.job")).isEmpty();
+    assertThat(rowsAs(transactions, helping, "SELECT DISTINCT type FROM core.history"))
+        .containsExactly("ROLE_CHANGED");
+    assertThat(rowsAs(transactions, helping, "SELECT DISTINCT template FROM core.email"))
+        .containsExactly("INVITATION");
+    assertThat(rowsAs(transactions, helping, "SELECT DISTINCT purpose FROM core.access_code"))
+        .containsExactly("CONFIRM_REPLY_INBOX");
+    assertThat(rowsAs(transactions, helping, "SELECT DISTINCT purpose FROM core.access_grant"))
+        .containsExactly("SIGN_ON_TABLET");
+    assertThat(
+            rowsAs(
+                transactions,
+                helping,
+                """
+                SELECT count(*) FROM core.visitor_session s
+                WHERE NOT EXISTS (SELECT FROM core.access_grant g WHERE g.id = s.grant_id)\
+                """))
+        .containsExactly("0");
+    assertRefusedByAPolicy(
+        "core.history",
+        () ->
+            execute(
+                transactions,
+                helping,
+                """
+                INSERT INTO core.history (id, type, happened_at, actor_kind, details)
+                VALUES (gen_random_uuid(), 'REQUEST_STATUS_CHANGED', now(), 'JOB', '{}')\
+                """));
+  }
+
+  /** A connection that was used for this keeps nothing of it either. */
+  @Test
+  void nothingIsLeftOfTheHelpedPractice() throws SQLException {
+    try (var real = dataSource.getConnection()) {
+      var one = new Transactions(alwaysGiving(real));
+      var helping = PracticeScope.helping(both.one().id());
+      assertThat(practiceNow(one, helping)).containsExactly(both.one().id().toString());
+      assertThat(practiceNow(one, PracticeScope.NONE)).isEmpty();
+      assertThat(practiceNow(one, PracticeScope.of(both.other().id())))
+          .containsExactly(both.other().id().toString());
+      assertThat(PracticeTables.rows(real, "SELECT practice_id FROM core.session")).isEmpty();
+    }
+  }
+
   private static List<String> readAs(
       Transactions role, PracticeScope scope, String table, String column) {
     return rowsAs(
@@ -202,26 +573,7 @@ class PracticeTablesTest {
             .toList();
     assertThat(serverAddsTo).contains("core.practice", "core.session", "core.history");
     for (var table : tables()) {
-      var column = table.equals(PracticeTables.PRACTICE) ? "id" : "practice_id";
-      var columns =
-          helper
-              .asAdministrator(
-                  """
-                  SELECT string_agg(quote_ident(attname), ', ') FROM pg_attribute
-                  WHERE attrelid = '%s'::regclass AND attnum > 0 AND NOT attisdropped
-                    AND attgenerated = ''\
-                  """
-                      .formatted(table))
-              .getFirst();
-      var row =
-          helper
-              .asAdministrator(
-                  "SELECT to_jsonb(t) FROM %s t WHERE %s = '%s' LIMIT 1"
-                      .formatted(table, column, both.other().id()))
-              .getFirst();
-      var insert =
-          "INSERT INTO %s (%s) SELECT %s FROM jsonb_populate_record(NULL::%s, '%s')"
-              .formatted(table, columns, columns, table, row.replace("'", "''"));
+      var insert = sameRow(table, both.other().id());
       for (var scope :
           List.of(PracticeScope.NONE, PracticeScope.PLATFORM, PracticeScope.of(both.one().id()))) {
         assertRefusedByAPolicy(table, () -> execute(owner, scope, insert));
@@ -399,6 +751,9 @@ class PracticeTablesTest {
             "core.find_open_invitations(text,timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_person(text) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_practice_help(bytea,uuid,timestamp with time zone)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid,"
+                + " found_ends_at timestamp with time zone)",
             "core.find_practices(uuid,text) -> TABLE(found_practice_id uuid, same_form boolean)",
             "core.find_practice(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_remembered_computer(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -439,6 +794,7 @@ class PracticeTablesTest {
             "core.current_checks(uuid)",
             "core.current_practice()",
             "core.end_link_visits()",
+            "core.helped_practice()",
             "core.is_platform()",
             "core.keep_passkeys_only()",
             "core.last_checked_identity(uuid)",
@@ -497,6 +853,7 @@ class PracticeTablesTest {
             "core.practice SELECT abn colour created_at form_id id identity_version name phone software"
                 + " state time_zone",
             "core.practice_check SELECT checked_at checked_by identity_id kind practice_id",
+            "core.practice_help SELECT ends_at helped_practice_id id session_id",
             "core.practice_identity SELECT abn id name phone practice_id reply_inbox version",
             "core.practice_product SELECT practice_id product switched_on",
             "core.remembered_computer SELECT id practice_id",

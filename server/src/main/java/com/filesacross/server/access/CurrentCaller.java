@@ -35,26 +35,39 @@ public class CurrentCaller {
 
   /** For a change that asks again, when its turn comes, whether this session is still there. */
   public SignedIn signedIn() {
-    return SignedIn.with(id(), token());
+    return SignedIn.helping(
+        id(), token(), session().caller() instanceof Caller.Helper helper ? helper.entry() : null);
   }
 
-  /** The practice of the session, for every transaction of this request. */
+  /**
+   * The practice of the session, or the one that the Super Admin acts in, for every transaction of
+   * this request.
+   */
   public PracticeScope scope() {
     return session().scope();
   }
 
   /** Whether this is the practice of the session. Any other one is "not found" (Q-5). */
   public boolean belongsTo(UUID practice) {
-    return session().caller() instanceof Caller.Person person
-        && person.practice() != null
-        && person.practice().id().equals(practice);
+    var own =
+        switch (session().caller()) {
+          case Caller.Person person -> person.practice();
+          case Caller.Helper helper -> helper.practice();
+          default -> null;
+        };
+    return own != null && own.id().equals(practice);
   }
 
   public UUID id() {
     return switch (session().caller()) {
       case Caller.Person person -> person.id();
       case Caller.Unfinished unfinished -> unfinished.id();
-      case Caller.Visitor _, Caller.GrantHolder _, Caller.ServerCommand _, Caller.Worker _ ->
+      case Caller.Helper helper -> helper.id();
+      case Caller.FormerHelper _,
+          Caller.Visitor _,
+          Caller.GrantHolder _,
+          Caller.ServerCommand _,
+          Caller.Worker _ ->
           throw new IllegalStateException("This caller has no session");
     };
   }

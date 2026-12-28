@@ -30,8 +30,9 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * The people of a practice, for its own Practice Admin. The practice in the path must be the one of
- * the session, so a page that was opened for another one can't change this one.
+ * The people of a practice, for its own Practice Admin, and for the Super Admin who acts in it. The
+ * practice in the path must be the one of the session, so a page that was opened for another one
+ * can't change this one.
  */
 @Path("/api/staff/practices/{practice}/team")
 @Extension(name = "x-smallrye-profile-staff", value = "")
@@ -50,7 +51,7 @@ public class TeamResource {
   }
 
   /**
-   * @param you the ID of the person who asks
+   * @param you the ID of the person who asks. The Super Admin isn't one of the people
    */
   @Schema(
       name = "Team",
@@ -81,7 +82,7 @@ public class TeamResource {
 
   @GET
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.LIST_OWN_PEOPLE, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.LIST_OWN_PEOPLE, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "Everybody who belongs to the practice, and every open invitation, by name",
@@ -120,11 +121,52 @@ public class TeamResource {
         caller.id(), invitations.people(caller.scope()).stream().map(PersonAnswer::of).toList());
   }
 
+  @GET
+  @Path("history")
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_CHANGES_OF_PEOPLE, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
+  @APIResponse(
+      responseCode = "200",
+      description = "The newest 50 changes: who changed what, when, and the old and the new values",
+      content = @Content(schema = @Schema(implementation = ChangesAnswer.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for a practice of others",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public ChangesAnswer listTeamChanges(@PathParam("practice") UUID practice) {
+    onlyOwn(practice);
+    return ChangesAnswer.of(team.changes(caller.scope()));
+  }
+
   @POST
   @Path("invitations")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.INVITE_TO_OWN_PRACTICE, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.INVITE_TO_OWN_PRACTICE, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description =
@@ -205,7 +247,7 @@ public class TeamResource {
   @Path("invitations/{invitation}/send-again")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.SEND_OWN_INVITATION_AGAIN, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.SEND_OWN_INVITATION_AGAIN, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description =
@@ -283,7 +325,7 @@ public class TeamResource {
 
   @DELETE
   @Path("invitations/{invitation}")
-  @Access(action = Action.CANCEL_OWN_INVITATION, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.CANCEL_OWN_INVITATION, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "204",
       description = "The link doesn't work any more. Also when it was cancelled before")
@@ -331,7 +373,7 @@ public class TeamResource {
   @POST
   @Path("people/{person}/role")
   @Consumes(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CHANGE_ROLE, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.CHANGE_ROLE, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "204",
       description =
@@ -391,7 +433,7 @@ public class TeamResource {
   @Path("people/{person}/reset")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.RESET_STAFF, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.RESET_STAFF, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description =
@@ -429,7 +471,7 @@ public class TeamResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "address-hopeless, when the last email of this reset found no mailbox or was marked as spam. Nothing was changed",
+          "address-hopeless, when the last email of this reset found no mailbox or was marked as spam, or, when FilesAcross acts in the practice, call-needed or number-not-checked, for a Practice Admin. Nothing was changed",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -460,7 +502,7 @@ public class TeamResource {
 
   @DELETE
   @Path("people/{person}")
-  @Access(action = Action.REMOVE_PERSON, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.REMOVE_PERSON, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "204",
       description =

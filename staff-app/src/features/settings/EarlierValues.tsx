@@ -84,13 +84,14 @@ export function EarlierValues({ practice, now, onUse, onSessionChanged }: Earlie
       {changes && changes.length > 0 && (
         <ul className="grid gap-3">
           {changes.map((change) => {
-            const { id, at, by, oldValue, newValue, oldSource, newSource, openWork } = change;
+            const { id, at, by, support, oldValue, newValue, oldSource, newSource, openWork } =
+              change;
             return (
               <li key={id} className="grid gap-1 border-t border-line pt-2 wrap-anywhere">
                 <p className="text-sm text-soft">
                   {t('limits.earlierFrom', {
                     moment: momentText(at),
-                    by: by ?? t('limits.somebody'),
+                    by: support ? t('changes.by.SUPPORT') : (by ?? t('limits.somebody')),
                   })}
                 </p>
                 <p>

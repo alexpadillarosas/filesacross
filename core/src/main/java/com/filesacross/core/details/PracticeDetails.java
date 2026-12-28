@@ -5,11 +5,11 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.PracticeOverview.Details;
 import com.filesacross.core.gate.Action;
-import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.Detail.OfPractice;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.history.PracticeChange;
 import com.filesacross.core.identity.Identities;
 import com.filesacross.core.names.Pasted;
 import com.filesacross.core.names.TypedName;
@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -78,6 +79,21 @@ public class PracticeDetails {
     return transactions.run(own, connection -> read(connection, practice));
   }
 
+  /** What {@link #changes} shows. */
+  public static final Set<HistoryEvent> CHANGES =
+      Set.of(
+          HistoryEvent.PRACTICE_DETAILS_CHANGED,
+          HistoryEvent.REPLY_INBOX_CHANGED,
+          HistoryEvent.REPLY_INBOX_WITHDRAWN,
+          HistoryEvent.REPLY_INBOX_CONFIRMED,
+          HistoryEvent.CODE_SENT_AGAIN,
+          HistoryEvent.PRACTICE_CHECKS_ENDED);
+
+  /** What was changed in the details and the Reply Inbox, and by whom. */
+  public PracticeChange.Newest changes(PracticeScope own) {
+    return transactions.run(own, connection -> History.changes(connection, CHANGES));
+  }
+
   /** All of it is saved, or nothing when something is wrong. */
   public DetailsResult save(PracticeScope own, SignedIn who, UUID practice, Typed typed) {
     var wrong = new ArrayList<WrongDetail>();
@@ -124,13 +140,13 @@ public class PracticeDetails {
             return new DetailsResult.ChangedMeanwhile();
           }
           if (changesIdentity(before.get().details(), wanted)) {
-            identities.beforeChange(connection, who.person(), practice);
+            identities.beforeChange(connection, who.actor(), practice);
           }
           store(connection, practice, wanted);
           history.record(
               connection,
               HistoryEvent.PRACTICE_DETAILS_CHANGED,
-              Actor.person(who.person()),
+              who.actor(),
               practice,
               changes(before.get().details(), wanted));
           return new DetailsResult.Done(read(connection, practice).orElseThrow());

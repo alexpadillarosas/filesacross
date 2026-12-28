@@ -93,6 +93,57 @@ class SeparationTest {
     assertThat(everythingOf(both.other())).isEqualTo(before);
   }
 
+  /** TWO_TABS: with the entry of one practice, the other doesn't exist, whatever the path says. */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void whoeverHelpsOnePracticeReachesNothingOfAnother(Endpoints.Endpoint endpoint) {
+    if (!EndpointRegistry.isReachedWhileHelping(endpoint)
+        || !(EndpointRegistry.of(endpoint).separation() instanceof Names names)) {
+      return;
+    }
+    var session = helper.signedIn(helper.account());
+    var help = SignInHelper.startHelping(session, both.one().id());
+    var before = everythingOf(both.other());
+    for (var practice : List.of(both.other().id(), both.one().id())) {
+      var theirs = callHelping(endpoint, names, practice, both.other(), session, help);
+      var missing = callHelping(endpoint, names, practice, nowhere(), session, help);
+      if (practice.equals(both.other().id())) {
+        theirs.then().statusCode(404);
+      }
+      assertThat(theirs.statusCode()).isEqualTo(missing.statusCode());
+      if (names.ids().size() > 1) {
+        assertThat(theirs.asString()).isEqualTo(missing.asString());
+      }
+      assertNothingOfTheOther(theirs);
+    }
+    assertThat(everythingOf(both.other())).isEqualTo(before);
+    assertThat(
+            helper.asAdministrator(
+                "SELECT subject_id FROM core.history WHERE type = 'PRACTICE_PAGE_SEEN'"))
+        .doesNotContain(both.other().id().toString());
+  }
+
+  private static Response callHelping(
+      Endpoints.Endpoint endpoint,
+      Names names,
+      UUID practice,
+      TwoPractices.Practice from,
+      String session,
+      String help) {
+    var path = endpoint.path().replace("{practice}", practice.toString());
+    var body = new HashMap<String, Object>();
+    for (var id : names.ids()) {
+      var value = id.valueIn().apply(from);
+      if (path.contains("{" + id.field() + "}")) {
+        path = path.replace("{" + id.field() + "}", value.toString());
+      } else if (!id.field().equals("practice")) {
+        body.put(id.field(), value);
+      }
+    }
+    return SignInHelper.callHelping(
+        session, help, endpoint.method(), path, endpoint.method().equals("GET") ? null : body);
+  }
+
   private void assertNothingOfTheOther(Response answer) {
     var other = both.other();
     assertThat(answer.asString())

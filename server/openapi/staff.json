@@ -75,6 +75,10 @@
         "type" : "string",
         "enum" : [ "PARENT", "GUARDIAN", "ATTORNEY", "OTHER" ]
       },
+      "By" : {
+        "type" : "string",
+        "enum" : [ "PERSON", "SUPPORT", "FILESACROSS" ]
+      },
       "CallOfPractice" : {
         "required" : [ "practice", "practiceName", "call" ],
         "type" : "object",
@@ -135,6 +139,10 @@
           }
         }
       },
+      "ChangeKind" : {
+        "type" : "string",
+        "enum" : [ "PRACTICE_DETAILS_CHANGED", "REPLY_INBOX_CHANGED", "REPLY_INBOX_WITHDRAWN", "REPLY_INBOX_CONFIRMED", "CODE_SENT_AGAIN", "PRACTICE_CHECKS_ENDED", "INVITATION_SENT", "INVITATION_SENT_AGAIN", "EMAIL_CHANGED", "INVITATION_CANCELLED", "INVITATION_ACCEPTED", "ROLE_CHANGED", "PERSON_REMOVED", "SIGN_IN_RESET", "RESET_LINK_SENT_AGAIN", "RESET_CALL_RECORDED" ]
+      },
       "ChangedSigningPackRequest" : {
         "required" : [ "version", "typedBy", "page", "details", "oldPractices", "shown" ],
         "type" : "object",
@@ -167,6 +175,21 @@
               "format" : "uuid",
               "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
             }
+          }
+        }
+      },
+      "ChangedValue" : {
+        "type" : "object",
+        "required" : [ "what" ],
+        "properties" : {
+          "what" : {
+            "$ref" : "#/components/schemas/What"
+          },
+          "before" : {
+            "type" : "string"
+          },
+          "after" : {
+            "type" : "string"
           }
         }
       },
@@ -773,9 +796,28 @@
           }
         }
       },
+      "HelpedPractice" : {
+        "required" : [ "practice", "name", "endsInSeconds", "suspended" ],
+        "type" : "object",
+        "properties" : {
+          "practice" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "endsInSeconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "suspended" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "HistoryActor" : {
         "type" : "string",
-        "enum" : [ "PERSON", "PERSON_OUTSIDE", "VISITOR", "SERVER_COMMAND", "JOB" ]
+        "enum" : [ "PERSON", "PERSON_OUTSIDE", "VISITOR", "SERVER_COMMAND", "JOB", "SUPPORT" ]
       },
       "IdentityAnswer" : {
         "type" : "object",
@@ -1604,6 +1646,10 @@
         "type" : "string",
         "enum" : [ "NAME", "DATE_OF_BIRTH", "PREVIOUS_NAME", "EMAIL", "PHONE", "SOMEONE_ELSE_SIGNS", "APPOINTMENT", "OLD_PRACTICES" ]
       },
+      "Page" : {
+        "type" : "string",
+        "enum" : [ "DETAILS", "SETTINGS", "PEOPLE", "RESET", "CHANGES_OF_DETAILS", "CHANGES_OF_PEOPLE" ]
+      },
       "Palette" : {
         "type" : "string",
         "enum" : [ "BLUE", "WHITE", "EUCALYPTUS", "LAVENDER", "SUNSET", "SEA", "LAGOON", "MANGO", "FLAMINGO" ]
@@ -1989,6 +2035,51 @@
           }
         }
       },
+      "PracticeChange" : {
+        "type" : "object",
+        "required" : [ "id", "kind", "at", "by", "values" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/ChangeKind"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "by" : {
+            "$ref" : "#/components/schemas/By"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "about" : {
+            "type" : "string"
+          },
+          "values" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ChangedValue"
+            }
+          }
+        }
+      },
+      "PracticeChanges" : {
+        "required" : [ "changes", "more" ],
+        "type" : "object",
+        "properties" : {
+          "changes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PracticeChange"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "PracticeCheck" : {
         "type" : "string",
         "enum" : [ "ABN", "LISTING", "CALL" ]
@@ -2083,6 +2174,15 @@
           }
         }
       },
+      "PracticeHelp" : {
+        "required" : [ "entry" ],
+        "type" : "object",
+        "properties" : {
+          "entry" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
       "PracticeList" : {
         "required" : [ "practices" ],
         "type" : "object",
@@ -2114,6 +2214,42 @@
             "items" : {
               "$ref" : "#/components/schemas/NamedPractice"
             }
+          }
+        }
+      },
+      "PracticeVisit" : {
+        "required" : [ "id", "kind", "at", "practiceName" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/VisitKind"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "practiceName" : {
+            "type" : "string"
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/Page"
+          }
+        }
+      },
+      "PracticeVisits" : {
+        "required" : [ "visits", "more" ],
+        "type" : "object",
+        "properties" : {
+          "visits" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PracticeVisit"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
           }
         }
       },
@@ -2641,7 +2777,7 @@
         }
       },
       "Session" : {
-        "required" : [ "role", "state", "mode", "modeVersion", "palette", "startPalette", "paletteVersion", "endsInSeconds", "warnInSeconds" ],
+        "required" : [ "role", "state", "mode", "modeVersion", "palette", "startPalette", "paletteVersion", "endsInSeconds", "warnInSeconds", "helpEnded" ],
         "type" : "object",
         "properties" : {
           "role" : {
@@ -2686,6 +2822,12 @@
           "warnInSeconds" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "helped" : {
+            "$ref" : "#/components/schemas/HelpedPractice"
+          },
+          "helpEnded" : {
+            "type" : "boolean"
           }
         }
       },
@@ -2695,10 +2837,10 @@
       },
       "Setting" : {
         "type" : "string",
-        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM" ]
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM" ]
       },
       "SettingChange" : {
-        "required" : [ "id", "at", "oldValue", "newValue", "openWork" ],
+        "required" : [ "id", "at", "support", "oldValue", "newValue", "openWork" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -2709,6 +2851,9 @@
           },
           "by" : {
             "type" : "string"
+          },
+          "support" : {
+            "type" : "boolean"
           },
           "oldValue" : {
             "type" : "integer",
@@ -3288,6 +3433,10 @@
         "format" : "uuid",
         "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
       },
+      "VisitKind" : {
+        "type" : "string",
+        "enum" : [ "PRACTICE_HELP_STARTED", "PRACTICE_HELP_LEFT", "PRACTICE_HELP_ENDED", "PRACTICE_PAGE_SEEN" ]
+      },
       "WaitingCalls" : {
         "required" : [ "calls", "more", "onlyFilesAcross" ],
         "type" : "object",
@@ -3305,6 +3454,10 @@
             "type" : "boolean"
           }
         }
+      },
+      "What" : {
+        "type" : "string",
+        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE", "ROLE", "NUMBER_CALLED", "EMAIL" ]
       },
       "WithdrawRequest" : {
         "required" : [ "inbox" ],
@@ -5226,6 +5379,145 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practice-help" : {
+      "delete" : {
+        "operationId" : "stopHelping",
+        "responses" : {
+          "204" : {
+            "description" : "Nothing that names this entry goes through any more"
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "help-ended, when it had ended before, or not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when a change that is under way takes too long. Then the tab still acts in the practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Stop Helping",
+        "tags" : [ "Practice Help Resource" ],
+        "x-sign-in" : "SUPPORT",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practice-help/active" : {
+      "post" : {
+        "operationId" : "goOnHelping",
+        "responses" : {
+          "204" : {
+            "description" : "The time without activity begins again"
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "help-ended or not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Go On Helping",
+        "tags" : [ "Practice Help Resource" ],
+        "x-sign-in" : "SUPPORT",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practice-help/history" : {
+      "get" : {
+        "operationId" : "listHelpHistory",
+        "responses" : {
+          "200" : {
+            "description" : "Where the Super Admin acted, when, and which pages were looked at",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeVisits"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Help History",
+        "tags" : [ "Practice Help Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices" : {
       "get" : {
         "operationId" : "listPractices",
@@ -5936,7 +6228,7 @@
         },
         "summary" : "Save Practice Details",
         "tags" : [ "Practice Details Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       },
       "get" : {
@@ -6003,7 +6295,76 @@
         },
         "summary" : "Get Practice Details",
         "tags" : [ "Practice Details Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/details/history" : {
+      "get" : {
+        "operationId" : "listDetailsChanges",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The newest 50 changes: who changed what, when, and the old and the new values",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeChanges"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Details Changes",
+        "tags" : [ "Practice Details Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -6813,6 +7174,75 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/help" : {
+      "post" : {
+        "operationId" : "startHelping",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "From now on, the tab that names this entry acts in the practice",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeHelp"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also in a tab that acts in a practice already",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Start Helping",
+        "tags" : [ "Practice Help Start Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/invitations" : {
       "post" : {
         "operationId" : "invitePracticeAdmin",
@@ -7103,7 +7533,7 @@
         },
         "summary" : "Reset Practice Admin",
         "tags" : [ "Practice Admin Reset Resource" ],
-        "x-sign-in" : "SUPER_ADMIN",
+        "x-sign-in" : "SUPER_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       },
       "get" : {
@@ -7177,7 +7607,7 @@
         },
         "summary" : "Get Practice Admin Reset",
         "tags" : [ "Practice Admin Reset Resource" ],
-        "x-sign-in" : "SUPER_ADMIN",
+        "x-sign-in" : "SUPER_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -7293,7 +7723,7 @@
         },
         "summary" : "Record Reset Call",
         "tags" : [ "Practice Admin Reset Resource" ],
-        "x-sign-in" : "SUPER_ADMIN",
+        "x-sign-in" : "SUPER_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -7412,7 +7842,7 @@
         },
         "summary" : "Save Reply Inbox",
         "tags" : [ "Reply Inbox Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -7521,7 +7951,7 @@
         },
         "summary" : "Send Another Code",
         "tags" : [ "Reply Inbox Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -7640,7 +8070,7 @@
         },
         "summary" : "Confirm Reply Inbox",
         "tags" : [ "Reply Inbox Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -7739,7 +8169,7 @@
         },
         "summary" : "Withdraw Reply Inbox",
         "tags" : [ "Reply Inbox Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -8684,7 +9114,7 @@
             }
           },
           "400" : {
-            "description" : "bad-request, also for a setting that the practice can't choose",
+            "description" : "bad-request, also for a setting that the practice can't choose, and for open Requests when FilesAcross acts in the practice",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -8766,7 +9196,7 @@
         },
         "summary" : "Save Own Setting",
         "tags" : [ "Own Settings Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       },
       "get" : {
@@ -8833,7 +9263,7 @@
         },
         "summary" : "List Own Settings",
         "tags" : [ "Own Settings Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -8922,7 +9352,7 @@
         },
         "summary" : "List Own Setting Changes",
         "tags" : [ "Own Settings Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -10214,7 +10644,76 @@
         },
         "summary" : "List Team",
         "tags" : [ "Team Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/team/history" : {
+      "get" : {
+        "operationId" : "listTeamChanges",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The newest 50 changes: who changed what, when, and the old and the new values",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeChanges"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Team Changes",
+        "tags" : [ "Team Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -10333,7 +10832,7 @@
         },
         "summary" : "Invite To Team",
         "tags" : [ "Team Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -10412,7 +10911,7 @@
         },
         "summary" : "Cancel Team Invitation",
         "tags" : [ "Team Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -10538,7 +11037,7 @@
         },
         "summary" : "Send Team Invitation Again",
         "tags" : [ "Team Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -10617,7 +11116,7 @@
         },
         "summary" : "Remove Person",
         "tags" : [ "Team Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -10701,7 +11200,7 @@
             }
           },
           "409" : {
-            "description" : "address-hopeless, when the last email of this reset found no mailbox or was marked as spam. Nothing was changed",
+            "description" : "address-hopeless, when the last email of this reset found no mailbox or was marked as spam, or, when FilesAcross acts in the practice, call-needed or number-not-checked, for a Practice Admin. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -10733,7 +11232,7 @@
         },
         "summary" : "Reset Staff",
         "tags" : [ "Team Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },
@@ -10832,7 +11331,7 @@
         },
         "summary" : "Change Role",
         "tags" : [ "Team Resource" ],
-        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
         "x-roles" : [ ]
       }
     },

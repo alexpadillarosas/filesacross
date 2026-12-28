@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { codeOf, untilCodeLasts } from './authenticator';
+import { helpPractices } from './helping';
 import {
   expectHeading,
   expectOnlyRefusals,
@@ -864,6 +865,7 @@ for (const [colorScheme, option, abn] of [
     await changeForAll(page);
     await addPractices(page, colorScheme, abn);
     await inviteAndJoin(page, browser, colorScheme);
+    await helpPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
 
     // The end of the time, in two tabs, which nobody touches.
     await second.goto(`${STAFF}/security`);

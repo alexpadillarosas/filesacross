@@ -34,10 +34,12 @@ function useChange(onSessionChanged: () => void) {
     const result = await change().catch(() => 'problem' as const);
     if (result === 'done') {
       onDone();
-    } else if (result === 'session-changed') {
+      return;
+    }
+    setBusy(false);
+    if (result === 'session-changed') {
       onSessionChanged();
     } else {
-      setBusy(false);
       setReason(result);
     }
   }
@@ -53,6 +55,8 @@ export function PersonForm(
     /** Also to send another link. */
     onReset: () => void;
     onRemove: () => void;
+    /** Whether the Super Admin acts in the practice, who can also reset a Practice Admin. */
+    isHelping: boolean;
   },
 ) {
   const {
@@ -63,6 +67,7 @@ export function PersonForm(
     onStaff,
     onReset,
     onRemove,
+    isHelping,
     onSessionChanged,
     onBack,
   } = props;
@@ -93,7 +98,7 @@ export function PersonForm(
           onClick={isYou ? onStaff : change}
         />
       )}
-      {person.resetNeedsCall
+      {person.resetNeedsCall && !isHelping
         ? !isYou && <p>{t(person.role === 'STAFF' ? 'reset.byUsStaff' : 'reset.byUs')}</p>
         : !isHopeless(person.emailState) && (
             <TextButton

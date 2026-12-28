@@ -12,6 +12,8 @@ import { ReplyInboxPart } from './ReplyInboxPart';
 
 interface PracticeSettingsProps {
   practice: string;
+  /** Only while the Super Admin acts in it. */
+  helped?: 'active' | 'suspended';
   /** The one of the practice, as soon as it is known here. */
   onTimeZone: (timeZone: string) => void;
   /** The palette of the practice can be the one of this person. Only the server decides it. */
@@ -21,7 +23,7 @@ interface PracticeSettingsProps {
 
 /** What a practice says about itself, for its Practice Admin. */
 export function PracticeSettings(props: PracticeSettingsProps) {
-  const { practice, onTimeZone, onSaved, onSessionChanged } = props;
+  const { practice, helped, onTimeZone, onSaved, onSessionChanged } = props;
   const { t } = useTranslation();
   // Every answer has everything. Each part keeps its own answers, so that a late one of the other
   // part never hides something newer.
@@ -106,6 +108,7 @@ export function PracticeSettings(props: PracticeSettingsProps) {
       <hr className="border-line" />
       <ReplyInboxPart
         practice={practice}
+        {...(helped && { helped })}
         now={inbox}
         onChanged={(now) => {
           setInbox(now);

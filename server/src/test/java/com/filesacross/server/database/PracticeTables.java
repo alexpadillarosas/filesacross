@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -44,9 +45,123 @@ final class PracticeTables {
    *
    * <ul>
    *   <li>passkey, passkey_challenge: only the Super Admin has passkeys
+   *   <li>practice_help: only the Super Admin helps practices
    * </ul>
    */
-  static final Set<String> ONLY_PLATFORM = Set.of("core.passkey", "core.passkey_challenge");
+  static final Set<String> ONLY_PLATFORM =
+      Set.of("core.passkey", "core.passkey_challenge", "core.practice_help");
+
+  /**
+   * What the Super Admin reaches while helping a practice: the commands that a policy opens, each
+   * with the only kinds of rows, unless it is all of them. Every other table with a practice_id is
+   * closed then, also every later one, and the list below says why.
+   */
+  static final Map<String, List<String>> OPEN_WHILE_HELPING =
+      Map.ofEntries(
+          Map.entry("core.practice", List.of("SELECT", "UPDATE")),
+          Map.entry("core.practice_product", List.of("SELECT")),
+          Map.entry("core.practice_identity", List.of("SELECT")),
+          Map.entry("core.practice_check", List.of("SELECT")),
+          Map.entry("core.reply_inbox", List.of("INSERT", "SELECT", "UPDATE")),
+          Map.entry("core.practice_setting", List.of("ALL")),
+          Map.entry("core.practice_setting_for_open_work", List.of("SELECT")),
+          // Only whether a wish about open Requests is done.
+          Map.entry("core.job", List.of("SELECT REQUEST_TO_SEND REQUEST_TO_SIGN")),
+          // Nobody can be added but by joining, and no sign-in can be made, only ended.
+          Map.entry("core.person", List.of("SELECT", "UPDATE")),
+          Map.entry("core.set_up_link", List.of("ALL")),
+          Map.entry("core.invitation", List.of("INSERT", "SELECT", "UPDATE")),
+          Map.entry("core.reset_call", List.of("INSERT", "SELECT", "UPDATE")),
+          Map.entry("core.session", List.of("DELETE", "SELECT")),
+          Map.entry("core.recovery_code", List.of("DELETE", "SELECT")),
+          Map.entry("core.remembered_computer", List.of("DELETE", "SELECT")),
+          Map.entry(
+              "core.access_code",
+              List.of(
+                  "INSERT CONFIRM_REPLY_INBOX",
+                  "SELECT CONFIRM_REPLY_INBOX",
+                  "UPDATE CONFIRM_REPLY_INBOX")),
+          Map.entry(
+              "core.email",
+              List.of(
+                  "DELETE COLLEAGUE_RESET INVITATION REPLY_INBOX_CODE SIGN_IN_RESET",
+                  "INSERT COLLEAGUE_RESET INVITATION PRACTICE_CHANGED REPLY_INBOX_CODE SIGN_IN_RESET",
+                  "SELECT COLLEAGUE_RESET INVITATION REPLY_INBOX_CODE SIGN_IN_RESET")),
+          Map.entry(
+              "core.access_grant",
+              List.of(
+                  "SELECT SIGN_ON_PHONE SIGN_ON_TABLET", "UPDATE SIGN_ON_PHONE SIGN_ON_TABLET")),
+          // Of the grants above.
+          Map.entry("core.visitor_session", List.of("DELETE", "SELECT")),
+          Map.entry(
+              "core.history",
+              List.of(
+                  "INSERT CODE_REFUSED CODE_SENT_AGAIN EMAIL_CHANGED INVITATION_CANCELLED"
+                      + " INVITATION_REFUSED INVITATION_SENT INVITATION_SENT_AGAIN PERSON_REMOVED"
+                      + " PRACTICE_CHECKS_ENDED PRACTICE_DETAILS_CHANGED REPLY_INBOX_CHANGED"
+                      + " REPLY_INBOX_CONFIRMED REPLY_INBOX_WITHDRAWN RESET_CALL_RECORDED"
+                      + " RESET_LINK_SENT_AGAIN ROLE_CHANGED SETTING_CHANGED SIGNING_ENDED"
+                      + " SIGN_IN_RESET",
+                  "SELECT CODE_REFUSED CODE_SENT_AGAIN EMAIL_CHANGED INVITATION_ACCEPTED"
+                      + " INVITATION_CANCELLED INVITATION_REFUSED INVITATION_SENT"
+                      + " INVITATION_SENT_AGAIN PERSON_REMOVED PRACTICE_CHECKS_ENDED"
+                      + " PRACTICE_DETAILS_CHANGED REPLY_INBOX_CHANGED REPLY_INBOX_CONFIRMED"
+                      + " REPLY_INBOX_WITHDRAWN RESET_CALL_RECORDED RESET_LINK_SENT_AGAIN"
+                      + " ROLE_CHANGED SETTING_CHANGED SIGN_IN_RESET")));
+
+  /**
+   * Emails that stay closed then. Each needs a reason:
+   *
+   * <ul>
+   *   <li>FILE_CHANGED: about a file of a Request
+   *   <li>REQUEST, REQUEST_ENDS_SOON, UPLOAD_CODE: about a Request
+   *   <li>PASSWORD_CHANGED: only the person writes and gets it, so nothing here needs it
+   *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED: to
+   *       the Super Admin, not of the practice
+   * </ul>
+   */
+  static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
+      Set.of(
+          "FILE_CHANGED",
+          "REQUEST",
+          "REQUEST_ENDS_SOON",
+          "UPLOAD_CODE",
+          "PASSWORD_CHANGED",
+          "SUPER_ADMIN_RESET",
+          "PASSKEY_ADDED",
+          "PASSKEY_REMOVED",
+          "PASSKEYS_COMPLETE",
+          "PASSKEY_COPIED");
+
+  /**
+   * Those that stay closed then. Each needs a reason:
+   *
+   * <ul>
+   *   <li>everything of transfers: Requests, Patients, forms, and who looked at what
+   *   <li>stored_file: signed forms and Records
+   *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
+   *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
+   * </ul>
+   */
+  static final Set<String> CLOSED_WHILE_HELPING =
+      Set.of(
+          "core.stored_file",
+          "core.link_visit",
+          "core.remembered_browser",
+          "core.link_try",
+          "core.passkey",
+          "core.passkey_challenge",
+          "core.practice_help",
+          "transfers.directory_addition",
+          "transfers.directory_call",
+          "transfers.patient_check",
+          "transfers.request",
+          "transfers.request_opening",
+          "transfers.signed_form",
+          "transfers.signed_recipient",
+          "transfers.signer",
+          "transfers.signer_check",
+          "transfers.signing_pack");
 
   /** The practices themselves: their ID is the practice. */
   static final String PRACTICE = "core.practice";
@@ -65,6 +180,10 @@ final class PracticeTables {
    *   <li>history: an entry stays when what it is about is deleted
    *   <li>practice_check.checked_by, reset_call.called_by, directory_call.decided_by_platform,
    *       email_wording.made_by: the Super Admin belongs to no practice
+   *   <li>practice_help.helped_practice_id: the row belongs to the platform, and only names the
+   *       practice, which a lookup found
+   *   <li>practice_help.session_id: the row stays when the session goes, so that its end is written
+   *       down. It counts only with a session that is there
    *   <li>access_grant.subject_id: what a visitor may see belongs to another module, which looks
    *       for it only in the practice of the grant
    *   <li>stored_file.subject_id: what a file belongs to is in another module, as above
@@ -91,6 +210,8 @@ final class PracticeTables {
           "core.recovery_code.set_id",
           "core.practice.form_id",
           "core.practice_check.checked_by",
+          "core.practice_help.helped_practice_id",
+          "core.practice_help.session_id",
           "core.link_visit.basis",
           "core.remembered_browser.basis",
           "core.reset_call.called_by",
@@ -193,7 +314,7 @@ final class PracticeTables {
             connection,
             """
             SELECT concat_ws(' ', cmd, permissive, roles, qual, 'CHECK', with_check) FROM pg_policies
-            WHERE format('%%I.%%I', schemaname, tablename) = '%s'
+            WHERE format('%%I.%%I', schemaname, tablename) = '%s' AND policyname !~ '^helping'
               AND (roles, cmd, qual) IS DISTINCT FROM ('{filesacross_lookup}', 'SELECT', 'true')
               AND (roles, permissive) IS DISTINCT FROM ('{filesacross_disposal}', 'RESTRICTIVE')\
             """
@@ -201,6 +322,40 @@ final class PracticeTables {
     var wanted = "ALL PERMISSIVE {public} " + expected + " CHECK";
     if (!others.equals(List.of(wanted))) {
       problems.add(table + " needs exactly the policy " + wanted + ", and has " + others);
+    }
+    checkHelping(connection, table, problems);
+  }
+
+  /** The policies for whoever helps a practice. They must name the practice, and the rows. */
+  private static void checkHelping(Connection connection, String table, List<String> problems)
+      throws SQLException {
+    var open = OPEN_WHILE_HELPING.get(table);
+    if ((open != null) == CLOSED_WHILE_HELPING.contains(table)) {
+      problems.add(
+          table
+              + " needs a reason in PracticeTables why it is closed while the Super Admin helps, or"
+              + " open");
+      return;
+    }
+    var policies =
+        rows(
+            connection,
+            """
+            SELECT concat_ws(' ', cmd,
+              (SELECT string_agg(DISTINCT word[1], ' ' ORDER BY word[1])
+                FROM regexp_matches(rule, $$'([A-Z_]+)'$$, 'g') word),
+              CASE WHEN permissive <> 'PERMISSIVE' OR roles <> '{public}'
+                OR rule !~ '^[(]+(practice_)?id = core[.]helped_practice[(][)][)]' OR rule ~ ' OR '
+                THEN 'but not only for the practice' END)
+            FROM pg_policies, concat_ws(' and ', qual, with_check) AS rule
+            WHERE format('%%I.%%I', schemaname, tablename) = '%s' AND policyname ~ '^helping'
+            ORDER BY 1\
+            """
+                .formatted(table));
+    var wanted = open == null ? List.of() : open;
+    if (!policies.equals(wanted)) {
+      problems.add(
+          table + " needs exactly the policies for helping " + wanted + ", and has " + policies);
     }
   }
 

@@ -74,6 +74,14 @@ final class ShorterTimes {
          UPDATE core.reset_call SET expires_at = called_at + v.length FROM v
         WHERE used_at IS NULL AND expires_at > called_at + v.length\
         """),
+    /** From now, because nothing says when the person did the last thing. */
+    HELP_FOR_PRACTICES(
+        Setting.HELP_IDLE,
+        Of.PLATFORM,
+        """
+         UPDATE core.practice_help SET ends_at = v.now + v.length FROM v
+        WHERE ends_at > v.now + v.length\
+        """),
     EMAILED_CODES(
         Setting.EMAILED_CODE,
         Of.PRACTICE,

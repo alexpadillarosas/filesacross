@@ -49,8 +49,12 @@ public class SessionResource {
 
   /**
    * @param practice the ID of the person's practice, only when nothing is missing and there is one
-   * @param timeZone in use in that practice, for every time on a screen, also while something is
-   *     missing. Until somebody chose one, it is the usual one, by which the server counts days too
+   * @param helped the practice that the Super Admin acts in, in the tab that asks. It is never the
+   *     one above, which opens the pages about Requests
+   * @param helpEnded whether the tab still says that somebody acts in a practice, but that is over
+   * @param timeZone in use in that practice, or in the one that the Super Admin acts in, for every
+   *     time on a screen, also while something is missing. Until somebody chose one, it is the
+   *     usual one, by which the server counts days too
    * @param email of the person, only when nothing is missing
    * @param mode of the person, also while something is missing
    * @param modeVersion goes up with each choice of a mode
@@ -72,7 +76,8 @@ public class SessionResource {
         "startPalette",
         "paletteVersion",
         "endsInSeconds",
-        "warnInSeconds"
+        "warnInSeconds",
+        "helpEnded"
       })
   public record SessionAnswer(
       Role role,
@@ -87,7 +92,19 @@ public class SessionResource {
       Palette startPalette,
       int paletteVersion,
       long endsInSeconds,
-      long warnInSeconds) {}
+      long warnInSeconds,
+      HelpedAnswer helped,
+      boolean helpEnded) {}
+
+  /**
+   * @param name as it is now
+   * @param endsInSeconds unless the person does something before
+   * @param suspended whether FilesAcross has suspended it, so that no code can be sent for it
+   */
+  @Schema(
+      name = "HelpedPractice",
+      requiredProperties = {"practice", "name", "endsInSeconds", "suspended"})
+  public record HelpedAnswer(UUID practice, String name, long endsInSeconds, boolean suspended) {}
 
   /**
    * @param code not needed on a computer that is remembered
@@ -137,12 +154,32 @@ public class SessionResource {
               schema = @Schema(implementation = Problem.class)))
   public SessionAnswer getSession() {
     var session = caller.session();
+    return switch (session.caller()) {
+      case Caller.FormerHelper(var person) -> answer(session, person, null, true);
+      case Caller.Helper(var id, _, var practice) -> {
+        var helped = session.helped();
+        yield answer(
+            session,
+            new Caller.Person(id, Role.SUPER_ADMIN, null),
+            new HelpedAnswer(
+                helped.practice(),
+                helped.name(),
+                Duration.between(clock.instant(), helped.endsAt()).toSeconds(),
+                practice.suspended()),
+            false);
+      }
+      case Caller other -> answer(session, other, null, false);
+    };
+  }
+
+  private SessionAnswer answer(
+      Sessions.Found session, Caller who, HelpedAnswer helped, boolean helpEnded) {
     var mode = session.mode();
     var palette = session.palette();
     var left = sessions.timeLeft(session.endsAt());
     var ends = left.untilEnd().toSeconds();
     var warns = left.untilWarning().toSeconds();
-    return switch (session.caller()) {
+    return switch (who) {
       case Caller.Person(_, var role, var practice) ->
           new SessionAnswer(
               role,
@@ -157,7 +194,9 @@ public class SessionResource {
               palette.start(),
               palette.version(),
               ends,
-              warns);
+              warns,
+              helped,
+              helpEnded);
       case Caller.Unfinished(_, var role, var step) ->
           new SessionAnswer(
               role,
@@ -175,8 +214,15 @@ public class SessionResource {
               palette.start(),
               palette.version(),
               ends,
-              warns);
-      case Caller.Visitor _, Caller.GrantHolder _, Caller.ServerCommand _, Caller.Worker _ ->
+              warns,
+              helped,
+              helpEnded);
+      case Caller.Visitor _,
+          Caller.GrantHolder _,
+          Caller.Helper _,
+          Caller.FormerHelper _,
+          Caller.ServerCommand _,
+          Caller.Worker _ ->
           throw new IllegalStateException("This caller has no session");
     };
   }

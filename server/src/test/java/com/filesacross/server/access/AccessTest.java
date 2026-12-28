@@ -19,7 +19,10 @@ import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,6 +71,9 @@ class AccessTest {
               case PERSON_OF_PRACTICE -> Action.Who.PERSON_OF_PRACTICE;
               case PRACTICE_ADMIN -> Action.Who.PRACTICE_ADMIN;
               case SUPER_ADMIN -> Action.Who.SUPER_ADMIN;
+              case PRACTICE_ADMIN_OR_SUPPORT -> Action.Who.PRACTICE_ADMIN_OR_SUPPORT;
+              case SUPER_ADMIN_OR_SUPPORT -> Action.Who.SUPER_ADMIN_OR_SUPPORT;
+              case SUPPORT -> Action.Who.SUPPORT;
               case SIGNER -> Action.Who.SIGNER;
               case CONFIRMED_SIGNER -> Action.Who.CONFIRMED_SIGNER;
               case LINK_VISITOR -> Action.Who.CONFIRMED_LINK_HOLDER;
@@ -102,7 +108,162 @@ class AccessTest {
             SignIn.ANY_SESSION,
             SignIn.SAVING_CODES_OR_SIGNED_IN,
             SignIn.SIGNED_IN,
-            SignIn.SUPER_ADMIN));
+            SignIn.SUPER_ADMIN,
+            SignIn.SUPER_ADMIN_OR_SUPPORT));
+  }
+
+  /** FORBIDDEN and SUSPENDED: whoever acts in a practice reaches its settings and accounts. */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void whoeverHelpsAPracticeReachesOnlyItsSettingsAndAccountsInEachCondition(
+      Endpoints.Endpoint endpoint) {
+    if (isOfVisitors(endpoint)) {
+      return;
+    }
+    var token = helper.signedIn(helper.account());
+    var practice = practices.add().one();
+    for (Consumer<TwoPractices.Practice> condition :
+        List.<Consumer<TwoPractices.Practice>>of(
+            _ -> {},
+            one -> practices.checkCompletely(one, "0255501199"),
+            practices::switchOff,
+            practices::suspend)) {
+      condition.accept(practice);
+      var session = endpoint.method().equals("DELETE") ? helpingSession(token) : token;
+      var answer =
+          SignInHelper.callHelping(
+              session,
+              SignInHelper.startHelping(session, practice.id()),
+              endpoint.method(),
+              pathIn(endpoint, practice),
+              null);
+      var signIn = endpoint.access().orElseThrow().signIn();
+      if (EndpointRegistry.isReachedWhileHelping(endpoint)) {
+        // An empty body, or an ID that nothing has.
+        assertThat(answer.statusCode()).isIn(200, 204, 400, 404);
+      } else if (isHiddenFromSuperAdmin(endpoint)) {
+        answer.then().statusCode(404).body("code", equalTo("not-found"));
+      } else if (signIn != SignIn.NONE) {
+        answer.then().statusCode(403).body("code", equalTo("not-allowed"));
+      }
+    }
+  }
+
+  /**
+   * What is read is recorded once and is no activity. What changes something is one, also when it
+   * is refused. Which of both an endpoint does, only its kind of work says.
+   */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void whoeverHelpsIsSeenLookingAndGoesOnWithAChange(Endpoints.Endpoint endpoint) {
+    if (!EndpointRegistry.isReachedWhileHelping(endpoint)
+        || endpoint.path().equals("/api/staff/session")
+        || endpoint.path().equals("/api/staff/practice-help")) {
+      return;
+    }
+    var token = helper.signedIn(helper.account());
+    var practice = practices.add().one();
+    var entry = SignInHelper.startHelping(token, practice.id());
+    var ends = "SELECT ends_at FROM core.practice_help";
+    var before = helper.asAdministrator(ends);
+    clock.forward(Duration.ofMinutes(10));
+    for (var time = 0; time < 2; time++) {
+      SignInHelper.callHelping(
+          token, entry, endpoint.method(), pathIn(endpoint, practice), Map.of());
+    }
+    var isReading =
+        endpoint.method().equals("GET")
+            // It has a body only because of what it asks for.
+            || endpoint.path().equals("/api/staff/practices/{practice}/settings/history");
+    var seen =
+        helper.asAdministrator(
+            "SELECT details ->> 'PAGE' FROM core.history WHERE type = 'PRACTICE_PAGE_SEEN'");
+    assertThat(seen).hasSize(isReading ? 1 : 0).doesNotContainNull();
+    if (isReading) {
+      assertThat(helper.asAdministrator(ends)).isEqualTo(before);
+    } else {
+      assertThat(helper.asAdministrator(ends)).isNotEqualTo(before);
+    }
+  }
+
+  /** Also those that need no practice, such as signing out. */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void anEntryThatIsOverNeverBreaksAnything(Endpoints.Endpoint endpoint) {
+    var token = helper.signedIn(helper.account());
+    var practice = practices.add().one();
+    var entry = SignInHelper.startHelping(token, practice.id());
+    helper.asAdministrator("DELETE FROM core.practice_help");
+    for (var session :
+        List.of(
+            practices.sessionOf(practice, "STAFF", null),
+            practices.sessionOf(practice, "PRACTICE_ADMIN", "SAVE_CODES"),
+            "invented",
+            token)) {
+      var answer =
+          SignInHelper.callHelping(
+              session, entry, endpoint.method(), pathIn(endpoint, practice), null);
+      assertThat(answer.statusCode()).as(answer.asString()).isLessThan(500);
+      if (endpoint.method().equals("DELETE") && endpoint.path().equals("/api/staff/session")) {
+        assertThat(answer.statusCode()).isEqualTo(session.equals("invented") ? 401 : 204);
+        assertNotSignedIn(SignInHelper.getIn(session, "/api/staff/session"));
+      }
+    }
+  }
+
+  /** What an entry that doesn't count can do, whoever names it: nothing, instead of more. */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void anEntryThatDoesNotCountNeverMeansThatThereIsNone(Endpoints.Endpoint endpoint) {
+    var signIn = endpoint.access().orElseThrow().signIn();
+    if (signIn == SignIn.NONE || signIn == SignIn.ANY_SESSION || isOfVisitors(endpoint)) {
+      return;
+    }
+    var token = helper.signedIn(helper.account());
+    var practice = practices.add().one();
+    var path = pathIn(endpoint, practice);
+    var left = SignInHelper.startHelping(token, practice.id());
+    SignInHelper.callHelping(token, left, "DELETE", "/api/staff/practice-help", null)
+        .then()
+        .statusCode(204);
+    var ofAnotherSession = SignInHelper.startHelping(helpingSession(token), practice.id());
+    for (var entry :
+        List.of(left, ofAnotherSession, UUID.randomUUID().toString(), "invented", "")) {
+      SignInHelper.callHelping(token, entry, endpoint.method(), path, null)
+          .then()
+          .statusCode(403)
+          .body("code", equalTo("help-ended"));
+    }
+    var valid = SignInHelper.startHelping(token, practice.id());
+    for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
+      SignInHelper.callHelping(
+              practices.sessionOf(practice, role, null), valid, endpoint.method(), path, null)
+          .then()
+          .statusCode(403)
+          .body("code", equalTo("help-ended"));
+    }
+    assertNotSignedIn(SignInHelper.callHelping("invented", valid, endpoint.method(), path, null));
+  }
+
+  /** A second one of the same Super Admin, who is signed in with the first one. */
+  private String helpingSession(String token) {
+    var other = "invented-second-session-" + UUID.randomUUID();
+    helper.asAdministrator(
+        """
+        INSERT INTO core.session (id, token_hash, person_id, started_at, expires_at)
+        SELECT gen_random_uuid(), sha256('%s'), person_id, started_at, expires_at
+        FROM core.session WHERE token_hash = sha256('%s')\
+        """
+            .formatted(other, token));
+    return other;
+  }
+
+  /** In this practice, and an ID that nothing has for everything else. */
+  private static String pathIn(Endpoints.Endpoint endpoint, TwoPractices.Practice practice) {
+    return endpoint
+        .path()
+        .replace("{practice}", practice.id().toString())
+        .replaceAll("\\{[^}]+}", UUID.randomUUID().toString());
   }
 
   @ParameterizedTest
@@ -147,6 +308,7 @@ class AccessTest {
       var reachable = EnumSet.copyOf(ofEverybody);
       if (role.equals("PRACTICE_ADMIN")) {
         reachable.add(SignIn.PRACTICE_ADMIN);
+        reachable.add(SignIn.PRACTICE_ADMIN_OR_SUPPORT);
       }
       helper.startEmpty();
       var practice = practices.add().one();
@@ -197,6 +359,7 @@ class AccessTest {
         .containsExactly(
             "not-signed-in",
             "not-allowed",
+            "help-ended",
             "practice-suspended",
             "product-off",
             "practice-not-checked",
@@ -284,8 +447,7 @@ class AccessTest {
     // Nor by the name of another cookie, also when that is the one of another link.
     assertNotSignedIn(callWith(endpoint, own, SignInHelper.VISITOR + "=" + token));
     assertNotSignedIn(
-        callWith(
-            endpoint, own, SignInHelper.LINK_VISIT + java.util.UUID.randomUUID() + "=1." + token));
+        callWith(endpoint, own, SignInHelper.LINK_VISIT + UUID.randomUUID() + "=1." + token));
     practices.switchOff(practice);
     assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(200);
     practices.suspend(practice);
@@ -300,7 +462,7 @@ class AccessTest {
       Endpoints.Endpoint endpoint, String token, Set<SignIn> reachable) {
     var answer = call(endpoint, token);
     var signIn = endpoint.access().orElseThrow().signIn();
-    if (signIn.isOfVisitors() || signIn == SignIn.LINK_VISITOR) {
+    if (isOfVisitors(endpoint)) {
       // Whoever is signed in to the staff app is nobody there.
       assertNotSignedIn(answer);
       return;
@@ -318,6 +480,12 @@ class AccessTest {
     } else {
       answer.then().statusCode(403).body("code", equalTo("not-allowed"));
     }
+  }
+
+  /** On the other host, where the session of a person and the header mean nothing. */
+  private static boolean isOfVisitors(Endpoints.Endpoint endpoint) {
+    var signIn = endpoint.access().orElseThrow().signIn();
+    return signIn.isOfVisitors() || signIn == SignIn.LINK_VISITOR;
   }
 
   /** What the Super Admin sees only in the support view (FR-31): Requests, and who opened them. */

@@ -12,6 +12,7 @@ import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
+import com.filesacross.core.help.PracticeHelps;
 import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.practices.PracticeStates;
 import com.filesacross.core.settings.RunningTimes;
@@ -55,6 +56,7 @@ public class CleanUp {
   private final FileVault files;
   private final Instance<TimedWork> modules;
   private final RunningTimes running;
+  private final PracticeHelps helps;
   private final Gate gate;
   private final Clock clock;
 
@@ -65,6 +67,7 @@ public class CleanUp {
       FileVault files,
       Instance<TimedWork> modules,
       RunningTimes running,
+      PracticeHelps helps,
       Gate gate,
       Clock clock) {
     this.transactions = transactions;
@@ -73,6 +76,7 @@ public class CleanUp {
     this.files = files;
     this.modules = modules;
     this.running = running;
+    this.helps = helps;
     this.gate = gate;
     this.clock = clock;
   }
@@ -80,6 +84,12 @@ public class CleanUp {
   public void runDue() {
     // The platform has no clean-up of its own, and this finds hardly ever anything.
     running.bringInLine(PracticeScope.PLATFORM, clock.instant().plus(LONGEST_FOR_SETTINGS));
+    try {
+      helps.removeOver();
+    } catch (RuntimeException e) {
+      // No practice waits for it. They count no longer all the same.
+      LOG.errorf("The end of acting in a practice wasn't recorded: %s", ErrorSummary.of(e));
+    }
     var due =
         transactions.run(
             PracticeScope.NONE, connection -> Lookups.dueCleanUps(connection, clock.instant()));

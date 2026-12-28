@@ -306,7 +306,16 @@ public class RunningTimes {
   }
 
   private static boolean isWaiting(Connection connection, Setting setting) throws SQLException {
-    return wishFor(connection, setting) != null;
+    return !wishesFor(connection, setting).isEmpty();
+  }
+
+  /**
+   * Whether open work of the practice of the transaction still waits for this value, because a
+   * person wanted that before. Only asks, so that nothing of it changes.
+   */
+  static boolean isOpenWorkWaiting(Connection connection, SettingValues.Stored now)
+      throws SQLException {
+    return wishesFor(connection, now.setting()).stream().anyMatch(wish -> wish.counts(now));
   }
 
   /**
@@ -391,8 +400,13 @@ public class RunningTimes {
     }
   }
 
-  /** Null when there is none, or when this practice has done it. Its own one comes first. */
+  /** Null when there is none left. */
   private static Wish wishFor(Connection connection, Setting setting) throws SQLException {
+    return wishesFor(connection, setting).stream().findFirst().orElse(null);
+  }
+
+  /** Without those that this practice has done. Its own one comes first. */
+  private static List<Wish> wishesFor(Connection connection, Setting setting) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
@@ -402,18 +416,21 @@ public class RunningTimes {
             SELECT w.value, NULL, w.asked_at FROM core.setting_for_open_work w
             WHERE w.key = ? AND NOT EXISTS (
               SELECT FROM core.job j WHERE j.type = ? AND j.done_at = w.asked_at)
-            ORDER BY asked_at NULLS FIRST LIMIT 1\
+            ORDER BY asked_at NULLS FIRST\
             """)) {
       question.setString(1, setting.key());
       question.setString(2, setting.key());
       question.setString(3, setting.name());
       try (var answer = question.executeQuery()) {
-        return answer.next()
-            ? new Wish(
-                answer.getInt(1),
-                answer.getObject(2, UUID.class),
-                answer.getObject(3, OffsetDateTime.class))
-            : null;
+        var wishes = new ArrayList<Wish>();
+        while (answer.next()) {
+          wishes.add(
+              new Wish(
+                  answer.getInt(1),
+                  answer.getObject(2, UUID.class),
+                  answer.getObject(3, OffsetDateTime.class)));
+        }
+        return wishes;
       }
     }
   }

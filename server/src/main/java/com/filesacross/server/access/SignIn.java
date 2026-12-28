@@ -18,8 +18,17 @@ public enum SignIn {
   PERSON_OF_PRACTICE,
   /** The complete session of a Practice Admin. */
   PRACTICE_ADMIN,
-  /** The complete session of the Super Admin. */
+  /** The complete session of the Super Admin, who doesn't act in a practice. */
   SUPER_ADMIN,
+  /**
+   * That of a Practice Admin, or of the Super Admin who acts in the practice. Then the header
+   * {@link AccessFilter#HELP} names the entry.
+   */
+  PRACTICE_ADMIN_OR_SUPPORT,
+  /** That of the Super Admin, acting in the practice of the path or in none. */
+  SUPER_ADMIN_OR_SUPPORT,
+  /** Only that of the Super Admin who acts in a practice. */
+  SUPPORT,
   /** Nobody signs in: a visitor's session in the cookie {@link TokenCookie#VISITOR}, for a form. */
   SIGNER,
   /** That one, after the right date of birth. */

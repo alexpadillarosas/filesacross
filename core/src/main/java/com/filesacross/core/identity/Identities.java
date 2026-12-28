@@ -86,11 +86,10 @@ public class Identities {
    * later. Somebody who had checked everything is told, once. The caller holds the lock of the
    * practice, and changes something.
    */
-  public void beforeChange(Connection connection, UUID person, UUID practice) throws SQLException {
+  public void beforeChange(Connection connection, Actor by, UUID practice) throws SQLException {
     var before = standing(connection);
     if (!before.checks().isEmpty()) {
-      history.record(
-          connection, HistoryEvent.PRACTICE_CHECKS_ENDED, Actor.person(person), practice);
+      history.record(connection, HistoryEvent.PRACTICE_CHECKS_ENDED, by, practice);
     }
     if (before.isChecked()) {
       var checked = before.lastChecked();

@@ -17,6 +17,8 @@ import { ResetForm, ResetState } from './ResetForm';
 interface PracticeAdminResetProps {
   practice: string;
   person: string;
+  /** While acting in the practice, its checks can't be recorded. */
+  isHelping: boolean;
   onDone: (person: Person) => void;
   onSessionChanged: () => void;
   onBack: () => void;
@@ -24,7 +26,7 @@ interface PracticeAdminResetProps {
 
 /** For the Super Admin: first the call to the checked number, then the reset. */
 export function PracticeAdminReset(props: PracticeAdminResetProps) {
-  const { practice, person, onDone, onSessionChanged, onBack } = props;
+  const { practice, person, isHelping, onDone, onSessionChanged, onBack } = props;
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);
   const [now, setNow] = useState<ResetOverview>();
@@ -128,12 +130,16 @@ export function PracticeAdminReset(props: PracticeAdminResetProps) {
       <>
         {about}
         {!problem && <p>{t('reset.number-not-checked')}</p>}
-        <Link
-          to={`/checks/${practice}`}
-          className="justify-self-start rounded py-1 text-act underline"
-        >
-          {t('reset.toChecks')}
-        </Link>
+        {isHelping ? (
+          <p>{t('help.checksAfterLeaving')}</p>
+        ) : (
+          <Link
+            to={`/checks/${practice}`}
+            className="justify-self-start rounded py-1 text-act underline"
+          >
+            {t('reset.toChecks')}
+          </Link>
+        )}
         {back}
       </>
     );
@@ -238,11 +244,11 @@ function CallBefore(props: CallBeforeProps) {
     const result = await recordResetCall(practice, person, { numberCalled, confirmed }).catch(
       () => 'problem' as const,
     );
+    setBusy(false);
     if (result === 'session-changed') {
       onSessionChanged();
       return;
     }
-    setBusy(false);
     if (result === 'problem') {
       setFailed(true);
     } else if (typeof result === 'string') {

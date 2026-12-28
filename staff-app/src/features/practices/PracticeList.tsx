@@ -1,11 +1,13 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { startHelping, stopHelping } from '../../api/practiceHelp';
 import { listPractices, type Practice } from '../../api/practices';
 import { groupAbn } from '../../shared/abn';
 import { isProblem } from '../../shared/emailStates';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
+import { TextButton } from '../../shared/TextButton';
 import { dateOf, timeOf, TimeZone } from '../../shared/times';
 
 const LOOKS = {
@@ -17,16 +19,54 @@ const ALL_CHECKS = 3;
 
 interface PracticeListProps {
   onAdd: () => void;
+  /** With the ID of the entry, which this tab names from now on. */
+  onHelp: (entry: string, name: string) => void;
   onSessionChanged: () => void;
 }
 
 /** Every practice, for the Super Admin. */
-export function PracticeList({ onAdd, onSessionChanged }: PracticeListProps) {
+export function PracticeList({ onAdd, onHelp, onSessionChanged }: PracticeListProps) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);
   const [practices, setPractices] = useState<Practice[]>();
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
+  /** The ID of the practice whose button was pressed. */
+  const [starting, setStarting] = useState<string>();
+  const [notStarted, setNotStarted] = useState<{ id: string; text: string }>();
+
+  /** Somebody went on to another page, so nothing may happen here any more. */
+  const hasLeft = useRef(false);
+  useEffect(() => {
+    hasLeft.current = false;
+    return () => {
+      hasLeft.current = true;
+    };
+  }, []);
+
+  async function help({ id, name }: Practice) {
+    setStarting(id);
+    setNotStarted(undefined);
+    const answer = await startHelping(id).catch(() => 'problem' as const);
+    if (hasLeft.current) {
+      if (typeof answer === 'object') {
+        // When this fails, it ends by itself after some time.
+        await stopHelping(answer.entry).catch(() => undefined);
+      }
+      return;
+    }
+    if (typeof answer === 'object') {
+      onHelp(answer.entry, name);
+    } else if (answer === 'session-changed') {
+      onSessionChanged();
+    } else {
+      setStarting(undefined);
+      setNotStarted({
+        id,
+        text: t(answer === 'not-found' ? 'people.notFound' : 'help.startFailed'),
+      });
+    }
+  }
 
   useEffect(() => {
     const closed = new AbortController();
@@ -73,8 +113,10 @@ export function PracticeList({ onAdd, onSessionChanged }: PracticeListProps) {
         <p>{t('practices.empty')}</p>
       ) : (
         <ul className="grid gap-3">
-          {practices.map(
-            ({ id, name, abn, check, checks, changedSinceCheck, emailState, switchedOn }) => (
+          {practices.map((practice) => {
+            const { id, name, abn, check, checks } = practice;
+            const { changedSinceCheck, emailState, switchedOn } = practice;
+            return (
               <li key={id} className="grid gap-1 rounded-xl border border-line px-4 py-3">
                 <h2 className="font-bold wrap-anywhere">{name}</h2>
                 <p className="text-sm text-soft">{t('practices.abn', { abn: groupAbn(abn) })}</p>
@@ -129,9 +171,15 @@ export function PracticeList({ onAdd, onSessionChanged }: PracticeListProps) {
                 >
                   {t('practices.people', { name })}
                 </Link>
+                <TextButton
+                  label={t('help.start', { name })}
+                  busy={starting !== undefined}
+                  onClick={() => void help(practice)}
+                />
+                {notStarted?.id === id && <Problem takesFocus text={notStarted.text} />}
               </li>
-            ),
-          )}
+            );
+          })}
         </ul>
       )}
       <MainButton label={t('practices.add')} onClick={onAdd} />

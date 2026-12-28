@@ -22,6 +22,8 @@ import { EmailList } from './features/email-words/EmailList';
 import { PracticeSettings } from './features/practice-settings/PracticeSettings';
 import { NewPracticeForm } from './features/practices/NewPracticeForm';
 import { PracticeList } from './features/practices/PracticeList';
+import { ChangeList } from './features/practice-changes/ChangeList';
+import { VisitList } from './features/practice-help/VisitList';
 import { forgetPlace } from './features/requests/keptPlace';
 import { ChangePassword } from './features/security/ChangePassword';
 import { FirstCodes } from './features/security/FirstCodes';
@@ -32,6 +34,7 @@ import { NewApp } from './features/set-up/NewApp';
 import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
 import { SettingsList } from './features/settings/SettingsList';
 import { SignInForm } from './features/sign-in/SignInForm';
+import { Helping } from './layout/helping';
 import { Page } from './layout/Page';
 import type { DirectoryStart } from './shared/directoryStart';
 import { OldPracticePage } from './OldPracticePage';
@@ -40,6 +43,7 @@ import { PasskeySecurity } from './PasskeySecurity';
 import { Prepare } from './Prepare';
 import { AllRequests, OneRequest } from './Requests';
 import { LINK } from './shared/link';
+import { MainButton } from './shared/MainButton';
 import { forgetOpenedPage } from './shared/openedPage';
 import type { Status } from './shared/status';
 import { TextButton } from './shared/TextButton';
@@ -53,6 +57,7 @@ export function App() {
       <Route path="/security" element={<Start screen="security" />} />
       <Route path="/appearance" element={<Start screen="appearance" />} />
       <Route path="/practice" element={<Start screen="practice" />} />
+      <Route path="/practice/history" element={<Start screen="practice-history" />} />
       <Route path="/settings" element={<Start screen="settings" />} />
       <Route path="/email-words" element={<Start screen="email-words" />} />
       <Route path="/practices" element={<Start screen="practices" />} />
@@ -65,6 +70,8 @@ export function App() {
       <Route path="/requests/finished" element={<Start screen="finished" />} />
       <Route path="/requests/:request" element={<Start screen="request" />} />
       <Route path="/people" element={<Start screen="team" />} />
+      <Route path="/people/history" element={<Start screen="team-history" />} />
+      <Route path="/practice-help" element={<Start screen="visits" />} />
       <Route path="/people/:practice" element={<Start screen="people" />} />
       <Route path="/checks/:practice" element={<Start screen="checks" />} />
       <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
@@ -80,11 +87,14 @@ type ScreenName =
   | 'security'
   | 'appearance'
   | 'practice'
+  | 'practice-history'
   | 'settings'
   | 'email-words'
   | 'practices'
   | 'people'
   | 'team'
+  | 'team-history'
+  | 'visits'
   | 'checks'
   | 'directory'
   | 'calls'
@@ -117,9 +127,25 @@ function Start({ screen }: { screen: ScreenName }) {
     }
   }, [isPlaceKept]);
   useEffect(() => forgetPaletteFailure, [screen, forgetPaletteFailure]);
+  const { leftPage } = found.help;
+  useEffect(() => leftPage, [screen, leftPage]);
+  const navigate = useNavigate();
+  const { help, forget } = found.help;
+  // Never on to a page with the same address, because that would be the one of all practices.
+  const leave = () => {
+    forget();
+    void navigate('/practices', { replace: true });
+  };
+  const isBarShown = help !== undefined && help.state !== 'over';
   return (
     <TimeZone value={found.timeZone}>
-      <Screen screen={screen} found={found} />
+      <Helping
+        value={
+          isBarShown ? { name: help.name, isOver: help.state === 'kept', onLeft: leave } : undefined
+        }
+      >
+        <Screen screen={screen} found={found} onLeft={leave} />
+      </Helping>
     </TimeZone>
   );
 }
@@ -127,13 +153,22 @@ function Start({ screen }: { screen: ScreenName }) {
 interface ScreenProps {
   screen: ScreenName;
   found: ReturnType<typeof useSession>;
+  /** The Super Admin goes on without the practice that this tab acted in. */
+  onLeft: () => void;
 }
 
 /** What is shown depends only on what the server says, never on where the browser has been. */
-function Screen({ screen, found }: ScreenProps) {
+function Screen({ screen, found, onLeft }: ScreenProps) {
   const { t, i18n } = useTranslation();
-  const { session, isSuperAdmin, isPracticeAdmin, practice, problem, endsAt } = found;
-  const { checkAgain, askNow, signedOut, changeTimeZone, mode, palette } = found;
+  const { session, isPracticeAdmin, practice, problem, endsAt } = found;
+  const { askNow, signedOut, changeTimeZone, mode, palette } = found;
+  const { help } = found.help;
+  // Acting in a practice, the Super Admin has the pages of its Practice Admin about settings and
+  // accounts, and no other. "practice" stays empty then, because it opens those about Requests.
+  const isSuperAdmin = found.isSuperAdmin && !help;
+  const managed = help?.practice ?? (isPracticeAdmin ? practice : undefined);
+  const checkAgain = help ? found.help.refused : found.checkAgain;
+  const navigate = useNavigate();
   // Kept here, because the page of the passkeys is gone once its session has ended.
   const [unsure, setUnsure] = useState(false);
   /** Somebody wanted this computer remembered, and the settings don't allow it for them. */
@@ -201,7 +236,15 @@ function Screen({ screen, found }: ScreenProps) {
         </StepPage>
       );
     case 'signed-in':
-      if (screen === 'security') {
+      if (help?.state === 'over') {
+        return (
+          <Page key="over" title={t('help.overTitle')} {...status}>
+            <p className="wrap-anywhere">{t('help.over', { name: help.name })}</p>
+            <MainButton label={t('help.goOn')} onClick={onLeft} />
+          </Page>
+        );
+      }
+      if (screen === 'security' && !help) {
         return (
           <Security
             email={found.email}
@@ -213,7 +256,7 @@ function Screen({ screen, found }: ScreenProps) {
           />
         );
       }
-      if (screen === 'appearance') {
+      if (screen === 'appearance' && !help) {
         return (
           <Page key="appearance" title={t('appearance.title')} {...status}>
             <ModeChoice mode={mode.shown} onChoose={mode.choose} />
@@ -230,23 +273,48 @@ function Screen({ screen, found }: ScreenProps) {
           </Page>
         );
       }
-      if (screen === 'practice' && isPracticeAdmin && practice) {
+      if (screen === 'practice' && managed) {
         return (
           <Page key="practice" title={t('settings.title')} {...status}>
             <PracticeSettings
-              key={practice}
-              practice={practice}
+              // Nothing that was typed for one practice stays for the next.
+              key={help?.entry ?? managed}
+              practice={managed}
+              {...(help && { helped: help.isSuspended ? 'suspended' : 'active' })}
               onTimeZone={changeTimeZone}
               onSaved={askNow}
               onSessionChanged={checkAgain}
             />
+            <Link to="/practice/history" className={LINK}>
+              {t('changes.detailsTitle')}
+            </Link>
             <Link to="/" className={LINK}>
               {t('security.toHome')}
             </Link>
           </Page>
         );
       }
-      if (screen === 'settings' && (isSuperAdmin || (isPracticeAdmin && practice)) && found.email) {
+      if ((screen === 'practice-history' || screen === 'team-history') && managed) {
+        const isOfPeople = screen === 'team-history';
+        return (
+          <Page
+            key={screen}
+            title={t(isOfPeople ? 'changes.peopleTitle' : 'changes.detailsTitle')}
+            {...status}
+          >
+            <ChangeList
+              key={help?.entry ?? managed}
+              practice={managed}
+              of={isOfPeople ? 'people' : 'details'}
+              onSessionChanged={checkAgain}
+            />
+            <Link to={isOfPeople ? '/people' : '/practice'} className={LINK}>
+              {t(isOfPeople ? 'invite.toList' : 'changes.toDetails')}
+            </Link>
+          </Page>
+        );
+      }
+      if (screen === 'settings' && (isSuperAdmin || managed) && found.email) {
         return (
           <Page
             key="settings"
@@ -255,8 +323,8 @@ function Screen({ screen, found }: ScreenProps) {
           >
             <SettingsList
               // What somebody typed never stays for whoever signs in after them.
-              key={`${practice ?? ''} ${found.email}`}
-              {...(!isSuperAdmin && practice && { practice })}
+              key={`${help?.entry ?? practice ?? ''} ${found.email}`}
+              {...(managed && { practice: managed })}
               email={found.email}
               onSaved={askNow}
               onSessionChanged={checkAgain}
@@ -277,11 +345,12 @@ function Screen({ screen, found }: ScreenProps) {
           </Page>
         );
       }
-      if (screen === 'team' && isPracticeAdmin && practice) {
+      if (screen === 'team' && managed) {
         return (
           <PeopleOf
-            key={practice}
-            place={{ practice, own: true }}
+            key={help?.entry ?? managed}
+            place={{ practice: managed, own: true }}
+            isHelping={help !== undefined}
             status={status}
             onSessionChanged={checkAgain}
           />
@@ -339,7 +408,26 @@ function Screen({ screen, found }: ScreenProps) {
         );
       }
       if (screen === 'practices' && isSuperAdmin) {
-        return <Practices status={status} onSessionChanged={checkAgain} />;
+        return (
+          <Practices
+            status={status}
+            onSessionChanged={checkAgain}
+            onHelp={(entry, name) => {
+              void navigate('/');
+              found.help.begin(entry, name);
+            }}
+          />
+        );
+      }
+      if (screen === 'visits' && isSuperAdmin) {
+        return (
+          <Page key="visits" title={t('help.logTitle')} {...status}>
+            <VisitList onSessionChanged={checkAgain} />
+            <Link to="/" className={LINK}>
+              {t('security.toHome')}
+            </Link>
+          </Page>
+        );
       }
       if (screen === 'people' && isSuperAdmin) {
         return <People status={status} onSessionChanged={checkAgain} />;
@@ -373,6 +461,9 @@ function Screen({ screen, found }: ScreenProps) {
               <Link to="/email-words" className={LINK}>
                 {t('emailWords.title')}
               </Link>
+              <Link to="/practice-help" className={LINK}>
+                {t('help.logTitle')}
+              </Link>
             </>
           ) : (
             // Another one after signing in as somebody else in another tab: never with the earlier name.
@@ -393,7 +484,8 @@ function Screen({ screen, found }: ScreenProps) {
               </Link>
             </>
           )}
-          {isPracticeAdmin && practice && (
+          {help && <p>{t('help.about')}</p>}
+          {managed && (
             <>
               <Link to="/practice" className={LINK}>
                 {t('settings.title')}
@@ -406,12 +498,16 @@ function Screen({ screen, found }: ScreenProps) {
               </Link>
             </>
           )}
-          <Link to="/security" className={LINK}>
-            {t('home.security')}
-          </Link>
-          <Link to="/appearance" className={LINK}>
-            {t('appearance.title')}
-          </Link>
+          {!help && (
+            <>
+              <Link to="/security" className={LINK}>
+                {t('home.security')}
+              </Link>
+              <Link to="/appearance" className={LINK}>
+                {t('appearance.title')}
+              </Link>
+            </>
+          )}
           <SignOut onSignedOut={signedOut} />
         </Page>
       );
@@ -440,7 +536,13 @@ interface SignedInProps {
 }
 
 /** The list of practices, and the form for a new one. */
-function Practices({ status, onSessionChanged }: SignedInProps) {
+function Practices(
+  props: SignedInProps & {
+    /** The Super Admin acts in this practice now. */
+    onHelp: (entry: string, name: string) => void;
+  },
+) {
+  const { status, onSessionChanged, onHelp } = props;
   const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
   const [news, setNews] = useState<string>();
@@ -472,6 +574,7 @@ function Practices({ status, onSessionChanged }: SignedInProps) {
         onAdd={() => {
           setAdding(true);
         }}
+        onHelp={onHelp}
         onSessionChanged={onSessionChanged}
       />
       <Link to="/" className={LINK}>
@@ -572,7 +675,14 @@ type OpenPerson =
   | { what: 'person' | 'staff' | 'remove'; person: Person; isYou: boolean };
 
 /** The people of one practice, a new invitation, one that was sent before, or somebody in it. */
-function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: Place }) {
+function PeopleOf(
+  props: SignedInProps & {
+    place: Place;
+    /** Whether the Super Admin acts in the practice. */
+    isHelping?: boolean;
+  },
+) {
+  const { place, isHelping = false, status, onSessionChanged } = props;
   const { t } = useTranslation();
   const { practice, own } = place;
   const resetDone = useResetDone();
@@ -615,6 +725,8 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
   }
   if (open?.what === 'reset') {
     const { person } = open;
+    // Only the Super Admin comes here with one, and the call comes first in either list.
+    const isAfterCall = !own || person.resetNeedsCall;
     const about = {
       ...ways,
       onDone: (now: Person) => {
@@ -624,13 +736,20 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
     return (
       <Page
         key="reset"
-        title={t(own ? (isReset(person) ? 'reset.titleAgain' : 'reset.title') : 'reset.titleCall')}
+        title={t(
+          isAfterCall ? 'reset.titleCall' : isReset(person) ? 'reset.titleAgain' : 'reset.title',
+        )}
         {...status}
       >
-        {own ? (
-          <ResetForm place={place} person={person} {...about} />
+        {isAfterCall ? (
+          <PracticeAdminReset
+            practice={practice}
+            person={person.id}
+            isHelping={isHelping}
+            {...about}
+          />
         ) : (
-          <PracticeAdminReset practice={practice} person={person.id} {...about} />
+          <ResetForm place={place} person={person} {...about} />
         )}
       </Page>
     );
@@ -658,6 +777,7 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
       <Page key="person" title={t('team.personTitle')} {...status}>
         <PersonForm
           {...about}
+          isHelping={isHelping}
           onChanged={(role) => {
             done(t(`team.changed.${role}`, { name }));
           }}
@@ -701,6 +821,11 @@ function PeopleOf({ place, status, onSessionChanged }: SignedInProps & { place: 
         }}
         onSessionChanged={onSessionChanged}
       />
+      {own && (
+        <Link to="/people/history" className={LINK}>
+          {t('changes.peopleTitle')}
+        </Link>
+      )}
       <Link to={own ? '/' : '/practices'} className={LINK}>
         {t(own ? 'security.toHome' : 'people.toPractices')}
       </Link>

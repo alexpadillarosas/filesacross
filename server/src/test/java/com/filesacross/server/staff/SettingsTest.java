@@ -574,6 +574,7 @@ class SettingsTest {
         "TABLET_IDLE | 2 | core.visitor_session | ends_at | true | 120",
         "SIGNING_LONGEST | 30 | core.visitor_session | ends_at | true | 1200",
         "LINK_IDLE | 15 | core.link_visit | ends_at | true | 900",
+        "HELP_IDLE | 5 | core.practice_help | ends_at | true | 300",
         "REMEMBERED_BROWSER | 1 | core.remembered_browser | ends_at | true | 85800",
         "REMEMBERED_BROWSER | 0 | core.remembered_browser | ends_at | true | -"
       })
@@ -636,6 +637,7 @@ class SettingsTest {
             "core.access_grant",
             "core.visitor_session",
             "core.link_visit",
+            "core.practice_help",
             "core.remembered_browser")
         .stream()
         .flatMap(one ->
@@ -709,6 +711,11 @@ class SettingsTest {
             FROM core.person WHERE role = 'PRACTICE_ADMIN'\
             """,
             "UPDATE core.link_visit SET started_at = NOW - AGO, ends_at = NOW + interval '110 min'",
+            """
+            INSERT INTO core.practice_help (id, session_id, helped_practice_id, started_at, ends_at)
+            SELECT gen_random_uuid(), s.id, p.id, NOW - AGO, NOW + interval '50 min'
+            FROM core.session s, core.practice p WHERE s.practice_id IS NULL\
+            """,
             """
             UPDATE core.remembered_browser SET made_at = NOW - AGO,
               ends_at = NOW - AGO + interval '720 h'\

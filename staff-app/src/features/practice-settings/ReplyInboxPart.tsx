@@ -19,6 +19,11 @@ import { News } from '../../shared/News';
 
 interface ReplyInboxPartProps {
   practice: string;
+  /**
+   * Only while the Super Admin acts in it. No code leaves for a suspended practice, so nothing that
+   * needs one is offered then.
+   */
+  helped?: 'active' | 'suspended';
   now: PracticeDetails;
   onChanged: (now: PracticeDetails) => void;
   onSessionChanged: () => void;
@@ -28,7 +33,7 @@ type Work = 'saving' | 'sending' | 'confirming' | 'withdrawing' | 'looking';
 
 /** The address for replies: the one in use, and a new one until its code was entered. */
 export function ReplyInboxPart(props: ReplyInboxPartProps) {
-  const { practice, now, onChanged, onSessionChanged } = props;
+  const { practice, helped, now, onChanged, onSessionChanged } = props;
   const { replyInbox: inUse, newReplyInbox: waiting } = now;
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);
@@ -60,7 +65,7 @@ export function ReplyInboxPart(props: ReplyInboxPartProps) {
     switch (answer?.result) {
       case 'session-changed':
         onSessionChanged();
-        return;
+        break;
       case 'done':
         onChanged(answer.now);
         // Looking changes nothing, so what was typed stays.
@@ -105,7 +110,7 @@ export function ReplyInboxPart(props: ReplyInboxPartProps) {
         await lookQuietly();
         return;
       case 'practice-suspended':
-        setProblem(t('settings.practice-suspended'));
+        setProblem(t(helped ? 'settings.inboxSuspended' : 'settings.practice-suspended'));
         return;
       default:
         setProblem(t('settings.problem'));
@@ -149,6 +154,36 @@ export function ReplyInboxPart(props: ReplyInboxPartProps) {
   const isHopeless = waiting?.emailState === 'NO_MAILBOX' || waiting?.emailState === 'COMPLAINT';
   const isBusy = busy !== undefined;
   const asksForAddress = changing || (!inUse && !waiting);
+  const withdraw = waiting && (
+    <TextButton
+      label={t(busy === 'withdrawing' ? 'settings.withdrawing' : 'settings.withdraw')}
+      busy={isBusy}
+      onClick={() =>
+        void run('withdrawing', withdrawReplyInbox(practice, waiting.id), () =>
+          t('settings.withdrawn', { address: waiting.address }),
+        )
+      }
+    />
+  );
+  if (helped === 'suspended') {
+    return (
+      <section className="grid gap-5">
+        <h2 className="font-bold">{t('settings.replyInbox')}</h2>
+        <p>{t('settings.inboxSuspended')}</p>
+        {inUse && (
+          <p className="wrap-anywhere">{t('settings.inUse', { address: inUse.address })}</p>
+        )}
+        <Problem takesFocus text={problem === t('settings.inboxSuspended') ? undefined : problem} />
+        <News takesFocus text={news} />
+        {waiting && (
+          <p className="font-semibold wrap-anywhere">
+            {t('settings.waiting', { address: waiting.address })}
+          </p>
+        )}
+        {withdraw}
+      </section>
+    );
+  }
   return (
     <section className="grid gap-5">
       <h2 className="font-bold">{t('settings.replyInbox')}</h2>
@@ -216,15 +251,7 @@ export function ReplyInboxPart(props: ReplyInboxPartProps) {
               void run('looking', look(), (found) => emailOf(found) ?? t('settings.looked'))
             }
           />
-          <TextButton
-            label={t(busy === 'withdrawing' ? 'settings.withdrawing' : 'settings.withdraw')}
-            busy={isBusy}
-            onClick={() =>
-              void run('withdrawing', withdrawReplyInbox(practice, waiting.id), () =>
-                t('settings.withdrawn', { address: waiting.address }),
-              )
-            }
-          />
+          {withdraw}
         </form>
       )}
       {asksForAddress ? (

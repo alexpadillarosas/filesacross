@@ -10,7 +10,9 @@ public enum HistoryActor {
   VISITOR,
   SERVER_COMMAND,
   /** Nobody: a time was over. */
-  JOB;
+  JOB,
+  /** FilesAcross, who acted in the practice. It can't see the Request, but ends codes to sign. */
+  SUPPORT;
 
   /** Null for a kind that only a later release knows. */
   static HistoryActor of(HistoryEntry entry) {
@@ -19,6 +21,7 @@ public enum HistoryActor {
       case VISITOR -> VISITOR;
       case SERVER_COMMAND -> SERVER_COMMAND;
       case JOB -> JOB;
+      case SUPPORT -> SUPPORT;
       case null -> null;
     };
   }

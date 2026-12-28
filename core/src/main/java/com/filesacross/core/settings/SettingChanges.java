@@ -4,7 +4,6 @@ import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Action;
-import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
@@ -22,7 +21,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * What people change on the screen (AD-11): the Super Admin for the platform, and a Practice Admin
@@ -64,8 +62,8 @@ public class SettingChanges {
   private static final Duration DAY = Duration.ofDays(1);
 
   /**
-   * By the people of one practice within a day, because each stays in the History. Far more than
-   * anybody needs, so it stops only programs.
+   * By the people of one practice within a day, because each stays in the History, and as many by
+   * the Super Admin who acts in it. Far more than anybody needs, so it stops only programs.
    */
   static final int MOST_PER_DAY = 100;
 
@@ -164,7 +162,9 @@ public class SettingChanges {
     var setting = wanted.setting();
     var isPlatform = own.equals(PracticeScope.PLATFORM);
     if (!isPlatform && !isOfPractices(setting)
-        || wanted.openWork() && !Running.canCountForOpenWork(setting)) {
+        || wanted.openWork()
+            // Whoever acts in a practice for FilesAcross never changes a Request of it.
+            && (!Running.canCountForOpenWork(setting) || practiceAdmin.isHelping())) {
       return new SettingResult.NotPossible();
     }
     if (wanted.value() != null && !setting.allows(wanted.value())) {
@@ -204,7 +204,7 @@ public class SettingChanges {
         // One that isn't allowed can be stored. It never counts, and this removes it.
         store(connection, isPlatform, setting, null);
       }
-      return saved(connection, isPlatform, before);
+      return saved(connection, isPlatform, who, before);
     }
     if (before.value() != wanted.seenValue() || before.source() != wanted.seenSource()) {
       return new SettingResult.ChangedMeanwhile();
@@ -224,7 +224,8 @@ public class SettingChanges {
     var practice = isPlatform ? null : RunningTimes.practiceOf(connection);
     if (!isPlatform) {
       var last =
-          History.nthLast(connection, practice, Set.of(HistoryEvent.SETTING_CHANGED), MOST_PER_DAY);
+          History.nthLast(
+              connection, practice, HistoryEvent.SETTING_CHANGED, who.isHelping(), MOST_PER_DAY);
       if (last.isPresent() && clock.instant().isBefore(last.get().plus(DAY))) {
         return new SettingResult.Limit(last.get().plus(DAY));
       }
@@ -239,27 +240,34 @@ public class SettingChanges {
     if (wanted.openWork()) {
       details.add(Detail.of(Detail.Name.CHOICE, Choice.OPEN_WORK_TOO));
     }
-    var actor = Actor.person(who.person());
+    var actor = who.actor();
     history.record(
         connection, HistoryEvent.SETTING_CHANGED, actor, practice, details.toArray(Detail[]::new));
     if (isPlatform) {
       running.wish(connection, setting, after.value(), wanted.openWork());
     } else {
       running.cut(connection, setting);
-      running.wishOwn(connection, who.person(), setting, after.value(), wanted.openWork());
+      // Whoever acts in a practice never decides about its open Requests. What the practice wanted
+      // for them stays, and counts as long as the value is the one that it wanted.
+      if (!who.isHelping()) {
+        running.wishOwn(connection, who.person(), setting, after.value(), wanted.openWork());
+      }
     }
-    return saved(connection, isPlatform, after);
+    return saved(connection, isPlatform, who, after);
   }
 
   /** Whether it counts for every practice of the Super Admin is found out afterwards. */
-  private SettingResult saved(Connection connection, boolean isPlatform, Stored now)
+  private SettingResult saved(Connection connection, boolean isPlatform, SignedIn who, Stored now)
       throws SQLException {
     return isPlatform
         ? new SettingResult.Saved(ofPlatform(now), false)
         : new SettingResult.Saved(
             ofPractice(now),
             !Running.canCountForOpenWork(now.setting())
-                || !running.doPart(connection, now.setting()));
+                // In that mode no Request can be changed. The clean-up does what still waits.
+                || (who.isHelping()
+                    ? !RunningTimes.isOpenWorkWaiting(connection, now)
+                    : !running.doPart(connection, now.setting())));
   }
 
   private static int standard(boolean isPlatform, Stored now) {

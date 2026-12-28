@@ -148,6 +148,32 @@ public class History {
   }
 
   /**
+   * The same for one kind, counted apart for whoever of FilesAcross acts in the practice and for
+   * everybody else. So neither can use up what the other may do.
+   */
+  public static Optional<Instant> nthLast(
+      Connection connection, UUID subject, HistoryEvent event, boolean isBySupport, int place)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at FROM core.history
+            WHERE subject_id = ? AND type = ? AND (actor_kind = 'SUPPORT') = ?
+            ORDER BY happened_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      question.setBoolean(3, isBySupport);
+      question.setInt(4, place - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
+            : Optional.empty();
+      }
+    }
+  }
+
+  /**
    * What entries are about.
    *
    * @param whole what the subject is a part of
@@ -243,7 +269,7 @@ public class History {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT h.id, h.happened_at, coalesce(p.name, p.email), (h.details #>> '{VALUE,OLD}')::integer,
+            SELECT h.id, h.happened_at, coalesce(p.name, p.email), h.actor_kind = 'SUPPORT', (h.details #>> '{VALUE,OLD}')::integer,
               (h.details #>> '{VALUE,NEW}')::integer, h.details #>> '{SOURCE,OLD}',
               h.details #>> '{SOURCE,NEW}', h.details ->> 'CHOICE' = 'OPEN_WORK_TOO'
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
@@ -260,13 +286,122 @@ public class History {
                   answer.getObject(1, UUID.class),
                   answer.getObject(2, OffsetDateTime.class).toInstant(),
                   answer.getString(3),
-                  answer.getInt(4),
+                  answer.getBoolean(4),
                   answer.getInt(5),
-                  answer.getString(6),
+                  answer.getInt(6),
                   answer.getString(7),
-                  answer.getBoolean(8)));
+                  answer.getString(8),
+                  answer.getBoolean(9)));
         }
         return changes;
+      }
+    }
+  }
+
+  /** What a page shows at once of what follows. */
+  private static final int SHOWN = 50;
+
+  /**
+   * The newest changes of these kinds in the practice of the transaction, for its Practice Admin.
+   *
+   * @param types about the practice, or about its people and whoever is invited
+   */
+  public static PracticeChange.Newest changes(Connection connection, Collection<HistoryEvent> types)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT h.id, h.type, h.happened_at,
+              CASE h.actor_kind WHEN 'SUPPORT' THEN 'SUPPORT'
+                -- A person who isn't one of the practice is the Super Admin.
+                WHEN 'PERSON' THEN CASE WHEN p.id IS NULL THEN 'FILESACROSS' ELSE 'PERSON' END
+                ELSE 'FILESACROSS' END,
+              coalesce(p.name, p.email), coalesce(a.name, a.email, i.name),
+              ARRAY(SELECT v.key FROM jsonb_each(h.details) v WHERE v.key = ANY (?) ORDER BY 1),
+              ARRAY(SELECT CASE WHEN jsonb_typeof(v.value) = 'object' THEN v.value ->> 'OLD'
+                  WHEN h.type = 'PERSON_REMOVED' THEN v.value #>> '{}' END FROM jsonb_each(h.details) v WHERE v.key = ANY (?)
+                ORDER BY v.key),
+              ARRAY(SELECT CASE jsonb_typeof(v.value) WHEN 'object' THEN v.value ->> 'NEW'
+                  ELSE nullif(v.value #>> '{}', CASE h.type WHEN 'PERSON_REMOVED'
+                    THEN v.value #>> '{}' END) END
+                FROM jsonb_each(h.details) v WHERE v.key = ANY (?) ORDER BY v.key)
+            FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
+              LEFT JOIN core.person a ON a.id = h.subject_id
+              LEFT JOIN core.invitation i ON i.id = h.subject_id
+            WHERE h.type = ANY (?)
+            ORDER BY h.happened_at DESC, h.id DESC LIMIT ?\
+            """)) {
+      var names =
+          connection.createArrayOf(
+              "text",
+              Arrays.stream(PracticeChange.What.values()).map(PracticeChange.What::name).toArray());
+      question.setArray(1, names);
+      question.setArray(2, names);
+      question.setArray(3, names);
+      question.setArray(
+          4, connection.createArrayOf("text", types.stream().map(Enum::name).toArray()));
+      question.setInt(5, SHOWN + 1);
+      try (var answer = question.executeQuery()) {
+        var changes = new ArrayList<PracticeChange>();
+        while (answer.next()) {
+          var whats = (String[]) answer.getArray(7).getArray();
+          var before = (String[]) answer.getArray(8).getArray();
+          var after = (String[]) answer.getArray(9).getArray();
+          var values = new ArrayList<PracticeChange.Value>();
+          for (var i = 0; i < whats.length; i++) {
+            values.add(
+                new PracticeChange.Value(
+                    PracticeChange.What.valueOf(whats[i]), before[i], after[i]));
+          }
+          changes.add(
+              new PracticeChange(
+                  answer.getObject(1, UUID.class),
+                  HistoryEvent.valueOf(answer.getString(2)),
+                  answer.getObject(3, OffsetDateTime.class).toInstant(),
+                  PracticeChange.By.valueOf(answer.getString(4)),
+                  answer.getString(5),
+                  answer.getString(6),
+                  List.copyOf(values)));
+        }
+        return new PracticeChange.Newest(
+            changes.stream().limit(SHOWN).toList(), changes.size() > SHOWN);
+      }
+    }
+  }
+
+  /** The newest entries about the Super Admin acting in practices. Only the platform has any. */
+  public static List<Visit> visits(Connection connection, int most) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT h.id, h.type, h.happened_at, o.found_name, h.details ->> 'PAGE'
+            FROM core.history h JOIN core.list_practices() o ON o.found_practice_id = h.subject_id
+            WHERE h.practice_id IS NULL AND h.type = ANY (?)
+            ORDER BY h.happened_at DESC, h.id DESC LIMIT ?\
+            """)) {
+      question.setArray(
+          1,
+          connection.createArrayOf(
+              "text",
+              new String[] {
+                HistoryEvent.PRACTICE_HELP_STARTED.name(),
+                HistoryEvent.PRACTICE_HELP_LEFT.name(),
+                HistoryEvent.PRACTICE_HELP_ENDED.name(),
+                HistoryEvent.PRACTICE_PAGE_SEEN.name()
+              }));
+      question.setInt(2, most);
+      try (var answer = question.executeQuery()) {
+        var visits = new ArrayList<Visit>();
+        while (answer.next()) {
+          visits.add(
+              new Visit(
+                  answer.getObject(1, UUID.class),
+                  answer.getString(2),
+                  answer.getObject(3, OffsetDateTime.class).toInstant(),
+                  answer.getString(4),
+                  answer.getString(5)));
+        }
+        return visits;
       }
     }
   }

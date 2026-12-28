@@ -3,6 +3,7 @@ package com.filesacross.core.database;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,6 +55,36 @@ public final class Lookups {
       question.setObject(3, now.atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
         return answer.next();
+      }
+    }
+  }
+
+  /**
+   * A practice that the Super Admin acts in.
+   *
+   * @param endsAt unless the person does something before
+   */
+  public record Help(UUID practice, Instant endsAt) {}
+
+  /**
+   * Which practice an entry is for. Nothing when it isn't one of this session, or when either of
+   * them is over.
+   */
+  public static Optional<Help> practiceHelp(
+      Connection connection, byte[] tokenHash, UUID entry, Instant now) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT found_practice_id, found_ends_at FROM core.find_practice_help(?, ?, ?)")) {
+      question.setBytes(1, tokenHash);
+      question.setObject(2, entry);
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Help(
+                    answer.getObject(1, UUID.class),
+                    answer.getObject(2, OffsetDateTime.class).toInstant()))
+            : Optional.empty();
       }
     }
   }

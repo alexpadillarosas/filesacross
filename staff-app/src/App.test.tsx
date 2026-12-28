@@ -2369,10 +2369,10 @@ describe('practices', () => {
 
     const [first, second] = screen.getAllByRole('listitem').map((item) => item.textContent);
     expect(first).toBe(
-      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First Clinic`,
+      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First ClinicAct in this clinic: First Clinic`,
     );
     expect(second).toBe(
-      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second Clinic`,
+      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second ClinicAct in this clinic: Second Clinic`,
     );
   });
 

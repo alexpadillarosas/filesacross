@@ -53,7 +53,7 @@ final class SettingAnswers {
    * @param lowest with highest the range. Only a release changes it
    * @param ofPractices whether a practice can choose its own value
    * @param running what a new value does with what runs already
-   * @param openWork whether a new value could count for open Requests, too
+   * @param openWork whether whoever asks can choose that a new value counts for open Requests, too
    */
   @Schema(
       name = "SettingNow",
@@ -85,7 +85,10 @@ final class SettingAnswers {
       Running running,
       boolean openWork) {
 
-    static SettingAnswer of(ShownSetting shown) {
+    /**
+     * @param isHelping whether FilesAcross acts in the practice, and so never changes its Requests
+     */
+    static SettingAnswer of(ShownSetting shown, boolean isHelping) {
       var setting = shown.setting();
       return new SettingAnswer(
           setting,
@@ -99,7 +102,7 @@ final class SettingAnswers {
           setting.highest(),
           setting.changedBy() == Setting.ChangedBy.PRACTICE_ADMIN,
           Running.of(setting),
-          Running.canCountForOpenWork(setting));
+          !isHelping && Running.canCountForOpenWork(setting));
     }
   }
 
@@ -109,8 +112,8 @@ final class SettingAnswers {
       requiredProperties = {"settings"})
   public record AllAnswer(List<SettingAnswer> settings) {
 
-    static AllAnswer of(List<ShownSetting> shown) {
-      return new AllAnswer(shown.stream().map(SettingAnswer::of).toList());
+    static AllAnswer of(List<ShownSetting> shown, boolean isHelping) {
+      return new AllAnswer(shown.stream().map(one -> SettingAnswer.of(one, isHelping)).toList());
     }
   }
 
@@ -171,15 +174,17 @@ final class SettingAnswers {
   /**
    * @param by the name of whoever did it, or the email of somebody without one. Missing when nobody
    *     is known
+   * @param support whether it was FilesAcross, who acted in the practice
    * @param openWork whether it counted for open Requests, too
    */
   @Schema(
       name = "SettingChange",
-      requiredProperties = {"id", "at", "oldValue", "newValue", "openWork"})
+      requiredProperties = {"id", "at", "support", "oldValue", "newValue", "openWork"})
   public record ChangeAnswer(
       UUID id,
       Instant at,
       String by,
+      boolean support,
       int oldValue,
       int newValue,
       SettingSource oldSource,
@@ -191,6 +196,7 @@ final class SettingAnswers {
           change.id(),
           change.at(),
           change.by(),
+          change.isSupport(),
           change.oldValue(),
           change.newValue(),
           sourceOf(change.oldSource()),
@@ -243,10 +249,10 @@ final class SettingAnswers {
 
   private SettingAnswers() {}
 
-  static Response answer(SettingResult result) {
+  static Response answer(SettingResult result, boolean isHelping) {
     return switch (result) {
       case SettingResult.Saved(var now, var isFinished) ->
-          Response.ok(new SavedSetting(SettingAnswer.of(now), isFinished)).build();
+          Response.ok(new SavedSetting(SettingAnswer.of(now, isHelping), isFinished)).build();
       case SettingResult.NotPossible() -> throw new ProblemException(ProblemCode.BAD_REQUEST);
       case SettingResult.OutOfRange(var lowest, var highest) -> {
         var problem = ProblemCode.SETTING_OUT_OF_RANGE;

@@ -44,7 +44,7 @@ public class OwnSettingsResource {
 
   @GET
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.SEE_OWN_SETTINGS, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.SEE_OWN_SETTINGS, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "Those that the practice can choose, and no other",
@@ -80,20 +80,21 @@ public class OwnSettingsResource {
               schema = @Schema(implementation = Problem.class)))
   public AllAnswer listOwnSettings(@PathParam("practice") UUID practice) {
     onlyOwn(practice);
-    return AllAnswer.of(changes.all(caller.scope()));
+    return AllAnswer.of(changes.all(caller.scope()), caller.signedIn().isHelping());
   }
 
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CHANGE_OWN_SETTING, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.CHANGE_OWN_SETTING, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "Saved, also when the same was saved before",
       content = @Content(schema = @Schema(implementation = SavedSetting.class)))
   @APIResponse(
       responseCode = "400",
-      description = "bad-request, also for a setting that the practice can't choose",
+      description =
+          "bad-request, also for a setting that the practice can't choose, and for open Requests when FilesAcross acts in the practice",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -157,7 +158,8 @@ public class OwnSettingsResource {
     if (!caller.session().email().equals(ProblemException.unlessPresent(typed.pressedBy()))) {
       throw new ProblemException(ProblemCode.NOT_FOUND);
     }
-    return SettingAnswers.answer(changes.save(caller.scope(), caller.signedIn(), wanted));
+    return SettingAnswers.answer(
+        changes.save(caller.scope(), caller.signedIn(), wanted), caller.signedIn().isHelping());
   }
 
   /** A body, because the setting is no ID. */
@@ -165,7 +167,7 @@ public class OwnSettingsResource {
   @Path("history")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.SEE_OWN_SETTINGS, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.SEE_OWN_SETTINGS, signIn = SignIn.PRACTICE_ADMIN_OR_SUPPORT)
   @APIResponse(
       responseCode = "200",
       description = "The newest 50 changes: who changed it, when, and the old and the new values",
@@ -221,7 +223,7 @@ public class OwnSettingsResource {
   @Path("open-work")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.SEE_OWN_SETTINGS, signIn = SignIn.PRACTICE_ADMIN)
+  @Access(action = Action.COUNT_OWN_OPEN_WORK, signIn = SignIn.PRACTICE_ADMIN)
   @APIResponse(
       responseCode = "200",
       description = "How many open Requests a new value would count for now",

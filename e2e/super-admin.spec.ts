@@ -10,6 +10,7 @@ import {
   newWaitingCall,
   signInAs,
 } from './people';
+import { helpPractices } from './helping';
 import { button, expectEverySetting, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, secret, STAFF, SUPER_ADMIN } from './steps';
 
@@ -115,6 +116,8 @@ for (const mode of MODES) {
       'If you charge a fee, the patient pays it, not us.',
     );
     await expectAccessible(page);
+
+    await helpPractices(browser, page, mode, label);
 
     // Neither browser has a device for passkeys here, so the list is an invented one, and only the
     // screens and their words are checked. e2e/passkeys.spec.ts uses real ones in Chrome.

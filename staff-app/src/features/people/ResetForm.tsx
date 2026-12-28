@@ -68,11 +68,11 @@ export function ResetForm(props: ResetFormProps) {
       onDone(result.person);
       return;
     }
+    setBusy(false);
     if (result === 'session-changed') {
       onSessionChanged();
       return;
     }
-    setBusy(false);
     if (onCallNeeded && (result === 'call-needed' || result === 'number-not-checked')) {
       onCallNeeded(result);
       return;

@@ -5,6 +5,8 @@ import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 
 import com.filesacross.core.database.PracticeScope;
@@ -382,6 +384,75 @@ class OpenWorkTest {
     changeOwn(30, 40, PRACTICE, false).then().statusCode(200).body("everywhere", equalTo(true));
     cleanUpNow();
     assertThat(daysToSign()).containsExactly("13,39", "13");
+  }
+
+  private Response changeHelping(String help, Integer value, int seen, String source) {
+    var form = form(TO_SIGN, 0, seen, source, false, SignInHelper.EMAIL);
+    form.put("value", value);
+    if (value == null) {
+      form.put("standard", true);
+      form.put("seenStandard", 30);
+    }
+    return SignInHelper.callHelping(superAdmin, help, "POST", own(), form);
+  }
+
+  /** Whoever acts in the practice for FilesAcross never touches what it wanted for open ones. */
+  @Test
+  void supportNeitherFinishesNorDropsAnOwnWish() {
+    waiting(1, 13);
+    many();
+    changeOwn(40, 14, FIRST, true).then().statusCode(200);
+    var wishes = "SELECT w::text FROM core.practice_setting_for_open_work w ORDER BY 1";
+    var before = helper.asAdministrator(wishes);
+    var help = SignInHelper.startHelping(superAdmin, both.one().id());
+    changeHelping(help, 40, 40, PRACTICE)
+        .then()
+        .statusCode(200)
+        .body("everywhere", equalTo(false))
+        .body("now.openWork", equalTo(false));
+    // Another value, and back. In between the wish doesn't count, but it is still there.
+    changeHelping(help, 30, 40, PRACTICE).then().statusCode(200).body("everywhere", equalTo(true));
+    changeHelping(help, 40, 30, PRACTICE).then().statusCode(200).body("everywhere", equalTo(false));
+    assertThat(helper.asAdministrator(wishes)).isEqualTo(before);
+    assertThat(daysToSign()).containsExactly("13,39", "13");
+    assertThat(applied()).hasSize(1);
+    cleanUpNow();
+    assertThat(daysToSign()).containsExactly("39", "13");
+  }
+
+  @Test
+  void supportSaysWhenAWishOfThePlatformStillWaits() throws Exception {
+    waiting(1, 13);
+    changeOwn(50, 14, FIRST, false).then().statusCode(200);
+    helper.whileHeld(
+        lockOf(both.one()), () -> change(TO_SIGN, 30, 14, FIRST, true).then().statusCode(200));
+    var help = SignInHelper.startHelping(superAdmin, both.one().id());
+    changeHelping(help, null, 50, PRACTICE)
+        .then()
+        .statusCode(200)
+        .body("now.value", equalTo(30))
+        .body("everywhere", equalTo(false));
+    assertThat(daysToSign()).containsExactly("13", "29");
+    cleanUpNow();
+    assertThat(daysToSign()).containsExactly("29", "29");
+  }
+
+  /** So the page has nothing to offer, before and after a change. */
+  @Test
+  void supportIsNeverOfferedToChangeOpenRequests() {
+    var offered = "settings.findAll { it.openWork }.setting";
+    getIn(admin, own()).then().statusCode(200).body(offered, hasItem("REQUEST_TO_SIGN"));
+    var help = SignInHelper.startHelping(superAdmin, both.one().id());
+    changeHelping(help, 40, 15, FIRST)
+        .then()
+        .statusCode(409)
+        .body("code", equalTo("setting-changed"));
+    SignInHelper.callHelping(superAdmin, help, "GET", own(), null)
+        .then()
+        .statusCode(200)
+        .body(offered, hasSize(0));
+    changeHelping(help, 40, 14, FIRST).then().statusCode(200).body("now.openWork", equalTo(false));
+    changeOwn(41, 40, PRACTICE, false).then().statusCode(200).body("now.openWork", equalTo(true));
   }
 
   @Test
