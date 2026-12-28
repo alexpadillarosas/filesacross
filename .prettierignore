@@ -13,3 +13,4 @@ server/openapi/
 **/api/generated/
 playwright-report/
 test-results/
+transfers/src/test/resources/

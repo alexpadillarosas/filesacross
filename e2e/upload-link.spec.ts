@@ -1,14 +1,17 @@
-/** The Old Practice opens a Request from the link in the email (Story 3.4). */
-import { expect, test, type Page } from '@playwright/test';
+/** The Old Practice opens a Request from the link in the email (Story 3.4), and sees it (Story 3.5). */
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expectAccessible, setting } from './apps';
 import {
   checkCompletely,
   newUploadLink,
   newPerson,
   newPractice,
+  sign,
   signInAs,
   type Person,
+  type Signer,
 } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
 import { expectHeading, inDatabase, inEmailTo, secret, STAFF } from './steps';
@@ -16,7 +19,8 @@ import { expectHeading, inDatabase, inEmailTo, secret, STAFF } from './steps';
 const VISITOR = setting('FILESACROSS_VISITOR_ORIGIN');
 const CODE = '6-digit code';
 const TYPING = "Check your practice's inbox";
-const OPENED = 'The request is open';
+const OPENED = /^The records of /;
+const DOWNLOAD = 'Download signed form (PDF)';
 const PHONE = '(02) 5550 1999';
 /** Where a Request was opened, its address says only which one it is. */
 const ADDRESS = /\/upload#open=[\da-f-]{36}$/;
@@ -30,40 +34,86 @@ interface Sent {
   address: string;
   grant: string;
   link: string;
+  reference: string;
+  pack: string;
 }
 
-/** A Request as it is after it was sent, to an Old Practice of its own. */
-function newSent(practice: string, staff: Person, label: string): Sent {
-  const [pack, request, entry] = [randomUUID(), randomUUID(), randomUUID()];
-  const address = secret(`records.${label.toLowerCase().replaceAll(' ', '.')}@old.example`);
-  const patient = secret(`Wanted ${label}`);
+const newReference = () => {
   const letters = Array.from(
     { length: 6 },
     () => LETTERS[Math.floor(Math.random() * LETTERS.length)] ?? '9',
   ).join('');
+  return `${letters.slice(0, 3)}-${letters.slice(3)}`;
+};
+
+interface More {
+  patient?: string;
+  signer?: Signer;
+  isUrgent?: boolean;
+  /** The names of others that the same signature is for. */
+  others?: string[];
+}
+
+/** A Request as it is after it was signed and sent, to an Old Practice of its own. */
+async function newSent(
+  browser: Browser,
+  practice: string,
+  staff: Person,
+  label: string,
+  more: More = {},
+): Promise<Sent> {
+  const [pack, request] = [randomUUID(), randomUUID()];
+  const address = secret(`records.${label.toLowerCase().replaceAll(' ', '.')}@old.example`);
+  const patient = secret(more.patient ?? `Wanted ${label}`);
+  const reference = newReference();
   const person = `(SELECT id FROM core.person WHERE email = '${staff.email}')`;
-  inDatabase(
-    // As in form.spec.ts, they look like no name of directory.spec.ts.
-    'INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)' +
-      ` VALUES ('${entry}', 'Possum ${label}', 'Dubbo', 'NSW',` +
+  const asked = (id: string, name: string, its: string, own: string) => {
+    const entry = randomUUID();
+    return (
+      // As in form.spec.ts, they look like no name of directory.spec.ts.
+      'INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)' +
+      ` VALUES ('${entry}', '${name}', 'Dubbo', 'NSW',` +
       ` '02555${String(Math.random()).slice(2, 7)}', 'https://listing.example/link', false);` +
       ' INSERT INTO transfers.directory_call (id, practice_id, entry_id, form_id, phone, listing, address,' +
       ' called_by, called_at, ended_at, needs_second, state)' +
-      ` SELECT gen_random_uuid(), '${practice}', id, gen_random_uuid(), phone, listing, '${address}',` +
+      ` SELECT gen_random_uuid(), '${practice}', id, gen_random_uuid(), phone, listing, '${own}',` +
       ` ${person}, now(), now(), false, 'CONFIRMED' FROM transfers.directory_entry WHERE id = '${entry}';` +
-      ` INSERT INTO transfers.directory_address (entry_id, address) VALUES ('${entry}', '${address}');` +
-      ' INSERT INTO transfers.signing_pack (id, practice_id, patient_name, date_of_birth,' +
-      ' patient_email, someone_else_signs, form_id, prepared_by, prepared_at, signed_at)' +
-      ` VALUES ('${pack}', '${practice}', '${patient}', '1961-04-23',` +
-      ` '${secret(`p.${pack}@patient.example`)}', false, '${randomUUID()}', ${person}, now(), now());` +
+      ` INSERT INTO transfers.directory_address (entry_id, address) VALUES ('${entry}', '${own}');` +
       ' INSERT INTO transfers.request (id, practice_id, pack_id, entry_id, reference, status,' +
-      ` status_since, created_at, sent_to) VALUES ('${request}', '${practice}', '${pack}', '${entry}',` +
-      ` '${letters.slice(0, 3)}-${letters.slice(3)}', 'WAITING_FOR_SIGNATURE', now(), now(), '${address}');` +
-      ` UPDATE transfers.request SET status = 'READY_TO_SEND' WHERE id = '${request}';` +
+      ` status_since, created_at, is_urgent) VALUES ('${id}', '${practice}', '${pack}', '${entry}',` +
+      ` '${its}', 'WAITING_FOR_SIGNATURE', now(), now(), ${String(more.isUrgent ?? false)});`
+    );
+  };
+  inDatabase(
+    'INSERT INTO transfers.signing_pack (id, practice_id, patient_name, date_of_birth,' +
+      ' patient_email, someone_else_signs, form_id, prepared_by, prepared_at)' +
+      ` VALUES ('${pack}', '${practice}', '${patient}', '1961-04-23',` +
+      ` '${secret(more.patient ? 'patient@patient.example' : `p.${pack}@patient.example`)}',` +
+      ` ${String(more.signer !== undefined)}, '${randomUUID()}', ${person}, now());` +
+      asked(request, `Possum ${label}`, reference, address) +
+      (more.others ?? [])
+        .map((name) => asked(randomUUID(), name, newReference(), `${randomUUID()}@old.example`))
+        .join(''),
+  );
+  await sign(browser, practice, pack, more.signer);
+  inDatabase(
+    `UPDATE transfers.request SET sent_to = '${address}' WHERE id = '${request}';` +
       ` UPDATE transfers.request SET status = 'SENT' WHERE id = '${request}'`,
   );
   const { grant, token } = newUploadLink(practice, request, staff.email);
-  return { request, patient, address, grant, link: `${VISITOR}/upload#${token}` };
+  return {
+    ...{ request, patient, address, grant, reference, pack },
+    link: `${VISITOR}/upload#${token}`,
+  };
+}
+
+/** From the link in the email up to the Request. */
+async function enter(page: Page, sent: Sent) {
+  await page.goto(sent.link);
+  await button(page, 'Send me a code').press('Enter');
+  await expectHeading(page, TYPING);
+  await type(page, await codeFor(sent));
+  await expectHeading(page, OPENED);
 }
 
 async function codeFor({ address }: Sent): Promise<string> {
@@ -138,8 +188,8 @@ for (const mode of MODES) {
     const practice = newPractice(`Asking ${label} Clinic`);
     checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
     const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
-    const one = newSent(practice.id, staff, `First ${label}`);
-    const two = newSent(practice.id, staff, `Second ${label}`);
+    const one = await newSent(browser, practice.id, staff, `First ${label}`);
+    const two = await newSent(browser, practice.id, staff, `Second ${label}`);
     const ask = `${practice.name} is asking for a patient's records`;
     const { context, page, mistakes } = await open(browser, mode);
     const token = one.link.split('#')[1] ?? '';
@@ -174,7 +224,7 @@ for (const mode of MODES) {
       await expect(page.getByText(/3 tries left\.$/)).toBeVisible();
       await page.getByRole('checkbox', { name: 'Remember this computer' }).press('Space');
       await type(page, await codeFor(one));
-      await expectScreen(page, OPENED, mode);
+      await expectScreen(page, `The records of ${one.patient}`, mode);
       await expectHeading(other, TYPING);
       const code = await codeFor(two);
       const pasted = ` ${code.slice(0, 3)} ${code.slice(3)} `;
@@ -182,7 +232,8 @@ for (const mode of MODES) {
       await expect(field(other, CODE)).toHaveValue(pasted);
       await field(other, CODE).press('Enter');
       await expectHeading(other, OPENED);
-      await expectNowhere(page, token, await codeFor(one), one.patient, '1961');
+      await expectNowhere(page, token, await codeFor(one), two.patient);
+      await expectNowhere(other, one.patient, one.reference);
     });
 
     await test.step('both stay open when they are loaded again', async () => {
@@ -245,7 +296,7 @@ for (const mode of MODES) {
     const practice = newPractice(`Locking ${label} Clinic`);
     checkCompletely(practice, newPerson(practice, `Cy ${label}`, 'PRACTICE_ADMIN'));
     const staff = newPerson(practice, `Mo ${label}`, 'STAFF');
-    const sent = newSent(practice.id, staff, `Third ${label}`);
+    const sent = await newSent(browser, practice.id, staff, `Third ${label}`);
     const ask = `${practice.name} is asking for a patient's records`;
     const visitor = await open(browser, mode);
     const clinic = await open(browser, mode);
@@ -307,6 +358,256 @@ for (const mode of MODES) {
     expect([...visitor.mistakes, ...clinic.mistakes]).toEqual([]);
     await visitor.context.close();
     await clinic.context.close();
+  });
+
+  /** SEE, SIGNED_FOR, SCRIPTS, PDF, FILE_NAME, CHANGED_FORM, STORE_DOWN, ENDED_MEANWHILE and BACK. */
+  test(`the old practice sees the Request in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Seeing ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Vi ${label}`, 'PRACTICE_ADMIN'));
+    inDatabase(
+      `UPDATE core.practice SET software = 'Invented Records 7' WHERE id = '${practice.id}'`,
+    );
+    const staff = newPerson(practice, `Jo ${label}`, 'STAFF');
+    const patient = 'Zoë محمد عبد الله <Nguyễn>';
+    const signer = {
+      name: secret('Sam Signer'),
+      email: secret('sam@signer.example'),
+      authority: 'OTHER',
+      words: 'Executor & <friend>',
+    } as const;
+    const sent = await newSent(browser, practice.id, staff, `Seen ${label}`, {
+      ...{ patient, signer, isUrgent: true },
+    });
+    const title = `The records of ${patient}`;
+    const visitor = await open(browser, mode);
+    const { page } = visitor;
+
+    await test.step('it shows the patient, who asks and who signed', async () => {
+      await enter(page, sent);
+      await expectScreen(page, title, mode);
+      for (const words of [
+        'This request is urgent.',
+        '23 April 1961',
+        sent.reference,
+        `${practice.name} uses Invented Records 7. An XML export is best. A PDF is fine too.`,
+        `If you charge a fee, the patient pays it, not ${practice.name}.`,
+        `Sam Signer signed the form for ${patient}.`,
+        'Contact the patient using the details on your file, not only those on this form.',
+        'sam@signer.example',
+      ]) {
+        await expect(page.getByText(words, { exact: true }).first()).toBeVisible();
+      }
+      await expect(page.getByText('The drawn signature')).toHaveCount(0);
+      await page.getByText('See signed form', { exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: `Copy of the signed form for Possum Seen ${label}` }),
+      ).toBeVisible();
+      await expect(page.getByRole('img', { name: 'The drawn signature' })).toBeVisible();
+      await expect(page.getByText('Executor & <friend>', { exact: false }).first()).toBeVisible();
+      await expectAccessible(page);
+      await expectAccessibleOnPhone(page);
+      await expect(page).toHaveTitle('FilesAcross');
+      await expect(page).toHaveURL(ADDRESS);
+      const kept = await page.evaluate(() =>
+        JSON.stringify([localStorage, sessionStorage, window.history.state]),
+      );
+      expect(kept).not.toMatch(/Zoë|1961|Sam/);
+    });
+
+    await test.step('the form is unfolded while the page is printed', async () => {
+      const form = page.locator('details');
+      await page.getByText('See signed form', { exact: true }).click();
+      await expect(form).not.toHaveAttribute('open');
+      // A window for printing would wait for a person, so only its two events come.
+      await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+      await expect(form).toHaveAttribute('open');
+      await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+      await expect(form).not.toHaveAttribute('open');
+    });
+
+    await test.step('its form is downloaded by the Reference, and Staff see that', async () => {
+      const coming = page.waitForEvent('download');
+      await button(page, DOWNLOAD).press('Enter');
+      const file = await coming;
+      expect(file.suggestedFilename()).toBe(`signed-form-${sent.reference}.pdf`);
+      expect(
+        readFileSync(await file.path())
+          .subarray(0, 5)
+          .toString(),
+      ).toBe('%PDF-');
+      await expect(page.getByText(/^Your browser has the PDF\./)).toBeVisible();
+      await expectAccessible(page);
+      const clinic = await open(browser, mode);
+      await signInAs(clinic.context, staff);
+      await clinic.page.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(
+        clinic.page.getByText('The PDF of the signed form was given to the old practice.'),
+      ).toBeVisible();
+      expect(clinic.mistakes).toEqual([]);
+      await clinic.context.close();
+    });
+
+    const asking = '**/api/visitor/links/*/request';
+    await test.step('it says so when it could not be asked for', async () => {
+      await page.route(asking, (route) => route.abort('connectionreset'));
+      await page.reload();
+      await expectScreen(page, "We couldn't get the request", mode);
+      await page.unroute(asking);
+      await page.route(asking, async (route) => {
+        const answer = await route.fetch();
+        const shown = (await answer.json()) as object;
+        await route.fulfill({
+          response: answer,
+          json: { ...shown, form: null, formState: 'NOT_NOW' },
+        });
+      });
+      await button(page, 'Try again').press('Enter');
+      await expectScreen(page, title, mode);
+      await expect(page.getByText("We can't show the signed form at the moment.")).toBeVisible();
+      await expect(button(page, DOWNLOAD)).toHaveCount(0);
+      await page.unroute(asking);
+      await button(page, 'Try again').press('Enter');
+      await expect(button(page, DOWNLOAD)).toBeVisible();
+    });
+
+    const facts = [patient, 'Zoë', '1961', 'Sam Signer', 'sam@signer.example'];
+    await test.step('a form that changed shows nothing about the patient', async () => {
+      // Backwards, it is another one, and backwards again it is the right one.
+      const turnHash = () => {
+        inDatabase(
+          "UPDATE core.stored_file SET hash = decode(reverse(encode(hash, 'hex')), 'hex')," +
+            ` looked_at = looked_at - interval '1 hour' WHERE subject_id = '${sent.pack}'`,
+        );
+      };
+      turnHash();
+      await button(page, DOWNLOAD).press('Enter');
+      await expectScreen(page, "This request can't be shown", mode);
+      await expectNowhere(page, ...facts);
+      await expect(page.getByText(PHONE, { exact: false })).toBeVisible();
+      await expectAccessibleOnPhone(page);
+      turnHash();
+      await page.reload();
+      await expectHeading(page, title);
+    });
+
+    await test.step('nothing comes back with the Back button once it ended', async () => {
+      await page.goto(`${VISITOR}/#reference=7KQ-4TX`);
+      await expectHeading(page, 'Please use the link in the email');
+      await expectNowhere(page, ...facts);
+      await page.goto('about:blank');
+      inDatabase(
+        `UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '${sent.request}'`,
+      );
+      await page.goBack();
+      await expectNowhere(page, ...facts);
+      await page.goBack();
+      await expectNowhere(page, ...facts);
+      await page.goto(sent.link);
+      await expectHeading(page, "This link doesn't work any more");
+      await expectNowhere(page, ...facts);
+    });
+
+    expect(visitor.mistakes).toEqual([]);
+    await visitor.context.close();
+  });
+
+  /** LONG_NAME, and a PDF whose address is given back while the browser saves it. */
+  test(`a very long name is complete on a phone in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Long ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Di ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Ed ${label}`, 'STAFF');
+    // As long as a name can be, and without a place where a line could end.
+    const patient = `W${'olfeschlegelstein'.repeat(12)}`.slice(0, 199) + 'Z';
+    const sent = await newSent(browser, practice.id, staff, `Long ${label}`, { patient });
+    const { context, page, mistakes } = await open(browser, mode);
+    await enter(page, sent);
+    await page.getByText('See signed form', { exact: true }).click();
+    await expectAccessibleOnPhone(page);
+    await page.setViewportSize({ width: 320, height: 700 });
+    const seen = await page.evaluate((name) => {
+      const places = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const found: { isInside: boolean; isApart: boolean; isDetail: boolean }[] = [];
+      while (places.nextNode()) {
+        const place = places.currentNode;
+        const own = place.parentElement;
+        if (!own || !place.textContent?.includes(name)) {
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(place);
+        found.push({
+          isInside: [...range.getClientRects()].every(
+            ({ left, right }) => left >= 0 && right <= window.innerWidth,
+          ),
+          isDetail: own.closest('dd') !== null,
+          isApart: own.localName === 'bdi' && getComputedStyle(own).unicodeBidi === 'isolate',
+        });
+      }
+      return found;
+    }, patient);
+    // The title, who signed, the contact details and the form.
+    expect(seen.length).toBeGreaterThanOrEqual(4);
+    expect(seen.filter(({ isInside }) => !isInside)).toEqual([]);
+    expect(seen.filter(({ isDetail }) => isDetail).length).toBeGreaterThanOrEqual(2);
+    expect(seen.filter(({ isDetail, isApart }) => isDetail && !isApart)).toEqual([]);
+
+    const coming = page.waitForEvent('download');
+    await button(page, DOWNLOAD).press('Enter');
+    const file = await coming;
+    await button(page, 'Close the request').press('Enter');
+    await expectHeading(page, "You've closed the request");
+    const pdf = readFileSync(await file.path()).toString('latin1');
+    expect(pdf.slice(0, 5)).toBe('%PDF-');
+    expect(pdf.trimEnd().slice(-5)).toBe('%%EOF');
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+
+  /** SEVERAL: the page itself. The answers and the PDF are in OldPracticeSeesOnlyItselfTest. */
+  test(`one of several old practices sees what one alone sees in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Several ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Al ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Dot ${label}`, 'STAFF');
+    const patient = 'Several Wanted';
+    const seen: string[] = [];
+    for (const [number, others] of [
+      ['1', []],
+      ['2', [`Aardvark ${label}`, `Zebra ${label}`]],
+    ] as const) {
+      const name = `Several${number} ${label}`;
+      const sent = await newSent(browser, practice.id, staff, name, {
+        ...{ patient, others: [...others] },
+      });
+      const { context, page, mistakes } = await open(browser, mode);
+      await enter(page, sent);
+      await page.getByText('See signed form', { exact: true }).click();
+      await expect(page.getByRole('img', { name: 'The drawn signature' })).toBeVisible();
+      await expectNowhere(page, ...others);
+      const all = [
+        await page.locator('body').ariaSnapshot(),
+        await page.evaluate(() => document.body.innerHTML),
+      ].join('\n');
+      seen.push(
+        all
+          .replaceAll(sent.reference, 'REFERENCE')
+          .replaceAll(`Possum ${name}`, 'OWN NAME')
+          // The two were signed at two moments.
+          .replaceAll(/\d+:\d\d:\d\d [AP]M/g, 'TIME')
+          .replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'TIME')
+          .replaceAll(/\d+ [A-Z][a-z]+ 20\d\d/g, 'DAY'),
+      );
+      expect(mistakes).toEqual([]);
+      await context.close();
+    }
+    expect(seen[1]).toBe(seen[0]);
   });
 
   test(`a link that can't be opened says so in ${mode}`, async ({ browser }) => {

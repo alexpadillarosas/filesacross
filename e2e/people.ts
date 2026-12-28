@@ -1,5 +1,6 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { setting } from './apps';
 import { inDatabase, secret, STAFF } from './steps';
 
 /**
@@ -126,6 +127,59 @@ export function newUploadLink(practice: string, request: string, sender: string)
       ` now() + interval '1 day', '${practice}' FROM core.person WHERE email = '${sender}'`,
   );
   return { grant, token };
+}
+
+/** Who signs a form. Everybody else signs with their own name, too. */
+export interface Signer {
+  name: string;
+  email: string;
+  authority: 'PARENT' | 'OTHER';
+  words?: string;
+}
+
+/**
+ * The form of a SigningPack is signed, as the tablet of the practice does it. So the server writes
+ * the file, and nothing here knows how.
+ */
+export async function sign(browser: Browser, practice: string, pack: string, signer?: Signer) {
+  const { token, hash } = newToken();
+  const form = randomUUID();
+  inDatabase(
+    'INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at, expires_at,' +
+      ` opened_at, confirmed_at, practice_id) SELECT '${form}', 'SIGN_ON_TABLET', '${pack}',` +
+      " sha256(gen_random_uuid()::text::bytea), prepared_by, now(), now() + interval '10 minutes'," +
+      ` now(), now(), '${practice}' FROM transfers.signing_pack WHERE id = '${pack}';` +
+      ' INSERT INTO core.visitor_session (id, grant_id, token_hash, started_at, ends_at, practice_id)' +
+      ` VALUES (gen_random_uuid(), '${form}', ${hash}, now(), now() + interval '5 minutes', '${practice}')`,
+  );
+  const visitor = setting('FILESACROSS_VISITOR_ORIGIN');
+  const context = await browser.newContext();
+  await context.addCookies([
+    {
+      ...{ name: '__Host-visitor', value: token, url: visitor },
+      ...{ httpOnly: true, secure: true, sameSite: 'Strict' },
+    },
+  ]);
+  // Without a page, because the app closes the form of whoever comes to its first page.
+  const path = `${visitor}/api/visitor/forms/${form}`;
+  const post = (what: string, body: object) =>
+    context.request.post(path + what, {
+      headers: { Origin: visitor },
+      data: { ...(signer ? { signer } : {}), ...body },
+    });
+  // Only a form with somebody else in it is asked for again.
+  const shown = (await (signer ? post('/who', {}) : context.request.get(path)).then((answer) =>
+    answer.json(),
+  )) as { says: { fingerprint: string } };
+  const signed = await post('/sign', {
+    ...{ fingerprint: shown.says.fingerprint, confirmed: true, method: 'DRAWN' },
+    strokes: [
+      [100, 200, 300, 90, 420, 310, 700, 120],
+      [800, 60],
+    ],
+  });
+  expect(signed.status()).toBe(204);
+  await context.close();
 }
 
 /** Gives a browser a session of somebody, as a sign-in would. */

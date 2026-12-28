@@ -915,7 +915,7 @@ class RightsTest {
         "previous_name = 'Other'",
         "patient_email = 'other@patient.example'",
         "patient_phone = '0491570006'",
-        "someone_else_signs = true",
+        "someone_else_signs = NOT someone_else_signs",
         "signed_at = now() + interval '1 day'",
         "signed_at = NULL"
       })

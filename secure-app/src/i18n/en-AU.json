@@ -175,11 +175,63 @@
       "blocked": "Too many tries. You can try again at {{time}}, or phone the number in the request email.",
       "not-sent": "We couldn't check it. Please try again."
     },
-    "opened": {
-      "title": "The request is open",
-      "text": "This request is open in this browser now. The next step, where you see the request and send the records, isn't ready yet. Until it is, please phone {{name}} on {{phone}}.",
+    "request": {
+      "title": "The records of {{name}}",
+      "urgent": "This request is urgent.",
+      "born": "Date of birth",
+      "previousName": "Previous name",
+      "reference": "Reference",
+      "asks": "{{name}} is asking for these records. You can phone them on {{phone}}.",
+      "formatWith": "{{name}} uses {{software}}. An XML export is best. A PDF is fine too.",
+      "format": "An XML export is best. A PDF is fine too.",
+      "fee": "If you charge a fee, the patient pays it, not {{name}}.",
+      "signed": "Who signed",
+      "signedAlone": "{{name}} signed the form.",
+      "signedWithHelp": "{{name}} signed the form. {{helper}} helped.",
+      "signedFor": {
+        "PARENT": "{{signer}} signed the form for {{name}}, as a parent.",
+        "GUARDIAN": "{{signer}} signed the form for {{name}}, as a guardian.",
+        "ATTORNEY": "{{signer}} signed the form for {{name}}, as an attorney under a power of attorney.",
+        "OTHER": "{{signer}} signed the form for {{name}}."
+      },
+      "ownWords": "Signs as, in their own words",
+      "contact": "Contact details",
+      "contactFirst": "Contact the patient using the details on your file, not only those on this form.",
+      "name": "Name",
+      "phoneNumber": "Phone",
+      "email": "Email",
+      "form": "The signed form",
+      "notNow": "We can't show the signed form at the moment.",
+      "again": {
+        "coming": "Getting the signed form",
+        "failed": "We still can't show the signed form. Please try again later.",
+        "too-busy": "We still can't show the signed form, because there's too much traffic from your network at the moment. Please try again in a minute."
+      },
+      "read": "See signed form",
+      "copyFor": "Copy of the signed form for {{name}}",
+      "drawing": "The drawn signature",
+      "boxes": "The PDF can't show some letters, and has an empty box in the place of each one.",
+      "copy": {
+        "download": "Download signed form (PDF)",
+        "coming": "Getting the PDF",
+        "given": "Your browser has the PDF. If you can't find it, download it again. It holds private information, so please keep it safe.",
+        "limit": "This form was downloaded too often. You can download it again at {{time}}.",
+        "too-busy": "The PDF wasn't downloaded, because there's too much traffic from your network at the moment. Please try again in a minute.",
+        "not-saved": "We couldn't get the PDF. Please try again."
+      },
+      "sending": "Sending the records",
+      "phone": "You can't send the records on this page yet. Until you can, please phone {{name}} on {{phone}}.",
       "close": "Close the request",
-      "busy": "Closing the request"
+      "closing": "Closing the request"
+    },
+    "changed": {
+      "title": "This request can't be shown",
+      "text": "There is a problem with the signed form, so we don't show anything about the patient. Please phone {{name}} on {{phone}}, and tell them the Reference {{reference}}."
+    },
+    "failed": {
+      "title": "We couldn't get the request",
+      "text": "The request may still be open in this browser. Please try again.",
+      "too-busy": "The request is still open in this browser, but there's too much traffic from your network at the moment. Please try again in a minute."
     },
     "warning": {
       "title": "Do you need more time?",

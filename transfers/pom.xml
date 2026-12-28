@@ -16,11 +16,22 @@
       <groupId>com.filesacross</groupId>
       <artifactId>core</artifactId>
     </dependency>
-    <!-- Makes and reads the invented files. Only for tests, until Story 4.4 chooses one for the server. -->
+    <!-- Makes the PDF of a signed form. In the tests, it also makes and reads the invented files. -->
     <dependency>
       <groupId>org.apache.pdfbox</groupId>
       <artifactId>pdfbox</artifactId>
-      <scope>test</scope>
+      <exclusions>
+        <!-- The one of JBoss below has the same classes, and writes to the log of the server. -->
+        <exclusion>
+          <groupId>commons-logging</groupId>
+          <artifactId>commons-logging</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.jboss.logging</groupId>
+      <artifactId>commons-logging-jboss-logging</artifactId>
+      <scope>runtime</scope>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

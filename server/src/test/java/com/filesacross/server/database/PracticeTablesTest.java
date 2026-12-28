@@ -489,7 +489,8 @@ class PracticeTablesTest {
         INSERT INTO core.history (id, type, happened_at, actor_kind, details, practice_id)
         SELECT gen_random_uuid(), type, now(), 'JOB', '{}', '%s'
         FROM unnest(ARRAY['REQUEST_STATUS_CHANGED', 'SIGNING_ENDED', 'LINK_OPENED', 'SIGNED_IN',
-          'SETTING_APPLIED', 'ROLE_CHANGED', 'SOMETHING_LATER']) type\
+          'SETTING_APPLIED', 'ROLE_CHANGED', 'SOMETHING_LATER', 'SIGNED_FORM_COPY_SAVED',
+          'SIGNED_FORM_NOT_READABLE']) type\
         """
             .formatted(own));
     helper.asAdministrator(

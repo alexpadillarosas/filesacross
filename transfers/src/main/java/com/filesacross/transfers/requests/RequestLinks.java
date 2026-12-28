@@ -18,6 +18,7 @@ import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.Field;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.GrantPurpose;
 import com.filesacross.core.history.Actor;
@@ -534,7 +535,7 @@ public class RequestLinks {
                 run(
                     scope,
                     connection ->
-                        endOfHeld(connection, grant, visiting, false).isEmpty()
+                        held(connection, grant, visiting).isEmpty()
                             ? Optional.empty()
                             : Optional.of(visitOf(connection, grant, scope))));
   }
@@ -548,23 +549,42 @@ public class RequestLinks {
   }
 
   /**
-   * When the visit of this browser ends, if it has one and the link works. The link is held then.
+   * A Request that is open in this browser, while its link is held.
    *
-   * @param isActivity whether its time begins again
+   * @param practice who asks for the Record
+   * @param end when the visit ends
    */
-  private Optional<Instant> endOfHeld(
-      Connection connection, UUID grant, String visiting, boolean isActivity) throws SQLException {
+  record Held(UUID request, LinkConditions.Practice practice, Instant end) {}
+
+  /**
+   * For whatever the visitor does with the Request. Nothing unless the visit goes on, the link
+   * works and the gate allows it, all of it at this moment. Whoever changes something holds the
+   * practice before.
+   */
+  Optional<Held> held(Connection connection, OpenVisit visit, String visiting, Action action)
+      throws SQLException {
+    var grant = visit.caller().grant();
+    var held = held(connection, grant, visiting);
+    return held.isPresent()
+            && gate.decide(visitOf(connection, grant, visit.scope()).caller(), action)
+                == Decision.ALLOWED
+        ? held
+        : Optional.empty();
+  }
+
+  private Optional<Held> held(Connection connection, UUID grant, String visiting)
+      throws SQLException {
     var link = links.hold(connection, grant);
     // Whoever only knows an ID changes nothing, so the visit comes first.
     if (link.isEmpty() || !visits.isKnown(connection, grant, visiting, null)) {
       return Optional.empty();
     }
     var conditions = conditions(connection, link.get());
-    if (!conditions.works()) {
-      return Optional.empty();
-    }
-    var end = visits.endOf(connection, grant, visiting, conditions.basis());
-    return end.isPresent() && isActivity ? visits.stay(connection, link.get(), visiting) : end;
+    return conditions.works()
+        ? visits
+            .endOf(connection, grant, visiting, conditions.basis())
+            .map(end -> new Held(link.get().subject(), conditions.practice(), end))
+        : Optional.empty();
   }
 
   /**
@@ -576,7 +596,15 @@ public class RequestLinks {
     return run(
         visit.scope(),
         connection -> {
-          var end = endOfHeld(connection, visit.caller().grant(), visiting, isActivity);
+          var grant = visit.caller().grant();
+          var held = held(connection, grant, visiting);
+          if (held.isEmpty()) {
+            return Optional.empty();
+          }
+          var end =
+              isActivity
+                  ? visits.stay(connection, links.hold(connection, grant).orElseThrow(), visiting)
+                  : Optional.of(held.get().end());
           return end.isEmpty()
               ? Optional.empty()
               : Optional.of(visits.timeLeft(connection, end.get()));

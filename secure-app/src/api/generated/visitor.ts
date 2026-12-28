@@ -255,6 +255,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/links/{link}/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** See Sent Request */
+        post: operations["seeSentRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/links/{link}/resume": {
         parameters: {
             query?: never;
@@ -266,6 +283,23 @@ export interface paths {
         put?: never;
         /** Resume Link */
         post: operations["resumeLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/links/{link}/signed-form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download Signed Form */
+        post: operations["downloadSignedForm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -323,6 +357,8 @@ export interface components {
         };
         /** @enum {string} */
         FormProblem: "NAME" | "DATE_OF_BIRTH" | "OLD_PRACTICE" | "SOMETHING_ELSE";
+        /** @enum {string} */
+        FormState: "READY" | "NOT_NOW" | "CHANGED";
         FormWho: {
             heading: string;
             details: components["schemas"]["FormDetail"][];
@@ -336,6 +372,8 @@ export interface components {
         LeaveFormRequest: {
             form?: components["schemas"]["UUID"];
         };
+        /** @enum {string} */
+        LineKind: "HEADING" | "PARAGRAPH" | "DETAIL" | "DRAWING";
         LinkCodeRequest: {
             token: string;
             /** Format: int32 */
@@ -358,6 +396,22 @@ export interface components {
             /** Format: int64 */
             secondsUntilWarning: number;
         };
+        LinkedRequest: {
+            reference: string;
+            urgent: boolean;
+            practice: components["schemas"]["AskingPractice"];
+            formState: components["schemas"]["FormState"];
+            software?: string;
+            patient?: components["schemas"]["SentPatient"];
+            helper?: string;
+            signer?: components["schemas"]["SentSigner"];
+            form?: components["schemas"]["SentForm"];
+        };
+        /**
+         * Format: date
+         * @example 2022-03-10
+         */
+        LocalDate: string;
         OpenFormRequest: {
             code: string;
         };
@@ -387,6 +441,31 @@ export interface components {
             /** Format: int32 */
             version: number;
             problem: components["schemas"]["FormProblem"];
+        };
+        SentForm: {
+            oldPractice: string;
+            lines: components["schemas"]["SentFormLine"][];
+            printable: boolean;
+        };
+        SentFormLine: {
+            kind: components["schemas"]["LineKind"];
+            label?: string;
+            text?: string;
+            strokes?: number[][];
+        };
+        SentPatient: {
+            name: string;
+            dateOfBirth: components["schemas"]["LocalDate"];
+            previousName?: string;
+            phone?: string;
+            email?: string;
+        };
+        SentSigner: {
+            name: string;
+            authority: components["schemas"]["Authority"];
+            words?: string;
+            phone?: string;
+            email?: string;
         };
         ShownLink: {
             link: components["schemas"]["UUID"];
@@ -1528,6 +1607,64 @@ export interface operations {
             };
         };
     };
+    seeSentRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Request, with the copy of the Signed Form for this Old Practice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkedRequest"];
+                };
+            };
+            /** @description not-signed-in, when the link isn't open in this browser any more, whatever the reason */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     resumeLink: {
         parameters: {
             query?: never;
@@ -1580,6 +1717,73 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadSignedForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy of the Signed Form for this Old Practice, to print or to file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description not-signed-in, when the link isn't open in this browser any more, whatever the reason */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signed-form-changed, when the form can't be shown, whatever the reason: what is stored isn't what was signed, it can't be read, or nothing says who signed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description copy-limit, when it was downloaded too often. Nothing was recorded. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LinkProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when the store doesn't answer, the PDF can't be made or it takes too long. No download was recorded */
             503: {
                 headers: {
                     [name: string]: unknown;

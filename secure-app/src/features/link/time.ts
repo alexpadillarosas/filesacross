@@ -8,3 +8,15 @@ export const timeOf = (moment: string) =>
   new Intl.DateTimeFormat('en-AU', { hour: 'numeric', minute: '2-digit' }).format(
     Math.ceil(Date.parse(moment) / MINUTE) * MINUTE,
   );
+
+/** The same with its day, such as "2:35 pm on Friday 25 December", unless that is today. */
+export function momentOf(moment: string) {
+  const day = (date: Date) =>
+    new Intl.DateTimeFormat('en-AU', { weekday: 'long', day: 'numeric', month: 'long' })
+      .format(date)
+      .replace(',', '');
+  const its = new Date(Math.ceil(Date.parse(moment) / MINUTE) * MINUTE);
+  return its.toDateString() === new Date().toDateString()
+    ? timeOf(moment)
+    : `${timeOf(moment)} on ${day(its)}`;
+}

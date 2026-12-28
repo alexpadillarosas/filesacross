@@ -5,7 +5,7 @@ import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
 import { Notice } from '../../shared/Notice';
 import { TextField } from '../../shared/TextField';
-import { Lines } from './Lines';
+import { Lines } from '../../shared/Lines';
 import { useFirstWrong } from './useFirstWrong';
 import type { Visit } from './visit';
 

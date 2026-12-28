@@ -11,7 +11,9 @@ import {
   type ShownLink,
 } from '../../api/links';
 import { TooManyCalls } from '../../api/calls';
+import { downloadSignedForm, seeSentRequest, type SentRequest } from '../../api/sentRequest';
 import { DOING, moment, since, type Moment } from '../../shared/clock';
+import { saveFile } from '../../shared/saveFile';
 import { forgetLink, keepLink, partOf, takeLink } from './address';
 
 export type LinkPlace =
@@ -46,7 +48,21 @@ export interface LinkView {
   waiting: boolean;
   /** Once it is due, in minutes. */
   warning: number | undefined;
+  /** What was sent, with the Patient. Only while the link is open, and never kept anywhere else. */
+  request: SentRequest | 'loading' | RequestFailure;
+  /** What became of asking for the form once more, while everything else stays on the page. */
+  formAgain: 'coming' | RequestFailure | undefined;
+  copy: Copy | undefined;
 }
+export type RequestFailure = 'failed' | 'too-busy';
+/** What became of downloading the form. Each one is new, also with the same reason. */
+export type Copy =
+  | { is: 'coming' }
+  /** The browser has it, and can still ask the visitor about it or refuse it. */
+  | { is: 'given' }
+  | { is: 'limit'; nextAt: string }
+  | { is: 'too-busy' }
+  | { is: 'not-saved' };
 export type LinkProblem =
   /** With the code that was typed. */
   | { about: 'code'; why: Exclude<LinkRefusal, Elsewhere> | Lost }
@@ -68,6 +84,9 @@ const START: LinkView = {
   unreachable: false,
   waiting: false,
   warning: undefined,
+  request: 'loading',
+  formAgain: undefined,
+  copy: undefined,
 };
 
 const PAUSE = 15_000;
@@ -101,6 +120,17 @@ export function createLink() {
   let link: string | undefined;
   let times: { asked: Moment; untilWarning: number; untilEnd: number } | undefined;
   let round = 0;
+  /** The same for what was sent, which can take longer than the next question about the time. */
+  let reading = 0;
+  /**
+   * Whether the server said that the link is closed when it was asked for the Request, while it says
+   * that it is open when it is asked for the link. Once more, and the page would ask for ever.
+   */
+  let wasRefused = false;
+  /** Gives back the file that the browser got last. */
+  let giveBack: (() => void) | undefined;
+  /** How often somebody wanted a link open. What the page asks by itself doesn't count. */
+  let wanted = 0;
   /** Something else is shown now, so a late answer must not change the address of the page. */
   let isStopped = false;
   let asking: AbortController | undefined;
@@ -123,11 +153,20 @@ export function createLink() {
 
   const left = () => (times ? times.untilEnd - since(times.asked) : Infinity);
 
+  /** Whatever is shown next, nothing about the Patient stays. */
   function go(place: LinkPlace) {
     begin();
+    dropRequest();
     times = undefined;
     isActive = false;
     set({ ...START, place });
+  }
+
+  /** Whatever is on its way or was given to the browser. */
+  function dropRequest() {
+    reading++;
+    giveBack?.();
+    giveBack = undefined;
   }
 
   function keepTime(time: LinkTime, asked: Moment) {
@@ -148,6 +187,80 @@ export function createLink() {
       keepTime(shown.visit, asked);
     }
     later();
+    void read();
+  }
+
+  /**
+   * What was sent, while the link is open.
+   *
+   * @param isForForm whether only the form is missing. Then the rest stays until there is an answer,
+   *     and also when there is none
+   */
+  async function read(isForForm = false) {
+    if (!isOpen() || view.busy || link === undefined) {
+      return;
+    }
+    const mine = ++reading;
+    set(
+      isForForm
+        ? { formAgain: 'coming' }
+        : { request: 'loading', formAgain: undefined, copy: undefined },
+    );
+    const answer = await seeSentRequest(link).catch((e: unknown) =>
+      e instanceof TooManyCalls ? ('too-busy' as const) : ('failed' as const),
+    );
+    if (mine !== reading || isStopped) {
+      return;
+    }
+    if (answer === 'closed') {
+      if (wasRefused) {
+        set({ request: 'failed', formAgain: undefined });
+      } else {
+        wasRefused = true;
+        closed();
+      }
+    } else if (typeof answer === 'string') {
+      set(isForForm ? { formAgain: answer } : { request: answer });
+    } else {
+      wasRefused = false;
+      set({ request: answer, formAgain: isForForm && !answer.form ? 'failed' : undefined });
+    }
+  }
+
+  /** The server has recorded it when the file arrives. */
+  async function download() {
+    const { request, copy } = view;
+    if (typeof request === 'string' || view.busy || link === undefined || copy?.is === 'coming') {
+      return;
+    }
+    const mine = reading;
+    giveBack?.();
+    giveBack = undefined;
+    set({ copy: { is: 'coming' } });
+    const answer = await downloadSignedForm(link).catch((e: unknown) => ({
+      result: e instanceof TooManyCalls ? ('too-busy' as const) : ('not-saved' as const),
+    }));
+    // Whoever closed it meanwhile doesn't want it any more.
+    if (mine !== reading || isStopped) {
+      return;
+    }
+    switch (answer.result) {
+      case 'done':
+        giveBack = saveFile(answer.pdf, `signed-form-${request.reference}.pdf`);
+        set({ copy: { is: 'given' } });
+        break;
+      case 'closed':
+        closed();
+        break;
+      case 'changed':
+        void read();
+        break;
+      case 'limit':
+        set({ copy: { is: 'limit', nextAt: answer.nextAt } });
+        break;
+      default:
+        set({ copy: { is: answer.result } });
+    }
   }
 
   /**
@@ -157,6 +270,10 @@ export function createLink() {
    *     was open, and a browser that is remembered doesn't open it again
    */
   async function open(reopens: boolean) {
+    if (reopens) {
+      wanted++;
+      wasRefused = false;
+    }
     if (!navigator.cookieEnabled) {
       go({ at: 'no-cookies' });
       return;
@@ -388,6 +505,15 @@ export function createLink() {
     }
   }
 
+  /**
+   * The browser can keep the whole page for the Back button. Then it would show the Patient for a
+   * moment, before anything here runs again.
+   */
+  function onHide() {
+    dropRequest();
+    set({ request: 'loading', formAgain: undefined, copy: undefined });
+  }
+
   /** The Back button can bring a whole page back as it was. What was closed there stays closed. */
   function onShow(event: PageTransitionEvent) {
     const isClosed = ['timed-out', 'closed', 'left', 'not-left'].includes(view.place.at);
@@ -396,26 +522,35 @@ export function createLink() {
     }
   }
 
-  /** Only the server knows whether it is closed. */
+  /**
+   * Only the server knows whether it is closed. But whoever pressed wants nothing any more of what
+   * is still on its way, and an answer that says that it is closed must not open it again.
+   */
   async function leave() {
     if (view.busy || link === undefined) {
       return;
     }
     const mine = begin();
-    set({ busy: true });
+    const before = wanted;
+    dropRequest();
+    set({ busy: true, copy: undefined, formAgain: undefined });
     const isClosed = await leaveLink(link).then(
       () => true,
       () => false,
     );
-    if (mine !== round || isStopped) {
+    // Meanwhile somebody can have wanted it again, or another link. Its time can also be over, or
+    // the page can have asked about it by itself, and then it is closed all the same.
+    if (before !== wanted || isStopped) {
       return;
     }
     if (isClosed) {
       token = undefined;
       link = undefined;
       forgetLink();
+      go({ at: 'left' });
+    } else if (mine === round) {
+      go({ at: 'not-left' });
     }
-    go({ at: isClosed ? 'left' : 'not-left' });
   }
 
   return {
@@ -432,6 +567,7 @@ export function createLink() {
       const clock = setInterval(tick, 1000);
       window.addEventListener('hashchange', onAddress);
       window.addEventListener('pageshow', onShow);
+      window.addEventListener('pagehide', onHide);
       document.addEventListener('visibilitychange', onLook);
       DOING.forEach((one) => {
         window.addEventListener(one, onDoing, { passive: true });
@@ -445,6 +581,7 @@ export function createLink() {
         clearTimeout(next);
         window.removeEventListener('hashchange', onAddress);
         window.removeEventListener('pageshow', onShow);
+        window.removeEventListener('pagehide', onHide);
         document.removeEventListener('visibilitychange', onLook);
         DOING.forEach((one) => {
           window.removeEventListener(one, onDoing);
@@ -455,6 +592,18 @@ export function createLink() {
       void open(true);
     },
     needMoreTime: onDoing,
+    readAgain: () => {
+      wasRefused = false;
+      void read();
+    },
+    readFormAgain: () => {
+      if (view.formAgain !== 'coming') {
+        void read(true);
+      }
+    },
+    download: () => {
+      void download();
+    },
     /** For a code that came before, or that a colleague asked for. */
     typeCode: () => {
       if (view.place.at === 'shown') {

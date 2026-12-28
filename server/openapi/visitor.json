@@ -84,6 +84,10 @@
         "type" : "string",
         "enum" : [ "NAME", "DATE_OF_BIRTH", "OLD_PRACTICE", "SOMETHING_ELSE" ]
       },
+      "FormState" : {
+        "type" : "string",
+        "enum" : [ "READY", "NOT_NOW", "CHANGED" ]
+      },
       "FormWho" : {
         "type" : "object",
         "required" : [ "heading", "details", "text" ],
@@ -114,6 +118,10 @@
             "$ref" : "#/components/schemas/UUID"
           }
         }
+      },
+      "LineKind" : {
+        "type" : "string",
+        "enum" : [ "HEADING", "PARAGRAPH", "DETAIL", "DRAWING" ]
       },
       "LinkCodeRequest" : {
         "required" : [ "token", "codesSent" ],
@@ -168,6 +176,44 @@
             "format" : "int64"
           }
         }
+      },
+      "LinkedRequest" : {
+        "required" : [ "reference", "urgent", "practice", "formState" ],
+        "type" : "object",
+        "properties" : {
+          "reference" : {
+            "type" : "string"
+          },
+          "urgent" : {
+            "type" : "boolean"
+          },
+          "practice" : {
+            "$ref" : "#/components/schemas/AskingPractice"
+          },
+          "formState" : {
+            "$ref" : "#/components/schemas/FormState"
+          },
+          "software" : {
+            "type" : "string"
+          },
+          "patient" : {
+            "$ref" : "#/components/schemas/SentPatient"
+          },
+          "helper" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "$ref" : "#/components/schemas/SentSigner"
+          },
+          "form" : {
+            "$ref" : "#/components/schemas/SentForm"
+          }
+        }
+      },
+      "LocalDate" : {
+        "type" : "string",
+        "format" : "date",
+        "examples" : [ "2022-03-10" ]
       },
       "OpenFormRequest" : {
         "required" : [ "code" ],
@@ -248,6 +294,91 @@
           },
           "problem" : {
             "$ref" : "#/components/schemas/FormProblem"
+          }
+        }
+      },
+      "SentForm" : {
+        "required" : [ "oldPractice", "lines", "printable" ],
+        "type" : "object",
+        "properties" : {
+          "oldPractice" : {
+            "type" : "string"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SentFormLine"
+            }
+          },
+          "printable" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "SentFormLine" : {
+        "type" : "object",
+        "required" : [ "kind" ],
+        "properties" : {
+          "kind" : {
+            "$ref" : "#/components/schemas/LineKind"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          },
+          "strokes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "array",
+              "items" : {
+                "type" : "integer",
+                "format" : "int32"
+              }
+            }
+          }
+        }
+      },
+      "SentPatient" : {
+        "required" : [ "name", "dateOfBirth" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "dateOfBirth" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "previousName" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SentSigner" : {
+        "type" : "object",
+        "required" : [ "name", "authority" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "authority" : {
+            "$ref" : "#/components/schemas/Authority"
+          },
+          "words" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
           }
         }
       },
@@ -1767,6 +1898,75 @@
         "x-roles" : [ ]
       }
     },
+    "/api/visitor/links/{link}/request" : {
+      "post" : {
+        "operationId" : "seeSentRequest",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The Request, with the copy of the Signed Form for this Old Practice",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LinkedRequest"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for what is no ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "See Sent Request",
+        "tags" : [ "Sent Request Resource" ],
+        "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
     "/api/visitor/links/{link}/resume" : {
       "post" : {
         "operationId" : "resumeLink",
@@ -1843,6 +2043,86 @@
         "summary" : "Resume Link",
         "tags" : [ "Link Resource" ],
         "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/links/{link}/signed-form" : {
+      "post" : {
+        "operationId" : "downloadSignedForm",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The copy of the Signed Form for this Old Practice, to print or to file",
+            "content" : {
+              "application/pdf" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for what is no ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "signed-form-changed, when the form can't be shown, whatever the reason: what is stored isn't what was signed, it can't be read, or nothing says who signed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "copy-limit, when it was downloaded too often. Nothing was recorded. Or too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LinkProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when the store doesn't answer, the PDF can't be made or it takes too long. No download was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Download Signed Form",
+        "tags" : [ "Sent Request Resource" ],
+        "x-sign-in" : "LINK_VISITOR",
         "x-roles" : [ ]
       }
     },

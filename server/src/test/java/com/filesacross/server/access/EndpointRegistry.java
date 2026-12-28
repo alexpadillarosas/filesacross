@@ -475,6 +475,8 @@ public final class EndpointRegistry {
           // The browser has another one open, which doesn't help.
           link("GET", "", SignIn.LINK_VISITOR, 401),
           link("POST", "/active", SignIn.LINK_VISITOR, 401),
+          link("POST", "/request", SignIn.LINK_VISITOR, 401),
+          link("POST", "/signed-form", SignIn.LINK_VISITOR, 401),
           // It answers the same, whatever the browser had open.
           link("POST", "/leave", SignIn.NONE, 204),
           entry("GET", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),

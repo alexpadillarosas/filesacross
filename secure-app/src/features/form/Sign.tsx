@@ -4,7 +4,7 @@ import type { Signature, SignerForm, WrongSignature } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
 import { Notice } from '../../shared/Notice';
-import type { Strokes } from './drawing';
+import type { Strokes } from '../../shared/strokes';
 import { SignaturePad } from './SignaturePad';
 import type { Visit } from './visit';
 

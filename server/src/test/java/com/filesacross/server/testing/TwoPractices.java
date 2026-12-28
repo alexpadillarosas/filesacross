@@ -2,9 +2,9 @@ package com.filesacross.server.testing;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
 
+import com.filesacross.transfers.requests.FormWords;
 import com.filesacross.transfers.requests.References;
 import jakarta.enterprise.context.ApplicationScoped;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
@@ -287,7 +287,7 @@ public class TwoPractices {
         """
         INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
           someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
-        VALUES (?, ?, '1961-04-23', ?, false, ?, ?, ?, ?)\
+        VALUES (?, ?, '1961-04-23', ?, true, ?, ?, ?, ?)\
         """,
         practice.signingPack(),
         remember("Invented Patient " + practice.signingPack()),
@@ -331,7 +331,7 @@ public class TwoPractices {
             + " VALUES (?, 'signing-code.length', 10, ?)",
         id,
         practice.practiceAdmin());
-    var content = "An invented signed form".getBytes(StandardCharsets.UTF_8);
+    var content = WrittenForm.of(practice);
     var file = UUID.randomUUID();
     var stored = UUID.randomUUID();
     StoredFiles.put(stored.toString(), content);
@@ -351,10 +351,11 @@ public class TwoPractices {
     run(
         """
         INSERT INTO transfers.signed_form (pack_id, file_id, method, words, signed_at, practice_id)
-        VALUES (?, ?, 'TYPED', 1, ?, ?)\
+        VALUES (?, ?, 'TYPED', ?, ?, ?)\
         """,
         practice.signingPack(),
         file,
+        FormWords.VERSION,
         now,
         id);
     run(
@@ -555,6 +556,8 @@ public class TwoPractices {
     helper.asAdministrator("DELETE FROM transfers.signer");
     helper.asAdministrator("DELETE FROM transfers.signed_form");
     helper.asAdministrator("DELETE FROM transfers.signed_recipient");
+    // The Patient will sign alone. A test that needs somebody else says so.
+    helper.asAdministrator("UPDATE transfers.signing_pack SET someone_else_signs = false");
     helper.asAdministrator("DELETE FROM core.stored_file");
     // So nothing was sent either.
     helper.asAdministrator("DELETE FROM core.access_grant WHERE purpose = 'UPLOAD'");

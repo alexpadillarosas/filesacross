@@ -10,6 +10,7 @@ import io.restassured.RestAssured;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
@@ -137,6 +138,33 @@ class PackagedServerIT {
     assertThat(answer.statusCode()).isEqualTo(503);
     assertThat(answer.contentType()).isEqualTo("application/problem+json");
     assertThat(answer.jsonPath().getString("code")).isEqualTo("database-unavailable");
+  }
+
+  @Test
+  void usesTheFontsOfThePdfsOnceItHasStarted() {
+    waitUntil(() -> logged().contains("The fonts of the PDFs can"));
+    assertThat(logged())
+        .contains("The fonts of the PDFs can be used")
+        .doesNotContain("The fonts of the PDFs can't be used");
+  }
+
+  private static String logged() {
+    try {
+      return Files.readString(log);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** Two would have the same classes, and it would be chance which one writes to the log. */
+  @Test
+  void holdsOneLibraryForTheLogOfThePdfs() throws IOException {
+    try (var files = Files.list(PACKAGE.resolveSibling("lib/main"))) {
+      assertThat(files.map(file -> file.getFileName().toString()))
+          .filteredOn(name -> name.contains("commons-logging"))
+          .hasSize(1)
+          .allMatch(name -> name.contains("jboss"));
+    }
   }
 
   @Test

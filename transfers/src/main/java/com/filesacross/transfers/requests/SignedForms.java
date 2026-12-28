@@ -22,13 +22,13 @@ import java.util.UUID;
 public class SignedForms {
 
   private final Transactions transactions;
-  private final FileVault files;
+  private final StoredForms files;
   private final History history;
   private final Clock clock;
 
   public SignedForms(Transactions transactions, FileVault files, History history, Clock clock) {
     this.transactions = transactions;
-    this.files = files;
+    this.files = new StoredForms(files, history);
     this.history = history;
     this.clock = clock;
   }
@@ -58,7 +58,10 @@ public class SignedForms {
                       ? new Found(null, new SignedFormResult.NotFound())
                       : wait.isPresent()
                           ? new Found(null, new SignedFormResult.Limit(wait.get()))
-                          : find(connection, file.get());
+                          : files
+                              .find(connection, file.get())
+                              .map(kept -> new Found(kept, null))
+                              .orElseGet(() -> new Found(null, new SignedFormResult.Changed()));
               PracticeLock.check(connection, clock, who, Action.SEE_REQUEST);
               return found;
             });
@@ -80,19 +83,11 @@ public class SignedForms {
         });
   }
 
-  /** While the file is known to be another one, the store isn't asked each time. */
-  private Found find(Connection connection, UUID id) throws SQLException {
-    var file = FileVault.find(connection, id).orElseThrow();
-    return files.mayRead(connection, file)
-        ? new Found(file, null)
-        : new Found(null, new SignedFormResult.Changed());
-  }
-
   private SignedFormResult give(
       Connection connection, SignedIn who, UUID pack, KeptFile file, byte[] content)
       throws SQLException {
     var requests = RequestRows.holdAll(connection, pack);
-    files.noteFits(connection, file);
+    files.note(connection, Actor.person(who.person()), pack, file, true);
     var wait = OpeningRows.record(connection, clock, who, requests, null);
     if (wait.isPresent()) {
       return new SignedFormResult.Limit(wait.get());
@@ -103,10 +98,7 @@ public class SignedForms {
 
   private SignedFormResult refuse(Connection connection, SignedIn who, UUID pack, KeptFile file)
       throws SQLException {
-    if (files.noteChanged(connection, file)) {
-      history.record(
-          connection, HistoryEvent.SIGNED_FORM_CHANGED, Actor.person(who.person()), pack);
-    }
+    files.note(connection, Actor.person(who.person()), pack, file, false);
     return new SignedFormResult.Changed();
   }
 

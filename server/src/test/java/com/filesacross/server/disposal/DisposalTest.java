@@ -408,7 +408,9 @@ class DisposalTest {
             RequestEvent.LINK_UNLOCKED,
             RequestEvent.LINK_CODE_NEVER_LEFT,
             RequestEvent.LINK_CODE_CAME_BACK,
-            RequestEvent.LINK_CODE_MARKED_AS_SPAM);
+            RequestEvent.LINK_CODE_MARKED_AS_SPAM,
+            RequestEvent.SIGNED_FORM_COPY_SAVED,
+            RequestEvent.SIGNED_FORM_NOT_READABLE);
     assertThat(
             helper.asAdministrator(
                 """

@@ -1,16 +1,9 @@
 import { useRef, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TextButton } from '../../shared/Buttons';
-import {
-  canDraw,
-  HEIGHT,
-  inField,
-  pathOf,
-  penDown,
-  penMoved,
-  WIDTH,
-  type Strokes,
-} from './drawing';
+import { Drawing } from '../../shared/Drawing';
+import { HEIGHT, WIDTH, type Strokes } from '../../shared/strokes';
+import { canDraw, inField, penDown, penMoved } from './drawing';
 
 interface SignaturePadProps {
   /** Of the explanation. */
@@ -64,14 +57,7 @@ export function SignaturePad({ id, strokes, busy, onDraw }: SignaturePadProps) {
           onPointerCancel={lift}
           onLostPointerCapture={lift}
         >
-          <path
-            d={pathOf(strokes)}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <Drawing strokes={strokes} />
         </svg>
       </div>
       <TextButton

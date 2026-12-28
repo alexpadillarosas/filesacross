@@ -255,9 +255,12 @@ public class FileVault {
     return isNews;
   }
 
-  /** Holds the file, so that of several who notice it at once only one tells anybody. */
-  private static boolean isKnownAsChanged(Connection connection, KeptFile file)
-      throws SQLException {
+  /**
+   * Whether somebody noticed that the store has something else, and nobody saw since that it is
+   * right again. It holds the file, so that of several who notice it at once only one tells
+   * anybody.
+   */
+  public static boolean isKnownAsChanged(Connection connection, KeptFile file) throws SQLException {
     try (var question =
         connection.prepareStatement(
             "SELECT changed_at IS NOT NULL FROM core.stored_file WHERE id = ? FOR UPDATE")) {
@@ -369,7 +372,10 @@ public class FileVault {
 
   private record Unfinished(UUID id, Place place, UUID name) {}
 
-  /** From here on nobody can keep them. Skips one that somebody keeps at this moment. */
+  /**
+   * From here on nobody can keep them. Skips one that somebody keeps at this moment. The one that
+   * waits longest comes first, so that those that can't be removed don't hold up the others.
+   */
   private List<Unfinished> giveUp(Connection connection) throws SQLException {
     var worker = new Caller.Worker(PracticeStates.current(connection));
     if (gate.decide(worker, Action.REMOVE_UNFINISHED_FILES) != Decision.ALLOWED) {
@@ -378,10 +384,12 @@ public class FileVault {
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE core.stored_file SET state = 'REMOVING' WHERE id IN (
-              SELECT id FROM core.stored_file WHERE state <> 'STORED' AND delete_at <= ?
-              ORDER BY delete_at LIMIT ? FOR UPDATE SKIP LOCKED)
-            RETURNING id, purpose, stored_name\
+            WITH due AS (
+              UPDATE core.stored_file SET state = 'REMOVING' WHERE id IN (
+                SELECT id FROM core.stored_file WHERE state <> 'STORED' AND delete_at <= ?
+                ORDER BY delete_at LIMIT ? FOR UPDATE SKIP LOCKED)
+              RETURNING id, purpose, stored_name, delete_at)
+            SELECT id, purpose, stored_name FROM due ORDER BY delete_at\
             """)) {
       change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       change.setInt(2, MOST_REMOVED);

@@ -104,7 +104,9 @@ class ChangeKindsTest {
               "LINK_UNLOCKED",
               "LINK_CODE_NEVER_LEFT",
               "LINK_CODE_CAME_BACK",
-              "LINK_CODE_MARKED_AS_SPAM"));
+              "LINK_CODE_MARKED_AS_SPAM",
+              "SIGNED_FORM_COPY_SAVED",
+              "SIGNED_FORM_NOT_READABLE"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

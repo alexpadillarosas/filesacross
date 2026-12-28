@@ -40,7 +40,8 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 /**
  * An Upload Link, which an Old Practice has from an email. Every call names it by its ID, which is
  * no secret, because one browser can have several open. The token of the link and the code travel
- * in a body, never in an address. Nothing here says anything about the Patient.
+ * in a body, never in an address. Nothing here says anything about the Patient: only {@link
+ * SentRequestResource} does.
  */
 @Path("/api/visitor/links")
 @Extension(name = "x-smallrye-profile-visitor", value = "")

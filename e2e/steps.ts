@@ -55,7 +55,7 @@ export async function resetLinkFor(email: string): Promise<string> {
   return link;
 }
 
-export const expectHeading = (page: Page, text: string) =>
+export const expectHeading = (page: Page, text: string | RegExp) =>
   expect(page.getByRole('heading', { level: 1 })).toHaveText(text, { timeout: 10_000 });
 
 /** Chrome writes down each answer that says no. Anything else would be a mistake. */

@@ -153,8 +153,8 @@ public enum HistoryEvent {
   /** The file, by a person of the practice, who got it. */
   SIGNED_FORM_OPENED,
   /**
-   * The file isn't what was signed any more, or isn't there. The person who wanted to open it
-   * didn't get it. Recorded once.
+   * The file isn't what was signed any more, or isn't there. The person or the visitor who wanted
+   * it didn't get it. Recorded once.
    */
   SIGNED_FORM_CHANGED,
   /**
@@ -222,6 +222,17 @@ public enum HistoryEvent {
   LINK_CODE_CAME_BACK,
   /** Whoever got that email marked it as spam. As above. */
   LINK_CODE_MARKED_AS_SPAM,
+  /**
+   * The Old Practice downloaded its copy of what was signed. Its subject is the Request, because
+   * the same signature can be for several.
+   */
+  SIGNED_FORM_COPY_SAVED,
+  /**
+   * The Old Practice got nothing of what was signed, because the program can't read it or there is
+   * no file. That is a mistake of ours, and no sign that anybody changed something. Its subject is
+   * the Request. Recorded once for each.
+   */
+  SIGNED_FORM_NOT_READABLE,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

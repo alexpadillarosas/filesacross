@@ -5,10 +5,11 @@ import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
 import { Warning } from '../../shared/Warning';
 import { EnterCode } from './EnterCode';
+import { RequestPage } from './RequestPage';
 import { SendingProblem } from './SendingProblem';
 import { createLink, type LinkStore, type LinkView } from './store';
 
-/** The page of an Upload Link. Nothing on it is about the Patient, whatever the link is good for. */
+/** The page of an Upload Link. Only {@link RequestPage} says anything about the Patient. */
 export function LinkPage() {
   const { t } = useTranslation();
   const [store] = useState(createLink);
@@ -97,17 +98,7 @@ function Shown({ link, isTyping, view, store }: ShownProps) {
   if (link.visit) {
     return (
       <>
-        <Page
-          title={t('link.opened.title')}
-          status={view.unreachable ? t('status.problem') : undefined}
-        >
-          <p>{t('link.opened.text', practice)}</p>
-          <TextButton
-            label={t(view.busy ? 'link.opened.busy' : 'link.opened.close')}
-            busy={view.busy}
-            onClick={store.leave}
-          />
-        </Page>
+        <RequestPage view={view} store={store} />
         {view.warning !== undefined && (
           <Warning
             title={t('link.warning.title')}

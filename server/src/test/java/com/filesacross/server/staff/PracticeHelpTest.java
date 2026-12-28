@@ -27,6 +27,7 @@ import com.filesacross.server.testing.AuthenticatorApp;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.Sites;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
@@ -939,6 +940,38 @@ class PracticeHelpTest {
     postIn(session, own("/settings/history"), Map.of("setting", "REQUEST_TO_SIGN"))
         .then()
         .body("changes[0].openWork", equalTo(false));
+  }
+
+  /** What an Old Practice sees of a Request (Story 3.5). Only the browser that opened it does. */
+  @ParameterizedTest
+  @ValueSource(strings = {"/request", "/signed-form"})
+  void whatWasSentShowsNothing(String what) {
+    var one = both.one();
+    var path = "/api/visitor/links/" + one.link() + what;
+    var visit = practices.openLink(one);
+    var before = helper.history();
+    for (var host : List.of(Sites.VISITOR_HOST, Sites.STAFF_HOST)) {
+      var isRight = host.equals(Sites.VISITOR_HOST);
+      var answer =
+          Sites.on(host)
+              .header("Origin", isRight ? Sites.VISITOR_ORIGIN : Sites.STAFF_ORIGIN)
+              .header("Cookie", SignInHelper.COOKIE + "=" + superAdmin)
+              .header("FilesAcross-Help", help)
+              .contentType("application/json")
+              .post(path);
+      assertRefused(answer, isRight ? 401 : 404, isRight ? "not-signed-in" : "not-found");
+      assertThat(answer.asString())
+          .doesNotContain("Invented Patient", "Invented Signer", "1961", one.name());
+    }
+    assertThat(helper.history()).isEqualTo(before);
+    // It is there, for whoever may see it.
+    Sites.on(Sites.VISITOR_HOST)
+        .header("Origin", Sites.VISITOR_ORIGIN)
+        .header("Cookie", visit)
+        .contentType("application/json")
+        .post(path)
+        .then()
+        .statusCode(200);
   }
 
   // Accounts

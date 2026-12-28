@@ -18,6 +18,12 @@ import java.util.UUID;
  *
  * <p>Each paragraph about an Old Practice stands alone and says which entry of the Directory it is,
  * so that a copy for that one can be made without a hint at the others.
+ *
+ * <p><b>Nothing here changes what is stored already.</b> {@link SignedFormReader} takes only what
+ * it knows exactly. So whoever changes any fixed part below, also a space, the style or the order,
+ * must keep the old part for the reader, which must then know both. Otherwise no Old Practice sees
+ * a form any more that was signed before. The files beside SignedFormReaderTest show that: they
+ * stay as they are, and one of the new kind joins them.
  */
 final class SignedFormFile {
 
@@ -30,6 +36,54 @@ final class SignedFormFile {
           + "svg{display:block;width:100%;border:1px solid}"
           + "path{fill:none;stroke:currentColor;stroke-width:6;stroke-linecap:round;"
           + "stroke-linejoin:round}";
+
+  /**
+   * Everything before the first word, with the style above. A file with another beginning isn't one
+   * of these: see above before you change it.
+   */
+  static final String START =
+      """
+      <!DOCTYPE html>
+      <html lang="en-AU" xmlns="http://www.w3.org/1999/xhtml">
+      <head>
+      <meta charset="utf-8" />
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+      <meta name="viewport" content="width=device-width" />
+      <title>Signed form</title>
+      <style>\
+      """
+          + STYLE
+          + "</style>\n</head>\n<body>\n<main>\n<h1>Signed form</h1>\n<div id=\"text\">\n";
+
+  // These, too, are in every stored form: see above.
+  static final String OLD_PRACTICE = "<p data-old-practice=\"";
+  static final String SIGNATURE = "</div>\n<section id=\"signature\">\n<h2>";
+  static final String DRAWING =
+      "<svg viewBox=\"0 0 %d %d\" role=\"img\" aria-label=\"The drawn signature\""
+              .formatted(DrawnSignature.WIDTH, DrawnSignature.HEIGHT)
+          + " xmlns=\"http://www.w3.org/2000/svg\"><path d=\"";
+  static final String AFTER_DRAWING = "\" /></svg>\n";
+  static final String END = "</section>\n</main>\n</body>\n</html>\n";
+
+  // What stands beside the signature. The reader looks for exactly these: see above.
+  static final String HEADING = "Signature";
+  static final String SIGNED_BY = "Signed by";
+  static final String SIGNED_FOR = "Signed for";
+  static final String BORN_OF = "Date of birth of ";
+  static final String NAME = "Name";
+  static final String BORN = "Date of birth";
+  static final String HOW = "How it was signed";
+  static final String DRAWN = "Drawn on the screen";
+  static final String TYPED = "Name typed";
+  static final String TYPED_NAME = "Typed name";
+  static final String TICKED = "Ticked";
+  static final String DEVICE = "Device";
+  static final String TIME = "Time";
+  static final String UTC = "The same time in UTC";
+  static final String VERSION = "Version of the words";
+
+  /** The ID of the SigningPack, which is the same for every Old Practice. */
+  static final String NUMBER = "Number of this form";
 
   private final StringBuilder page = new StringBuilder();
 
@@ -62,19 +116,7 @@ final class SignedFormFile {
       UUID pack,
       Instant at,
       ZoneId zone) {
-    page.append(
-            """
-            <!DOCTYPE html>
-            <html lang="en-AU" xmlns="http://www.w3.org/1999/xhtml">
-            <head>
-            <meta charset="utf-8" />
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
-            <meta name="viewport" content="width=device-width" />
-            <title>Signed form</title>
-            <style>\
-            """)
-        .append(STYLE)
-        .append("</style>\n</head>\n<body>\n<main>\n<h1>Signed form</h1>\n<div id=\"text\">\n");
+    page.append(START);
     element("p", text.intro());
     element("h2", text.detailsHeading());
     list(text.details());
@@ -85,37 +127,32 @@ final class SignedFormFile {
     }
     element("h2", text.agreeHeading());
     for (var one : text.oldPractices()) {
-      page.append("<p data-old-practice=\"").append(one.entry()).append("\">");
+      page.append(OLD_PRACTICE).append(one.entry()).append("\">");
       page.append(escaped(one.text())).append("</p>\n");
     }
     element("h2", text.knowHeading());
     text.know().forEach(paragraph -> element("p", paragraph));
-    page.append("</div>\n<section id=\"signature\">\n<h2>Signature</h2>\n");
+    page.append(SIGNATURE).append(HEADING).append("</h2>\n");
     if (who instanceof WhoSigns.SomeoneElse signer) {
-      fact("Signed by", signer.name());
-      fact("Signed for", text.name());
-      fact("Date of birth of " + text.name(), text.born());
+      fact(SIGNED_BY, signer.name());
+      fact(SIGNED_FOR, text.name());
+      fact(BORN_OF + text.name(), text.born());
     } else {
-      fact("Name", text.name());
-      fact("Date of birth", text.born());
+      fact(NAME, text.name());
+      fact(BORN, text.born());
     }
     fact(text.question(), text.yes());
     element("p", text.agreement());
     if (signature.method() == SigningMethod.DRAWN) {
-      page.append(
-              "<svg viewBox=\"0 0 %d %d\" role=\"img\" aria-label=\"The drawn signature\""
-                  .formatted(DrawnSignature.WIDTH, DrawnSignature.HEIGHT))
-          .append(" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"")
-          .append(signature.drawing().path())
-          .append("\" /></svg>\n");
-      fact("How it was signed", "Drawn on the screen");
+      page.append(DRAWING).append(signature.drawing().path()).append(AFTER_DRAWING);
+      fact(HOW, DRAWN);
     } else {
-      fact("Typed name", signature.typedName());
-      fact("Ticked", text.ownSignature());
-      fact("How it was signed", "Name typed");
+      fact(TYPED_NAME, signature.typedName());
+      fact(TICKED, text.ownSignature());
+      fact(HOW, TYPED);
     }
     fact(
-        "Device",
+        DEVICE,
         switch (device) {
           case TABLET -> "The tablet of the practice";
           case PHONE ->
@@ -128,16 +165,16 @@ final class SignedFormFile {
         });
     var local = at.atZone(zone);
     fact(
-        "Time",
+        TIME,
         "%s (%s, UTC%s)"
             .formatted(
                 LOCAL.format(local),
                 zone.getId(),
                 local.getOffset().equals(ZoneOffset.UTC) ? "" : local.getOffset()));
-    fact("The same time in UTC", at.toString());
-    fact("Version of the words", Integer.toString(text.words()));
-    fact("Number of this form", pack.toString());
-    page.append("</section>\n</main>\n</body>\n</html>\n");
+    fact(UTC, at.toString());
+    fact(VERSION, Integer.toString(text.words()));
+    fact(NUMBER, pack.toString());
+    page.append(END);
   }
 
   private void list(List<FormText.Detail> details) {

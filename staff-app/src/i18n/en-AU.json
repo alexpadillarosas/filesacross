@@ -1743,7 +1743,9 @@
       "LINK_UNLOCKED": "The link was unlocked.",
       "LINK_CODE_NEVER_LEFT": "An email with a code for the link couldn't be sent.",
       "LINK_CODE_CAME_BACK": "An email with a code for the link came back.",
-      "LINK_CODE_MARKED_AS_SPAM": "An email with a code for the link was marked as spam."
+      "LINK_CODE_MARKED_AS_SPAM": "An email with a code for the link was marked as spam.",
+      "SIGNED_FORM_COPY_SAVED": "The PDF of the signed form was given to the old practice.",
+      "SIGNED_FORM_NOT_READABLE": "The old practice couldn't see the signed form, because FilesAcross can't read it."
     },
     "signed": {
       "PATIENT": {

@@ -137,6 +137,10 @@ public enum Action implements Gate.Rule {
   OPEN_LINK(Who.LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** After the right code, or in a browser that was remembered then. */
   GO_ON_WITH_LINK(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** All that was sent with the link, with the copy of what was signed. */
+  SEE_WHAT_WAS_SENT(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** That copy as a PDF. */
+  DOWNLOAD_WHAT_WAS_SIGNED(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** Nobody has to have a visit to be rid of it. */
   LEAVE_LINK(Who.ANYONE),
   /** After too many wrong codes. It only lets the same business go on as before. */

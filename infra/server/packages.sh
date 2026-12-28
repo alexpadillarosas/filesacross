@@ -21,8 +21,10 @@ system() {
   echo "setup: installing the programs"
   # Amazon Linux stays at the version of its image unless "latest" is asked for.
   dnf --quiet --assumeyes --releasever=latest upgrade
+  # Java makes the PDF of a signed form with its own fonts, but can't read any without fontconfig. Its
+  # package only recommends that.
   dnf --quiet --assumeyes --releasever=latest install \
-    java-25-amazon-corretto-headless postgresql18-server postgresql18-contrib glibc-langpack-en \
+    java-25-amazon-corretto-headless fontconfig postgresql18-server postgresql18-contrib glibc-langpack-en \
     amazon-cloudwatch-agent logrotate zram-generator xfsprogs util-linux tar gzip findutils
 }
 

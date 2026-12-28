@@ -1,0 +1,379 @@
+package com.filesacross.transfers.requests;
+
+import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.database.LimitedTime;
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.files.FileVault;
+import com.filesacross.core.files.FileVault.KeptFile;
+import com.filesacross.core.gate.Action;
+import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.History;
+import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.log.ErrorSummary;
+import com.filesacross.core.practices.PracticeLock;
+import com.filesacross.core.signin.RunningTries;
+import com.filesacross.transfers.directory.Directory;
+import com.filesacross.transfers.pdf.SignedFormPrinter;
+import com.filesacross.transfers.requests.RequestLinks.Held;
+import com.filesacross.transfers.requests.RequestLinks.OpenVisit;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import org.jboss.logging.Logger;
+
+/**
+ * Shows an Old Practice the Request that it has open, and gives it the copy of the Signed Form.
+ *
+ * <p>The store can be slow, so it is asked between two transactions. The second one asks everything
+ * again: whoever lost the right to see it meanwhile gets nothing, and nothing is recorded.
+ */
+@ApplicationScoped
+public class SentRequests {
+
+  private static final Logger LOG = Logger.getLogger(SentRequests.class);
+
+  /** For the log. */
+  private static final String WHAT = "Showing a Request to an old practice";
+
+  private static final Duration DAY = Duration.ofDays(1);
+
+  /** For one Request within a day. Far more than anybody needs, so it stops only programs. */
+  private static final int MOST_COPIES = 100;
+
+  /** For a place to make a PDF. Longer than making several. */
+  private static final Duration LONGEST_WAIT = Duration.ofSeconds(5);
+
+  /**
+   * For each link, because the store has few places for everybody. A download keeps its place until
+   * the PDF is made, so one link can't fill the queue for that either.
+   */
+  private final RunningTries<UUID> reading = new RunningTries<>(1);
+
+  /** Making a PDF needs much memory, so there is one at a time. */
+  private final Semaphore making = new Semaphore(1, true);
+
+  /** Whose form can't be read. The log says it once, and each program that starts says it again. */
+  private final Set<UUID> notReadable = ConcurrentHashMap.newKeySet();
+
+  private final Transactions transactions;
+  private final RequestLinks links;
+  private final StoredForms files;
+  private final SignedFormPrinter printer;
+  private final History history;
+  private final Clock clock;
+
+  public SentRequests(
+      Transactions transactions,
+      RequestLinks links,
+      FileVault files,
+      SignedFormPrinter printer,
+      History history,
+      Clock clock) {
+    this.transactions = transactions;
+    this.links = links;
+    this.files = new StoredForms(files, history);
+    this.printer = printer;
+    this.history = history;
+    this.clock = clock;
+  }
+
+  /**
+   * What must be read, as the first transaction found it.
+   *
+   * @param kept null when it isn't there
+   * @param file null when it isn't there either, or is known to be another one
+   */
+  private record Asked(
+      UUID pack, UUID entry, String reference, String oldPractice, UUID kept, KeptFile file) {}
+
+  /** What the store said. */
+  private enum Answer {
+    /** It wasn't asked, because the file is missing or known to be another one. */
+    NOT_ASKED,
+    FITS,
+    CHANGED,
+    /** Nobody knows. */
+    NONE
+  }
+
+  /**
+   * @param copy null unless there is one to show
+   */
+  private record Read(Answer answer, FormCopy copy) {
+
+    /** It is a mistake of ours, and nobody changed anything. */
+    boolean isNotReadable(Asked asked) {
+      return asked.kept() == null || answer == Answer.FITS && copy == null;
+    }
+  }
+
+  /**
+   * @param pdf null unless there is a copy
+   */
+  private record Printed(Read read, byte[] pdf) {}
+
+  /** Nothing when it isn't open in this browser any more, whatever the reason. */
+  public Optional<SentRequest> see(OpenVisit visit, String visiting) {
+    var action = Action.SEE_WHAT_WAS_SENT;
+    var found =
+        run(
+            visit.scope(),
+            connection -> {
+              var held = links.held(connection, visit, visiting, action);
+              return held.isEmpty()
+                  ? Optional.<Asked>empty()
+                  : Optional.of(ask(connection, held.get()));
+            });
+    if (found.isEmpty()) {
+      return Optional.empty();
+    }
+    var asked = found.get();
+    var read = readIfPossible(visit.caller().grant(), asked);
+    var form =
+        read.copy() == null
+            ? null
+            : new SentRequest.Form(
+                read.copy(), asked.oldPractice(), hasEveryLetter(read.copy(), asked.oldPractice()));
+    return run(
+        visit.scope(),
+        connection -> {
+          PracticeLock.hold(connection);
+          var held = links.held(connection, visit, visiting, action);
+          if (held.isEmpty()) {
+            return Optional.empty();
+          }
+          note(connection, held.get(), asked, read);
+          var isShown =
+              form != null
+                  || read.answer() == Answer.NONE
+                      && !FileVault.isKnownAsChanged(connection, asked.file());
+          return Optional.of(request(connection, held.get(), isShown, form));
+        });
+  }
+
+  /** The copy as a PDF, which is made for this one time and kept nowhere. */
+  public SentCopy copy(OpenVisit visit, String visiting) {
+    var action = Action.DOWNLOAD_WHAT_WAS_SIGNED;
+    var end = new SentCopy[1];
+    var asked =
+        run(
+            visit.scope(),
+            connection -> {
+              var held = links.held(connection, visit, visiting, action);
+              end[0] = held.isEmpty() ? new SentCopy.NotOpen() : limit(connection, held.get());
+              return end[0] == null ? ask(connection, held.orElseThrow()) : null;
+            });
+    if (end[0] != null) {
+      return end[0];
+    }
+    var printed =
+        reading.run(
+            visit.caller().grant(),
+            () -> {
+              var read = read(asked);
+              return new Printed(read, read.copy() == null ? null : print(read.copy(), asked));
+            });
+    return run(
+        visit.scope(),
+        connection -> {
+          PracticeLock.hold(connection);
+          var held = links.held(connection, visit, visiting, action);
+          if (held.isEmpty()) {
+            return new SentCopy.NotOpen();
+          }
+          note(connection, held.get(), asked, printed.read());
+          if (printed.pdf() == null || facts(connection, held.get().request()).who() == null) {
+            return new SentCopy.Changed();
+          }
+          var limit = limit(connection, held.get());
+          if (limit != null) {
+            return limit;
+          }
+          history.record(
+              connection, HistoryEvent.SIGNED_FORM_COPY_SAVED, Actor.VISITOR, held.get().request());
+          return new SentCopy.Made(asked.reference(), printed.pdf());
+        });
+  }
+
+  /** Null when there can be another one now. */
+  private SentCopy limit(Connection connection, Held held) throws SQLException {
+    return History.nthLast(
+            connection, held.request(), List.of(HistoryEvent.SIGNED_FORM_COPY_SAVED), MOST_COPIES)
+        .map(first -> first.plus(DAY))
+        .filter(nextAt -> nextAt.isAfter(clock.instant()))
+        .map(SentCopy.Limit::new)
+        .orElse(null);
+  }
+
+  private Asked ask(Connection connection, Held held) throws SQLException {
+    var pack = RequestRows.packOf(connection, held.request()).orElseThrow();
+    var entry = RequestRows.entryOf(connection, held.request()).orElseThrow();
+    var kept = SignedFormRows.fileOf(connection, pack).orElse(null);
+    if (kept == null && notReadable.add(pack)) {
+      LOG.error("A Request was sent without a signed form");
+    }
+    return new Asked(
+        pack,
+        entry,
+        facts(connection, held.request()).reference(),
+        Directory.entries(connection, Set.of(entry)).get(entry).name(),
+        kept,
+        kept == null ? null : files.find(connection, kept).orElse(null));
+  }
+
+  private Read readIfPossible(UUID grant, Asked asked) {
+    try {
+      return reading.run(grant, () -> read(asked));
+    } catch (TemporarilyUnavailableException _) {
+      return new Read(Answer.NONE, null);
+    }
+  }
+
+  /** Only with a place in {@link #reading}. */
+  private Read read(Asked asked) {
+    if (asked.file() == null) {
+      return new Read(Answer.NOT_ASKED, null);
+    }
+    var content = files.read(asked.file());
+    if (content.isEmpty()) {
+      return new Read(Answer.CHANGED, null);
+    }
+    var copy = SignedFormReader.copyFor(content.get(), asked.pack(), asked.entry());
+    if (copy.isEmpty() && notReadable.add(asked.pack())) {
+      // The file is right, so this is our mistake, and the visitor can do nothing about it.
+      LOG.errorf("No copy could be made of the signed form %s", asked.kept());
+    }
+    return new Read(Answer.FITS, copy.orElse(null));
+  }
+
+  private void note(Connection connection, Held held, Asked asked, Read read) throws SQLException {
+    var event = HistoryEvent.SIGNED_FORM_NOT_READABLE;
+    if (read.isNotReadable(asked)
+        && History.nthLast(connection, held.request(), List.of(event), 1).isEmpty()) {
+      history.record(connection, event, Actor.VISITOR, held.request());
+    }
+    if (read.answer() == Answer.FITS || read.answer() == Answer.CHANGED) {
+      files.note(
+          connection, Actor.VISITOR, asked.pack(), asked.file(), read.answer() == Answer.FITS);
+    }
+  }
+
+  /** The page has the form also when nothing can be printed. */
+  private boolean hasEveryLetter(FormCopy copy, String oldPractice) {
+    return withFonts(() -> printer.hasEveryLetter(copy, oldPractice)).orElse(false);
+  }
+
+  /** Without the fonts, there is no class that uses them either. That is an Error in Java. */
+  private static <T> Optional<T> withFonts(Supplier<T> work) {
+    try {
+      return Optional.of(work.get());
+    } catch (RuntimeException | Error e) {
+      LOG.errorf("The PDF of a signed form can't be made: %s", ErrorSummary.of(e));
+      return Optional.empty();
+    }
+  }
+
+  private byte[] print(FormCopy copy, Asked asked) {
+    try {
+      if (!making.tryAcquire(LONGEST_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+        throw new TemporarilyUnavailableException("Too many PDFs are waiting");
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new TemporarilyUnavailableException("The wait for a PDF was interrupted");
+    }
+    try {
+      return withFonts(() -> printer.print(copy, asked.reference(), asked.oldPractice()))
+          .orElseThrow(() -> new TemporarilyUnavailableException("The PDF can't be made"));
+    } finally {
+      making.release();
+    }
+  }
+
+  /**
+   * @param isShown whether anything about the Patient may be in it
+   * @param form or null
+   */
+  private static SentRequest request(
+      Connection connection, Held held, boolean isShown, SentRequest.Form form)
+      throws SQLException {
+    var facts = facts(connection, held.request());
+    return new SentRequest(
+        facts.reference(),
+        facts.isUrgent(),
+        held.practice().name(),
+        held.practice().phone(),
+        isShown && facts.who() != null
+            ? new SentRequest.Shown(software(connection), facts.patient(), facts.who(), form)
+            : null);
+  }
+
+  private record Facts(String reference, boolean isUrgent, PatientDetails patient, WhoSigns who) {}
+
+  /** Never the appointment, which stands beside them and is only for the practice. */
+  private static Facts facts(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT r.reference, r.is_urgent, p.patient_name, p.date_of_birth, p.previous_name,
+              p.patient_email, p.patient_phone, p.someone_else_signs, f.helper_name, p.id
+            FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+            LEFT JOIN transfers.signed_form f ON f.pack_id = p.id WHERE r.id = ?\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        var patient =
+            new PatientDetails(
+                answer.getString(3),
+                answer.getObject(4, LocalDate.class),
+                answer.getString(5),
+                answer.getString(6),
+                grouped(answer.getString(7)),
+                answer.getBoolean(8));
+        WhoSigns who =
+            patient.someoneElseSigns()
+                ? signer(connection, answer.getObject(10, UUID.class))
+                : new WhoSigns.Patient(answer.getString(9));
+        return new Facts(answer.getString(1), answer.getBoolean(2), patient, who);
+      }
+    }
+  }
+
+  /** Null when nothing says who it was. Then nothing is shown. */
+  private static WhoSigns signer(Connection connection, UUID pack) throws SQLException {
+    return SignerRows.of(connection, pack)
+        .map(one ->
+            new WhoSigns.SomeoneElse(
+                one.name(), one.email(), grouped(one.phone()), one.authority(), one.words()))
+        .orElse(null);
+  }
+
+  private static String grouped(String phone) {
+    return phone == null ? null : FormWords.grouped(phone);
+  }
+
+  private static String software(Connection connection) throws SQLException {
+    try (var question = connection.prepareStatement("SELECT software FROM core.practice");
+        var answer = question.executeQuery()) {
+      answer.next();
+      return answer.getString(1);
+    }
+  }
+
+  private <T> T run(PracticeScope scope, Transactions.Work<T> work) {
+    return LimitedTime.run(transactions, scope, WHAT, work);
+  }
+}

@@ -108,7 +108,8 @@ class SigningFormsTest {
     helper.asAdministrator(
         """
         UPDATE transfers.signing_pack SET patient_name = '%s', previous_name = '%s',
-          patient_email = '%s', patient_phone = '%s', appointment_date = '2027-02-03'
+          patient_email = '%s', patient_phone = '%s', appointment_date = '2027-02-03',
+          someone_else_signs = false
         WHERE id = '%s'\
         """
             .formatted(NAME, PREVIOUS_NAME, EMAIL, PHONE, pack));

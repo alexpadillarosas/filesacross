@@ -189,6 +189,10 @@ public enum ProblemCode {
   PATIENT_CHECK_LIMIT(429, "patient-check-limit"),
   /** The person can open no more Requests for now. The answer says when it is possible again. */
   OPENING_LIMIT(429, "opening-limit"),
+  /**
+   * The copy of this form was downloaded too often for now. The answer says when it is possible.
+   */
+  COPY_LIMIT(429, "copy-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

@@ -360,6 +360,8 @@ class GateTest {
           entry(Action.USE_LINK, ANYONE),
           entry(Action.OPEN_LINK, LINK_HOLDER),
           entry(Action.GO_ON_WITH_LINK, LINK_HOLDER),
+          entry(Action.SEE_WHAT_WAS_SENT, LINK_HOLDER),
+          entry(Action.DOWNLOAD_WHAT_WAS_SIGNED, LINK_HOLDER),
           entry(Action.LEAVE_LINK, ANYONE),
           entry(Action.UNLOCK_LINK, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_LINK_CODE, WORKER),
@@ -461,7 +463,12 @@ class GateTest {
   /** G-10, and D-7: with transfers off, what was sent goes on. */
   @Test
   void aLinkOfASuspendedPracticeOpensNothing() {
-    for (var action : List.of(Action.OPEN_LINK, Action.GO_ON_WITH_LINK)) {
+    for (var action :
+        List.of(
+            Action.OPEN_LINK,
+            Action.GO_ON_WITH_LINK,
+            Action.SEE_WHAT_WAS_SENT,
+            Action.DOWNLOAD_WHAT_WAS_SIGNED)) {
       assertThat(gate.decide(signer(GrantPurpose.UPLOAD, practice(true, TRANSFERS), true), action))
           .isEqualTo(PRACTICE_SUSPENDED);
       assertThat(gate.decide(signer(GrantPurpose.UPLOAD, practice(false), true), action))

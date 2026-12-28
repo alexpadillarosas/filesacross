@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { SignerForm } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
-import { Lines } from './Lines';
+import { Lines } from '../../shared/Lines';
 
 interface ConfirmProps {
   says: SignerForm;

@@ -55,6 +55,7 @@ limits() {
   box sed -i "s/^HEALTH_SECONDS=.*/HEALTH_SECONDS=$1/; s/^RETURN_SECONDS=.*/RETURN_SECONDS=$2/" \
     /etc/filesacross/settings
 }
+answers_with() { [ "$(version_of app.filesacross.com staff)" = "$1" ]; }
 is_current() { [ "$(current)" = "releases/$1" ]; }
 # Starts a release in its own process group, and waits until it has switched.
 start_release() {
@@ -210,6 +211,15 @@ $B" "--help" "1.0.1-$(printf '%040d' 1 | tr 0 A)"; do
   limits 60 60
   accepts "a good release, before there is a certificate" "$A"
   runs "it serves" "$A"
+  log=/var/log/filesacross/server.log
+  check "it can use the fonts of the PDFs" \
+    wait_until box grep -q "The fonts of the PDFs can be used" "$log"
+  box sh -c 'mkdir /root/away && mv /usr/lib64/libfontconfig.so.* /root/away && systemctl restart filesacross'
+  check "without fontconfig it starts, too" wait_until answers_with "$A"
+  check "and its log says what is missing" \
+    wait_until box grep -q "ERROR.*The fonts of the PDFs can't be used. Is fontconfig installed?" "$log"
+  box sh -c 'mv /root/away/* /usr/lib64/ && systemctl restart filesacross'
+  wait_until answers_with "$A" || problem "it doesn't serve again with fontconfig"
   check "no password is left in /run" box sh -c '[ -d /run/filesacross ] && [ -z "$(ls -A /run/filesacross)" ]'
 
   add_certificates
@@ -456,7 +466,6 @@ check_not "an error is reported" update 'echo half >/root/fake/packages; exit 1'
 check "but the server restarts for what was replaced" box test -e /root/fake/restarted
 
 say "" "Restarts"
-answers_with() { [ "$(version_of app.filesacross.com staff)" = "$1" ]; }
 docker restart "$BOX" >/dev/null && wait_until systemd_runs && wait_until answers_with "$C"
 wait_until proxy_uses "$C"
 runs "after a restart the same release serves" "$C"
