@@ -1080,6 +1080,7 @@
     "more": "Show more Requests",
     "status": "Status",
     "aboutToLeave": "About to be sent",
+    "linkLocked": "The link is locked",
     "emailProblem": {
       "RETURNED": "The email came back",
       "NO_MAILBOX": "The email came back",
@@ -1298,7 +1299,16 @@
       "SENDING_STOPPED": "The Request wasn't sent.",
       "SENT_EMAIL_CAME_BACK": "The email to the Old Practice came back.",
       "SENT_EMAIL_MARKED_AS_SPAM": "The email to the Old Practice was marked as spam.",
-      "SENT_EMAIL_NEVER_LEFT": "The email never reached the Old Practice."
+      "SENT_EMAIL_NEVER_LEFT": "The email never reached the Old Practice.",
+      "LINK_OPENED": "The Request was opened from the link in the email, with a code.",
+      "BROWSER_REMEMBERED": "A browser of the Old Practice was remembered. For a while, it opens this Request without a code.",
+      "LINK_OPENED_WITHOUT_CODE": "The Request was opened from the link in the email, in a remembered browser and without a code.",
+      "LINK_WRONG_CODES": "Several wrong codes were typed for the link within a day. The link still worked then. After too many, it is locked.",
+      "LINK_LOCKED": "The link was locked, because too many wrong codes were typed.",
+      "LINK_UNLOCKED": "The link was unlocked.",
+      "LINK_CODE_NEVER_LEFT": "An email with a code for the link couldn't be sent.",
+      "LINK_CODE_CAME_BACK": "An email with a code for the link came back.",
+      "LINK_CODE_MARKED_AS_SPAM": "An email with a code for the link was marked as spam."
     },
     "signed": {
       "PATIENT": {
@@ -1388,6 +1398,22 @@
     "toOldPractice": "Open this Old Practice",
     "toPatientCheck": "Go to the check of the patient",
     "toSignerCheck": "Go to the check of who signed"
+  },
+  "linkLock": {
+    "title": "The link is locked",
+    "text": "Too many wrong codes were typed for the link of this Request, so it was locked on {{moment}}. Nobody can open the Request from the email now. Phone the Old Practice and ask whether they typed the codes: {{phone}}. After you unlock the link, they can use it again with a new code.",
+    "unlock": "Unlock the link",
+    "busy": "Please wait",
+    "done": "The link is unlocked. The Old Practice can use it again, with a new code.",
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again",
+    "refused": {
+      "failed": "We can't say whether the link is unlocked, because the server didn't answer. Please try again.",
+      "request-changed": "Nothing was changed, because something happened to this link meanwhile. This is how it stands now.",
+      "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
+      "practice-suspended": "Nothing was changed, because your practice is suspended.",
+      "not-found": "This Request wasn't found in your practice."
+    }
   },
   "sending": {
     "title": "Send this Request",

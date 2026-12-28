@@ -35,6 +35,25 @@ export function titlesIn(texts, before = '') {
 }
 
 /**
+ * A title can hold a name, such as "{{name}} is asking".
+ * @param {string} words
+ * @param {string} heading
+ */
+function fits(words, heading) {
+  const [first = '', ...parts] = words.split(/\{\{\w+\}\}/);
+  if (parts.length === 0) {
+    return heading === words;
+  }
+  const last = parts.join('');
+  return (
+    parts.length === 1 &&
+    heading.length > first.length + last.length &&
+    heading.startsWith(first) &&
+    heading.endsWith(last)
+  );
+}
+
+/**
  * @param {string} folder
  * @param {[string, string][]} titles
  * @returns {string[]}
@@ -45,7 +64,7 @@ export const missingScreens = (folder, titles) =>
       const file = join(folder, `${browser} ${mode}.txt`);
       const seen = existsSync(file) ? readFileSync(file, 'utf8').split('\n') : [];
       return titles
-        .filter(([, words]) => !seen.includes(words))
+        .filter(([, words]) => !seen.some((one) => fits(words, one)))
         .map(([key, words]) => `${browser}, ${mode}: no check with axe opened "${words}" (${key})`);
     }),
   );

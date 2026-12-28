@@ -1,3 +1,4 @@
+import { TooManyCalls } from './calls';
 import { api } from './client';
 import type { components } from './generated/visitor';
 
@@ -129,7 +130,7 @@ export async function leaveForm(form: string | undefined): Promise<void> {
 }
 
 /**
- * What the form says now.
+ * What the form says now. Rejects with {@link TooManyCalls} when the server says so.
  *
  * @param isActivity whether somebody did something, so that the time begins again
  */
@@ -142,9 +143,12 @@ export async function lookAtForm(
     params: { path: { form } },
     signal: AbortSignal.any([signal, AbortSignal.timeout(LOOK)]),
   };
-  const { data, error } = isActivity
+  const { data, error, response } = isActivity
     ? await api.POST('/api/visitor/forms/{form}/active', request)
     : await api.GET('/api/visitor/forms/{form}', request);
+  if (error?.code === 'too-many-calls') {
+    throw new TooManyCalls(response);
+  }
   return data?.secondsLeft === undefined ? overOr(error) : open(data);
 }
 
@@ -254,6 +258,7 @@ export async function signForm(
     case 'not-allowed':
       return { result: 'changed' };
     case 'temporarily-unavailable':
+    case 'too-many-calls':
     case 'bad-request':
       return { result: 'not-saved' };
     case 'too-many-tries':

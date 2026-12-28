@@ -10,8 +10,8 @@ public enum GrantPurpose {
   /** The same on the visitor's own phone. */
   SIGN_ON_PHONE(SigningDevice.PHONE),
   /**
-   * Sending files to the practice, with a link in an email. No page opens it yet. Until then,
-   * whoever tries it gets the same answer as with an unknown link.
+   * Sending files to the practice, with a link in an email. It opens with a code that is sent to
+   * the same address.
    */
   UPLOAD(null);
 

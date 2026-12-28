@@ -583,6 +583,11 @@ for (const mode of MODES) {
       for (const about of [patient, '1961', '@patient.example', staff.name]) {
         expect(email).not.toContain(about);
       }
+      const visitor = await open(browser, mode);
+      await visitor.page.goto(/^https:\S+\/upload#\S+$/m.exec(email)?.[0] ?? '');
+      await expectHeading(visitor.page, `${practice.name} is asking for a patient's records`);
+      expect(visitor.mistakes).toEqual([]);
+      await visitor.context.close();
     });
 
     await test.step('Staff see that it came back, and must phone', async () => {

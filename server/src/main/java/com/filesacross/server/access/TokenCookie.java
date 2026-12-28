@@ -20,6 +20,11 @@ public enum TokenCookie {
    * newer one. Its token is worth nothing once the server has ended it.
    */
   VISITOR("__Host-visitor"),
+  /**
+   * Only tells one browser from another when wrong codes for Upload Links are counted. It opens
+   * nothing: see {@link LinkCookies} for those that do.
+   */
+  LINK_BROWSER("__Host-link-browser"),
   /** For one sign-in with a passkey: only this browser can answer its question. */
   PASSKEY("__Host-passkey"),
   /** After opening a link that sets up passkeys: only this browser can go on. */
@@ -44,6 +49,10 @@ public enum TokenCookie {
 
   /** The value of {@code Set-Cookie}, until the browser closes. */
   public String holding(String token) {
+    return holding(cookieName, token);
+  }
+
+  static String holding(String cookieName, String token) {
     // Written here, because the framework's own cookies also get a "Version", which browsers don't
     // know.
     return cookieName + "=" + token + "; Path=/; Secure; HttpOnly; SameSite=Strict";
@@ -51,7 +60,11 @@ public enum TokenCookie {
 
   /** The value of {@code Set-Cookie}, for a longer time. */
   public String holding(String token, Duration time) {
-    return holding(token) + "; Max-Age=" + time.toSeconds();
+    return holding(cookieName, token, time);
+  }
+
+  static String holding(String cookieName, String token, Duration time) {
+    return holding(cookieName, token) + "; Max-Age=" + time.toSeconds();
   }
 
   /** The value of {@code Set-Cookie} with which the browser forgets the token. */

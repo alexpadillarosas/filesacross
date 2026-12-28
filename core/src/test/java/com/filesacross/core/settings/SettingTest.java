@@ -28,6 +28,16 @@ class SettingTest {
     assertRange(Setting.EMAILED_CODE, 20, 5, 30);
     assertRange(Setting.EMAILED_CODES_PER_HOUR, 3, 1, 5);
     assertRange(Setting.WRONG_EMAILED_CODE_TRIES, 5, 3, 5);
+    assertRange(Setting.WRONG_LINK_CODES_BY_NETWORK, 20, 10, 50);
+    assertRange(Setting.LINK_CODE_BLOCK, 60, 30, 240);
+    assertRange(Setting.WRONG_LINK_CODES_UNTIL_LOCK, 20, 10, 50);
+    assertRange(Setting.LINK_IDLE, 60, 15, 120);
+    assertRange(Setting.LINK_WARNING, 1, 1, 5);
+    assertRange(Setting.REMEMBERED_BROWSER, 30, 0, 30);
+    assertThat(Setting.LINK_CODE_BLOCK.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.LINK_IDLE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.LINK_WARNING.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.REMEMBERED_BROWSER.type()).isEqualTo(Setting.Type.DAYS);
     assertRange(Setting.SHARED_ENTRIES_PER_DAY, 30, 5, 200);
     assertRange(Setting.SHARED_ENTRY_CALLS_PER_DAY, 50, 10, 500);
     assertRange(Setting.RECIPIENTS_PER_FORM, 10, 1, 20);
@@ -83,7 +93,7 @@ class SettingTest {
   @EnumSource(
       value = Setting.class,
       mode = EnumSource.Mode.EXCLUDE,
-      names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN"})
+      names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "REMEMBERED_BROWSER"})
   void noneCanSwitchAProtectionOff(Setting setting) {
     assertThat(setting.lowest()).isPositive();
     assertThat(setting.allows(0)).isFalse();
@@ -92,11 +102,12 @@ class SettingTest {
   }
 
   /**
-   * Remembering a computer is no protection: 0 means that no more computers are remembered. The
+   * Remembering a computer or a browser is no protection: 0 means that no more are remembered. The
    * ones that are remembered already keep their end.
    */
   @ParameterizedTest
-  @EnumSource(names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN"})
+  @EnumSource(
+      names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "REMEMBERED_BROWSER"})
   void aRememberedComputerCanBeSwitchedOffButNeverLastsLonger(Setting setting) {
     assertThat(setting.allows(0)).isTrue();
     assertThat(setting.allows(-1)).isFalse();

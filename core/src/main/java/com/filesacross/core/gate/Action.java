@@ -104,6 +104,19 @@ public enum Action implements Gate.Rule {
   /** Only the browser that did it hears that it did, and nothing else. It has nothing open then. */
   SEE_WHETHER_SIGNED(Who.ANYONE),
   /**
+   * With an Upload Link, which is checked too: seeing who asks, having a code sent, and entering
+   * it. What it opens is asked about once it is found.
+   */
+  USE_LINK(Who.ANYONE),
+  /** Whatever a link opens. Asked with every use of it, also before a code is sent. */
+  OPEN_LINK(Who.LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** After the right code, or in a browser that was remembered then. */
+  GO_ON_WITH_LINK(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** Nobody has to have a visit to be rid of it. */
+  LEAVE_LINK(Who.ANYONE),
+  /** After too many wrong codes. It only lets the same business go on as before. */
+  UNLOCK_LINK(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /**
    * Because whoever it is about doesn't want it any more. Nobody can open it again. As the next
    * one, it needs no practice that was checked, because it only ends something.
    */
@@ -131,6 +144,8 @@ public enum Action implements Gate.Rule {
   EMAIL_REQUEST_ENDS_SOON(Who.WORKER, Work.OPEN),
   /** What was sent is something open. While the practice is suspended, the email waits. */
   EMAIL_REQUEST(Who.WORKER, Work.OPEN),
+  /** Somebody waits for it on a page that says nothing while the practice is suspended. */
+  EMAIL_LINK_CODE(Who.WORKER, Work.SHOWN_TO_VISITORS),
   /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */
   EMAIL_ABOUT_SIGN_IN(Who.WORKER),
   /** Also codes, and what visitors opened with them. */
@@ -175,6 +190,10 @@ public enum Action implements Gate.Rule {
     SIGNER,
     /** That one, after the right answer to the question that comes first. */
     CONFIRMED_SIGNER,
+    /** A visitor with an Upload Link, and nothing else. */
+    LINK_HOLDER,
+    /** That one, after the right code. */
+    CONFIRMED_LINK_HOLDER,
     SERVER_COMMAND,
     /** What the server does by itself for a practice. */
     WORKER

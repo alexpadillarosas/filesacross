@@ -1,5 +1,8 @@
 package com.filesacross.core.access;
 
+import com.filesacross.core.database.Lookups;
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.Links;
 import com.filesacross.core.ids.Ids;
 import com.filesacross.core.signin.SecretToken;
@@ -9,19 +12,24 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Upload Links (AD-12): each is a grant for exactly one Request, with a stored end. Unlike what
- * {@link Grants} makes, it comes by email, opening it never uses it up, and it goes on when the
- * person who sent it leaves the practice. The database has only the hash of its token. {@link
- * LinkKeys} makes the token again when the email is sent.
+ * {@link Grants} makes, it comes by email, opening it never uses it up ({@link LinkVisits} says who
+ * has it open), and it goes on when the person who sent it leaves the practice. The database has
+ * only the hash of its token. {@link LinkKeys} makes the token again when the email is sent.
  *
  * <p>Whoever calls this holds the subject.
  */
 @ApplicationScoped
 public class UploadLinks {
+
+  /** Our own tokens are shorter. */
+  private static final int LONGEST_TOKEN = 100;
 
   private final LinkKeys keys;
   private final Links links;
@@ -80,6 +88,108 @@ public class UploadLinks {
       change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       change.setString(2, reason.name());
       change.setObject(3, subject);
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * A link as a visitor or Staff find it.
+   *
+   * @param id of its grant, which is no secret
+   * @param subject what it is for
+   * @param isOver whether its time is over, or another one took its place, or it isn't possible any
+   *     more
+   * @param lockedAt null unless it is locked
+   * @param unlockedAt when that was undone the last time, or null
+   * @param codesSent so many, ever
+   */
+  public record Link(
+      UUID id, UUID subject, boolean isOver, Instant lockedAt, Instant unlockedAt, int codesSent) {}
+
+  /** Of which practice a link is, whatever became of it. */
+  public static Optional<PracticeScope> scopeOf(Transactions transactions, String token) {
+    return token.isEmpty() || token.length() > LONGEST_TOKEN
+        ? Optional.empty()
+        : transactions.run(
+            PracticeScope.NONE,
+            connection -> Lookups.accessGrant(connection, SecretToken.hash(token)));
+  }
+
+  /**
+   * The same for its ID.
+   *
+   * @param grant or null
+   */
+  public static Optional<PracticeScope> scopeOf(Transactions transactions, UUID grant) {
+    return transactions.run(PracticeScope.NONE, connection -> Lookups.grant(connection, grant));
+  }
+
+  /** Until the transaction ends. The practice, if it is held, and the subject come before. */
+  public Optional<Link> hold(Connection connection, String token) throws SQLException {
+    return link(connection, "token_hash = ?", SecretToken.hash(token), true);
+  }
+
+  /** As above. */
+  public Optional<Link> hold(Connection connection, UUID grant) throws SQLException {
+    return link(connection, "id = ?", grant, true);
+  }
+
+  /** Without holding it, only to see what must be held before it. */
+  public Optional<Link> find(Connection connection, String token) throws SQLException {
+    return link(connection, "token_hash = ?", SecretToken.hash(token), false);
+  }
+
+  public Optional<Link> find(Connection connection, UUID grant) throws SQLException {
+    return link(connection, "id = ?", grant, false);
+  }
+
+  /** The one that nothing replaced or ended, also when it is locked or its time is over. */
+  public Optional<Link> current(Connection connection, UUID subject) throws SQLException {
+    return link(connection, "ended_at IS NULL AND subject_id = ?", subject, false);
+  }
+
+  private Optional<Link> link(Connection connection, String which, Object value, boolean isHeld)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id, subject_id, ended_at IS NOT NULL OR expires_at <= ?, locked_at, unlocked_at,
+              codes_sent
+            FROM core.access_grant WHERE purpose = 'UPLOAD' AND\s\
+            """
+                + which
+                + (isHeld ? " FOR NO KEY UPDATE" : ""))) {
+      question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      if (value instanceof byte[] hash) {
+        question.setBytes(2, hash);
+      } else {
+        question.setObject(2, value);
+      }
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Link(
+                    answer.getObject(1, UUID.class),
+                    answer.getObject(2, UUID.class),
+                    answer.getBoolean(3),
+                    moment(answer.getObject(4, OffsetDateTime.class)),
+                    moment(answer.getObject(5, OffsetDateTime.class)),
+                    answer.getInt(6)))
+            : Optional.empty();
+      }
+    }
+  }
+
+  private static Instant moment(OffsetDateTime stored) {
+    return stored == null ? null : stored.toInstant();
+  }
+
+  /** Another code was sent for it. */
+  public static void countCode(Connection connection, Link link) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.access_grant SET codes_sent = codes_sent + 1 WHERE id = ?")) {
+      change.setObject(1, link.id());
       change.executeUpdate();
     }
   }

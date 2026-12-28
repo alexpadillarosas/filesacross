@@ -116,6 +116,18 @@ export function linkFor(email: string, page: 'reset' | 'set-up'): string {
   return `${STAFF}/${page}#${token}`;
 }
 
+/** The Upload Link of a Request that was sent. */
+export function newUploadLink(practice: string, request: string, sender: string) {
+  const { token, hash } = newToken();
+  const grant = randomUUID();
+  inDatabase(
+    'INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by, made_at,' +
+      ` expires_at, practice_id) SELECT '${grant}', 'UPLOAD', '${request}', ${hash}, 1, id, now(),` +
+      ` now() + interval '1 day', '${practice}' FROM core.person WHERE email = '${sender}'`,
+  );
+  return { grant, token };
+}
+
 /** Gives a browser a session of somebody, as a sign-in would. */
 export async function signInAs(context: BrowserContext, { email }: Pick<Person, 'email'>) {
   const { token, hash } = newToken();

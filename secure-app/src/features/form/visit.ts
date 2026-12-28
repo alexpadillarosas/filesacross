@@ -17,6 +17,8 @@ import {
   type WrongSignature,
   type WrongSigner,
 } from '../../api/forms';
+import { TooManyCalls } from '../../api/calls';
+import { DOING, moment, since, type Moment } from '../../shared/clock';
 import { takeCode } from './code';
 
 /** Why there is no form any more, or none yet. */
@@ -69,6 +71,8 @@ export interface Visit {
   busy: boolean;
   /** The server doesn't answer. */
   unreachable: boolean;
+  /** Somebody is there, and the server can't be told yet, because this address calls too often. */
+  waiting: boolean;
   /** Nobody may see the form until the server has said that it is still open. */
   covered: boolean;
   /** Once it is due. The last one can't be put off: the form was open for the longest time. */
@@ -88,6 +92,7 @@ const NOTHING: Omit<Visit, 'device'> = {
   place: { at: 'nowhere' },
   busy: false,
   unreachable: false,
+  waiting: false,
   covered: false,
   warning: undefined,
   changes: 0,
@@ -106,8 +111,6 @@ const BETWEEN_WARNED = 1000;
 const UNSURE = 15_000;
 /** So close to the end by this device, the server had reached it. */
 const NEARLY = 5000;
-/** What a person does with the page. What the page does by itself is something else. */
-const DOING = ['pointerdown', 'keydown', 'wheel', 'input'] as const;
 
 /** Nothing that somebody pressed or saw before counts any more. */
 const NO_PROBLEM = { problem: undefined, wrongSigner: [], notSigned: undefined } as const;
@@ -115,16 +118,6 @@ const NO_PROBLEM = { problem: undefined, wrongSigner: [], notSigned: undefined }
 /** The version also goes up for what isn't on the form, such as an appointment. */
 const isSame = (one: FormDetails, other: FormDetails) =>
   one.basis === other.basis && !one.signsFor === !other.signsFor;
-
-/** By both clocks of this device: somebody can set the one, and the other can stop while it sleeps. */
-interface Moment {
-  date: number;
-  running: number;
-}
-const moment = (): Moment => ({ date: Date.now(), running: performance.now() });
-/** The longer one counts, so that no form stays for too long. In milliseconds. */
-const since = ({ date, running }: Moment) =>
-  Math.max(Date.now() - date, performance.now() - running);
 
 /**
  * One device and the forms that it opens, one after the other. The server decides when a form is
@@ -152,6 +145,10 @@ export function createVisit() {
   /** Only for what was read last. */
   let said: Said | undefined;
   let answeredAt = moment();
+  /** So much longer the details can stay, because the server said when it can be asked again. */
+  let patience = 0;
+  /** Until then. */
+  let isPaused = false;
   let hasSeenLast = false;
   /** Whether the server knew this browser again after the code, so that it keeps cookies. */
   let isKept = false;
@@ -175,6 +172,7 @@ export function createVisit() {
     clearTimeout(next);
     asking?.abort();
     isTelling = false;
+    isPaused = false;
     return ++round;
   }
 
@@ -255,6 +253,7 @@ export function createVisit() {
       canStay: now.canStay,
     };
     answeredAt = moment();
+    patience = 0;
     isOver = false;
     const { changes } = visit;
     const isOther = read !== undefined && (!now.details || !isSame(read, now.details));
@@ -265,6 +264,7 @@ export function createVisit() {
     set({
       place: read ? { at: 'form', details: read, said } : { at: 'date' },
       unreachable: false,
+      waiting: false,
       covered: document.visibilityState === 'hidden',
       changes: isOther ? changes + 1 : changes,
       ...(isOther && NO_PROBLEM),
@@ -298,14 +298,23 @@ export function createVisit() {
       isTelling = true;
       toldAt = asked;
     }
-    const answer = await lookAtForm(form, wasActive, asking.signal).catch(() => undefined);
+    const answer = await lookAtForm(form, wasActive, asking.signal).catch((e: unknown) =>
+      e instanceof TooManyCalls ? e : undefined,
+    );
     if (mine !== round) {
       // Whoever took its place says it instead.
       isActive ||= wasActive;
       return;
     }
     isTelling = false;
-    if (answer?.result === 'closed') {
+    if (answer instanceof TooManyCalls) {
+      // The server is there, and nothing says that the form is closed. It stays, but not for ever.
+      isActive ||= wasActive;
+      patience ||= answer.wait;
+      set({ unreachable: false, waiting: isActive });
+      later(answer.wait);
+      isPaused = true;
+    } else if (answer?.result === 'closed') {
       closed(answer.isUnknown);
     } else if (answer?.result === 'stopped') {
       stopped();
@@ -449,7 +458,7 @@ export function createVisit() {
       void ask();
       return;
     }
-    if (visit.place.at === 'form' && !visit.covered && since(answeredAt) > UNSURE) {
+    if (visit.place.at === 'form' && !visit.covered && since(answeredAt) > UNSURE + patience) {
       set({ covered: true });
     }
     const isLast = !times.canStay;
@@ -466,9 +475,12 @@ export function createVisit() {
       return;
     }
     isActive = true;
+    if (isPaused && !visit.waiting) {
+      set({ waiting: true });
+    }
     // The next question says it, unless that is too late.
     const wait = visit.warning?.isLast === false ? BETWEEN_WARNED : BETWEEN;
-    if (!isTelling && since(toldAt) >= wait) {
+    if (!isTelling && !isPaused && since(toldAt) >= wait) {
       void ask();
     }
   }

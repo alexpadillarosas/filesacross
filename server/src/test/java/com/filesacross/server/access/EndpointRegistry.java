@@ -80,6 +80,7 @@ final class EndpointRegistry {
           "list",
           "listed",
           "listing",
+          "lockedAt",
           "method",
           "mode",
           "name",
@@ -101,6 +102,7 @@ final class EndpointRegistry {
           "recordedBy",
           "registerName",
           "remember",
+          "reopen",
           "replyInboxConfirmed",
           "role",
           "seen",
@@ -342,6 +344,9 @@ final class EndpointRegistry {
               new Id("request", Practice::request)),
           openWorkOfPractice(
               "POST", "requests/{request}/undo", new Id("request", Practice::request)),
+          // And of this one in LinkTest.
+          openWorkOfPractice(
+              "POST", "requests/{request}/unlock", new Id("request", Practice::request)),
           changeOfPractice(
               "GET",
               "requests/{request}/viewed-by",
@@ -383,6 +388,19 @@ final class EndpointRegistry {
               SignIn.NONE,
               new Names(List.of(new Id("form", Practice::openForm)), 200)),
           entry("GET", "/api/visitor/status", SignIn.NONE, NOTHING),
+          entry("POST", "/api/visitor/links/open", SignIn.NONE, NOTHING),
+          // The body misses something. That a browser that never opened it hears nothing is in
+          // LinkTest.
+          link("POST", "/resume", SignIn.NONE, 400),
+          // Only the token of the link says anything, and without it nothing is read. That the ID
+          // must be its own is in LinkTest.
+          link("POST", "/code", SignIn.NONE, 400),
+          link("POST", "/enter", SignIn.NONE, 400),
+          // The browser has another one open, which doesn't help.
+          link("GET", "", SignIn.LINK_VISITOR, 401),
+          link("POST", "/active", SignIn.LINK_VISITOR, 401),
+          // It answers the same, whatever the browser had open.
+          link("POST", "/leave", SignIn.NONE, 204),
           entry("GET", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
           entry("POST", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
           entry("POST", "/api/staff/passkeys/new", SignIn.SUPER_ADMIN, NOTHING),
@@ -490,6 +508,17 @@ final class EndpointRegistry {
         List.of(),
         Work.SHOWN_TO_VISITORS,
         new Names(List.of(new Id("form", Practice::openForm)), 404));
+  }
+
+  /** What a visitor does with an Upload Link. */
+  private static Entry link(String method, String path, SignIn signIn, int answer) {
+    return new Entry(
+        method,
+        "/api/visitor/links/{link}" + path,
+        signIn,
+        List.of(),
+        signIn == SignIn.NONE ? Work.NOT_OF_A_PRACTICE : Work.SHOWN_TO_VISITORS,
+        new Names(List.of(new Id("link", Practice::link)), answer));
   }
 
   static Entry of(Endpoints.Endpoint endpoint) {

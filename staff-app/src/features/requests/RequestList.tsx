@@ -98,6 +98,7 @@ function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => voi
         <Detail label={t('requests.status')}>
           {statusText(request)}
           {request.aboutToLeave && <span className="block">{t('requests.aboutToLeave')}</span>}
+          {request.locked && <span className="block text-need">{t('requests.linkLocked')}</span>}
           {i18n.exists(problem) && (
             <span className="block text-need">
               {t(problem as 'requests.emailProblem.RETURNED')}

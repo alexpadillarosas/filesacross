@@ -73,3 +73,37 @@ export async function undoSending(
   });
   return resultOf(answer, practice, pressedBy, signal);
 }
+
+export type UnlockResult =
+  | 'done'
+  | 'request-changed'
+  | 'temporarily-unavailable'
+  | 'practice-suspended'
+  | 'not-found'
+  | 'session-changed';
+
+/** The Old Practice can use its link again. Rejects when the server didn't decide. */
+export async function unlockLink(
+  practice: string,
+  request: string,
+  pressedBy: string,
+  /** As the page showed it, so that a later lock stays. */
+  lockedAt: string,
+): Promise<UnlockResult> {
+  const signal = AbortSignal.timeout(20_000);
+  const { response, error } = await api.POST(
+    '/api/staff/practices/{practice}/requests/{request}/unlock',
+    { params: { path: { practice, request } }, body: { pressedBy, lockedAt }, signal },
+  );
+  if (response.status === 204) {
+    return 'done';
+  }
+  if (error?.code === 'request-changed' || error?.code === 'temporarily-unavailable') {
+    return error.code;
+  }
+  const { result } = await refusalOf(error, practice, pressedBy, signal);
+  if (result === 'limit') {
+    throw new Error('No useful answer');
+  }
+  return result;
+}

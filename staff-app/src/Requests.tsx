@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
 import { withPatientCheck, withSignerCheck } from './features/requests/checks';
+import { LinkLock } from './features/requests/LinkLock';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
@@ -163,6 +164,14 @@ function Opened(props: OneRequestProps & { request: string }) {
             {t('requests.toForm')}
           </Link>
           <SendRequest
+            practice={practice}
+            email={email}
+            request={found.shown}
+            onChanged={onChanged}
+            reload={reload}
+            onSessionChanged={onSessionChanged}
+          />
+          <LinkLock
             practice={practice}
             email={email}
             request={found.shown}

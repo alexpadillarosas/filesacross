@@ -169,6 +169,20 @@ class GateTest {
           NOT_ALLOWED,
           ALLOWED);
 
+  /** None of these has a link. */
+  private static final List<Decision> LINK_HOLDER =
+      List.of(
+          NOT_SIGNED_IN,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED,
+          NOT_ALLOWED);
+
   private static final Map<Action, List<Decision>> EXPECTED =
       Map.ofEntries(
           entry(Action.SEE_SYSTEM_STATUS, ANYONE),
@@ -273,6 +287,12 @@ class GateTest {
           entry(Action.RETURN_UNSIGNED, CONFIRMED_SIGNER),
           entry(Action.SIGN, CONFIRMED_SIGNER),
           entry(Action.SEE_WHETHER_SIGNED, ANYONE),
+          entry(Action.USE_LINK, ANYONE),
+          entry(Action.OPEN_LINK, LINK_HOLDER),
+          entry(Action.GO_ON_WITH_LINK, LINK_HOLDER),
+          entry(Action.LEAVE_LINK, ANYONE),
+          entry(Action.UNLOCK_LINK, PERSON_OF_PRACTICE),
+          entry(Action.EMAIL_LINK_CODE, WORKER),
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
@@ -326,16 +346,33 @@ class GateTest {
     }
   }
 
-  /** Until Story 3.4, an Upload Link opens nothing, and it never opens what somebody signs. */
+  /** It opens one Request after the right code, and never what somebody signs. */
   @ParameterizedTest
   @EnumSource(Action.class)
-  void whoeverHasAnUploadLinkMayDoNothingOfASigner(Action action) {
-    var holder = signer(GrantPurpose.UPLOAD, practice(false, TRANSFERS), true);
-    assertThat(gate.decide(holder, action))
-        .isEqualTo(
-            action.who() == Who.ANYONE
-                ? gate.decide(signer(practice(false, TRANSFERS), true), action)
-                : gate.decide(holder, rule(Who.SUPER_ADMIN, Work.NOT_OF_A_PRACTICE)));
+  void whoeverHasAnUploadLinkMayDoOnlyWhatALinkIsFor(Action action) {
+    for (var isConfirmed : List.of(false, true)) {
+      var holder = signer(GrantPurpose.UPLOAD, practice(false, TRANSFERS), isConfirmed);
+      var expected =
+          switch (action.who()) {
+            case ANYONE, LINK_HOLDER -> ALLOWED;
+            case CONFIRMED_LINK_HOLDER -> isConfirmed ? ALLOWED : NOT_ALLOWED;
+            default -> NOT_ALLOWED;
+          };
+      assertThat(gate.decide(holder, action)).isEqualTo(expected);
+    }
+  }
+
+  /** G-10, and D-7: with transfers off, what was sent goes on. */
+  @Test
+  void aLinkOfASuspendedPracticeOpensNothing() {
+    for (var action : List.of(Action.OPEN_LINK, Action.GO_ON_WITH_LINK)) {
+      assertThat(gate.decide(signer(GrantPurpose.UPLOAD, practice(true, TRANSFERS), true), action))
+          .isEqualTo(PRACTICE_SUSPENDED);
+      assertThat(gate.decide(signer(GrantPurpose.UPLOAD, practice(false), true), action))
+          .isEqualTo(ALLOWED);
+    }
+    var worker = new Caller.Worker(practice(true, TRANSFERS));
+    assertThat(gate.decide(worker, Action.EMAIL_LINK_CODE)).isEqualTo(PRACTICE_SUSPENDED);
   }
 
   /** FR-1. Whoever asks, and whatever else is in order. */

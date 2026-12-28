@@ -23,7 +23,12 @@ public enum SignIn {
   /** Nobody signs in: a visitor's session in the cookie {@link TokenCookie#VISITOR}, for a form. */
   SIGNER,
   /** That one, after the right date of birth. */
-  CONFIRMED_SIGNER;
+  CONFIRMED_SIGNER,
+  /**
+   * Nobody signs in: an Upload Link that the path names as {@link AccessFilter#LINK}, and that is
+   * open in the browser with the cookie {@link TokenCookie#LINK_VISIT}.
+   */
+  LINK_VISITOR;
 
   /** Whether {@link TokenCookie#VISITOR} counts, and not the session of a person. */
   boolean isOfVisitors() {

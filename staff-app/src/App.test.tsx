@@ -8676,6 +8676,122 @@ describe('the Requests', () => {
     });
   });
 
+  describe('and the lock of their link', () => {
+    const UNLOCK = `POST practices/${PRACTICE}/requests/one/unlock`;
+    const LOCKED_AT = '2026-12-23T01:02:03.456789Z';
+    const NOW = 'Unlock the link';
+    const said = words.linkLock;
+    const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+    const sent = (lockedAt: string | null = null, more: object = {}) =>
+      one({
+        status: 'OPENED',
+        sent: { address: 'records@harbour.example', urgent: false, emailState: 'SENT', lockedAt },
+        ...more,
+      });
+
+    beforeEach(() => {
+      answers[OPEN] = sent(LOCKED_AT);
+      answers[UNLOCK] = () => {
+        answers[OPEN] = sent();
+        return nothing();
+      };
+    });
+
+    it('say what to do, and unlock it', async () => {
+      await open('/requests/one');
+      expect(screen.getByRole('heading', { name: said.title })).toBeTruthy();
+      expect(text()).toContain('locked on 23 December 2026');
+      expect(text()).toContain('whether they typed the codes: (02) 5550 1234.');
+      await press(NOW);
+      expect(bodies(UNLOCK)).toEqual([{ pressedBy: EMAIL, lockedAt: LOCKED_AT }]);
+      expect(text()).toContain(said.done);
+      expect(document.activeElement?.textContent).toBe(said.done);
+      expect(screen.queryByRole('heading', { name: said.title })).toBeNull();
+      expect(has(NOW)).toBe(false);
+    });
+
+    it('say nothing about a link that works', async () => {
+      answers[OPEN] = sent();
+      await open('/requests/one');
+      expect(text()).not.toContain('locked');
+      expect(has(NOW)).toBe(false);
+    });
+
+    it('show a later lock as it is', async () => {
+      await open('/requests/one');
+      answers[UNLOCK] = problem(409, 'request-changed');
+      answers[OPEN] = sent('2026-12-24T01:02:03Z');
+      await press(NOW);
+      expect(reason()).toContain(said.refused['request-changed']);
+      expect(text()).toContain('locked on 24 December 2026');
+      answers[UNLOCK] = nothing;
+      // It was locked again before the page came.
+      answers[OPEN] = sent('2026-12-25T01:02:03Z');
+      await press(NOW);
+      expect(bodies(UNLOCK).at(-1)).toMatchObject({ lockedAt: '2026-12-24T01:02:03Z' });
+      expect(text()).toContain('locked on 25 December 2026');
+      expect(text()).not.toContain(said.done);
+      expect(has(NOW)).toBe(true);
+    });
+
+    it.each([
+      ['it takes too long', problem(503, 'temporarily-unavailable'), 'temporarily-unavailable'],
+      ['nothing answers', unreachable, 'failed'],
+    ] as const)('can be tried again when %s', async (_, answer, why) => {
+      await open('/requests/one');
+      answers[UNLOCK] = answer;
+      await press(NOW);
+      expect(reason()).toContain(said.refused[why]);
+      answers[UNLOCK] = nothing;
+      answers[OPEN] = sent();
+      await press(NOW);
+      expect(reason()).toBe('');
+      expect(text()).toContain(said.done);
+    });
+
+    it('stay unlocked when the page cannot be loaded again', async () => {
+      await open('/requests/one');
+      answers[UNLOCK] = nothing;
+      answers[OPEN] = unreachable;
+      await press(NOW);
+      expect(text()).toContain(said.done);
+      expect(reason()).toContain(said.notLoaded);
+      expect(has(NOW)).toBe(false);
+      answers[OPEN] = sent();
+      await press('Try again');
+      expect(reason()).toBe('');
+    });
+
+    it('lead to the sign-in when the session has ended', async () => {
+      await open('/requests/one');
+      answers[UNLOCK] = signedOut;
+      answers['GET session'] = signedOut;
+      await press(NOW);
+      expect(heading()).toBe('Sign in');
+    });
+
+    it('are in the list and in the History', async () => {
+      answers[LIST] = list([row('a', { locked: true }), row('b', { locked: false })]);
+      await open('/requests');
+      expect(rows()[0]).toContain('The link is locked');
+      expect(rows()[1]).not.toContain('locked');
+      cleanup();
+      const events = [
+        ...(['LINK_OPENED', 'BROWSER_REMEMBERED', 'LINK_OPENED_WITHOUT_CODE'] as const),
+        ...(['LINK_WRONG_CODES', 'LINK_LOCKED', 'LINK_UNLOCKED'] as const),
+        ...(['LINK_CODE_NEVER_LEFT'] as const),
+        ...(['LINK_CODE_CAME_BACK', 'LINK_CODE_MARKED_AS_SPAM'] as const),
+      ];
+      answers[OPEN] = sent(null, {
+        history: events.map((event, at) => entry(String(at + 1), { event })),
+      });
+      await open('/requests/one');
+      for (const event of events) {
+        expect(text()).toContain(words.history.event[event]);
+      }
+    });
+  });
+
   describe('and the form to sign', () => {
     const UNDER_18 = "This patient is under 18. Follow your clinic's rules about who can sign.";
 

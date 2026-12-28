@@ -1,19 +1,23 @@
 package com.filesacross.core.access;
 
 import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.signin.Networks;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * The secret keys that make the token of an Upload Link out of the ID of its grant. They stand in
- * no database, so whoever reads one can't make a link. The server can, whenever it sends the same
- * link again.
+ * The secret keys that make the token of an Upload Link out of the ID of its grant, and the hashes
+ * of emailed codes. They stand in no database, so whoever reads one can't make a link, and can't
+ * try all codes against a hash. The server can make the same link again whenever it sends it. What
+ * a key is used for stands at the beginning of its input, so that no use can stand for another one.
  */
 public final class LinkKeys {
 
@@ -59,11 +63,33 @@ public final class LinkKeys {
     if (key == null) {
       throw new TemporarilyUnavailableException("The key for this Upload Link isn't here");
     }
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(sign(key, "upload " + grant));
+  }
+
+  /**
+   * The hash of a code, which only this server can make.
+   *
+   * @param what the code is good for
+   * @param code its own ID, so that the same digits have another hash each time
+   * @return nothing when this server doesn't have that key any more
+   */
+  Optional<byte[]> hashOfCode(String what, UUID code, String digits, int version) {
+    return Optional.ofNullable(keys.get(version))
+        .map(key -> sign(key, "code " + what + " " + code + " " + digits));
+  }
+
+  /**
+   * Stands for the network that a visitor comes from. Nobody can find it out by trying all of them.
+   */
+  byte[] hashOfNetwork(InetAddress address) {
+    return sign(keys.get(current), "network " + Networks.of(address));
+  }
+
+  private static byte[] sign(String key, String text) {
     try {
       var mac = Mac.getInstance(ALGORITHM);
       mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), ALGORITHM));
-      var token = mac.doFinal(("upload " + grant).getBytes(StandardCharsets.US_ASCII));
-      return Base64.getUrlEncoder().withoutPadding().encodeToString(token);
+      return mac.doFinal(text.getBytes(StandardCharsets.US_ASCII));
     } catch (NoSuchAlgorithmException | InvalidKeyException e) {
       throw new IllegalStateException(e); // every Java has it, and accepts every such key
     }

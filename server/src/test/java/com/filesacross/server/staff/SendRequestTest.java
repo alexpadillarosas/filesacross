@@ -949,10 +949,11 @@ class SendRequestTest {
     assertThat(open(first).prettify()).contains("Quillfeather", "2027-03-14");
     sent(first, address);
     emails.sendDue();
-    // Every email that another business ever gets. A new one must be tried here, too.
+    // Every email that another business ever gets. A new one must be tried too, as the code for a
+    // link is in LinkTest.
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
-        .containsExactly(Template.REQUEST);
+        .containsExactly(Template.REQUEST, Template.UPLOAD_CODE);
     var email = SentEmails.all().getFirst();
     var said =
         String.join(

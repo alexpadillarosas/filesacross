@@ -29,6 +29,10 @@ import org.postgresql.util.PSQLException;
 @ServerTest
 class RightsTest {
 
+  private static final String CODE =
+      "INSERT INTO core.access_code (id, practice_id, purpose, reply_inbox_id, grant_id, code_hash,"
+          + " key_version, made_at, expires_at)";
+
   @Inject Transactions transactions;
   @Inject History history;
   @Inject SignInHelper helper;
@@ -112,6 +116,13 @@ class RightsTest {
         "UPDATE core.email SET practice_identity_id = gen_random_uuid()",
         "UPDATE core.reply_inbox SET address = 'a@b.example'",
         "UPDATE core.access_code SET code_hash = ''",
+        "UPDATE core.access_code SET key_version = 2",
+        "UPDATE core.access_code SET grant_id = gen_random_uuid()",
+        "UPDATE core.link_visit SET token_hash = ''",
+        "UPDATE core.link_visit SET grant_id = gen_random_uuid()",
+        "UPDATE core.remembered_browser SET grant_id = gen_random_uuid()",
+        "UPDATE core.link_try SET made_at = now()",
+        "UPDATE core.network_try SET made_at = now()",
         "UPDATE core.access_code SET expires_at = now()",
         "UPDATE core.access_code SET made_at = now()",
         "UPDATE core.access_code SET reply_inbox_id = gen_random_uuid()",
@@ -288,6 +299,9 @@ class RightsTest {
             "core.history INSERT SELECT",
             "core.invitation INSERT SELECT",
             "core.job INSERT SELECT",
+            "core.link_try DELETE INSERT SELECT",
+            "core.link_visit DELETE INSERT SELECT",
+            "core.network_try DELETE INSERT SELECT",
             "core.passkey DELETE INSERT SELECT",
             "core.passkey_challenge DELETE INSERT SELECT",
             "core.person SELECT",
@@ -297,6 +311,7 @@ class RightsTest {
             "core.practice_product INSERT SELECT",
             "core.practice_setting SELECT",
             "core.recovery_code DELETE INSERT SELECT",
+            "core.remembered_browser DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
             "core.reply_inbox DELETE INSERT SELECT",
             "core.reset_call INSERT SELECT",
@@ -326,11 +341,13 @@ class RightsTest {
     assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
             "core.access_code ended_at tries",
-            "core.access_grant confirmed_at end_reason ended_at opened_at tries wrong_answers",
+            "core.access_grant codes_sent confirmed_at end_reason ended_at locked_at opened_at tries"
+                + " unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient reply_to report"
                 + " sender_name state subject tries try_failed",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
+            "core.link_visit ends_at",
             "core.passkey counter first_used_at last_used_at",
             "core.passkey_challenge address_hash challenge expires_at passkey_id purpose",
             "core.person authenticator_last_step authenticator_secret mode mode_version palette palette_version"
@@ -339,6 +356,7 @@ class RightsTest {
             "core.practice_check admin_email admin_name checked_at checked_by listing"
                 + " practice_admin_id register_name times_recorded",
             "core.recovery_code saved_at used_at",
+            "core.remembered_browser ends_at",
             "core.remembered_computer token_hash",
             "core.reply_inbox codes_sent confirmed_at state",
             "core.reset_call called_at called_by expires_at phone used_at",
@@ -506,12 +524,44 @@ class RightsTest {
         // Never confirmed without the moment when it was.
         "INSERT INTO core.reply_inbox (id, practice_id, address, saved_at, state)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), 'a@b.example', now(), 'CONFIRMED')",
-        "INSERT INTO core.access_code (id, practice_id, purpose, reply_inbox_id, code_hash, made_at,"
-            + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'CONFIRM_REPLY_INBOX',"
-            + " gen_random_uuid(), '012345', now(), now() + interval '1 minute')",
-        "INSERT INTO core.access_code (id, practice_id, purpose, reply_inbox_id, code_hash, made_at,"
-            + " expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'OTHER',"
-            + " gen_random_uuid(), '$argon2id$a', now(), now() + interval '1 minute')",
+        // A code is stored as a hash, with the key that made it, and belongs to one thing.
+        CODE
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'CONFIRM_REPLY_INBOX',"
+            + " gen_random_uuid(), NULL, '012345', 1, now(), now() + interval '1 minute')",
+        CODE
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'CONFIRM_REPLY_INBOX',"
+            + " gen_random_uuid(), NULL, sha256('a'), NULL, now(), now() + interval '1 minute')",
+        CODE
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'CONFIRM_REPLY_INBOX',"
+            + " gen_random_uuid(), NULL, NULL, NULL, now(), now() + interval '1 minute')",
+        CODE
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'OTHER',"
+            + " gen_random_uuid(), NULL, sha256('a'), 1, now(), now() + interval '1 minute')",
+        CODE
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'OPEN_LINK',"
+            + " gen_random_uuid(), NULL, sha256('a'), 1, now(), now() + interval '1 minute')",
+        CODE
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'OPEN_LINK',"
+            + " gen_random_uuid(), gen_random_uuid(), sha256('a'), 1, now(),"
+            + " now() + interval '1 minute')",
+        // Only an Upload Link is locked.
+        "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"
+            + " made_at, expires_at, locked_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'SIGN_ON_TABLET', gen_random_uuid(), sha256('a'), gen_random_uuid(), now(),"
+            + " now() + interval '1 hour', now())",
+        // No token of a browser, and no address, is ever stored as it is.
+        "INSERT INTO core.link_visit (id, practice_id, grant_id, token_hash, basis, started_at,"
+            + " ends_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'plain',"
+            + " gen_random_uuid(), now(),"
+            + " now() + interval '1 hour')",
+        "INSERT INTO core.remembered_browser (id, practice_id, grant_id, token_hash, basis,"
+            + " made_at, ends_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'plain',"
+            + " gen_random_uuid(), now(),"
+            + " now() + interval '1 hour')",
+        "INSERT INTO core.link_try (id, practice_id, grant_id, browser_hash, network_hash, made_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'),"
+            + " '192.0.2.1', now())",
+        "INSERT INTO core.network_try VALUES (gen_random_uuid(), '192.0.2.1', now())",
         "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())",
         // A visitor may do only what the closed list says, with a secret that isn't readable.
         "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"

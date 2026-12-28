@@ -769,6 +769,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/{request}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unlock Link */
+        post: operations["unlockLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/requests/{request}/viewed-by": {
         parameters: {
             query?: never;
@@ -1572,6 +1589,10 @@ export interface components {
             changed: components["schemas"]["Part"][];
             emailState?: components["schemas"]["EmailState"];
         };
+        LinkToUnlock: {
+            pressedBy: string;
+            lockedAt: components["schemas"]["Instant"];
+        };
         ListedOldPractice: {
             name: string;
             suburb: string;
@@ -1590,6 +1611,7 @@ export interface components {
             appointment?: components["schemas"]["LocalDate"];
             aboutToLeave: boolean;
             emailState?: components["schemas"]["EmailState"];
+            locked: boolean;
         };
         ListingRequest: {
             /** Format: int32 */
@@ -2034,7 +2056,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -2152,6 +2174,7 @@ export interface components {
             address: string;
             urgent: boolean;
             emailState: components["schemas"]["EmailState"];
+            lockedAt?: components["schemas"]["Instant"];
         };
         Session: {
             role: components["schemas"]["Role"];
@@ -6089,6 +6112,85 @@ export interface operations {
                 };
             };
             /** @description request-sent when it was too late, request-changed when it was sent again since the page was shown, or request-ended. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlockLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkToUnlock"];
+            };
+        };
+        responses: {
+            /** @description It isn't locked, now or since before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-changed when it was locked again since the page was shown, or there is no such link any more. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -63,6 +63,7 @@ public record OpenedRequest(
   /**
    * @param address that it went to
    * @param email what is known of the newest email about it
+   * @param lockedAt when its link was locked after too many wrong codes, or null
    */
-  public record Sent(String address, boolean isUrgent, EmailState email) {}
+  public record Sent(String address, boolean isUrgent, EmailState email, Instant lockedAt) {}
 }

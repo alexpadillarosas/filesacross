@@ -394,6 +394,7 @@ class PracticeTablesTest {
             "core.find_due_clean_ups(timestamp with time zone) -> TABLE(found_practice_id uuid)",
             "core.find_due_emails(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_grant(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_invitation(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_open_invitations(text,timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -437,6 +438,7 @@ class PracticeTablesTest {
             "core.count_reply_inbox_change()",
             "core.current_checks(uuid)",
             "core.current_practice()",
+            "core.end_link_visits()",
             "core.is_platform()",
             "core.keep_passkeys_only()",
             "core.last_checked_identity(uuid)",
@@ -450,6 +452,7 @@ class PracticeTablesTest {
             "transfers.keep_signed()",
             "transfers.may_be_forgotten(uuid)",
             "transfers.note_status()",
+            "transfers.renew_address_mark()",
             "transfers.words_of(text)");
   }
 
@@ -945,6 +948,79 @@ class PracticeTablesTest {
                   "1 2 " + both.one().id(),
                   // Signed and then closed.
                   "2 1 " + both.one().id());
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /**
+   * Codes from before Story 3.4 have a hash that nobody can compare any more. They end with their
+   * emails, and another one can be asked for at once. That an address can't get emails is still
+   * known.
+   */
+  @Test
+  void codesFromBeforeEndAndWhatIsKnownOfTheAddressStays() throws SQLException {
+    withOldDatabase(
+        "23",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          var practice = both.one().id();
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now());
+              INSERT INTO core.reply_inbox (id, address, state, saved_at, practice_id)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid,
+                'inbox' || n || '@clinic.example', state, now(), '%1$s'
+              FROM (VALUES (1, 'WAITING')) AS t (n, state);
+              INSERT INTO core.access_code (id, purpose, reply_inbox_id, code_hash, made_at,
+                expires_at, practice_id)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'CONFIRM_REPLY_INBOX',
+                '00000000-0000-0000-0000-000000000001', '$argon2id$old', now() - interval '1 minute',
+                now() + interval '19 minutes', '%1$s' FROM generate_series(1, 5) n;
+              INSERT INTO core.email (id, template, access_code_id, state, message_id, report,
+                valid_until, due_at, practice_id)
+              SELECT gen_random_uuid(), 'REPLY_INBOX_CODE',
+                format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'SENT', 'm' || n, report,
+                now(), now(), '%1$s'
+              FROM (VALUES (1, NULL), (2, 'NO_MAILBOX'), (3, 'COMPLAINT'), (4, 'DELIVERED'))
+                AS t (n, report);
+              INSERT INTO core.email (id, template, access_code_id, recipient, subject, body,
+                closed_link, valid_until, due_at, practice_id)
+              VALUES (gen_random_uuid(), 'REPLY_INBOX_CODE', '00000000-0000-0000-0000-000000000005',
+                'inbox1@clinic.example', 'a', 'b', 'c', now(), now(), '%1$s')\
+              """
+                  .formatted(practice));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(c.id::text, 1), report, c.ended_at IS NOT NULL,
+                        num_nonnulls(code_hash, key_version))
+                      FROM core.access_code c JOIN core.email e ON e.access_code_id = c.id ORDER BY 1\
+                      """))
+              .containsExactly("2 NO_MAILBOX t 0", "3 COMPLAINT t 0");
+          assertThat(rowsAs(strongest, PracticeScope.NONE, "SELECT count(*)::text FROM core.email"))
+              .containsExactly("2");
+          // As the service counts them: neither of the two that stay is one that works.
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              INSERT INTO core.access_code (id, purpose, reply_inbox_id, code_hash, key_version,
+                made_at, expires_at, practice_id)
+              VALUES (gen_random_uuid(), 'CONFIRM_REPLY_INBOX',
+                '00000000-0000-0000-0000-000000000001', sha256('new'), 1, now(),
+                now() + interval '20 minutes', '%s')\
+              """
+                  .formatted(practice));
           try (var connection = database.getConnection()) {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }

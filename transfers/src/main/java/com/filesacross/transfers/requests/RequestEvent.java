@@ -28,7 +28,16 @@ public enum RequestEvent {
   SENDING_STOPPED,
   SENT_EMAIL_CAME_BACK,
   SENT_EMAIL_MARKED_AS_SPAM,
-  SENT_EMAIL_NEVER_LEFT;
+  SENT_EMAIL_NEVER_LEFT,
+  LINK_OPENED,
+  BROWSER_REMEMBERED,
+  LINK_OPENED_WITHOUT_CODE,
+  LINK_WRONG_CODES,
+  LINK_LOCKED,
+  LINK_UNLOCKED,
+  LINK_CODE_NEVER_LEFT,
+  LINK_CODE_CAME_BACK,
+  LINK_CODE_MARKED_AS_SPAM;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -52,7 +61,16 @@ public enum RequestEvent {
           SENDING_STOPPED,
           SENT_EMAIL_CAME_BACK,
           SENT_EMAIL_MARKED_AS_SPAM,
-          SENT_EMAIL_NEVER_LEFT ->
+          SENT_EMAIL_NEVER_LEFT,
+          LINK_OPENED,
+          BROWSER_REMEMBERED,
+          LINK_OPENED_WITHOUT_CODE,
+          LINK_WRONG_CODES,
+          LINK_LOCKED,
+          LINK_UNLOCKED,
+          LINK_CODE_NEVER_LEFT,
+          LINK_CODE_CAME_BACK,
+          LINK_CODE_MARKED_AS_SPAM ->
           false;
     };
   }

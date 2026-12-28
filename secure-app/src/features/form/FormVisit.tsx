@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 import type { FormDetails, TypedSigner } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton } from '../../shared/Buttons';
+import { Warning } from '../../shared/Warning';
 import { Confirm } from './Confirm';
 import { DateOfBirth } from './DateOfBirth';
 import { ReadForm, type Help } from './ReadForm';
 import { Sign } from './Sign';
 import { SomethingWrong } from './SomethingWrong';
 import type { Place, Said, Visit, VisitStore } from './visit';
-import { Warning } from './Warning';
 import { WhoSigns } from './WhoSigns';
 
 interface FormVisitProps {
@@ -73,16 +73,48 @@ export function FormVisit({ visit, place, store }: FormVisitProps) {
             )}
           </Kept>
           {visit.warning !== undefined && !visit.covered && (
-            <Warning
+            <Closing
               {...visit.warning}
               unreachable={visit.unreachable}
-              onStay={store.needMoreTime}
-              onGoOn={store.goOn}
+              waiting={visit.waiting}
+              store={store}
             />
           )}
         </>
       );
   }
+}
+
+interface ClosingProps {
+  minutes: number;
+  /** Whether nothing can put the end off any more. */
+  isLast: boolean;
+  /** The server doesn't answer. */
+  unreachable: boolean;
+  /** It can't be told yet that somebody is there. */
+  waiting: boolean;
+  store: VisitStore;
+}
+
+function Closing({ minutes, isLast, unreachable, waiting, store }: ClosingProps) {
+  const { t } = useTranslation();
+  return (
+    <Warning
+      title={t(isLast ? 'warning.lastTitle' : 'warning.title')}
+      text={t(isLast ? 'warning.last' : 'warning.text', { count: minutes })}
+      problem={
+        isLast
+          ? undefined
+          : unreachable
+            ? t('warning.notSent')
+            : waiting
+              ? t('warning.waiting')
+              : undefined
+      }
+      button={t(isLast ? 'warning.goOn' : 'warning.stay')}
+      onPress={isLast ? store.goOn : store.needMoreTime}
+    />
+  );
 }
 
 /** Until the server has said that the form is still open, or how it was closed. */

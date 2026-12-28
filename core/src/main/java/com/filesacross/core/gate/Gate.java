@@ -60,6 +60,13 @@ public class Gate {
               isSigner(caller)
                   && caller instanceof Caller.GrantHolder holder
                   && holder.isConfirmed());
+      case LINK_HOLDER -> withSession(caller, hasLink(caller));
+      case CONFIRMED_LINK_HOLDER ->
+          withSession(
+              caller,
+              hasLink(caller)
+                  && caller instanceof Caller.GrantHolder holder
+                  && holder.isConfirmed());
       case WORKER -> allowedWhen(caller instanceof Caller.Worker);
     };
   }
@@ -90,6 +97,10 @@ public class Gate {
           case SIGN_ON_TABLET, SIGN_ON_PHONE -> true;
           case UPLOAD -> false;
         };
+  }
+
+  private static boolean hasLink(Caller caller) {
+    return caller instanceof Caller.GrantHolder holder && holder.purpose() == GrantPurpose.UPLOAD;
   }
 
   private static Decision withSession(Caller caller, boolean allowed) {

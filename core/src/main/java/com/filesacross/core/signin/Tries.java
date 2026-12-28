@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.Arrays;
 
 /**
  * Counts wrong tries, for each email address that was typed and for each address that visitors come
@@ -58,11 +57,8 @@ final class Tries {
     return SecretToken.hash(email);
   }
 
-  /** One IPv6 connection has a whole network of addresses, so only its first half counts. */
   static byte[] keyOf(InetAddress address) {
-    var bytes = address.getAddress();
-    var network = bytes.length == 16 ? Arrays.copyOf(bytes, 8) : bytes;
-    return SecretToken.hash("address " + Arrays.toString(network));
+    return SecretToken.hash("address " + Networks.of(address));
   }
 
   /** Reads the count and holds it until the transaction ends, so tries are judged one by one. */

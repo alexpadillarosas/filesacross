@@ -114,13 +114,15 @@ class SeparationTest {
             other.request().toString(),
             other.opening().toString(),
             other.openingPage().toString(),
-            other.historyEntry().toString());
+            other.historyEntry().toString(),
+            other.link().toString());
   }
 
   private static TwoPractices.Practice nowhere() {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -268,7 +270,11 @@ class SeparationTest {
     var isOfVisitor = endpoint.path().startsWith("/api/visitor/");
     var cookie =
         isOfVisitor
-            ? SignInHelper.VISITOR + "=" + practices.openForm(both.one())
+            ? "%s=%s; %s"
+                .formatted(
+                    SignInHelper.VISITOR,
+                    practices.openForm(both.one()),
+                    practices.openLink(both.one()))
             : SignInHelper.COOKIE + "=" + practices.sessionOf(both.one(), role, step);
     var host = hostOf(endpoint.path());
     var request =

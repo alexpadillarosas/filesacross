@@ -86,6 +86,10 @@ class DisposalTest {
       helper.asAdministrator(
           "DELETE FROM %s WHERE practice_id = '%s'".formatted(table, both.one().id()));
     }
+    // Nor does anybody get a link to it.
+    helper.asAdministrator(
+        "DELETE FROM core.access_grant WHERE purpose = 'UPLOAD' AND practice_id = '%s'"
+            .formatted(both.one().id()));
     StoredFiles.clear();
     pack = both.one().signingPack().toString();
     request = both.one().request().toString();
@@ -392,7 +396,16 @@ class DisposalTest {
             RequestEvent.SENDING_STOPPED,
             RequestEvent.SENT_EMAIL_CAME_BACK,
             RequestEvent.SENT_EMAIL_MARKED_AS_SPAM,
-            RequestEvent.SENT_EMAIL_NEVER_LEFT);
+            RequestEvent.SENT_EMAIL_NEVER_LEFT,
+            RequestEvent.LINK_OPENED,
+            RequestEvent.BROWSER_REMEMBERED,
+            RequestEvent.LINK_OPENED_WITHOUT_CODE,
+            RequestEvent.LINK_WRONG_CODES,
+            RequestEvent.LINK_LOCKED,
+            RequestEvent.LINK_UNLOCKED,
+            RequestEvent.LINK_CODE_NEVER_LEFT,
+            RequestEvent.LINK_CODE_CAME_BACK,
+            RequestEvent.LINK_CODE_MARKED_AS_SPAM);
     assertThat(
             helper.asAdministrator(
                 """

@@ -57,6 +57,10 @@ public enum ProblemCode {
   /** No reason for closing a Request was chosen, or something is wrong with the own words. */
   CLOSING_WRONG(422, "closing-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
+  /** It doesn't have six digits, so it was no try. */
+  NOT_A_CODE(422, "not-a-code"),
+  /** The browser keeps nothing that the server gives it, so nothing can be open in it. */
+  COOKIES_NEEDED(422, "cookies-needed"),
   /** The last email to this address found no mailbox, or was marked as spam. */
   ADDRESS_HOPELESS(409, "address-hopeless"),
   /** Somebody else, or another window, saved something since the page was loaded. */
@@ -113,6 +117,8 @@ public enum ProblemCode {
   ADDRESS_CHANGED(409, "address-changed"),
   /** Something must be done before the Request can be sent. The page of it shows what. */
   REQUEST_NOT_READY(409, "request-not-ready"),
+  /** An Upload Link that works no longer, or not now. Opening it again says why. */
+  LINK_CHANGED(409, "link-changed"),
   /** Every Request of it ended. */
   PACK_ENDED(409, "pack-ended"),
   /** The same form was sent before with other details, which were used. */
@@ -138,6 +144,8 @@ public enum ProblemCode {
   /** What the page shows has changed, so it must show the new list before anything else. */
   LIST_CHANGED(409, "list-changed"),
   TOO_MANY_TRIES(429, "too-many-tries"),
+  /** From one address in a minute, whatever they were about. It says nothing about any code. */
+  TOO_MANY_CALLS(429, "too-many-calls"),
   /** No more codes for now. The answer says when the next one is possible. */
   CODE_LIMIT(429, "code-limit"),
   /**

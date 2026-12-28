@@ -40,6 +40,7 @@ public class TwoPractices {
    * @param opening of that Request, by the Practice Admin
    * @param openingPage the page that was opened
    * @param historyEntry about the practice itself
+   * @param link an Upload Link for that Request, which ended: see {@link #openLink}
    */
   public record Practice(
       UUID id,
@@ -60,7 +61,8 @@ public class TwoPractices {
       UUID request,
       UUID opening,
       UUID openingPage,
-      UUID historyEntry) {}
+      UUID historyEntry,
+      UUID link) {}
 
   /**
    * @param link the token of an open set-up link
@@ -89,6 +91,7 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -161,9 +164,9 @@ public class TwoPractices {
     var code = UUID.randomUUID();
     run(
         """
-        INSERT INTO core.access_code (id, purpose, reply_inbox_id, code_hash, made_at, expires_at,
-          practice_id)
-        VALUES (?, 'CONFIRM_REPLY_INBOX', ?, '$argon2id$invented', ?, ?, ?)\
+        INSERT INTO core.access_code (id, purpose, reply_inbox_id, code_hash, key_version, made_at,
+          expires_at, practice_id)
+        VALUES (?, 'CONFIRM_REPLY_INBOX', ?, sha256('invented'), 1, ?, ?, ?)\
         """,
         code,
         practice.replyInbox(),
@@ -378,7 +381,120 @@ public class TwoPractices {
             .formatted(practice.signingPack(), practice.directoryEntry(), id));
     checkPatient(practice, practice.signingPack());
     openForm(practice);
+    addLink(practice);
     return practice;
+  }
+
+  /** With a code, a visit, a browser that is remembered, and a wrong try. */
+  private void addLink(Practice practice) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    var later = now.plusDays(1);
+    run(
+        """
+        INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by,
+          made_at, expires_at, ended_at, end_reason, practice_id)
+        VALUES (?, 'UPLOAD', ?, sha256(?::text::bytea), 1, ?, ?, ?, ?, 'REPLACED', ?)\
+        """,
+        practice.link(),
+        practice.request(),
+        linkTokenOf(practice),
+        practice.practiceAdmin(),
+        now,
+        later,
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.access_code (id, purpose, grant_id, code_hash, key_version, made_at,
+          expires_at, practice_id)
+        VALUES (?, 'OPEN_LINK', ?, sha256('invented'), 1, ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.link(),
+        now,
+        now.plusMinutes(20),
+        practice.id());
+    run(
+        """
+        INSERT INTO core.link_visit (id, grant_id, token_hash, basis, started_at, ends_at,
+          practice_id)
+        VALUES (?, ?, sha256('invented'), gen_random_uuid(), ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.link(),
+        now,
+        later,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.remembered_browser (id, grant_id, token_hash, basis, made_at, ends_at,
+          practice_id)
+        VALUES (?, ?, sha256('invented'), gen_random_uuid(), ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.link(),
+        now,
+        later,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.link_try (id, grant_id, browser_hash, network_hash, made_at, practice_id)
+        VALUES (?, ?, sha256('invented'), sha256('network'), ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.link(),
+        now,
+        practice.id());
+  }
+
+  /** What stands in the address of the link. */
+  public String linkTokenOf(Practice practice) {
+    return remember("invented-upload-" + practice.link());
+  }
+
+  /**
+   * The Request is sent, to an address that is confirmed, and its link is open in a browser after
+   * the right code.
+   *
+   * @return the cookie of that browser, with its name
+   */
+  public String openLink(Practice practice) {
+    var token = remember("invented" + UUID.randomUUID().toString().substring(1));
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    helper.asAdministrator(
+        "DELETE FROM transfers.directory_address WHERE entry_id = '%s'"
+            .formatted(practice.directoryEntry()));
+    var address = confirmAddress(practice, practice.directoryEntry());
+    // It can be open already, and the database allows no other steps.
+    for (var change :
+        List.of(
+            "SET status = 'READY_TO_SEND' WHERE status = 'WAITING_FOR_SIGNATURE' AND",
+            "SET sent_to = '%s' WHERE".formatted(address),
+            "SET status = 'SENT' WHERE status = 'READY_TO_SEND' AND")) {
+      helper.asAdministrator(
+          "UPDATE transfers.request %s id = '%s'".formatted(change, practice.request()));
+    }
+    helper.asAdministrator(
+        "DELETE FROM core.access_grant WHERE id = '%s'".formatted(practice.link()));
+    addLink(practice);
+    run(
+        "UPDATE core.access_grant SET ended_at = NULL, end_reason = NULL WHERE id = ?",
+        practice.link());
+    run(
+        """
+        INSERT INTO core.link_visit (id, grant_id, token_hash, basis, started_at, ends_at,
+          practice_id)
+        SELECT ?, ?, sha256(?::text::bytea), mark, ?, ?, ? FROM transfers.directory_address
+        WHERE entry_id = ?\
+        """,
+        UUID.randomUUID(),
+        practice.link(),
+        token,
+        now,
+        now.plusDays(1),
+        practice.id(),
+        practice.directoryEntry());
+    return SignInHelper.LINK_VISIT + practice.link() + "=1." + token;
   }
 
   /** The Practice Admin saw the photo ID of the Patient, without which nothing can be sent. */
@@ -434,6 +550,8 @@ public class TwoPractices {
     helper.asAdministrator("DELETE FROM transfers.signed_form");
     helper.asAdministrator("DELETE FROM transfers.signed_recipient");
     helper.asAdministrator("DELETE FROM core.stored_file");
+    // So nothing was sent either.
+    helper.asAdministrator("DELETE FROM core.access_grant WHERE purpose = 'UPLOAD'");
     StoredFiles.clear();
   }
 

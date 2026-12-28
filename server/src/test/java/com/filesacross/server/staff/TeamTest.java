@@ -800,7 +800,8 @@ class TeamTest {
     WITHDRAW_REQUEST,
     CLOSE_REQUEST,
     SEND_REQUEST,
-    UNDO_SENDING
+    UNDO_SENDING,
+    UNLOCK_LINK
   }
 
   /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
@@ -903,6 +904,12 @@ class TeamTest {
     }
     if (what == Waiting.SEND_REQUEST) {
       practices.checkCompletely(both.one(), "0255501199");
+    }
+    if (what == Waiting.UNLOCK_LINK) {
+      practices.openLink(both.one());
+      helper.asAdministrator(
+          "UPDATE core.access_grant SET locked_at = '%s' WHERE id = '%s'"
+              .formatted(clock.instant(), both.one().link()));
     }
     return () ->
         switch (what) {
@@ -1057,6 +1064,11 @@ class TeamTest {
                   session,
                   own + "/requests/%s/undo".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "version", 1));
+          case UNLOCK_LINK ->
+              postIn(
+                  session,
+                  own + "/requests/%s/unlock".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "lockedAt", clock.instant().toString()));
         };
   }
 
@@ -1119,7 +1131,8 @@ class TeamTest {
         "WITHDRAW_REQUEST",
         "CLOSE_REQUEST",
         "SEND_REQUEST",
-        "UNDO_SENDING"
+        "UNDO_SENDING",
+        "UNLOCK_LINK"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");
@@ -1129,6 +1142,9 @@ class TeamTest {
   @EnumSource(Waiting.class)
   void inAPracticeSuspendedWhileWaitingNothingChanges(Waiting what) throws Exception {
     var work = does(what);
+    // The suspension itself ends the codes of old practices.
+    helper.asAdministrator(
+        "UPDATE core.access_code SET ended_at = made_at WHERE purpose = 'OPEN_LINK'");
     var before = everything();
     var rest = theRest();
     var answer =

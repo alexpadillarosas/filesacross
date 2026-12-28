@@ -824,8 +824,13 @@ class DirectoryTest {
                 SELECT attname FROM pg_attribute WHERE attrelid = 'transfers.directory_address'::regclass
                   AND attnum > 0 AND NOT attisdropped ORDER BY attnum\
                 """))
-        // Nor whose email came back.
-        .containsExactly("entry_id", "address", "problem");
+        // Nor whose email came back. The mark is only made by chance.
+        .containsExactly("entry_id", "address", "problem", "mark");
+    assertThat(
+            helper.asAdministrator(
+                "SELECT count(*) FROM transfers.directory_address"
+                    + " WHERE uuid_extract_version(mark) IS DISTINCT FROM 4"))
+        .containsExactly("0");
   }
 
   private int countAs(PracticeScope scope, String sql) {

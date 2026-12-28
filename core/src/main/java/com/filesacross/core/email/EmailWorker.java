@@ -9,6 +9,7 @@ import com.filesacross.core.details.InboxRows;
 import com.filesacross.core.email.EmailReports.Report;
 import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.email.EmailSender.Sender;
+import com.filesacross.core.email.ModuleEmails.Validity;
 import com.filesacross.core.email.Outbox.ClosedSecret;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -72,6 +73,7 @@ public class EmailWorker {
   /**
    * @param recipient null when it is for the Super Admin or the Reply Inbox and there is none
    * @param secret null when the email holds none that waits with it
+   * @param ofModule null unless a module must hear what becomes of it
    * @param link null unless its link is made only now
    * @param from null unless a practice sends it through us
    * @param number of this try, which begins with 1
@@ -85,6 +87,7 @@ public class EmailWorker {
       String subject,
       String body,
       ClosedSecret secret,
+      ModuleEmails.Sent ofModule,
       Link link,
       Sender from,
       int number) {}
@@ -92,7 +95,7 @@ public class EmailWorker {
   /**
    * @param version of the key that makes it
    */
-  private record Link(ModuleEmails.Sent of, int version) {}
+  private record Link(UUID grant, int version) {}
 
   private final Transactions transactions;
   private final Outbox outbox;
@@ -205,6 +208,7 @@ public class EmailWorker {
         email.subject(),
         email.body(),
         email.secret(),
+        email.ofModule(),
         email.link(),
         email.from(),
         email.number());
@@ -217,9 +221,10 @@ public class EmailWorker {
         connection.prepareStatement(
             """
             SELECT e.template, e.recipient, e.subject, e.body, e.closed_link, e.valid_until, e.tries,
-              e.about_id, e.grant_id, e.sender_name, e.reply_to,
-              g.key_version, g.token_hash
-            FROM core.email e LEFT JOIN core.access_grant g ON g.id = e.grant_id
+              g.subject_id, g.id, e.sender_name, e.reply_to,
+              g.key_version, g.token_hash, e.grant_id IS NOT NULL, e.access_code_id
+            FROM core.email e LEFT JOIN core.access_code c ON c.id = e.access_code_id
+              LEFT JOIN core.access_grant g ON g.id = coalesce(e.grant_id, c.grant_id)
             WHERE e.id = ? AND e.state = 'WAITING' AND e.due_at <= ?
             FOR UPDATE OF e SKIP LOCKED\
             """)) {
@@ -231,8 +236,13 @@ public class EmailWorker {
         }
         var template = Template.valueOf(answer.getString(1));
         var grant = answer.getObject(9, UUID.class);
+        // A code for a link belongs to the same grant, but the link isn't in its email.
+        var isWithLink = answer.getBoolean(14);
         var email =
-            grant == null ? null : new ModuleEmails.Sent(answer.getObject(8, UUID.class), grant);
+            grant == null
+                ? null
+                : new ModuleEmails.Sent(
+                    answer.getObject(8, UUID.class), grant, answer.getObject(15, UUID.class));
         if (!now.isBefore(answer.getObject(6, OffsetDateTime.class).toInstant())) {
           giveUp(connection, due.id(), template, email);
           return Optional.empty();
@@ -245,7 +255,9 @@ public class EmailWorker {
         }
         var practice = PracticeStates.current(connection);
         if (email != null) {
-          switch (validity(connection, template, practice, email, answer.getString(2))) {
+          var validity = validity(connection, template, practice, email, answer.getString(2));
+          // Most of the time of a code would be over when it is looked at again.
+          switch (validity == Validity.WAIT && !isWithLink ? Validity.NO : validity) {
             case YES -> {
               // Below.
             }
@@ -258,7 +270,7 @@ public class EmailWorker {
               return Optional.empty();
             }
           }
-          if (!links.canMake(grant, answer.getInt(12), answer.getBytes(13))) {
+          if (isWithLink && !links.canMake(grant, answer.getInt(12), answer.getBytes(13))) {
             // No fault of this email, and only those with the same key have it.
             LOG.errorf("Email %s waits, because the key of its link is missing or wrong", due.id());
             postpone(connection, due.id(), now.plus(LOOK_AGAIN));
@@ -279,19 +291,20 @@ public class EmailWorker {
                 answer.getString(3),
                 answer.getString(4),
                 closed == null ? null : new ClosedSecret(due.id(), closed),
-                email == null ? null : new Link(email, answer.getInt(12)),
-                grant == null ? null : new Sender(answer.getString(10), answer.getString(11)),
+                email,
+                isWithLink ? new Link(grant, answer.getInt(12)) : null,
+                isWithLink ? new Sender(answer.getString(10), answer.getString(11)) : null,
                 tries + 1));
       }
     }
   }
 
   /**
-   * Whether an email with a link to something of a module can leave now. A suspended practice only
-   * makes it wait, because it can still be right afterwards. Every other refusal of the gate, and
-   * every one for another kind of email, ends it in {@link #send}.
+   * Whether an email about something of a module can leave now. A suspended practice only makes it
+   * wait, because it can still be right afterwards. Every other refusal of the gate, and every one
+   * for another kind of email, ends it in {@link #send}.
    */
-  private ModuleEmails.Validity validity(
+  private Validity validity(
       Connection connection,
       Template template,
       PracticeState practice,
@@ -300,7 +313,7 @@ public class EmailWorker {
       throws SQLException {
     var decision = gate.decide(new Caller.Worker(practice), template.action());
     if (decision == Decision.PRACTICE_SUSPENDED) {
-      return ModuleEmails.Validity.WAIT;
+      return Validity.WAIT;
     }
     return moduleOf(template).validity(connection, email, recipient);
   }
@@ -383,7 +396,7 @@ public class EmailWorker {
 
   private String textOf(Claimed email) {
     if (email.link() != null) {
-      var link = links.linkOf(email.link().of().grant(), email.link().version());
+      var link = links.linkOf(email.link().grant(), email.link().version());
       return Letter.withSecret(email.template(), email.body(), link);
     }
     return email.secret() == null
@@ -420,12 +433,7 @@ public class EmailWorker {
 
   /** Like {@link #tryAgain}, only when it is still the same try. */
   private void fail(Connection connection, Claimed email) throws SQLException {
-    fail(
-        connection,
-        email.id(),
-        email.number(),
-        email.template(),
-        email.link() == null ? null : email.link().of());
+    fail(connection, email.id(), email.number(), email.template(), email.ofModule());
   }
 
   /**
@@ -521,19 +529,24 @@ public class EmailWorker {
                     SELECT id, report FROM core.email WHERE message_id = ? FOR UPDATE)
                   UPDATE core.email e SET report = ? FROM before b
                   WHERE e.id = b.id AND (b.report IS NULL OR b.report = ANY (?))
-                  RETURNING e.template, e.about_id, e.grant_id, b.report\
+                  RETURNING e.template, b.report, coalesce(e.grant_id, (
+                    SELECT grant_id FROM core.access_code WHERE id = e.access_code_id)),
+                    e.access_code_id\
                   """)) {
             change.setString(1, report.messageId());
             change.setString(2, report.kind().name());
             change.setArray(3, connection.createArrayOf("text", earlier));
             try (var answer = change.executeQuery()) {
               if (answer.next() && answer.getObject(3) != null) {
-                var before = answer.getString(4);
+                var grant = answer.getObject(3, UUID.class);
+                var before = answer.getString(2);
                 moduleOf(Template.valueOf(answer.getString(1)))
                     .reported(
                         connection,
                         new ModuleEmails.Sent(
-                            answer.getObject(2, UUID.class), answer.getObject(3, UUID.class)),
+                            links.find(connection, grant).orElseThrow().subject(),
+                            grant,
+                            answer.getObject(4, UUID.class)),
                         before == null ? null : EmailReports.Kind.valueOf(before),
                         report.kind());
               }

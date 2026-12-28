@@ -9,10 +9,12 @@ import com.filesacross.core.gate.Role;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.RequestLinks;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ResourceInfo;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.UUID;
 import org.jboss.logging.Logger;
 import org.jboss.resteasy.reactive.server.ServerRequestFilter;
 
@@ -36,21 +38,35 @@ public class AccessFilter {
           Action.SEE_WHO_OPENED_REQUEST,
           Action.SHOW_SIGNING_CODE,
           Action.SEND_REQUEST,
-          Action.UNDO_SENDING);
+          Action.UNDO_SENDING,
+          Action.UNLOCK_LINK);
+
+  /** What the path of an endpoint calls the ID of an Upload Link. */
+  public static final String LINK = "link";
 
   private final Gate gate;
   private final Sessions sessions;
   private final CurrentCaller current;
   private final Grants grants;
   private final CurrentVisitor visitor;
+  private final RequestLinks links;
+  private final CurrentLinkVisitor linkVisitor;
 
   AccessFilter(
-      Gate gate, Sessions sessions, CurrentCaller current, Grants grants, CurrentVisitor visitor) {
+      Gate gate,
+      Sessions sessions,
+      CurrentCaller current,
+      Grants grants,
+      CurrentVisitor visitor,
+      RequestLinks links,
+      CurrentLinkVisitor linkVisitor) {
     this.gate = gate;
     this.sessions = sessions;
     this.current = current;
     this.grants = grants;
     this.visitor = visitor;
+    this.links = links;
+    this.linkVisitor = linkVisitor;
   }
 
   @ServerRequestFilter
@@ -64,6 +80,10 @@ public class AccessFilter {
     }
     if (access.signIn().isOfVisitors()) {
       checkVisitor(request, access.action());
+      return;
+    }
+    if (access.signIn() == SignIn.LINK_VISITOR) {
+      checkLinkVisitor(request, access.action());
       return;
     }
     // An open endpoint doesn't need to know who asks, and works while the database is down.
@@ -89,6 +109,27 @@ public class AccessFilter {
       throw new ProblemException(problemOf(decision));
     }
     visit.ifPresent(found -> visitor.set(found, token));
+  }
+
+  /** Only for the link that this call names, whatever else the browser has open (Q-50). */
+  private void checkLinkVisitor(ContainerRequestContext request, Action action) {
+    var link = idIn(request.getUriInfo().getPathParameters().getFirst(LINK));
+    var token = new LinkCookies(request.getCookies()).visit(link);
+    var visit = links.find(link, token);
+    var caller = visit.<Caller>map(RequestLinks.OpenVisit::caller).orElseGet(Caller.Visitor::new);
+    var decision = gate.decide(caller, action);
+    if (decision != Decision.ALLOWED) {
+      throw new ProblemException(problemOf(decision));
+    }
+    visit.ifPresent(found -> linkVisitor.set(found, token));
+  }
+
+  private static UUID idIn(String path) {
+    try {
+      return UUID.fromString(path);
+    } catch (IllegalArgumentException _) {
+      throw new ProblemException(ProblemCode.NOT_FOUND);
+    }
   }
 
   private static boolean isHidden(Caller caller, Action action) {

@@ -286,6 +286,19 @@ describe('the logs', () => {
     // A scanned address, as a careless program would send it, and what the form asks for afterwards.
     const scanned = await get(VISITOR, `/?#form=${TOKEN}`, { headers });
     assert.equal(scanned.headers['cache-control'], 'no-store');
+    // The link in the email to an old practice, and what its page asks for afterwards.
+    const emailed = await get(VISITOR, `/upload#${TOKEN}`, { headers });
+    assert.equal(emailed.body, page('secure-app'));
+    assert.equal(emailed.headers['cache-control'], 'no-store');
+    // The page sends the token in the body.
+    const send = JSON.stringify({ token: TOKEN });
+    const sending = { headers: { ...headers, 'Content-Type': 'application/json' }, send };
+    assert.equal((await get(VISITOR, '/api/visitor/links/open', sending)).status, 200);
+    await get(VISITOR, `/api/visitor/links/${FORM_ID}`, { headers });
+    for (const path of ['resume', 'code', 'enter', 'active', 'leave']) {
+      const { status } = await get(VISITOR, `/api/visitor/links/${FORM_ID}/${path}`, sending);
+      assert.equal(status, 200);
+    }
     // The same as a phone has it, and the call that uses the code, which goes in its body.
     await get(VISITOR, `/#form=${CODE}`);
     const used = await get(VISITOR, '/api/visitor/forms/open', {

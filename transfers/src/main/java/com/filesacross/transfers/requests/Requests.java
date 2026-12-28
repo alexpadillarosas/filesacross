@@ -26,6 +26,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -60,11 +61,12 @@ public class Requests {
         Action.SEE_REQUEST,
         connection -> {
           var zone = TimeZones.zone(connection);
-          var today = LocalDate.ofInstant(clock.instant(), zone);
+          var now = clock.instant();
+          var today = LocalDate.ofInstant(now, zone);
           return which == OpenOrFinished.OPEN
               ? RequestRows.open(
-                  connection, zone, today, after == null ? today : after.day(), after, MOST)
-              : RequestRows.finished(connection, zone, today, after, MOST);
+                  connection, now, zone, today, after == null ? today : after.day(), after, MOST)
+              : RequestRows.finished(connection, now, zone, today, after, MOST);
         });
   }
 
@@ -153,20 +155,25 @@ public class Requests {
   }
 
   /** Also after a later status, because the page still says where it went. */
-  private static OpenedRequest.Sent sent(Connection connection, UUID request) throws SQLException {
+  private OpenedRequest.Sent sent(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
-            "SELECT sent_to, is_urgent FROM transfers.request WHERE id = ? AND sent_to IS NOT NULL")) {
-      question.setObject(1, request);
+            "SELECT sent_to, is_urgent, "
+                + RequestRows.LOCKED_AT
+                + " FROM transfers.request r WHERE id = ? AND sent_to IS NOT NULL")) {
+      question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      question.setObject(2, request);
       try (var answer = question.executeQuery()) {
+        if (!answer.next()) {
+          return null;
+        }
+        var lockedAt = answer.getObject(3, OffsetDateTime.class);
         // The email is gone when something about the Request changed before it could leave.
-        return answer.next()
-            ? new OpenedRequest.Sent(
-                answer.getString(1),
-                answer.getBoolean(2),
-                Outbox.stateOf(connection, Outbox.Subject.request(request))
-                    .orElse(EmailState.FAILED))
-            : null;
+        return new OpenedRequest.Sent(
+            answer.getString(1),
+            answer.getBoolean(2),
+            Outbox.stateOf(connection, Outbox.Subject.request(request)).orElse(EmailState.FAILED),
+            lockedAt == null ? null : lockedAt.toInstant());
       }
     }
   }

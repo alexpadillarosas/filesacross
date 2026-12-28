@@ -129,6 +129,7 @@ public class RequestResource {
    * @param days since then, by the calendar of the practice
    * @param aboutToLeave whether somebody pressed "Send" and it hasn't left
    * @param emailState what is known of the newest email, only as long as it is sent
+   * @param locked whether its link was locked after too many wrong codes
    */
   @Schema(
       name = "ListedRequest",
@@ -139,7 +140,8 @@ public class RequestResource {
         "oldPractice",
         "since",
         "days",
-        "aboutToLeave"
+        "aboutToLeave",
+        "locked"
       })
   public record ListedRequestAnswer(
       UUID id,
@@ -152,7 +154,8 @@ public class RequestResource {
       long days,
       LocalDate appointment,
       boolean aboutToLeave,
-      EmailState emailState) {
+      EmailState emailState,
+      boolean locked) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -167,7 +170,8 @@ public class RequestResource {
           one.days(),
           one.appointment(),
           one.isAboutToLeave(),
-          one.email());
+          one.email(),
+          one.isLocked());
     }
   }
 
@@ -367,14 +371,19 @@ public class RequestResource {
   /**
    * @param address that it went to
    * @param emailState what is known of the newest email
+   * @param lockedAt when its link was locked after too many wrong codes, to send back when somebody
+   *     unlocks it. Left out unless it is locked
    */
   @Schema(
       name = "SentRequest",
       requiredProperties = {"address", "urgent", "emailState"})
-  public record SentAnswer(String address, boolean urgent, EmailState emailState) {
+  public record SentAnswer(
+      String address, boolean urgent, EmailState emailState, Instant lockedAt) {
 
     static SentAnswer of(OpenedRequest.Sent sent) {
-      return sent == null ? null : new SentAnswer(sent.address(), sent.isUrgent(), sent.email());
+      return sent == null
+          ? null
+          : new SentAnswer(sent.address(), sent.isUrgent(), sent.email(), sent.lockedAt());
     }
   }
 

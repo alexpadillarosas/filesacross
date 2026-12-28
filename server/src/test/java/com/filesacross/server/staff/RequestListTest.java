@@ -288,7 +288,9 @@ class RequestListTest {
             "days",
             "appointment",
             "aboutToLeave",
-            "emailState")
+            "emailState",
+            "locked")
+        .containsEntry("locked", false)
         .containsEntry("aboutToLeave", false)
         .containsEntry("emailState", null)
         .containsEntry("id", id)

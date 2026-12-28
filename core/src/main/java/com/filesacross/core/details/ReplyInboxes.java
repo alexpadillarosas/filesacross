@@ -24,6 +24,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -127,8 +128,8 @@ public class ReplyInboxes {
   }
 
   /**
-   * Prepares a code only when everything else is right, because that takes a place which signing in
-   * needs too. Meanwhile something can change, so with the code everything is checked again.
+   * Prepares a code only when everything else is right, because that calls another service.
+   * Meanwhile something can change, so with the code everything is checked again.
    */
   private DetailsResult withCode(PracticeScope own, SignedIn who, UUID practice, Change change) {
     return running.run(
@@ -138,7 +139,7 @@ public class ReplyInboxes {
           if (withoutCode != null) {
             return withoutCode;
           }
-          var code = codes.prepare();
+          var code = codes.prepare(Purpose.CONFIRM_REPLY_INBOX);
           return locked(own, who, connection -> change.apply(connection, code));
         });
   }
@@ -172,7 +173,7 @@ public class ReplyInboxes {
     }
     var inUse = shown.inbox() != null && address.equals(shown.inbox().address());
     if (!inUse) {
-      var wait = codes.waitUntil(connection, Purpose.CONFIRM_REPLY_INBOX);
+      var wait = codes.waitUntil(connection, Purpose.CONFIRM_REPLY_INBOX, null, null);
       if (wait.isPresent()) {
         return new DetailsResult.CodeLimit(wait.get());
       }
@@ -186,7 +187,7 @@ public class ReplyInboxes {
     var subject = inUse ? shown.inbox().id() : Ids.next(clock.instant());
     if (!inUse) {
       InboxRows.add(connection, subject, address, clock.instant());
-      codes.send(connection, Purpose.CONFIRM_REPLY_INBOX, subject, address, code);
+      codes.send(connection, Purpose.CONFIRM_REPLY_INBOX, subject, address, Map.of(), code);
     }
     history.record(
         connection,
@@ -212,7 +213,7 @@ public class ReplyInboxes {
     if (isHopeless(waiting)) {
       return new DetailsResult.AddressHopeless();
     }
-    var wait = codes.waitUntil(connection, Purpose.CONFIRM_REPLY_INBOX);
+    var wait = codes.waitUntil(connection, Purpose.CONFIRM_REPLY_INBOX, null, null);
     if (wait.isPresent()) {
       return new DetailsResult.CodeLimit(wait.get());
     }
@@ -220,7 +221,8 @@ public class ReplyInboxes {
       return null;
     }
     InboxRows.countCode(connection, waiting.id());
-    codes.send(connection, Purpose.CONFIRM_REPLY_INBOX, waiting.id(), waiting.address(), code);
+    codes.send(
+        connection, Purpose.CONFIRM_REPLY_INBOX, waiting.id(), waiting.address(), Map.of(), code);
     history.record(connection, HistoryEvent.CODE_SENT_AGAIN, Actor.person(person), waiting.id());
     return done(connection, practice);
   }
@@ -261,7 +263,7 @@ public class ReplyInboxes {
 
   /** Its codes stop working, and an email that still waits isn't sent. */
   private void giveUp(Connection connection, UUID inbox) throws SQLException {
-    codes.end(connection, inbox);
+    codes.end(connection, Purpose.CONFIRM_REPLY_INBOX, inbox);
     InboxRows.end(connection, inbox);
   }
 
@@ -339,7 +341,7 @@ public class ReplyInboxes {
     if (before.inbox() != null) {
       InboxRows.end(connection, before.inbox().id());
     }
-    codes.end(connection, inbox);
+    codes.end(connection, Purpose.CONFIRM_REPLY_INBOX, inbox);
     InboxRows.confirm(connection, inbox, clock.instant());
     history.record(
         connection,

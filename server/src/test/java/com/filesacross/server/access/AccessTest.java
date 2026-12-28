@@ -70,6 +70,7 @@ class AccessTest {
               case SUPER_ADMIN -> Action.Who.SUPER_ADMIN;
               case SIGNER -> Action.Who.SIGNER;
               case CONFIRMED_SIGNER -> Action.Who.CONFIRMED_SIGNER;
+              case LINK_VISITOR -> Action.Who.CONFIRMED_LINK_HOLDER;
             });
   }
 
@@ -256,6 +257,41 @@ class AccessTest {
             equalTo(signIn == SignIn.CONFIRMED_SIGNER ? "not-allowed" : "not-possible-now"));
   }
 
+  /**
+   * The browser that has an Upload Link open reaches that link, and nothing else. Whatever is the
+   * matter with the practice, nothing is open then, and only opening the link again says why.
+   */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void whoeverHasALinkOpenReachesOnlyThatOne(Endpoints.Endpoint endpoint) {
+    var signIn = endpoint.access().orElseThrow().signIn();
+    if (signIn == SignIn.NONE) {
+      return;
+    }
+    var practice = practices.add().one();
+    practices.checkCompletely(practice, "0255501199");
+    var cookie = practices.openLink(practice);
+    var token = cookie.split("=1\\.")[1];
+    // An ID that nothing has, for every one that names any.
+    assertNotSignedIn(callWith(endpoint, cookie));
+    if (signIn != SignIn.LINK_VISITOR) {
+      assertNotSignedIn(call(endpoint, token));
+      assertNotSignedIn(callWith(endpoint, SignInHelper.VISITOR + "=" + token));
+      return;
+    }
+    var own = endpoint.path().replace("{link}", practice.link().toString());
+    assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(200);
+    // Nor by the name of another cookie, also when that is the one of another link.
+    assertNotSignedIn(callWith(endpoint, own, SignInHelper.VISITOR + "=" + token));
+    assertNotSignedIn(
+        callWith(
+            endpoint, own, SignInHelper.LINK_VISIT + java.util.UUID.randomUUID() + "=1." + token));
+    practices.switchOff(practice);
+    assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(200);
+    practices.suspend(practice);
+    assertNotSignedIn(callWith(endpoint, own, cookie));
+  }
+
   private static void assertNotSignedIn(Response answer) {
     answer.then().statusCode(401).body("code", equalTo("not-signed-in"));
   }
@@ -263,14 +299,18 @@ class AccessTest {
   private static void assertReaches(
       Endpoints.Endpoint endpoint, String token, Set<SignIn> reachable) {
     var answer = call(endpoint, token);
-    if (endpoint.access().orElseThrow().signIn().isOfVisitors()) {
+    var signIn = endpoint.access().orElseThrow().signIn();
+    if (signIn.isOfVisitors() || signIn == SignIn.LINK_VISITOR) {
       // Whoever is signed in to the staff app is nobody there.
       assertNotSignedIn(answer);
       return;
     }
     if (reachable.contains(endpoint.access().orElseThrow().signIn())) {
       // An empty body reaches the endpoint too, which then says that it is a bad request.
-      if (endpoint.path().contains("{")) {
+      if (signIn == SignIn.NONE && answer.statusCode() == 403) {
+        // The same for every Upload Link that opens nothing.
+        answer.then().body("code", equalTo("link-refused"));
+      } else if (endpoint.path().contains("{")) {
         assertThat(answer.statusCode()).isIn(200, 204, 400, 404); // an ID that nothing has
       } else {
         assertThat(answer.statusCode()).isIn(200, 204, 400);
@@ -291,12 +331,16 @@ class AccessTest {
   }
 
   private static Response callWith(Endpoints.Endpoint endpoint, String cookie) {
+    return callWith(endpoint, endpoint.anyPath(), cookie);
+  }
+
+  private static Response callWith(Endpoints.Endpoint endpoint, String path, String cookie) {
     var host = hostOf(endpoint.path());
     return on(host)
         .header("Origin", "http://" + host)
         .header("Cookie", cookie)
         .contentType("application/json")
-        .request(endpoint.method(), endpoint.anyPath());
+        .request(endpoint.method(), path);
   }
 
   @Test

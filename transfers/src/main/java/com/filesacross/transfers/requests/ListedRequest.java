@@ -18,6 +18,7 @@ import java.util.UUID;
  * @param isAboutToLeave whether somebody pressed "Send" and it hasn't left
  * @param email what is known of the newest email, only while it is sent and nobody opened it, or
  *     null
+ * @param isLocked whether its link was locked after too many wrong codes
  */
 public record ListedRequest(
     UUID id,
@@ -30,4 +31,5 @@ public record ListedRequest(
     long days,
     LocalDate appointment,
     boolean isAboutToLeave,
-    EmailState email) {}
+    EmailState email,
+    boolean isLocked) {}

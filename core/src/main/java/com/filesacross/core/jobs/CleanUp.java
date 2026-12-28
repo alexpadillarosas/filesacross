@@ -2,6 +2,7 @@ package com.filesacross.core.jobs;
 
 import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.access.Grants;
+import com.filesacross.core.access.LinkVisits;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
@@ -137,6 +138,7 @@ public class CleanUp {
     var now = clock.instant();
     expired.remove(connection, now);
     AccessCodes.deleteOld(connection, now);
+    LinkVisits.deleteOld(connection, now);
     grants.removeOld(connection, now);
     InboxRows.deleteEnded(connection);
     try (var change =

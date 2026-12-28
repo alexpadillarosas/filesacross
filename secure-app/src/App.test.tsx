@@ -58,6 +58,11 @@ const problem = (status: number, code: string) => () =>
   Response.json({ type: 'about:blank', status, code }, { status });
 const closed = problem(401, 'not-signed-in');
 const unreachable = () => Promise.reject(new TypeError('failed'));
+const tooMany = (wait: number) => () =>
+  Response.json(
+    { type: 'about:blank', status: 429, code: 'too-many-calls' },
+    { status: 429, headers: { 'Retry-After': String(wait) } },
+  );
 const never = () => new Promise<Response>(() => undefined);
 
 // The API client keeps the "fetch" that exists when it is first loaded.
@@ -235,7 +240,7 @@ afterEach(() => {
 });
 
 describe('a page without a code', () => {
-  it.each(['/', '/#reference=7KQ-4TX', '/anything#form'])(
+  it.each(['/', '/#upload', '/anything#form'])(
     'at %s shows no form, and ends the one that was open',
     async (address) => {
       await open(address);
@@ -767,6 +772,17 @@ describe('the signature', () => {
     await press('Sign');
     expect(alerts()).toMatch(/isn't signed yet/);
     expect(drawn()).toBe('M100 100L400 200');
+    answers[SIGN] = nothing;
+    await press('Sign');
+    expect(heading()).toBe('Thank you. Please return the tablet.');
+  });
+
+  it('is not saved when this address calls too often, and can be sent again', async () => {
+    answers[SIGN] = tooMany(45);
+    await toSign();
+    draw();
+    await press('Sign');
+    expect(alerts()).toMatch(/isn't signed yet/);
     answers[SIGN] = nothing;
     await press('Sign');
     expect(heading()).toBe('Thank you. Please return the tablet.');
@@ -1618,6 +1634,44 @@ describe('the time', () => {
     await pass(1000);
     await press('I need more time');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stays when this address calls too often, and says why more time must wait', async () => {
+    const visible = () =>
+      screen.getAllByRole('heading', { level: 1 }).map((one) => one.textContent);
+    await read();
+    await pass(230_000);
+    answers[LOOK] = tooMany(45);
+    answers[STAY] = tooMany(45);
+    await pass(15_000);
+    const before = asked.length;
+    await press('I need more time');
+    expect(screen.getByRole('dialog').textContent).toContain(
+      "there's too much traffic from your network",
+    );
+    // The server is there, so nothing else is wrong.
+    expect(screen.getByRole('status').textContent).toBe('');
+    form(SAYS);
+    await pass(30_000);
+    // Longer than without any answer, but nobody asks before the server said.
+    expect(visible()).toEqual(['Please read this form']);
+    expect(asked).toHaveLength(before);
+    await pass(15_000);
+    expect(times(STAY)).toBe(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(visible()).toEqual(['Please read this form']);
+  });
+
+  it('is covered when this address still calls too often after that', async () => {
+    await read();
+    answers[LOOK] = tooMany(45);
+    await pass(75_000);
+    expect(screen.getAllByRole('heading', { level: 1 }).map((one) => one.textContent)).toEqual([
+      'One moment',
+    ]);
+    form(SAYS);
+    await pass(45_000);
+    expect(heading()).toBe('Please read this form');
   });
 
   it('ends once for all after the longest one, which is said without an offer', async () => {

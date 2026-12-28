@@ -38,6 +38,14 @@ public class SignInHelper {
   public static final String COMPUTER = "__Host-computer";
   public static final String VISITOR = "__Host-visitor";
 
+  /** Before the ID of the link. */
+  public static final String LINK_VISIT = "__Host-link-visit-";
+
+  /** As above. */
+  public static final String LINK_REMEMBERED = "__Host-link-remembered-";
+
+  public static final String LINK_BROWSER = "__Host-link-browser";
+
   /** The start of a time step of authenticator codes. */
   public static final Instant START = Instant.parse("2026-12-24T01:00:00Z");
 
@@ -61,6 +69,7 @@ public class SignInHelper {
             + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
             + " core.practice_identity, core.practice_check, core.reset_call,"
             + " core.practice_setting, core.access_grant, core.visitor_session,"
+            + " core.link_visit, core.remembered_browser, core.link_try, core.network_try,"
             + " core.passkey, core.passkey_challenge, core.stored_file,"
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"

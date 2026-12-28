@@ -21,7 +21,7 @@ public enum Field {
   /** How long the link works, when that is a day or so. */
   HOURS(Audience.PEOPLE_OF_A_PRACTICE),
   /** How long the code works. */
-  MINUTES(Audience.PEOPLE_OF_A_PRACTICE),
+  MINUTES(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER),
   /** The ID of a stored file. */
   FILE(Audience.SUPER_ADMIN),
   /** Of a request. It says nothing about whom the request is for. */
@@ -33,7 +33,7 @@ public enum Field {
   /** As above, but it is nowhere at all while the email waits: it is made again from its grant. */
   UPLOAD_LINK(Audience.OUTSIDER),
   /** Like a link: whoever has it can use it. */
-  CODE(Audience.PEOPLE_OF_A_PRACTICE);
+  CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER);
 
   private final Set<Audience> readers;
 

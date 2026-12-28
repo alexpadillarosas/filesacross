@@ -32,8 +32,8 @@ public sealed interface Caller {
    *
    * @param grant that the code belongs to
    * @param practice as it is at this moment
-   * @param isConfirmed whether they gave the right answer to the question that comes first. Before
-   *     that, they may see nothing private
+   * @param isConfirmed whether they gave the right answer to the question that comes first, or the
+   *     code that was emailed. Before that, they may see nothing private
    */
   record GrantHolder(UUID grant, GrantPurpose purpose, PracticeState practice, boolean isConfirmed)
       implements Caller {}

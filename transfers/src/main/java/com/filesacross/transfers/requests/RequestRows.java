@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.email.EmailState;
+import com.filesacross.transfers.directory.Addresses;
 import com.filesacross.transfers.directory.Directory;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.RequestPage.Place;
@@ -23,15 +24,31 @@ import java.util.function.Function;
 /** What is read of Requests for the lists and for the page of one. */
 final class RequestRows {
 
+  /**
+   * SQL: when the link of the Request "r" was locked. Only while Staff can do something about it:
+   * the Old Practice still has something to do, the link isn't over at the moment of the parameter,
+   * and it went to the address that is confirmed now.
+   */
+  static final String LOCKED_AT =
+      """
+      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') THEN (
+        SELECT g.locked_at FROM core.access_grant g
+        WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
+          AND g.expires_at > ? AND EXISTS (SELECT FROM transfers.directory_address a
+            WHERE a.entry_id = r.entry_id AND a.address = r.sent_to AND %s)) END\
+      """
+          .formatted(Addresses.IS_IN_USE);
+
   private static final String SELECT =
       """
       SELECT r.id, r.reference, p.patient_name, r.entry_id, r.status, r.closed_reason,
         r.status_since, p.appointment_date, r.created_at, r.sending_at IS NOT NULL,
         CASE WHEN r.status = 'SENT' THEN coalesce((SELECT %s FROM core.email e
-          WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED') END
+          WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED') END,
+        (%s) IS NOT NULL
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
       """
-          .formatted(EmailState.SQL);
+          .formatted(EmailState.SQL, LOCKED_AT);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -56,34 +73,43 @@ final class RequestRows {
   private RequestRows() {}
 
   /**
+   * @param now for links whose time is over
    * @param zone of the practice
    * @param day for which an appointment is coming or past
    * @param after or null for the beginning
    * @param most how many
    */
   static RequestPage open(
-      Connection connection, ZoneId zone, LocalDate today, LocalDate day, Place after, int most)
+      Connection connection,
+      Instant now,
+      ZoneId zone,
+      LocalDate today,
+      LocalDate day,
+      Place after,
+      int most)
       throws SQLException {
     try (var question = connection.prepareStatement(OPEN)) {
-      question.setObject(1, day);
-      question.setObject(2, idOf(after), java.sql.Types.OTHER);
-      question.setObject(3, after == null ? null : after.appointment(), java.sql.Types.DATE);
-      question.setObject(4, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(5, idOf(after), java.sql.Types.OTHER);
-      question.setInt(6, most + 1);
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      question.setObject(2, day);
+      question.setObject(3, idOf(after), java.sql.Types.OTHER);
+      question.setObject(4, after == null ? null : after.appointment(), java.sql.Types.DATE);
+      question.setObject(5, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(6, idOf(after), java.sql.Types.OTHER);
+      question.setInt(7, most + 1);
       return page(connection, question, zone, today, day, most, true);
     }
   }
 
   /** As above. */
   static RequestPage finished(
-      Connection connection, ZoneId zone, LocalDate today, Place after, int most)
+      Connection connection, Instant now, ZoneId zone, LocalDate today, Place after, int most)
       throws SQLException {
     try (var question = connection.prepareStatement(FINISHED)) {
-      question.setObject(1, idOf(after), java.sql.Types.OTHER);
-      question.setObject(2, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(3, idOf(after), java.sql.Types.OTHER);
-      question.setInt(4, most + 1);
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      question.setObject(2, idOf(after), java.sql.Types.OTHER);
+      question.setObject(3, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(4, idOf(after), java.sql.Types.OTHER);
+      question.setInt(5, most + 1);
       return page(connection, question, zone, today, today, most, false);
     }
   }
@@ -122,6 +148,7 @@ final class RequestRows {
         var appointment = answer.getObject(8, LocalDate.class);
         var isAboutToLeave = answer.getBoolean(10);
         var email = Known.of(EmailState.class, answer.getString(11));
+        var isLocked = answer.getBoolean(12);
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
@@ -143,7 +170,8 @@ final class RequestRows {
                         days(since, zone, today),
                         appointment,
                         isAboutToLeave,
-                        email)));
+                        email,
+                        isLocked)));
       }
     }
     var shown = rows.subList(0, Math.min(rows.size(), most));

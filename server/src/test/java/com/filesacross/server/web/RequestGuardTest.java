@@ -9,7 +9,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 
 import com.filesacross.server.testing.ServerTest;
+import com.filesacross.server.testing.TestClock;
 import io.restassured.response.Response;
+import jakarta.inject.Inject;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -18,6 +22,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 @ServerTest
 class RequestGuardTest {
+
+  @Inject TestClock clock;
 
   @ParameterizedTest
   @ValueSource(
@@ -91,6 +97,52 @@ class RequestGuardTest {
           .header("FilesAcross-Version", "development");
       assertThat(answer.getHeader("Server")).isNull();
     }
+  }
+
+  /**
+   * From Story 2.4: a flood of visitors takes nothing from Staff, and nothing from the database.
+   */
+  @Test
+  void visitorsFromOneAddressCannotCallWithoutEnd() {
+    try {
+      clock.stopAt(Instant.parse("2026-12-24T01:00:15Z"));
+      // Another site can't use them up for everybody at that address.
+      for (var other : List.of("cross-site", "same-site")) {
+        for (var call = 0; call < 5; call++) {
+          assertProblem(visitorFrom("192.0.2.77", other), 403, "origin-not-allowed");
+        }
+      }
+      for (var call = 0; call < CallLimit.CALLS_PER_MINUTE; call++) {
+        visitorFrom("192.0.2.77", call % 2 == 0 ? null : "same-origin").then().statusCode(200);
+      }
+      var refused = visitorFrom("192.0.2.77");
+      assertProblem(refused, 429, "too-many-calls");
+      refused.then().header("Cache-Control", "no-store").header("Retry-After", "45");
+      on(STAFF_HOST)
+          .header("X-Forwarded-For", "192.0.2.77")
+          .get("/api/staff/status")
+          .then()
+          .statusCode(200);
+      clock.forward(Duration.ofMinutes(1));
+      visitorFrom("192.0.2.77").then().statusCode(200);
+    } finally {
+      clock.runNormally();
+    }
+  }
+
+  private static Response visitorFrom(String address) {
+    return visitorFrom(address, null);
+  }
+
+  /**
+   * @param site what the browser says about where the call comes from, or null
+   */
+  private static Response visitorFrom(String address, String site) {
+    var request = on(VISITOR_HOST).header("X-Forwarded-For", address);
+    if (site != null) {
+      request.header("Sec-Fetch-Site", site);
+    }
+    return request.get("/api/visitor/status");
   }
 
   private static void assertProblem(Response answer, int status, String code) {

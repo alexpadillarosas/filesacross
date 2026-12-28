@@ -53,7 +53,9 @@ class TemplateTest {
     }
     assertThat(used)
         .containsExactlyInAnyOrderElementsOf(template.fields().stream().map(Field::name).toList());
-    assertThat(Letter.words(template, "subject")).doesNotContain("{", "\n");
+    // The Reference is the only one that nobody typed.
+    assertThat(Letter.words(template, "subject").replace("{REFERENCE}", ""))
+        .doesNotContain("{", "\n");
   }
 
   @ParameterizedTest
@@ -137,10 +139,39 @@ class TemplateTest {
     assertThat(Field.values())
         .filteredOn(field -> field.isFor(Audience.OUTSIDER))
         .containsExactlyInAnyOrder(
-            Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.URGENT, Field.UPLOAD_LINK);
+            Field.PRACTICE_NAME,
+            Field.PHONE,
+            Field.REFERENCE,
+            Field.URGENT,
+            Field.UPLOAD_LINK,
+            Field.CODE,
+            Field.MINUTES);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
-        .containsExactly(Template.REQUEST);
+        .containsExactly(Template.REQUEST, Template.UPLOAD_CODE);
+  }
+
+  /** It goes to another business, so it says nothing about who asks or about any patient. */
+  @Test
+  void theCodeForALinkReadsWell() {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.REFERENCE, "7KQ-4TX");
+    values.put(Field.MINUTES, Letter.minutes(20));
+    var letter = Letter.of(Template.UPLOAD_CODE, values);
+    assertThat(letter.subject()).isEqualTo("Your code for request 7KQ-4TX");
+    assertThat(Letter.withSecret(Template.UPLOAD_CODE, letter.body(), "482 913"))
+        .isEqualTo(
+            """
+            Hello,
+
+            Your code is 482 913
+
+            Type it on the FilesAcross page for request 7KQ-4TX. It works once, for 20 minutes.
+
+            Didn't ask for a code? You can ignore this email.
+
+            FilesAcross
+            """);
   }
 
   /** Two stars make a line bold in an email with HTML, so nobody types them. */
@@ -313,12 +344,15 @@ class TemplateTest {
             template == Template.REPLY_INBOX_CODE
                     || template == Template.REQUEST_ENDS_SOON
                     || template == Template.REQUEST
+                    || template == Template.UPLOAD_CODE
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }
 
+  /** Whoever got a code opened something of a checked practice, so only that one matters for it. */
   private static Decision decisionFor(Template template, boolean suspended) {
-    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), false, Set.of());
+    var isChecked = template == Template.UPLOAD_CODE;
+    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), isChecked, Set.of());
     return new Gate().decide(new Caller.Worker(practice), template.action());
   }
 

@@ -42,6 +42,14 @@ public enum Template {
       Action.EMAIL_REQUEST,
       EnumSet.of(
           Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.URGENT, Field.UPLOAD_LINK)),
+  /**
+   * To the same business, which asked for it on the page that the link opens. It comes from us and
+   * not from the practice, and says no more than it needs.
+   */
+  UPLOAD_CODE(
+      Audience.OUTSIDER,
+      Action.EMAIL_LINK_CODE,
+      EnumSet.of(Field.REFERENCE, Field.MINUTES, Field.CODE)),
   /** To whoever was reset. Of all the emails about a reset, only this one has a link. */
   SIGN_IN_RESET(
       Audience.PEOPLE_OF_A_PRACTICE,

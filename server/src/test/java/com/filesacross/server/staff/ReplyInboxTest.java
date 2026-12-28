@@ -9,10 +9,12 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 
+import com.filesacross.core.access.AccessCodes;
+import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.core.email.Outbox;
 import com.filesacross.core.encryption.SecretBox;
 import com.filesacross.core.jobs.CleanUp;
-import com.filesacross.core.signin.Passwords;
 import com.filesacross.server.encryption.LocalSecretBox;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
@@ -20,10 +22,12 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
+import io.quarkus.arc.Arc;
 import io.quarkus.test.junit.QuarkusMock;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
@@ -146,7 +150,7 @@ class ReplyInboxTest {
 
   private List<String> codeRows(String what) {
     return helper.asAdministrator(
-        "SELECT %s FROM core.access_code WHERE practice_id = '%s' ORDER BY made_at, id"
+        "SELECT %s FROM core.access_code WHERE reply_inbox_id IS NOT NULL AND practice_id = '%s' ORDER BY made_at, id"
             .formatted(what, both.one().id()));
   }
 
@@ -405,6 +409,25 @@ class ReplyInboxTest {
     anotherCode(inbox, 3).then().statusCode(200);
   }
 
+  /** What stays of codes from before V24 has no hash, and only says something about an address. */
+  @Test
+  void codesFromBeforeDoNotCountForTheHour() {
+    var inbox = saved(INBOX);
+    helper.asAdministrator(
+        """
+        UPDATE core.access_code SET code_hash = NULL, key_version = NULL, ended_at = made_at;
+        INSERT INTO core.access_code (id, purpose, reply_inbox_id, made_at, expires_at, ended_at,
+          practice_id)
+        SELECT gen_random_uuid(), purpose, reply_inbox_id, made_at, expires_at, ended_at,
+          practice_id FROM core.access_code, generate_series(1, 2)
+        WHERE reply_inbox_id = '%s'\
+        """
+            .formatted(inbox));
+    assertThat(codeRows("code_hash")).hasSize(3).containsOnlyNulls();
+    clock.forward(Duration.ofMinutes(1));
+    anotherCode(inbox, 1).then().statusCode(200);
+  }
+
   /** The clean-up doesn't forget codes that still count for the limit. */
   @Test
   void theCleanUpKeepsWhatCounts() {
@@ -537,23 +560,27 @@ class ReplyInboxTest {
   }
 
   /** What is slow and has few places, in a form that a test can count and stop. */
-  private static final class Slow extends Passwords implements SecretBox {
+  private static final class Slow extends AccessCodes implements SecretBox {
     private final SecretBox real = new LocalSecretBox("dev-only-authenticator-key");
     private final AtomicInteger hashes = new AtomicInteger();
     private final AtomicInteger encryptions = new AtomicInteger();
     private volatile Runnable whileComparing = () -> {};
     private volatile Runnable whileEncrypting = () -> {};
 
-    @Override
-    public String hash(String password) {
-      hashes.incrementAndGet();
-      return super.hash(password);
+    Slow(Outbox outbox, LinkKeys keys, Clock clock) {
+      super(outbox, keys, clock);
     }
 
     @Override
-    public boolean matches(String password, String stored) {
+    public NewCode prepare(Purpose purpose) {
+      hashes.incrementAndGet();
+      return super.prepare(purpose);
+    }
+
+    @Override
+    public boolean isRight(Try counted, String digits) {
       whileComparing.run();
-      return super.matches(password, stored);
+      return super.isRight(counted, digits);
     }
 
     @Override
@@ -569,10 +596,14 @@ class ReplyInboxTest {
     }
 
     static Slow install() {
-      var slow = new Slow();
-      QuarkusMock.installMockForType(slow, Passwords.class);
+      var slow = new Slow(of(Outbox.class), of(LinkKeys.class), of(Clock.class));
+      QuarkusMock.installMockForType(slow, AccessCodes.class);
       QuarkusMock.installMockForType(slow, SecretBox.class);
       return slow;
+    }
+
+    private static <T> T of(Class<T> type) {
+      return Arc.container().instance(type).get();
     }
   }
 
@@ -860,7 +891,8 @@ class ReplyInboxTest {
       // As a word of its own. The digits alone can be part of an ID.
       assertThat(rows).doesNotContainPattern("(?<![0-9a-f-])" + code + "(?![0-9a-f-])");
     }
-    assertThat(waiting).contains("$argon2id$");
+    // Nor in a form that somebody could try without the key.
+    assertThat(waiting).contains("\"code_hash\":\"\\\\x").doesNotContain("$argon2id$");
     assertThat(
             helper.asAdministrator("SELECT count(*) FROM core.email WHERE closed_link IS NOT NULL"))
         .containsExactly("0");

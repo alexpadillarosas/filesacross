@@ -186,6 +186,27 @@ public enum HistoryEvent {
    * still sent. So the business knows nothing of it.
    */
   SENT_EMAIL_NEVER_LEFT,
+  /**
+   * By the other business, with its link and the code from the email. Its subject is the Request,
+   * as in the eight below.
+   */
+  LINK_OPENED,
+  /** In that browser, the link needs no code for some time. How many days is a detail. */
+  BROWSER_REMEMBERED,
+  /** By a browser that was remembered. Once for each visit. */
+  LINK_OPENED_WITHOUT_CODE,
+  /** Half as many as lock the link, whoever typed them. Once a day at most. */
+  LINK_WRONG_CODES,
+  /** After too many wrong codes, whoever typed them. Everything that was open ended with it. */
+  LINK_LOCKED,
+  /** By a person of the practice. The wrong codes from before don't count any more. */
+  LINK_UNLOCKED,
+  /** The email with a code for the link couldn't be sent at all. Once a day at most. */
+  LINK_CODE_NEVER_LEFT,
+  /** The email with a code for the link couldn't be delivered. Recorded once. */
+  LINK_CODE_CAME_BACK,
+  /** Whoever got that email marked it as spam. As above. */
+  LINK_CODE_MARKED_AS_SPAM,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

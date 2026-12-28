@@ -18,6 +18,8 @@ final class PracticeTables {
    * <ul>
    *   <li>setting: numbers of the platform
    *   <li>sign_in_try: counts by hashes of what was typed, also for people who don't exist
+   *   <li>network_try: counts by a keyed hash of an address over all practices, and says nothing
+   *       about any of them
    *   <li>directory_entry: the list of Old Practices that every practice sees (AD-14). Who added
    *       one is in directory_addition, which belongs to a practice
    *   <li>directory_address: their confirmed addresses, as above. Who confirmed one is in
@@ -28,6 +30,7 @@ final class PracticeTables {
       Set.of(
           "core.setting",
           "core.sign_in_try",
+          "core.network_try",
           "transfers.directory_entry",
           "transfers.directory_address");
 
@@ -64,6 +67,8 @@ final class PracticeTables {
    *   <li>stored_file.stored_name: made by chance, and only the store of files has it too
    *   <li>email.about_id: what the email is about is in another module, as above
    *   <li>recovery_code.set_id: a set has no row of its own
+   *   <li>directory_address.mark, link_visit.basis, remembered_browser.basis: made by chance for
+   *       one confirmation of an address, whose row can go before what was opened with it
    *   <li>request_opening.page_id: made by the browser for one page
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
    *       signing_pack.form_id: made by the browser for one form
@@ -81,9 +86,12 @@ final class PracticeTables {
           "core.recovery_code.set_id",
           "core.practice.form_id",
           "core.practice_check.checked_by",
+          "core.link_visit.basis",
+          "core.remembered_browser.basis",
           "core.reset_call.called_by",
           "core.invitation.form_id",
           "transfers.directory_addition.form_id",
+          "transfers.directory_address.mark",
           "transfers.directory_call.decided_by_platform",
           "transfers.directory_call.form_id",
           "transfers.signing_pack.form_id",

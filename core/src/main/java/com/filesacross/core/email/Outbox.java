@@ -36,6 +36,7 @@ public class Outbox {
     private enum Kind {
       INVITATION(Template.INVITATION, "invitation_id"),
       ACCESS_CODE(Template.REPLY_INBOX_CODE, "access_code_id"),
+      LINK_CODE(Template.UPLOAD_CODE, "access_code_id"),
       CHECKED_DETAILS(Template.PRACTICE_CHANGED, "practice_identity_id"),
       CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
@@ -57,6 +58,11 @@ public class Outbox {
 
     public static Subject accessCode(UUID id) {
       return new Subject(Kind.ACCESS_CODE, id);
+    }
+
+    /** A code for whoever has an Upload Link. */
+    public static Subject linkCode(UUID id) {
+      return new Subject(Kind.LINK_CODE, id);
     }
 
     /** Of this person, who gets the link. */

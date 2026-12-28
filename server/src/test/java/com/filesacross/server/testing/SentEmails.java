@@ -23,11 +23,11 @@ public final class SentEmails {
           "From: (.*)\nTo: (.*)\nSubject: (.*)\n(?:Sender: (.*)\nReply-To: (.*)\n)?\n((?s).*)");
   private static final Pattern TOKEN = Pattern.compile("/(?:join|reset|upload)#(\\S+)");
 
-  private static final Pattern CODE = Pattern.compile("(?m)^Your code is ([0-9]{6})$");
+  private static final Pattern CODE = Pattern.compile("(?m)^Your code is ([0-9]{3} ?[0-9]{3})$");
 
   private SentEmails() {}
 
-  static void clear() {
+  public static void clear() {
     for (var file : files(FOLDER)) {
       try {
         Files.delete(file);

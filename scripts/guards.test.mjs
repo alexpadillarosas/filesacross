@@ -331,6 +331,27 @@ describe('the titles of the screens', () => {
       rmSync(folder, { recursive: true, force: true });
     }
   });
+
+  it('can hold a name', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'filesacross-screens-'));
+    const titles = titlesIn({ ask: { title: '{{name}} is asking' } });
+    /** @param {string} heading */
+    const missingWith = (heading) => {
+      for (const browser of ['chromium', 'firefox', 'webkit']) {
+        for (const mode of ['light', 'dark']) {
+          writeFileSync(join(folder, `${browser} ${mode}.txt`), `${heading}\n`);
+        }
+      }
+      return missingScreens(folder, titles).length;
+    };
+    try {
+      expect(missingWith('Harbour Clinic is asking')).toBe(0);
+      expect(missingWith(' is asking')).toBe(6);
+      expect(missingWith('Harbour Clinic is asking again')).toBe(6);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('calls to the server', () => {

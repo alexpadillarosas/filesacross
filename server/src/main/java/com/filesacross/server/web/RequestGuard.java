@@ -15,7 +15,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 /**
  * Stands before every endpoint. Each web address reaches only its own API, a change must come from
  * that same address, and every answer carries the security headers. Anything not listed here is
- * "not found" (AD-2, Q-48).
+ * "not found" (AD-2, Q-48). Visitors can't call without end: see {@link CallLimit}.
  */
 @ApplicationScoped
 class RequestGuard {
@@ -23,6 +23,13 @@ class RequestGuard {
   private static final int BEFORE_EVERYTHING = 10_000;
   private static final Set<HttpMethod> READING =
       Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS);
+
+  /**
+   * What a browser says about a call that another site made. The page of a visitor never makes one,
+   * and nobody goes to the API itself. Without this, another site could use up the calls of a whole
+   * waiting room. A browser that says nothing is let through.
+   */
+  private static final Set<String> OF_OTHERS = Set.of("cross-site", "same-site");
 
   private static final Map<String, String> SECURITY_HEADERS =
       Map.of(
@@ -50,16 +57,19 @@ class RequestGuard {
   private final Site visitor;
   private final String version;
   private final UnexpectedErrors unexpectedErrors;
+  private final CallLimit calls;
 
   RequestGuard(
       @ConfigProperty(name = "filesacross.staff-origin") String staffOrigin,
       @ConfigProperty(name = "filesacross.visitor-origin") String visitorOrigin,
       @ConfigProperty(name = "filesacross.version") String version,
-      UnexpectedErrors unexpectedErrors) {
+      UnexpectedErrors unexpectedErrors,
+      CallLimit calls) {
     this.staff = Site.of(staffOrigin, "/api/staff/");
     this.visitor = Site.of(visitorOrigin, "/api/visitor/");
     this.version = version;
     this.unexpectedErrors = unexpectedErrors;
+    this.calls = calls;
   }
 
   void guardRequests(@Observes Filters filters) {
@@ -82,9 +92,18 @@ class RequestGuard {
     } else if (!READING.contains(request.method())
         && !site.origin().equals(request.getHeader("Origin"))) {
       answer(context, Problem.of(ProblemCode.ORIGIN_NOT_ALLOWED));
+    } else if (site == visitor && isOfAnother(request.getHeader("Sec-Fetch-Site"))) {
+      answer(context, Problem.of(ProblemCode.ORIGIN_NOT_ALLOWED));
+    } else if (site == visitor && !calls.allows(VisitorAddress.of(request))) {
+      context.response().putHeader("Retry-After", "" + calls.secondsUntilNext());
+      answer(context, Problem.of(ProblemCode.TOO_MANY_CALLS));
     } else {
       context.next();
     }
+  }
+
+  private static boolean isOfAnother(String fetchSite) {
+    return fetchSite != null && OF_OTHERS.contains(fetchSite);
   }
 
   private Site siteOf(String host) {

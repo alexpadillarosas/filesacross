@@ -131,10 +131,110 @@
     "text_other": "Nobody has used this form for a while. It will close in less than {{count}} minutes.",
     "stay": "I need more time",
     "notSent": "The system doesn't answer, so the form can still close. Please try again.",
+    "waiting": "That didn't work yet, because there's too much traffic from your network. We'll try again by ourselves in a moment.",
     "lastTitle": "This form will close soon",
     "last_one": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minute. After that, nobody can sign it. If you'd like to go on then, please ask the staff for a new code.",
     "last_other": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minutes. After that, nobody can sign it. If you'd like to go on then, please ask the staff for a new code.",
     "goOn": "Go on"
+  },
+  "link": {
+    "opening": {
+      "title": "Opening the request",
+      "waiting": "Please wait a moment.",
+      "again": "Try again"
+    },
+    "ask": {
+      "title": "{{name}} is asking for a patient's records",
+      "text": "To protect the patient, we'll first send a code to your practice's inbox.",
+      "send": "Send me a code",
+      "busy": "Sending the code",
+      "have": "I already have a code",
+      "checked": "FilesAcross has checked that {{name}} is a real practice. You can phone it on {{phone}}.",
+      "limit": "We've sent as many codes as we can for now. You can ask for another one at {{time}}. A code that you have already may still work.",
+      "not-sent": "We don't know whether the code was sent. Please try again.",
+      "too-busy": "Nothing was sent, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "gone": "The last code doesn't work any more, or its email couldn't be sent. Please press the button for a new one."
+    },
+    "code": {
+      "title": "Check your practice's inbox",
+      "text": "We've sent a 6-digit code to the address that got the request. It works for a short time.",
+      "sentAgain": "We've sent another code. If an earlier one arrives first, you can try that too.",
+      "already": "We didn't send another code now, because one was sent just before. Please look for the newest email.",
+      "label": "6-digit code",
+      "remember": "Remember this computer for this request",
+      "rememberHelp_one": "You won't need a code here for {{count}} day. Don't tick this on a shared computer.",
+      "rememberHelp_other": "You won't need a code here for {{count}} days. Don't tick this on a shared computer.",
+      "open": "Open the request",
+      "busy": "Checking the code",
+      "another": "Send another code",
+      "nothing": "Nothing arrived? Look in junk mail, or phone {{name}} on {{phone}}.",
+      "not-a-code": "The code has 6 digits.",
+      "wrong_one": "That code isn't right. Check the newest email. {{count}} try left.",
+      "wrong_other": "That code isn't right. Check the newest email. {{count}} tries left.",
+      "too-old": "That code doesn't work any more. Please send another one.",
+      "blocked": "Too many tries. You can try again at {{time}}, or phone the number in the request email.",
+      "not-sent": "We couldn't check it. Please try again."
+    },
+    "opened": {
+      "title": "The request is open",
+      "text": "This request is open in this browser now. The next step, where you see the request and send the records, isn't ready yet. Until it is, please phone {{name}} on {{phone}}.",
+      "close": "Close the request",
+      "busy": "Closing the request"
+    },
+    "warning": {
+      "title": "Do you need more time?",
+      "text_one": "Nobody has used this page for a while. The request will close here in less than {{count}} minute.",
+      "text_other": "Nobody has used this page for a while. The request will close here in less than {{count}} minutes.",
+      "stay": "I need more time",
+      "notSent": "The system doesn't answer, so the request can still close. Please try again.",
+      "waiting": "That didn't work yet, because there's too much traffic from your network. We'll try again by ourselves in a moment."
+    },
+    "locked": {
+      "title": "This link is locked",
+      "text": "Too many wrong codes were typed. {{name}} can unlock the link. Please phone {{name}} on {{phone}}."
+    },
+    "ended": {
+      "title": "This link doesn't work any more",
+      "text": "Please phone {{name}} on {{phone}}. They can tell you whether they still need the records."
+    },
+    "hold": {
+      "title": "This request is on hold",
+      "text": "It can't be used for now.",
+      "phone": "Please phone {{name}} on {{phone}} if you have a question."
+    },
+    "unknown": {
+      "title": "This link doesn't work",
+      "text": "Please open the link in the email again. If it still doesn't work, phone the number in that email."
+    },
+    "lost": {
+      "title": "Please open the link again",
+      "text": "The request isn't open in this browser now. To go on, open the link in the email again."
+    },
+    "timedOut": {
+      "title": "The request has closed",
+      "text": "Nobody used it for a while, so we closed it here to keep it private.",
+      "again": "Open it again"
+    },
+    "closed": {
+      "text": "It isn't open in this browser any more. If you still need it, you can open it again."
+    },
+    "left": {
+      "title": "You've closed the request",
+      "text": "To come back to it, open the link in the email again."
+    },
+    "notLeft": {
+      "title": "The request may still be open",
+      "text": "We couldn't reach the system, so we don't know whether the request is closed. When nobody uses it, it closes by itself after a while.",
+      "again": "Try again"
+    },
+    "noCookies": {
+      "title": "This browser blocks cookies",
+      "text": "The request needs them to stay open. Please allow cookies for this page, and then open the link in the email again."
+    }
+  },
+  "reference": {
+    "title": "Please use the link in the email",
+    "text": "You can't open a request with its reference here yet. Please open the link in the request email, or phone the number in that email."
   },
   "end": {
     "bad-code": {

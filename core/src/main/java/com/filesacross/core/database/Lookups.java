@@ -28,6 +28,15 @@ public final class Lookups {
     return find(connection, "SELECT found_practice_id FROM core.find_access_grant(?)", tokenHash);
   }
 
+  /**
+   * Of an ID that a visitor's page keeps, whatever became of its grant.
+   *
+   * @param id can be null, and then nothing is found
+   */
+  public static Optional<PracticeScope> grant(Connection connection, UUID id) throws SQLException {
+    return find(connection, "SELECT found_practice_id FROM core.find_grant(?)", id);
+  }
+
   /** Of a visitor who opened something with such a code. */
   public static Optional<PracticeScope> visitorSession(Connection connection, byte[] tokenHash)
       throws SQLException {

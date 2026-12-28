@@ -119,9 +119,47 @@ public enum Setting {
   /** For one purpose in one practice, whatever the addresses are. */
   EMAILED_CODES_PER_HOUR(
       "emailed-code.per-hour", Type.COUNT, 3, 1, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
-  /** Afterwards the code is dead, and only another one helps. */
+  /**
+   * Of a Reply Inbox. Afterwards the code is dead, and only another one helps. For a link, by one
+   * browser or from one network: afterwards that visitor is blocked, and nobody else.
+   */
   WRONG_EMAILED_CODE_TRIES(
       "emailed-code.wrong-tries", Type.COUNT, 5, 3, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** From one network, whatever the links are. Afterwards that visitor is blocked, as above. */
+  WRONG_LINK_CODES_BY_NETWORK(
+      "link-code.wrong-tries-by-network",
+      Type.COUNT,
+      20,
+      10,
+      50,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** How long such a visitor stays blocked. The clock starts with the last wrong try. */
+  LINK_CODE_BLOCK(
+      "link-code.block", Type.MINUTES, 60, 30, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For one link within 24 hours, by anybody. Afterwards it is locked until Staff unlock it. */
+  WRONG_LINK_CODES_UNTIL_LOCK(
+      "link-code.wrong-tries-until-lock",
+      Type.COUNT,
+      20,
+      10,
+      50,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** Without activity after the code. The clock starts again with each one. */
+  LINK_IDLE(
+      "link.idle", Type.MINUTES, 60, 15, 120, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /** How long before that end the page warns. */
+  LINK_WARNING("link.warning", Type.MINUTES, 1, 1, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** The clock starts when a browser is remembered for one link. With 0, none is. */
+  REMEMBERED_BROWSER(
+      "remembered-browser.length",
+      Type.DAYS,
+      30,
+      0,
+      30,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
   /** For the code on the screen with which another device opens a form. */
   SIGNING_CODE(
       "signing-code.length",

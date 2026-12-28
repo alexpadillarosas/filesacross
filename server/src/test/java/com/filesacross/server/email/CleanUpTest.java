@@ -76,6 +76,43 @@ class CleanUpTest {
     assertThat(rowsOf("remembered_computer")).containsExactly("0", "0");
   }
 
+  /** Wrong codes are counted for a day, and a report about the email of a code can come late. */
+  @Test
+  void whatAnUploadLinkLeavesBehindIsRemoved() {
+    helper.asAdministrator(
+        "INSERT INTO core.network_try VALUES (gen_random_uuid(), sha256('network'), '%s')"
+            .formatted(clock.instant()));
+    // Twice the longest block: the first try of a block still counts at its end.
+    clock.forward(Duration.ofHours(8).minusSeconds(1));
+    cleanUp.runDue();
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.network_try"))
+        .containsExactly("1");
+    clock.forward(Duration.ofHours(15).plusSeconds(1));
+    cleanUp.runDue();
+    for (var table : List.of("link_visit", "remembered_browser", "link_try")) {
+      assertThat(rowsOf(table)).as(table).containsExactly("1", "1");
+    }
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.network_try"))
+        .containsExactly("0");
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    for (var table : List.of("link_visit", "remembered_browser", "link_try")) {
+      assertThat(rowsOf(table)).as(table).containsExactly("0", "0");
+    }
+    assertThat(rowsOf("access_code")).containsExactly("1", "1");
+    // A report about its email doesn't keep it for ever, as it does for a Reply Inbox.
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email (id, template, access_code_id, state, message_id, report, valid_until,
+          due_at, practice_id)
+        SELECT gen_random_uuid(), 'UPLOAD_CODE', id, 'SENT', id::text, 'COMPLAINT', expires_at,
+          made_at, practice_id FROM core.access_code WHERE purpose = 'OPEN_LINK'\
+        """);
+    clock.forward(Duration.ofDays(30));
+    cleanUp.runDue();
+    assertThat(rowsOf("access_code")).containsExactly("0", "0");
+  }
+
   @Test
   void eachPracticeHasItsOwnJobOnceAnHour() {
     cleanUp.runDue();
@@ -167,6 +204,8 @@ class CleanUpTest {
   /** A tablet that nobody used any more, and codes that nobody scanned (Story 2.4). */
   @Test
   void grantsOfVisitorsEndInTimeAndGoADayLater() throws SQLException {
+    // Those last as long as the Request.
+    helper.asAdministrator("DELETE FROM core.access_grant WHERE purpose = 'UPLOAD'");
     var own =
         "SELECT concat(end_reason, ' ', ended_at) FROM core.access_grant WHERE practice_id = ";
     var one = own + "'%s'".formatted(both.one().id());

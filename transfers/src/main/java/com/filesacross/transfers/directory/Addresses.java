@@ -11,7 +11,7 @@ public final class Addresses {
    * SQL: whether emails still go to the address "a". Two entries can have the same mailbox, and
    * what came back from it counts for both.
    */
-  static final String IS_IN_USE =
+  public static final String IS_IN_USE =
       """
       NOT EXISTS (SELECT FROM transfers.directory_address b
         WHERE b.address = a.address AND b.problem IS NOT NULL)\
@@ -92,6 +92,21 @@ public final class Addresses {
         return answer.getBoolean(3)
             ? SendingAddress.None.WAITS_FOR_SECOND_PERSON
             : SendingAddress.None.NOT_CONFIRMED;
+      }
+    }
+  }
+
+  /**
+   * Stands for one confirmation of the address of an entry, or null when it has none. It is another
+   * one when the same address was confirmed again. It is random, because every practice sees it.
+   */
+  public static UUID markOf(Connection connection, UUID entry) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT mark FROM transfers.directory_address WHERE entry_id = ?")) {
+      question.setObject(1, entry);
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? answer.getObject(1, UUID.class) : null;
       }
     }
   }
