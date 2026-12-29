@@ -119,8 +119,8 @@ final class PracticeTables {
    *   <li>FILE_CHANGED: about a file of a Request
    *   <li>REQUEST, REQUEST_ENDS_SOON, UPLOAD_CODE: about a Request
    *   <li>PASSWORD_CHANGED: only the person writes and gets it, so nothing here needs it
-   *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED: to
-   *       the Super Admin, not of the practice
+   *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED,
+   *       PRACTICE_STILL_SUSPENDED: to the Super Admin, not of the practice
    * </ul>
    */
   static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
@@ -134,7 +134,8 @@ final class PracticeTables {
           "PASSKEY_ADDED",
           "PASSKEY_REMOVED",
           "PASSKEYS_COMPLETE",
-          "PASSKEY_COPIED");
+          "PASSKEY_COPIED",
+          "PRACTICE_STILL_SUSPENDED");
 
   /**
    * Those that stay closed then. Each needs a reason:
@@ -144,6 +145,7 @@ final class PracticeTables {
    *   <li>stored_file: signed forms and Records
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
+   *   <li>practice_stop: helping a practice never ends what stopped it
    * </ul>
    */
   static final Set<String> CLOSED_WHILE_HELPING =
@@ -155,6 +157,7 @@ final class PracticeTables {
           "core.passkey",
           "core.passkey_challenge",
           "core.practice_help",
+          "core.practice_stop",
           "transfers.directory_addition",
           "transfers.directory_call",
           "transfers.patient_check",
@@ -182,7 +185,8 @@ final class PracticeTables {
    * <ul>
    *   <li>history: an entry stays when what it is about is deleted
    *   <li>practice_check.checked_by, reset_call.called_by, directory_call.decided_by_platform,
-   *       email_wording.made_by: the Super Admin belongs to no practice
+   *       email_wording.made_by, practice_stop.started_by, practice_stop.ended_by: the Super Admin
+   *       belongs to no practice
    *   <li>practice_help.helped_practice_id: the row belongs to the platform, and only names the
    *       practice, which a lookup found
    *   <li>practice_help.session_id: the row stays when the session goes, so that its end is written
@@ -215,6 +219,8 @@ final class PracticeTables {
           "core.practice_check.checked_by",
           "core.practice_help.helped_practice_id",
           "core.practice_help.session_id",
+          "core.practice_stop.started_by",
+          "core.practice_stop.ended_by",
           "core.link_visit.basis",
           "core.remembered_browser.basis",
           "core.reset_call.called_by",

@@ -19,6 +19,7 @@ import { SignedRequests } from './features/requests/SignedRequests';
 import { Page } from './layout/Page';
 import { OldPracticeSteps } from './OldPracticeSteps';
 import { LINK } from './shared/link';
+import { NoNewRequests, useNewRequestsStopped } from './shared/NoNewRequests';
 import { openedPage } from './shared/openedPage';
 import { Problem } from './shared/Problem';
 import type { Status } from './shared/status';
@@ -175,6 +176,12 @@ function RequestSteps(props: RequestStepsProps) {
   const [base, setBase] = useState(saved);
   const [draft, setDraft] = useState(start);
   const [isAdding, setAdding] = useState(false);
+  const isStopped = useNewRequestsStopped();
+  /** Once it was there, somebody can have typed something, so it stays. */
+  const [wasOffered, setWasOffered] = useState(!isStopped);
+  if (!isStopped && !wasOffered) {
+    setWasOffered(true);
+  }
   const [searched, setSearched] = useState('');
   const [news, setNews] = useState<Status>(isPrepared ? { status: t('request.prepared') } : {});
   /** Somebody changed it, and then it was signed. What they typed is for a new one. */
@@ -284,6 +291,7 @@ function RequestSteps(props: RequestStepsProps) {
       </Page>
     );
   }
+  const isOffered = base !== undefined || wasOffered;
   return (
     <Page
       key={base ? 'form' : 'new'}
@@ -292,36 +300,41 @@ function RequestSteps(props: RequestStepsProps) {
       )}
       {...shown}
     >
-      <p>{t(base ? 'request.waitingHelp' : corrects ? 'correct.help' : 'request.help')}</p>
+      {!base && <NoNewRequests />}
+      {isOffered && (
+        <p>{t(base ? 'request.waitingHelp' : corrects ? 'correct.help' : 'request.help')}</p>
+      )}
       {toClose}
-      <RequestForm
-        {...about}
-        base={base}
-        corrects={corrects ? allOld.map(({ id }) => id) : []}
-        draft={draft}
-        onDraft={setDraft}
-        onAdd={() => {
-          setAdding(true);
-        }}
-        onSaved={(now) => {
-          setNews({});
-          if (base) {
+      {isOffered && (
+        <RequestForm
+          {...about}
+          base={base}
+          corrects={corrects ? allOld.map(({ id }) => id) : []}
+          draft={draft}
+          onDraft={setDraft}
+          onAdd={() => {
+            setAdding(true);
+          }}
+          onSaved={(now) => {
+            setNews({});
+            if (base) {
+              setBase(now);
+            } else {
+              const state: PrepareStart = {
+                isPrepared: true,
+                old: allOld,
+              };
+              void navigate(`/prepare/${now.id}`, { replace: true, state });
+            }
+          }}
+          onNewer={(now) => {
+            setNews({});
+            setLate(now.state !== 'WAITING_FOR_SIGNATURE');
+            setSaysLate(now.state !== 'WAITING_FOR_SIGNATURE');
             setBase(now);
-          } else {
-            const state: PrepareStart = {
-              isPrepared: true,
-              old: allOld,
-            };
-            void navigate(`/prepare/${now.id}`, { replace: true, state });
-          }
-        }}
-        onNewer={(now) => {
-          setNews({});
-          setLate(now.state !== 'WAITING_FOR_SIGNATURE');
-          setSaysLate(now.state !== 'WAITING_FOR_SIGNATURE');
-          setBase(now);
-        }}
-      />
+          }}
+        />
+      )}
       <Ways />
     </Page>
   );

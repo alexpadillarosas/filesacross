@@ -20,8 +20,10 @@ import java.util.UUID;
 /**
  * Upload Links (AD-12): each is a grant for exactly one Request, with a stored end. Unlike what
  * {@link Grants} makes, it comes by email, opening it never uses it up ({@link LinkVisits} says who
- * has it open), and it goes on when the person who sent it leaves the practice. The database has
- * only the hash of its token. {@link LinkKeys} makes the token again when the email is sent.
+ * has it open), and it goes on when the person who sent it leaves the practice. Its end moves by
+ * the time that the practice is suspended meanwhile, which only {@code core.end_with_stops} works
+ * out. The database has only the hash of its token. {@link LinkKeys} makes the token again when the
+ * email is sent.
  *
  * <p>Whoever calls this holds the subject.
  */
@@ -160,12 +162,13 @@ public class UploadLinks {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, subject_id, ended_at IS NOT NULL OR expires_at <= ?, made_at, locked_at,
+            SELECT id, subject_id, ended_at IS NOT NULL
+              OR core.end_with_stops(made_at, expires_at, moment) <= moment, made_at, locked_at,
               unlocked_at, codes_sent
-            FROM core.access_grant WHERE purpose = 'UPLOAD' AND\s\
+            FROM core.access_grant, (SELECT ?::timestamptz AS moment) now WHERE purpose = 'UPLOAD' AND\s\
             """
                 + which
-                + (isHeld ? " FOR NO KEY UPDATE" : ""))) {
+                + (isHeld ? " FOR NO KEY UPDATE OF access_grant" : ""))) {
       question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       if (value instanceof byte[] hash) {
         question.setBytes(2, hash);
@@ -207,13 +210,13 @@ public class UploadLinks {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT 1 FROM core.access_grant
+            SELECT 1 FROM core.access_grant, (SELECT ?::timestamptz AS moment) now
             WHERE id = ? AND subject_id = ? AND purpose = 'UPLOAD' AND ended_at IS NULL
-              AND expires_at > ?\
+              AND core.end_with_stops(made_at, expires_at, moment) > moment\
             """)) {
-      question.setObject(1, grant);
-      question.setObject(2, subject);
-      question.setObject(3, clock.instant().atOffset(ZoneOffset.UTC));
+      question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      question.setObject(2, grant);
+      question.setObject(3, subject);
       try (var answer = question.executeQuery()) {
         return answer.next();
       }

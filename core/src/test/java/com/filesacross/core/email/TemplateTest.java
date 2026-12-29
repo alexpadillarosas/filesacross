@@ -118,6 +118,11 @@ class TemplateTest {
                     "If you didn't expect this, ask at your practice who wanted it before you open"
                         + " the link.")),
             Map.entry(
+                Template.PRACTICE_STILL_SUSPENDED,
+                List.of(
+                    "Until you end the suspension, nobody at this practice can work with"
+                        + " FilesAcross.")),
+            Map.entry(
                 Template.COLLEAGUE_RESET,
                 List.of(
                     "If you know about it, you don't have to do anything. If not, sign in to"

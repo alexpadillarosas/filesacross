@@ -26,6 +26,11 @@ public enum Template {
   /** A checked practice has other details now, so it can't send until it is checked again. */
   PRACTICE_CHANGED(
       Audience.SUPER_ADMIN, Action.EMAIL_PRACTICE_CHANGED, EnumSet.of(Field.PRACTICE_NAME)),
+  /** Nobody has decided about it for some time. Why it is suspended is only on the screen. */
+  PRACTICE_STILL_SUSPENDED(
+      Audience.SUPER_ADMIN,
+      Action.EMAIL_PRACTICE_STILL_SUSPENDED,
+      EnumSet.of(Field.PRACTICE_NAME, Field.DAYS)),
   /** A stored file isn't what it was. Its ID says nothing about whom it concerns. */
   FILE_CHANGED(Audience.SUPER_ADMIN, Action.EMAIL_FILE_CHANGED, EnumSet.of(Field.FILE)),
   /** Its time to be sent is nearly over. It names the request, and nobody whom it is about. */

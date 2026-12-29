@@ -2369,10 +2369,10 @@ describe('practices', () => {
 
     const [first, second] = screen.getAllByRole('listitem').map((item) => item.textContent);
     expect(first).toBe(
-      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First ClinicAct in this clinic: First Clinic`,
+      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First ClinicSuspend or stop First ClinicAct in this clinic: First Clinic`,
     );
     expect(second).toBe(
-      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second ClinicAct in this clinic: Second Clinic`,
+      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second ClinicSuspend or stop Second ClinicAct in this clinic: Second Clinic`,
     );
   });
 
@@ -4380,7 +4380,7 @@ describe('the Old Practices', () => {
 
     answers[SEARCH] = problem(403, 'product-off');
     await search('harbour');
-    expect(reason()).toMatch(/record transfers are switched off/);
+    expect(reason()).toMatch(/has stopped new requests/);
   });
 
   it.each([
@@ -4521,7 +4521,7 @@ describe('the Old Practices', () => {
 
   it.each([
     ['practice-suspended', /your practice is suspended/],
-    ['product-off', /record transfers are switched off/],
+    ['product-off', /has stopped new requests/],
   ])('say the reason for %s while checking and while saving', async (code, why) => {
     await fillIn();
     answers[CHECK] = problem(403, code);
@@ -4775,7 +4775,7 @@ describe('the Old Practices', () => {
     it.each([
       ['practice-not-checked', 403, /FilesAcross must check your practice first/],
       ['practice-suspended', 403, /your practice is suspended/],
-      ['product-off', 403, /record transfers are switched off/],
+      ['product-off', 403, /has stopped new requests/],
       ['entry-doubtful', 409, /in the list twice/],
       ['entry-address-stopped', 409, /the confirmed address of this Old Practice can't be used/],
       ['entry-email-stopped', 409, /this email address can't be used\. Ask the Old Practice/],
@@ -4957,7 +4957,7 @@ describe('the Old Practices', () => {
 
     it.each([
       ['practice-suspended', /your practice is suspended/],
-      ['product-off', /record transfers are switched off/],
+      ['product-off', /has stopped new requests/],
     ])('shows only why when nothing can be seen: %s', async (code, why) => {
       answers[ENTRY] = problem(403, code);
       answers[WAITING] = problem(403, code);
@@ -6294,7 +6294,7 @@ describe('a Request', () => {
   });
 
   it.each([
-    [problem(403, 'product-off'), /record transfers are switched off/],
+    [problem(403, 'product-off'), /has stopped new requests/],
     [problem(403, 'practice-suspended'), /your practice is suspended/],
     [problem(503, 'temporarily-unavailable'), /Nothing was saved, because it took too long/],
     [

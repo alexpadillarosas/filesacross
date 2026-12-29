@@ -48,6 +48,63 @@ class CleanUpTest {
     clock.runNormally();
   }
 
+  /** One that every limit has forgotten, with the row of its network. */
+  private void oldTry(String id) {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.reference_try
+        VALUES ('%1$s', 'CODE', 'CCC-CCC', sha256('browser'), sha256('network'), '%2$s', '%2$s');
+        INSERT INTO core.network_try VALUES ('%1$s', sha256('network'), '%2$s')\
+        """
+            .formatted(id, clock.instant().minus(Duration.ofDays(2))));
+  }
+
+  private List<String> triesLeft(String table) {
+    return helper.asAdministrator("SELECT id FROM core.%s ORDER BY id".formatted(table));
+  }
+
+  /** Somebody opens a Request and takes back what was typed for it, which can be several rows. */
+  @Test
+  void theCleanUpNeverWaitsForTriesThatSomebodyTakesBack() throws SQLException {
+    var held = "00000000-0000-4000-8000-000000000001";
+    oldTry(held);
+    oldTry("00000000-0000-4000-8000-000000000002");
+    helper.whileHeld(
+        """
+        DELETE FROM core.reference_try WHERE id = '%1$s';
+        DELETE FROM core.network_try WHERE id = '%1$s'\
+        """
+            .formatted(held),
+        cleanUp::runDue);
+    assertThat(triesLeft("reference_try")).containsExactly(held);
+    assertThat(triesLeft("network_try")).containsExactly(held);
+    // The practices were cleaned all the same. The next run finds what is left.
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.job WHERE done_at IS NOT NULL"))
+        .containsExactly("2");
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    assertThat(triesLeft("reference_try")).isEmpty();
+    assertThat(triesLeft("network_try")).isEmpty();
+  }
+
+  /** Such as a visitor of any practice, whose right code with the link is taken back. */
+  @Test
+  void noPracticeIsHeldWhileTheCleanUpWaitsForWhatAllShare() throws Exception {
+    helper.asAdministrator(
+        "INSERT INTO core.network_try VALUES (gen_random_uuid(), sha256('network'), '%s')"
+            .formatted(clock.instant().minus(Duration.ofDays(2))));
+    helper.whileOneWaits(
+        "SELECT 1 FROM core.network_try FOR UPDATE",
+        () -> {
+          cleanUp.runDue();
+          return null;
+        },
+        () ->
+            assertThat(helper.asAdministrator("SELECT name FROM core.practice FOR UPDATE NOWAIT"))
+                .hasSize(2));
+    assertThat(triesLeft("network_try")).isEmpty();
+  }
+
   /** For each practice, in the order of their names. */
   private List<String> rowsOf(String table) {
     return helper.asAdministrator(

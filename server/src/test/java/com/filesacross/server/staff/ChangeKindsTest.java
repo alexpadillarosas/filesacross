@@ -38,6 +38,10 @@ class ChangeKindsTest {
               "PRACTICE_HELP_ENDED",
               "PRACTICE_PAGE_SEEN",
               "EMAIL_WORDS_CHANGED",
+              "PRACTICE_SUSPENDED",
+              "PRACTICE_SUSPENSION_ENDED",
+              "NEW_REQUESTS_STOPPED",
+              "NEW_REQUESTS_ALLOWED",
               "ADDRESS_BLOCKED"),
           "it is about how one person signs in, and nobody else changed it",
           List.of(

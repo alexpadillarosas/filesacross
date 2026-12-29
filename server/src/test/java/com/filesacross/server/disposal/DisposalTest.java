@@ -41,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -969,10 +970,29 @@ class DisposalTest {
   }
 
   /** AD-4: a practice that is suspended doesn't keep the details of Patients for longer. */
-  @Test
-  void alsoWhileThePracticeIsSuspended() {
+  @ParameterizedTest
+  @CsvSource({
+    // As long as it goes on, and over after ten days: those days don't come on top.
+    "SUSPENDED, NULL",
+    "ACTIVE, '2027-01-03T01:00:00Z'"
+  })
+  void alsoWhileThePracticeIsSuspended(String status, String end) {
     move(request, Status.CLOSED, ClosedReason.WITHDRAWN);
-    practices.suspend(both.one());
+    var isOver = !end.equals("NULL");
+    helper.asAdministrator(
+        """
+        INSERT INTO core.practice_stop (id, practice_id, kind, reason, started_at, started_by,
+          ended_at, ended_by)
+        VALUES (gen_random_uuid(), '%1$s', 'SUSPENDED', 'Invented', '%2$s', gen_random_uuid(), %3$s,
+          %4$s);
+        UPDATE core.practice SET status = '%5$s' WHERE id = '%1$s'\
+        """
+            .formatted(
+                both.one().id(),
+                clock.instant(),
+                isOver ? "'" + end + "'" : "NULL",
+                isOver ? "gen_random_uuid()" : "NULL",
+                status));
     after(30);
     assertThat(dispose()).isTrue();
     assertThat(left()).isEmpty();

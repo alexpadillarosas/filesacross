@@ -2,6 +2,7 @@ package com.filesacross.core.jobs;
 
 import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.access.Grants;
+import com.filesacross.core.access.LinkTries;
 import com.filesacross.core.access.LinkVisits;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
@@ -14,7 +15,9 @@ import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.help.PracticeHelps;
 import com.filesacross.core.log.ErrorSummary;
+import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.practices.PracticeStates;
+import com.filesacross.core.practices.Suspensions;
 import com.filesacross.core.settings.RunningTimes;
 import com.filesacross.core.signin.ExpiredSignIns;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -30,8 +33,9 @@ import org.jboss.logging.Logger;
 
 /**
  * Removes expired links, codes, sessions and remembered computers, and files that nothing belongs
- * to, shortens what runs ({@link RunningTimes}), and does the {@link TimedWork} of the modules: one
- * job for each practice (AD-3), a row in the job table (AD-10). It is safe to repeat.
+ * to, shortens what runs ({@link RunningTimes}), reminds the Super Admin of what is suspended, and
+ * does the {@link TimedWork} of the modules: one job for each practice (AD-3), a row in the job
+ * table (AD-10). What all practices share goes in a transaction of its own. It is safe to repeat.
  */
 @ApplicationScoped
 public class CleanUp {
@@ -57,6 +61,7 @@ public class CleanUp {
   private final Instance<TimedWork> modules;
   private final RunningTimes running;
   private final PracticeHelps helps;
+  private final Suspensions suspensions;
   private final Gate gate;
   private final Clock clock;
 
@@ -68,6 +73,7 @@ public class CleanUp {
       Instance<TimedWork> modules,
       RunningTimes running,
       PracticeHelps helps,
+      Suspensions suspensions,
       Gate gate,
       Clock clock) {
     this.transactions = transactions;
@@ -77,6 +83,7 @@ public class CleanUp {
     this.modules = modules;
     this.running = running;
     this.helps = helps;
+    this.suspensions = suspensions;
     this.gate = gate;
     this.clock = clock;
   }
@@ -117,7 +124,37 @@ public class CleanUp {
         LOG.errorf("The clean-up of practice %s failed: %s", one.id(), ErrorSummary.of(e));
       }
     }
+    if (!claimed.isEmpty()) {
+      removeShared();
+    }
+    remind(claimed);
     runModules(claimed);
+  }
+
+  /** Once for all practices, and while none of them is held. What fails is done in the next run. */
+  private void removeShared() {
+    try {
+      transactions.run(
+          PracticeScope.NONE,
+          connection -> {
+            LinkTries.deleteOldOfAll(connection, clock.instant());
+            return null;
+          });
+    } catch (RuntimeException e) {
+      LOG.errorf("Old tries of visitors couldn't be removed: %s", ErrorSummary.of(e));
+    }
+  }
+
+  /** Also when the clean-up of a practice failed. What failed is due again in the next run. */
+  private void remind(List<Lookups.Due> practices) {
+    for (var one : practices) {
+      try {
+        suspensions.remind(one.scope());
+      } catch (RuntimeException e) {
+        LOG.errorf(
+            "The reminder about practice %s couldn't be made: %s", one.id(), ErrorSummary.of(e));
+      }
+    }
   }
 
   /** Also when the clean-up of a practice failed. What isn't done now stays due in the module. */
@@ -154,6 +191,8 @@ public class CleanUp {
   }
 
   private Void work(Connection connection) throws SQLException {
+    // Suspending a practice ends the same rows in another order, so one of the two waits here.
+    PracticeLock.hold(connection);
     var worker = new Caller.Worker(PracticeStates.current(connection));
     if (gate.decide(worker, Action.REMOVE_EXPIRED_SIGN_INS) != Decision.ALLOWED) {
       throw new IllegalStateException("The gate refuses the clean-up");

@@ -16,6 +16,7 @@ import { ViewedBy } from './features/requests/ViewedBy';
 import { WhoSigned, type Reload } from './features/requests/WhoSigned';
 import { Page } from './layout/Page';
 import { LINK } from './shared/link';
+import { NoNewRequests, useNewRequestsStopped } from './shared/NoNewRequests';
 import { openedPage } from './shared/openedPage';
 import { Problem } from './shared/Problem';
 import type { Status } from './shared/status';
@@ -35,12 +36,16 @@ export function AllRequests(props: RequestsProps & { list: 'OPEN' | 'FINISHED' }
   const { practice, email, list, status, onSessionChanged } = props;
   const { t } = useTranslation();
   const isOpen = list === 'OPEN';
+  const isStopped = useNewRequestsStopped();
   return (
     <Page title={t(isOpen ? 'requests.title' : 'requests.finishedTitle')} isWide {...status}>
       <p>{t(isOpen ? 'requests.help' : 'requests.finishedHelp')}</p>
-      <Link to="/prepare" className={LINK}>
-        {t('requests.start')}
-      </Link>
+      <NoNewRequests />
+      {!isStopped && (
+        <Link to="/prepare" className={LINK}>
+          {t('requests.start')}
+        </Link>
+      )}
       <RequestList
         practice={practice}
         email={email}
@@ -76,6 +81,7 @@ function Opened(props: OneRequestProps & { request: string }) {
   const { practice, request, email, isPracticeAdmin, status, onSessionChanged } = props;
   const { t } = useTranslation();
   const limitText = useLimitText('requests.limit');
+  const isStopped = useNewRequestsStopped();
   const [page] = useState<OpenedBy>(() => ({
     page: openedPage(request),
     openedBy: email,
@@ -197,7 +203,7 @@ function Opened(props: OneRequestProps & { request: string }) {
             reload={reload}
             onSessionChanged={onSessionChanged}
           />
-          {found.shown.status === 'READY_TO_SEND' && (
+          {found.shown.status === 'READY_TO_SEND' && !isStopped && (
             <Link to={`/prepare/${found.shown.pack}/corrected`} className={LINK}>
               {t('request.correctedTitle')}
             </Link>

@@ -1,7 +1,6 @@
 import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HelpBar } from './HelpBar';
-import { Helping } from './helping';
+import { HELP_MESSAGE, Helping } from './helping';
 
 interface PageProps {
   title: string;
@@ -20,14 +19,16 @@ export function Page(props: PageProps) {
   const { title, step, status = '', statusKind = 'neutral', isWide = false, children } = props;
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
-  const helping = useContext(Helping);
-  const practice = helping?.name;
+  const practice = useContext(Helping);
 
   // A new screen: the keyboard and a screen reader continue at its beginning.
   // In the same moment as it appears (here and in the shared parts), because a late change would take
   // the focus away from somebody who has already pressed Tab.
   useLayoutEffect(() => {
-    heading.current?.focus();
+    // Somebody who reads that leaving failed goes on there, also when the page has loaded meanwhile.
+    if (document.activeElement?.id !== HELP_MESSAGE) {
+      heading.current?.focus();
+    }
   }, [title, step]);
   // The practice too, so that several tabs can be told apart.
   useLayoutEffect(() => {
@@ -37,9 +38,9 @@ export function Page(props: PageProps) {
   }, [t, title, practice]);
 
   const colours = statusKind === 'problem' ? 'bg-needbg text-need' : 'bg-sea text-ink';
-  const page = (
+  return (
     <main
-      className={`grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink ${helping ? '[&_*]:scroll-mt-40' : ''}`}
+      className={`grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink ${practice ? '[&_*]:scroll-mt-40' : ''}`}
     >
       <p className="text-lg font-bold">{t('product')}</p>
       <section
@@ -57,11 +58,5 @@ export function Page(props: PageProps) {
         {children}
       </section>
     </main>
-  );
-  return (
-    <>
-      {helping && <HelpBar {...helping} />}
-      {page}
-    </>
   );
 }

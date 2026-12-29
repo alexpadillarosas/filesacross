@@ -28,6 +28,14 @@ public enum Action implements Gate.Rule {
   SEE_PRACTICE_CHECKS(Who.SUPER_ADMIN),
   /** For the first time, or corrected. Whatever the condition of the practice. */
   RECORD_PRACTICE_CHECK(Who.SUPER_ADMIN),
+  /** What is stopped in a practice, since when and why, and what is open in it. */
+  SEE_PRACTICE_STOPS(Who.SUPER_ADMIN),
+  /** Everything of it. Nobody does or undoes one of these four while acting in a practice. */
+  SUSPEND_PRACTICE(Who.SUPER_ADMIN),
+  END_SUSPENSION(Who.SUPER_ADMIN),
+  /** What is open can still be finished. */
+  STOP_NEW_REQUESTS(Who.SUPER_ADMIN),
+  ALLOW_NEW_REQUESTS(Who.SUPER_ADMIN),
   INVITE_PRACTICE_ADMIN(Who.SUPER_ADMIN),
   /** To the same address, or to a corrected one. */
   SEND_INVITATION_AGAIN(Who.SUPER_ADMIN),
@@ -50,9 +58,9 @@ public enum Action implements Gate.Rule {
    */
   COUNT_OWN_OPEN_WORK(Who.PRACTICE_ADMIN, Work.OPEN),
   /** What was changed in the details of the own practice, and by whom. */
-  SEE_CHANGES_OF_DETAILS(Who.PRACTICE_ADMIN_OR_SUPPORT),
+  SEE_CHANGES_OF_DETAILS(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** The same for its people. */
-  SEE_CHANGES_OF_PEOPLE(Who.PRACTICE_ADMIN_OR_SUPPORT),
+  SEE_CHANGES_OF_PEOPLE(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** Begin to act in a practice, with its settings and accounts only. In one tab. */
   HELP_PRACTICE(Who.SUPER_ADMIN),
   /** The person did something, so the time without activity begins again. */
@@ -63,8 +71,9 @@ public enum Action implements Gate.Rule {
   SEE_EMAIL_WORDS(Who.SUPER_ADMIN),
   /** Never what must stay in them. */
   CHANGE_EMAIL_WORDS(Who.SUPER_ADMIN),
-  SEE_OWN_PRACTICE(Who.PERSON_OF_PRACTICE),
-  SEE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN_OR_SUPPORT),
+  /** While it is suspended, its people see that, and their own account. */
+  SEE_OWN_PRACTICE(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  SEE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** Not while the practice is suspended, which freezes everything (FR-1). */
   CHANGE_PRACTICE_DETAILS(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** A new address, another code for it, or giving it up. */
@@ -72,7 +81,7 @@ public enum Action implements Gate.Rule {
   /** With the code from that email. */
   CONFIRM_REPLY_INBOX(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** Everybody of the own practice, and who is invited. */
-  LIST_OWN_PEOPLE(Who.PRACTICE_ADMIN_OR_SUPPORT),
+  LIST_OWN_PEOPLE(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   INVITE_TO_OWN_PRACTICE(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   SEND_OWN_INVITATION_AGAIN(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   CANCEL_OWN_INVITATION(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
@@ -172,6 +181,8 @@ public enum Action implements Gate.Rule {
   EMAIL_REPLY_INBOX_CODE(Who.WORKER, Work.OPEN),
   /** To the Super Admin, whatever the condition of the practice. */
   EMAIL_PRACTICE_CHANGED(Who.WORKER),
+  /** As above. Nobody has decided yet about one that is suspended. */
+  EMAIL_PRACTICE_STILL_SUSPENDED(Who.WORKER),
   /** As above. A stored file isn't what it was. */
   EMAIL_FILE_CHANGED(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */

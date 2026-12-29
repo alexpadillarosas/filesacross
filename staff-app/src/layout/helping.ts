@@ -1,12 +1,7 @@
 import { createContext } from 'react';
 
-/** What the bar on every screen says while the Super Admin acts in a practice. */
-export interface HelpingIn {
-  /** Of the practice. */
-  name: string;
-  /** Whether it is over, and only what was typed is still there. */
-  isOver: boolean;
-  onLeft: () => void;
-}
+/** The name of the practice that the Super Admin acts in, while the bar is on every screen. */
+export const Helping = createContext<string | undefined>(undefined);
 
-export const Helping = createContext<HelpingIn | undefined>(undefined);
+/** The message of the bar. */
+export const HELP_MESSAGE = 'help-message';

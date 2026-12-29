@@ -424,7 +424,8 @@ public class ReferenceTries {
 
   /**
    * Whatever came of them, the job needs these no more: presses that nobody waits for now, and
-   * codes that no lock counts.
+   * codes that no lock counts. It leaves out what somebody holds, because whoever takes tries back
+   * deletes several of them, in any order. The next run finds what is left.
    *
    * @param longestWait for the code after a press
    */
@@ -433,8 +434,10 @@ public class ReferenceTries {
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE core.reference_try SET done_at = ? WHERE done_at IS NULL
-              AND made_at <= CASE kind WHEN 'ASK' THEN ?::timestamptz ELSE ?::timestamptz END\
+            UPDATE core.reference_try SET done_at = ? WHERE id IN (
+              SELECT id FROM core.reference_try WHERE done_at IS NULL
+                AND made_at <= CASE kind WHEN 'ASK' THEN ?::timestamptz ELSE ?::timestamptz END
+              FOR UPDATE SKIP LOCKED)\
             """)) {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
       change.setObject(2, now.minus(longestWait).atOffset(ZoneOffset.UTC));
@@ -470,11 +473,16 @@ public class ReferenceTries {
     }
   }
 
-  /** What no limit counts any more. */
+  /** What no limit counts any more, except what somebody holds: see {@link LinkTries}. */
   static void deleteOld(Connection connection, Instant now) throws SQLException {
     var longest =
         DAY.compareTo(LinkTries.TWO_LONGEST_BLOCKS) > 0 ? DAY : LinkTries.TWO_LONGEST_BLOCKS;
     LinkTries.delete(
-        connection, "DELETE FROM core.reference_try WHERE made_at <= ?", now.minus(longest));
+        connection,
+        """
+        DELETE FROM core.reference_try WHERE id IN (
+          SELECT id FROM core.reference_try WHERE made_at <= ? FOR UPDATE SKIP LOCKED)\
+        """,
+        now.minus(longest));
   }
 }

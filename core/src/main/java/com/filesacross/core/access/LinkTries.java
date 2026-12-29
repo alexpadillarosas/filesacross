@@ -331,20 +331,43 @@ public class LinkTries {
     }
   }
 
-  /** Those of this practice that no limit counts any more, and those that all practices share. */
+  /** Those of this practice that no limit counts any more. */
   static void deleteOld(Connection connection, Instant now) throws SQLException {
-    // The one that all share comes last, as everywhere, so that nobody waits for each other.
     delete(connection, "DELETE FROM core.link_try WHERE made_at <= ?", now.minus(DAY));
-    ReferenceTries.deleteOld(connection, now);
-    delete(
-        connection,
-        "DELETE FROM core.network_try WHERE made_at <= ?",
-        now.minus(TWO_LONGEST_BLOCKS));
   }
 
-  static void delete(Connection connection, String sql, Instant until) throws SQLException {
+  /**
+   * The same for those that all practices share. It needs a transaction of its own that holds no
+   * practice, or one practice would make the visitors of all others wait.
+   *
+   * <p>Whoever takes tries back deletes several rows of each table, in any order. So this never
+   * waits for them. It leaves out each Reference that somebody holds, and the row of its network,
+   * which goes in the next run. Any other row of a network is deleted alone, and last.
+   */
+  public static void deleteOldOfAll(Connection connection, Instant now) throws SQLException {
+    // One at a time, because two of these could wait for each other.
+    holdText(connection, "filesacross old tries");
+    delete(
+        connection,
+        """
+        WITH free AS MATERIALIZED (
+          SELECT id FROM core.reference_try WHERE made_at <= ? FOR UPDATE SKIP LOCKED)
+        DELETE FROM core.network_try n WHERE made_at <= ? AND (id IN (SELECT id FROM free)
+          OR NOT EXISTS (SELECT FROM core.reference_try r WHERE r.id = n.id))\
+        """,
+        now.minus(TWO_LONGEST_BLOCKS),
+        now.minus(TWO_LONGEST_BLOCKS));
+    ReferenceTries.deleteOld(connection, now);
+  }
+
+  /**
+   * @param until for each place in the statement
+   */
+  static void delete(Connection connection, String sql, Instant... until) throws SQLException {
     try (var change = connection.prepareStatement(sql)) {
-      change.setObject(1, until.atOffset(ZoneOffset.UTC));
+      for (var place = 0; place < until.length; place++) {
+        change.setObject(place + 1, until[place].atOffset(ZoneOffset.UTC));
+      }
       change.executeUpdate();
     }
   }

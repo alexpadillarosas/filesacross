@@ -4,6 +4,7 @@ import type { MissingForSending } from '../../api/patientChecks';
 import type { OpenedRequest } from '../../api/requests';
 import type { NotSent } from '../../api/sendings';
 import { LINK } from '../../shared/link';
+import { useNewRequestsStopped } from '../../shared/NoNewRequests';
 import { TextButton } from '../../shared/TextButton';
 import type { DirectoryStart } from '../../shared/directoryStart';
 import { PATIENT_CHECK, SIGNER_CHECK } from './places';
@@ -25,6 +26,8 @@ interface MissingForOneProps {
 /** What keeps one Request from being sent, and where somebody can do something about it. */
 export function MissingForOne({ practice, email, request, reasons }: MissingForOneProps) {
   const { t } = useTranslation();
+  // It would prepare a new one.
+  const isStopped = useNewRequestsStopped();
   const has = (...some: NotSent[]) => reasons.some((one) => some.includes(one));
   const start: DirectoryStart = { entry: request.oldPractice, practice, email };
   return (
@@ -36,7 +39,7 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
       {has('SIGNER_CHECK') && (
         <TextButton label={t('missing.toSignerCheck')} onClick={goTo(SIGNER_CHECK)} />
       )}
-      {has('SIGNATURE_TOO_OLD', 'NEW_SIGNATURE') && (
+      {has('SIGNATURE_TOO_OLD', 'NEW_SIGNATURE') && !isStopped && (
         <Link to={`/prepare/${request.pack}/corrected`} className={LINK}>
           {t('missing.toCorrected')}
         </Link>

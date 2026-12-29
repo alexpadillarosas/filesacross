@@ -702,7 +702,11 @@ class RequestListTest {
             HistoryEvent.SHARED_ENTRY_CALLED,
             HistoryEvent.SHARED_ENTRY_CONFIRMED,
             HistoryEvent.SHARED_ENTRY_NOT_LISTED,
-            HistoryEvent.SHARED_ENTRY_CALL_OVERTAKEN);
+            HistoryEvent.SHARED_ENTRY_CALL_OVERTAKEN,
+            HistoryEvent.PRACTICE_SUSPENDED,
+            HistoryEvent.PRACTICE_SUSPENSION_ENDED,
+            HistoryEvent.NEW_REQUESTS_STOPPED,
+            HistoryEvent.NEW_REQUESTS_ALLOWED);
     assertThat(
             Stream.concat(
                 notAboutRequests.map(Enum::name), Stream.of(RequestEvent.values()).map(Enum::name)))

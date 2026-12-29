@@ -32,9 +32,10 @@ final class RequestRows {
   static final String LOCKED_AT =
       """
       CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') THEN (
-        SELECT g.locked_at FROM core.access_grant g
+        SELECT g.locked_at FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
         WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
-          AND g.expires_at > ? AND EXISTS (SELECT FROM transfers.directory_address a
+          AND g.locked_at IS NOT NULL
+          AND core.end_with_stops(g.made_at, g.expires_at, moment) > moment AND EXISTS (SELECT FROM transfers.directory_address a
             WHERE a.entry_id = r.entry_id AND a.address = r.sent_to AND %s)) END\
       """
           .formatted(Addresses.IS_IN_USE);
@@ -179,7 +180,8 @@ final class RequestRows {
         Directory.entries(connection, new HashSet<>(shown.stream().map(Row::entry).toList()));
     return new RequestPage(
         shown.stream().map(row -> row.make().apply(entries.get(row.entry()))).toList(),
-        rows.size() > most ? shown.getLast().place() : null);
+        rows.size() > most ? shown.getLast().place() : null,
+        List.of());
   }
 
   /**

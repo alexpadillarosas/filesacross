@@ -2,6 +2,7 @@ package com.filesacross.server.staff;
 
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
+import com.filesacross.core.gate.Product;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.signin.Mode;
 import com.filesacross.core.signin.Palette;
@@ -51,6 +52,9 @@ public class SessionResource {
    * @param practice the ID of the person's practice, only when nothing is missing and there is one
    * @param helped the practice that the Super Admin acts in, in the tab that asks. It is never the
    *     one above, which opens the pages about Requests
+   * @param suspended whether FilesAcross has suspended the person's practice. Then only the own
+   *     account is left, and the page says so. Never true for the Super Admin
+   * @param newRequestsStopped the same for new Requests. What is open can be finished
    * @param helpEnded whether the tab still says that somebody acts in a practice, but that is over
    * @param timeZone in use in that practice, or in the one that the Super Admin acts in, for every
    *     time on a screen, also while something is missing. Until somebody chose one, it is the
@@ -77,7 +81,9 @@ public class SessionResource {
         "paletteVersion",
         "endsInSeconds",
         "warnInSeconds",
-        "helpEnded"
+        "helpEnded",
+        "suspended",
+        "newRequestsStopped"
       })
   public record SessionAnswer(
       Role role,
@@ -94,7 +100,9 @@ public class SessionResource {
       long endsInSeconds,
       long warnInSeconds,
       HelpedAnswer helped,
-      boolean helpEnded) {}
+      boolean helpEnded,
+      boolean suspended,
+      boolean newRequestsStopped) {}
 
   /**
    * @param name as it is now
@@ -196,7 +204,9 @@ public class SessionResource {
               ends,
               warns,
               helped,
-              helpEnded);
+              helpEnded,
+              practice != null && practice.suspended(),
+              practice != null && !practice.switchedOn().contains(Product.TRANSFERS));
       case Caller.Unfinished(_, var role, var step) ->
           new SessionAnswer(
               role,
@@ -216,7 +226,9 @@ public class SessionResource {
               ends,
               warns,
               helped,
-              helpEnded);
+              helpEnded,
+              false,
+              false);
       case Caller.Visitor _,
           Caller.GrantHolder _,
           Caller.Helper _,

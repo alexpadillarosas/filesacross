@@ -1963,7 +1963,8 @@ class LinkTest {
     try (var connection = helper.administratorDatabase().getConnection();
         var statement = connection.createStatement()) {
       connection.setAutoCommit(false);
-      statement.execute("GRANT UPDATE (status) ON core.practice TO filesacross_app");
+      // It refuses the platform. What is tried here is only the rule below it.
+      statement.execute("ALTER TABLE core.practice DISABLE TRIGGER check_stop");
       statement.execute(
           "CREATE POLICY platform ON core.practice TO filesacross_app USING (core.is_platform())");
       statement.execute("SET LOCAL ROLE filesacross_app");

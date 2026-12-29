@@ -9,8 +9,14 @@ import java.util.UUID;
  * A part of a list of Requests.
  *
  * @param next where the rest begins, or null when there is none
+ * @param endedMeanwhile what stands above the list, only with its first part. Usually empty
  */
-public record RequestPage(List<ListedRequest> requests, Place next) {
+public record RequestPage(
+    List<ListedRequest> requests, Place next, List<EndedMeanwhile> endedMeanwhile) {
+
+  RequestPage with(List<EndedMeanwhile> ended) {
+    return new RequestPage(requests, next, ended);
+  }
 
   /** Every Request is in one of the two lists. */
   public enum OpenOrFinished {

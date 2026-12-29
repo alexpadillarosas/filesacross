@@ -76,6 +76,8 @@ export function useSession() {
   const [isPracticeAdmin, setPracticeAdmin] = useState(false);
   const [email, setEmail] = useState<string>();
   const [practice, setPractice] = useState<string>();
+  const [isSuspended, setSuspended] = useState(false);
+  const [areNewRequestsStopped, setNewRequestsStopped] = useState(false);
   const [timeZone, setTimeZone] = useState<string>();
   const zoneChanges = useRef(0);
   const [problem, setProblem] = useState(false);
@@ -138,6 +140,8 @@ export function useSession() {
         setPracticeAdmin(answer.isPracticeAdmin === true);
         setEmail(answer.email);
         setPractice(answer.practice);
+        setSuspended(answer.found?.isSuspended === true);
+        setNewRequestsStopped(answer.found?.areNewRequestsStopped === true);
         modeFound(answer.found, modeAsked);
         if (answer.found && answer.times) {
           paletteFound(answer.found, paletteAsked, answer.times.endAt);
@@ -232,6 +236,8 @@ export function useSession() {
     isPracticeAdmin,
     email,
     practice,
+    isSuspended,
+    areNewRequestsStopped,
     timeZone,
     help,
     mode,

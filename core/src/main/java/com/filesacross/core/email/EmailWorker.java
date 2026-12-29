@@ -220,7 +220,10 @@ public class EmailWorker {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT e.template, e.recipient, e.subject, e.body, e.closed_link, e.valid_until, e.tries,
+            SELECT e.template, e.recipient, e.subject, e.body, e.closed_link,
+              -- As long as its link: later by the time that the practice was suspended.
+              CASE WHEN e.grant_id IS NULL THEN e.valid_until
+                ELSE core.end_with_stops(g.made_at, e.valid_until, ?) END, e.tries,
               g.subject_id, g.id, e.sender_name, e.reply_to,
               g.key_version, g.token_hash, e.grant_id IS NOT NULL, e.access_code_id
             FROM core.email e LEFT JOIN core.access_code c ON c.id = e.access_code_id
@@ -228,8 +231,9 @@ public class EmailWorker {
             WHERE e.id = ? AND e.state = 'WAITING' AND e.due_at <= ?
             FOR UPDATE OF e SKIP LOCKED\
             """)) {
-      question.setObject(1, due.id());
-      question.setObject(2, now.atOffset(ZoneOffset.UTC));
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      question.setObject(2, due.id());
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
         if (!answer.next()) {
           return Optional.empty();
@@ -243,6 +247,12 @@ public class EmailWorker {
                 ? null
                 : new ModuleEmails.Sent(
                     answer.getObject(8, UUID.class), grant, answer.getObject(15, UUID.class));
+        var practice = PracticeStates.current(connection);
+        // Before anything is asked about its time, which doesn't run meanwhile.
+        if (isWithLink && isSuspended(practice, template)) {
+          postpone(connection, due.id(), now.plus(LOOK_AGAIN));
+          return Optional.empty();
+        }
         if (!now.isBefore(answer.getObject(6, OffsetDateTime.class).toInstant())) {
           giveUp(connection, due.id(), template, email);
           return Optional.empty();
@@ -253,7 +263,6 @@ public class EmailWorker {
           fail(connection, due.id(), tries, template, email);
           return Optional.empty();
         }
-        var practice = PracticeStates.current(connection);
         if (email != null) {
           var validity = validity(connection, template, practice, email, answer.getString(2));
           // Most of the time of a code would be over when it is looked at again.
@@ -311,11 +320,14 @@ public class EmailWorker {
       ModuleEmails.Sent email,
       String recipient)
       throws SQLException {
-    var decision = gate.decide(new Caller.Worker(practice), template.action());
-    if (decision == Decision.PRACTICE_SUSPENDED) {
-      return Validity.WAIT;
-    }
-    return moduleOf(template).validity(connection, email, recipient);
+    return isSuspended(practice, template)
+        ? Validity.WAIT
+        : moduleOf(template).validity(connection, email, recipient);
+  }
+
+  private boolean isSuspended(PracticeState practice, Template template) {
+    return gate.decide(new Caller.Worker(practice), template.action())
+        == Decision.PRACTICE_SUSPENDED;
   }
 
   private ModuleEmails moduleOf(Template template) {

@@ -46,6 +46,8 @@ public class PracticesResource {
    * @param changedSinceCheck it was checked, and can't send until it is checked again
    * @param emailState of the email that told the Super Admin so. Missing when nothing is left of it
    * @param switchedOn the products that this practice can use
+   * @param suspendedSince missing while it isn't suspended
+   * @param newRequestsStoppedSince missing while it may start new ones
    */
   @Schema(
       name = "Practice",
@@ -68,7 +70,9 @@ public class PracticesResource {
       boolean changedSinceCheck,
       EmailState emailState,
       List<Product> switchedOn,
-      Instant createdAt) {
+      Instant createdAt,
+      Instant suspendedSince,
+      Instant newRequestsStoppedSince) {
     private static PracticeAnswer of(Practices.Practice practice) {
       return new PracticeAnswer(
           practice.id(),
@@ -81,7 +85,9 @@ public class PracticesResource {
           practice.changedSinceCheck(),
           practice.emailState(),
           practice.switchedOn(),
-          practice.createdAt());
+          practice.createdAt(),
+          practice.suspendedSince(),
+          practice.newRequestsStoppedSince());
     }
   }
 

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { listRequests, type ListedRequest, type RequestPlace } from '../../api/requests';
+import {
+  listRequests,
+  type EndedMeanwhile,
+  type ListedRequest,
+  type RequestPlace,
+} from '../../api/requests';
 import { longDate } from '../../shared/dates';
 import { Detail } from '../../shared/Detail';
 import { useDateText } from '../../shared/useDateText';
@@ -25,11 +30,15 @@ export function RequestList({ practice, email, list, onSessionChanged }: Request
   /** Somebody comes back from a Request. Everything is asked for again, so nothing old is shown. */
   const [back] = useState(() => keptPlace(whose));
   useEffect(forgetPlace, []);
+  const [meanwhile, setMeanwhile] = useState<EndedMeanwhile[]>([]);
   const load = useCallback(
     async (after: RequestPlace | undefined, signal: AbortSignal) => {
       const answer = await listRequests(practice, email, list, after, signal);
       if (typeof answer === 'string') {
         return answer;
+      }
+      if (!after) {
+        setMeanwhile(answer.endedMeanwhile ?? []);
       }
       let { requests: rows, next } = answer;
       while (!after && back && next && rows.length < back.rows) {
@@ -52,6 +61,9 @@ export function RequestList({ practice, email, list, onSessionChanged }: Request
   const { rows } = parts;
   return (
     <>
+      {meanwhile.map((one) => (
+        <AfterSuspension key={one.from} of={one} />
+      ))}
       {rows?.length === 0 && <p>{t(`requests.empty.${list}`)}</p>}
       {rows && rows.length > 0 && (
         <ul className="grid gap-3">
@@ -69,6 +81,22 @@ export function RequestList({ practice, email, list, onSessionChanged }: Request
       )}
       <PartsEnd of={parts} label={t('requests.more')} />
     </>
+  );
+}
+
+/** What ended while the practice was suspended that time, because that time runs on. */
+function AfterSuspension({ of: { from, to, count, signedUntil } }: { of: EndedMeanwhile }) {
+  const { t } = useTranslation();
+  const dateText = useDateText();
+  return (
+    <p className="rounded-xl bg-needbg px-4 py-3 text-need">
+      {t('requests.endedMeanwhile', {
+        count,
+        from: dateText(from),
+        to: dateText(to),
+        signed: dateText(signedUntil),
+      })}
+    </p>
   );
 }
 

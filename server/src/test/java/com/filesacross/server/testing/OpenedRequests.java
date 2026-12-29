@@ -251,7 +251,8 @@ public class OpenedRequests {
     return SentEmails.all().getLast();
   }
 
-  private void enter(Opened opened) {
+  /** With the code that its email shows, which is the only one that waits. */
+  public void enter(Opened opened) {
     opened.post("/code", Map.of("token", opened.token(), "codesSent", 0)).then().statusCode(200);
     var body = new HashMap<String, Object>();
     body.put("token", opened.token());

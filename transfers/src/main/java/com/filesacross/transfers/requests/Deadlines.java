@@ -45,7 +45,8 @@ import org.jboss.logging.Logger;
  * days.
  *
  * <p>While a practice is suspended, nothing here happens. What was over meanwhile is closed
- * afterwards.
+ * afterwards, but the time to sign is longer by then: {@code core.end_with_stops} adds the time
+ * that the practice was suspended. The time to send isn't.
  */
 @ApplicationScoped
 public class Deadlines implements TimedWork {
@@ -112,6 +113,7 @@ public class Deadlines implements TimedWork {
             SELECT id, status = 'READY_TO_SEND' AND send_by > ? AND warned_at IS NOT NULL
             FROM transfers.request
             WHERE status = 'WAITING_FOR_SIGNATURE' AND sign_by <= ?
+                AND core.end_with_stops(status_since, sign_by, ?) <= ?
               OR status = 'READY_TO_SEND' AND (send_by <= ?
                 OR send_by <= ? AND (warned_at IS NULL OR warned_at <= ?) AND ?)
             ORDER BY coalesce(sign_by, send_by), id\
@@ -120,10 +122,12 @@ public class Deadlines implements TimedWork {
       question.setObject(1, now);
       question.setObject(2, now);
       question.setObject(3, now);
-      question.setObject(4, warnedUntil(connection).atOffset(ZoneOffset.UTC));
-      question.setObject(5, now.minus(NEXT_WARNING));
+      question.setObject(4, now);
+      question.setObject(5, now);
+      question.setObject(6, warnedUntil(connection).atOffset(ZoneOffset.UTC));
+      question.setObject(7, now.minus(NEXT_WARNING));
       // Without one there is nobody to tell, and the time goes on all the same.
-      question.setBoolean(6, InboxRows.addressInUse(connection).isPresent());
+      question.setBoolean(8, InboxRows.addressInUse(connection).isPresent());
       try (var answer = question.executeQuery()) {
         var due = new ArrayList<UUID>();
         while (answer.next()) {
@@ -207,7 +211,7 @@ public class Deadlines implements TimedWork {
         one.sendBy());
   }
 
-  private static Optional<Clocks> hold(Connection connection, UUID request) throws SQLException {
+  private Optional<Clocks> hold(Connection connection, UUID request) throws SQLException {
     var pack = RequestRows.packOf(connection, request);
     if (pack.isEmpty()) {
       return Optional.empty();
@@ -216,10 +220,11 @@ public class Deadlines implements TimedWork {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT status, sign_by, send_by, warned_at, reference
+            SELECT status, core.end_with_stops(status_since, sign_by, ?), send_by, warned_at, reference
             FROM transfers.request WHERE id = ? FOR NO KEY UPDATE\
             """)) {
-      question.setObject(1, request);
+      question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      question.setObject(2, request);
       try (var answer = question.executeQuery()) {
         return answer.next()
             ? Optional.of(

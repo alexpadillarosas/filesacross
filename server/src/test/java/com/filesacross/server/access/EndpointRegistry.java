@@ -100,6 +100,7 @@ public final class EndpointRegistry {
           "pressedBy",
           "previousName",
           "problem",
+          "reason",
           "recoveryCode",
           "recordedBy",
           "reference",
@@ -107,6 +108,7 @@ public final class EndpointRegistry {
           "remember",
           "reopen",
           "replyInboxConfirmed",
+          "resetsDone",
           "role",
           "seen",
           "seenSource",
@@ -211,6 +213,7 @@ public final class EndpointRegistry {
               "GET",
               "/api/staff/practices/{practice}",
               SignIn.PERSON_OF_PRACTICE,
+              Work.OPEN,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           // Only the role is proved here. What the IDs do is in PracticeChecksTest.
           entry(
@@ -218,6 +221,12 @@ public final class EndpointRegistry {
               "/api/staff/practices/{practice}/checks",
               SignIn.SUPER_ADMIN,
               new Names(List.of(new Id("practice", Practice::id)), 403)),
+          // As above, in SuspensionTest.
+          stopOfPractice("GET", "stops"),
+          stopOfPractice("POST", "suspend", new Id("seen", Practice::stop)),
+          stopOfPractice("POST", "suspend/end", new Id("stop", Practice::stop)),
+          stopOfPractice("POST", "stop-new-requests", new Id("seen", Practice::stop)),
+          stopOfPractice("POST", "stop-new-requests/end", new Id("stop", Practice::stop)),
           checkOfPractice("abn"),
           checkOfPractice("listing"),
           checkOfPractice("call", new Id("practiceAdmin", Practice::practiceAdmin)),
@@ -225,11 +234,13 @@ public final class EndpointRegistry {
               "GET",
               "/api/staff/practices/{practice}/details",
               SignIn.PRACTICE_ADMIN_OR_SUPPORT,
+              Work.OPEN,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           entry(
               "GET",
               "/api/staff/practices/{practice}/details/history",
               SignIn.PRACTICE_ADMIN_OR_SUPPORT,
+              Work.OPEN,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           changeOfPractice("details"),
           // A practice that names a setting of the Super Admin is tried in SettingsTest.
@@ -332,11 +343,13 @@ public final class EndpointRegistry {
               "GET",
               "/api/staff/practices/{practice}/team",
               SignIn.PRACTICE_ADMIN_OR_SUPPORT,
+              Work.OPEN,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           entry(
               "GET",
               "/api/staff/practices/{practice}/team/history",
               SignIn.PRACTICE_ADMIN_OR_SUPPORT,
+              Work.OPEN,
               new Names(List.of(new Id("practice", Practice::id)), 404)),
           changeOfPractice("team/invitations", new Id("form", Practice::inviteForm)),
           changeOfPractice(
@@ -511,6 +524,11 @@ public final class EndpointRegistry {
     return new Entry(method, path, signIn, List.of(), Work.NOT_OF_A_PRACTICE, separation);
   }
 
+  private static Entry entry(
+      String method, String path, SignIn signIn, Work work, Separation separation) {
+    return new Entry(method, path, signIn, List.of(), work, separation);
+  }
+
   private static Entry passkeyOfSuperAdmin(String path) {
     return entry(
         "POST",
@@ -535,6 +553,13 @@ public final class EndpointRegistry {
         "/api/staff/practices/{practice}/checks/" + path,
         SignIn.SUPER_ADMIN,
         new Names(ids, 403));
+  }
+
+  private static Entry stopOfPractice(String method, String path, Id... others) {
+    var ids = new ArrayList<>(List.of(new Id("practice", Practice::id)));
+    ids.addAll(List.of(others));
+    return entry(
+        method, "/api/staff/practices/{practice}/" + path, SignIn.SUPER_ADMIN, new Names(ids, 403));
   }
 
   private static Entry resetOfPracticeAdmin(String method, String path) {

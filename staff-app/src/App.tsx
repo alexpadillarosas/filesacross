@@ -6,6 +6,7 @@ import type { OldPractice } from './api/directory';
 import type { NewCodes } from './api/recoveryCodes';
 import { OwnPractice } from './features/home/OwnPractice';
 import { SignOut } from './features/home/SignOut';
+import { Suspended } from './features/home/Suspended';
 import { belongs, isReset, type Person, type Place } from './api/people';
 import { ModeChoice } from './features/appearance/ModeChoice';
 import { PaletteChoice } from './features/appearance/PaletteChoice';
@@ -34,6 +35,7 @@ import { NewApp } from './features/set-up/NewApp';
 import { SetUpPage, type Origin } from './features/set-up/SetUpPage';
 import { SettingsList } from './features/settings/SettingsList';
 import { SignInForm } from './features/sign-in/SignInForm';
+import { HelpBar } from './layout/HelpBar';
 import { Helping } from './layout/helping';
 import { Page } from './layout/Page';
 import type { DirectoryStart } from './shared/directoryStart';
@@ -42,9 +44,11 @@ import { OldPracticeSteps } from './OldPracticeSteps';
 import { PasskeySecurity } from './PasskeySecurity';
 import { Prepare } from './Prepare';
 import { AllRequests, OneRequest } from './Requests';
+import { Stops } from './Stops';
 import { LINK } from './shared/link';
 import { MainButton } from './shared/MainButton';
 import { forgetOpenedPage } from './shared/openedPage';
+import { NewRequestsStopped, NoNewRequests } from './shared/NoNewRequests';
 import type { Status } from './shared/status';
 import { TextButton } from './shared/TextButton';
 import { timeOf, TimeZone } from './shared/times';
@@ -74,6 +78,7 @@ export function App() {
       <Route path="/practice-help" element={<Start screen="visits" />} />
       <Route path="/people/:practice" element={<Start screen="people" />} />
       <Route path="/checks/:practice" element={<Start screen="checks" />} />
+      <Route path="/stops/:practice" element={<Start screen="stops" />} />
       <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
       <Route path="/join" element={<SetUp key="join" address="/join" origin="invitation" />} />
       <Route path="/reset" element={<SetUp key="reset" address="/reset" origin="reset" />} />
@@ -96,6 +101,7 @@ type ScreenName =
   | 'team-history'
   | 'visits'
   | 'checks'
+  | 'stops'
   | 'directory'
   | 'calls'
   | 'prepare'
@@ -130,21 +136,38 @@ function Start({ screen }: { screen: ScreenName }) {
   const { leftPage } = found.help;
   useEffect(() => leftPage, [screen, leftPage]);
   const navigate = useNavigate();
-  const { help, forget } = found.help;
+  const { help, forget, leave } = found.help;
   // Never on to a page with the same address, because that would be the one of all practices.
-  const leave = () => {
-    forget();
+  const toPractices = () => {
     void navigate('/practices', { replace: true });
   };
-  const isBarShown = help !== undefined && help.state !== 'over';
+  const goOn = () => {
+    forget();
+    toPractices();
+  };
+  const leaveNow = () => {
+    void leave().then((hasLeft) => {
+      if (hasLeft) {
+        toPractices();
+      }
+    });
+  };
+  const shown = help?.state === 'over' ? undefined : help;
   return (
     <TimeZone value={found.timeZone}>
-      <Helping
-        value={
-          isBarShown ? { name: help.name, isOver: help.state === 'kept', onLeft: leave } : undefined
-        }
-      >
-        <Screen screen={screen} found={found} onLeft={leave} />
+      <Helping value={shown?.name}>
+        {shown && (
+          <HelpBar
+            name={shown.name}
+            isOver={shown.state === 'kept'}
+            leaving={found.help.leaving}
+            onLeave={leaveNow}
+            onLeft={goOn}
+          />
+        )}
+        <NewRequestsStopped value={found.areNewRequestsStopped}>
+          <Screen screen={screen} found={found} onLeft={goOn} />
+        </NewRequestsStopped>
       </Helping>
     </TimeZone>
   );
@@ -244,10 +267,19 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           </Page>
         );
       }
+      // What can be reached is only about the own account, also when an address is typed by hand.
+      if (found.isSuspended && screen !== 'security' && screen !== 'appearance') {
+        return (
+          <Page key="suspended" title={t('suspended.title')} {...status}>
+            <Suspended onSignedOut={signedOut} />
+          </Page>
+        );
+      }
       if (screen === 'security' && !help) {
         return (
           <Security
             email={found.email}
+            isSuspended={found.isSuspended}
             isSuperAdmin={isSuperAdmin}
             status={status}
             onSessionChanged={checkAgain}
@@ -435,6 +467,9 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
       if (screen === 'checks' && isSuperAdmin) {
         return <Checks status={status} onSessionChanged={checkAgain} />;
       }
+      if (screen === 'stops' && isSuperAdmin) {
+        return <Stops status={status} onSessionChanged={checkAgain} />;
+      }
       if (screen === 'calls' && isSuperAdmin && found.email) {
         return (
           <Page key="calls" title={t('call.title')} {...status}>
@@ -473,12 +508,15 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           )}
           {practice && (
             <>
+              <NoNewRequests />
               <Link to="/requests" className={LINK}>
                 {t('requests.title')}
               </Link>
-              <Link to="/prepare" className={LINK}>
-                {t('requests.start')}
-              </Link>
+              {!found.areNewRequestsStopped && (
+                <Link to="/prepare" className={LINK}>
+                  {t('requests.start')}
+                </Link>
+              )}
               <Link to="/old-practices" className={LINK}>
                 {t('directory.title')}
               </Link>
@@ -654,6 +692,7 @@ function Checks({ status, onSessionChanged }: SignedInProps) {
   const { practice = '' } = useParams();
   return (
     <Page key="checks" title={t('checks.pageTitle')} {...status}>
+      <p className="text-sm text-soft">{t('checks.whileSuspended')}</p>
       <PracticeChecks key={practice} practice={practice} onSessionChanged={onSessionChanged} />
       <Link to="/practices" className={LINK}>
         {t('people.toPractices')}
@@ -836,6 +875,8 @@ function PeopleOf(
 interface SecurityProps extends SignedInProps {
   email: string | undefined;
   isSuperAdmin: boolean;
+  /** Then no other page leads to the colours. */
+  isSuspended: boolean;
   onSessionRenewed: () => void;
   onUnsure: (unsure: boolean) => void;
 }
@@ -926,6 +967,11 @@ function Security(props: SecurityProps) {
   return (
     <Page key="security" title={t('security.title')} {...(status.status ? status : done)}>
       {ofPassword}
+      {props.isSuspended && (
+        <Link to="/appearance" className={LINK}>
+          {t('appearance.title')}
+        </Link>
+      )}
       <Link to="/" className={LINK}>
         {t('security.toHome')}
       </Link>

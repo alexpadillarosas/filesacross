@@ -72,6 +72,27 @@ public final class EndedSignIns {
     return ended;
   }
 
+  /**
+   * Everybody of the practice of the transaction is signed out, and every remembered computer needs
+   * a code again. Passwords, authenticator apps and recovery codes stay. Nothing happens without a
+   * practice.
+   */
+  public static Ended endAllOfPractice(Connection connection) throws SQLException {
+    // In the order of Accounts.hold, for all of them.
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.person WHERE practice_id = core.current_practice()
+            ORDER BY id FOR NO KEY UPDATE\
+            """)) {
+      question.execute();
+    }
+    return new Ended(
+        RememberedComputers.deleteAllOfPractice(connection),
+        0,
+        Sessions.endAllOfPractice(connection));
+  }
+
   /** The person leaves the practice too. The row stays, for the name in the History. */
   public static Ended remove(Connection connection, UUID person, Instant now) throws SQLException {
     var ended = end(connection, person, now);

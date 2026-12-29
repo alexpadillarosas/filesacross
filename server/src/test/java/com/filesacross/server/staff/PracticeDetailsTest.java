@@ -403,10 +403,17 @@ class PracticeDetailsTest {
     assertNothingChanged();
   }
 
+  /** Not even its own details: everybody of the practice sees one page (Story 6.2). */
   @Test
-  void aSuspendedPracticeSeesItsDetailsAndChangesNothing() {
+  void aSuspendedPracticeSeesNothingAndChangesNothing() {
     practices.suspend(both.one());
-    assertRefused(form(1), 403, "practice-suspended");
+    getIn(admin, path(both.one().id()))
+        .then()
+        .statusCode(403)
+        .body("code", equalTo("practice-suspended"));
+    save(form(1)).then().statusCode(403).body("code", equalTo("practice-suspended"));
+    helper.asAdministrator("UPDATE core.practice SET status = 'ACTIVE'");
+    assertNothingChanged();
   }
 
   @ParameterizedTest

@@ -202,6 +202,8 @@ export type RequestPlace = Schemas['RequestPlace'];
 /** Everything about one. */
 export type OpenedRequest = Schemas['OpenedRequest'];
 export type HistoryEntry = Schemas['RequestHistoryEntry'];
+/** Signed Requests whose time to be sent ran out during a suspension. */
+export type EndedMeanwhile = Schemas['EndedMeanwhile'];
 
 /** Rejects when the server didn't answer. */
 export async function listRequests(

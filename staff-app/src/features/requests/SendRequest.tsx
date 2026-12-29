@@ -11,6 +11,7 @@ import {
 import { Detail } from '../../shared/Detail';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
+import { NoNewRequests, useNewRequestsStopped } from '../../shared/NoNewRequests';
 import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
@@ -229,7 +230,12 @@ function Ready(props: ReadyProps) {
   const { practice, email, request, sending, urgent, busy, onUrgent, onSend } = props;
   const { t, i18n } = useTranslation();
   const dateText = useDateText();
-  const { address, missing, notSent, others } = sending;
+  const { address, notSent, others } = sending;
+  // The page can be older than that, and the line about it says more.
+  const isStopped = useNewRequestsStopped();
+  const missing = isStopped
+    ? sending.missing.filter((one) => one !== 'PRODUCT_OFF')
+    : sending.missing;
   const { name, suburb, state } = request.oldPractice;
   return (
     <>
@@ -242,8 +248,9 @@ function Ready(props: ReadyProps) {
         <Detail label={t('sending.to')}>{t('directory.place', { name, suburb, state })}</Detail>
         {address && <Detail label={t('sending.address')}>{address}</Detail>}
       </dl>
+      <NoNewRequests />
       <MissingForOne practice={practice} email={email} request={request} reasons={missing} />
-      {missing.length === 0 && address && (
+      {missing.length === 0 && address && !isStopped && (
         <form
           noValidate
           className="grid w-full gap-3"

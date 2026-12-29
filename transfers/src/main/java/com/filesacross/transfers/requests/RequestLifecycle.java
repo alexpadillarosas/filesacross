@@ -436,19 +436,22 @@ public class RequestLifecycle {
   }
 
   /**
-   * Those whose deadline of this setting counts, with its start and its end. Not one that is over,
-   * which only waits for the job to close it, or that an older release gave no end.
+   * Those whose deadline of this setting counts, with its start, its end as it is stored, and as it
+   * is: the time to sign is longer by the time that the practice was suspended. Not one that is
+   * over, which only waits for the job to close it, or that an older release gave no end.
    */
   private static String openWith(Setting setting) {
     return switch (setting) {
       case REQUEST_TO_SIGN ->
           """
-          SELECT r.id, r.pack_id, r.status_since, r.sign_by FROM transfers.request r
-          WHERE r.status = 'WAITING_FOR_SIGNATURE' AND r.sign_by > ?\
+          SELECT r.id, r.pack_id, r.status_since, r.sign_by, e.real_end
+          FROM transfers.request r, (SELECT ?::timestamptz AS moment) now,
+            core.end_with_stops(r.status_since, r.sign_by, moment) AS e (real_end)
+          WHERE r.status = 'WAITING_FOR_SIGNATURE' AND e.real_end > moment\
           """;
       case REQUEST_TO_SEND ->
           """
-          SELECT r.id, r.pack_id, p.signed_at, r.send_by
+          SELECT r.id, r.pack_id, p.signed_at, r.send_by, r.send_by
           FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
           WHERE r.status = 'READY_TO_SEND' AND r.send_by > ?\
           """;
@@ -456,13 +459,24 @@ public class RequestLifecycle {
     };
   }
 
-  private record Open(UUID id, UUID pack, Instant started, Instant end) {
+  /**
+   * @param stored its end without the time that the practice was suspended
+   */
+  private record Open(UUID id, UUID pack, Instant started, Instant stored, Instant end) {
     static Open of(ResultSet answer) throws SQLException {
       return new Open(
           answer.getObject(1, UUID.class),
           answer.getObject(2, UUID.class),
           answer.getObject(3, OffsetDateTime.class).toInstant(),
-          answer.getObject(4, OffsetDateTime.class).toInstant());
+          answer.getObject(4, OffsetDateTime.class).toInstant(),
+          answer.getObject(5, OffsetDateTime.class).toInstant());
+    }
+
+    /**
+     * All of it lies between the start and now, so it is the same for every end that isn't over.
+     */
+    Duration suspended() {
+      return Duration.between(stored, end);
     }
   }
 
@@ -501,8 +515,12 @@ public class RequestLifecycle {
   }
 
   private static boolean getsAnotherDay(Open one, Period time, ZoneId zone, Instant now) {
-    var next = newEnd(TimeZones.after(zone, one.started(), time), one.end(), now);
-    return !LocalDate.ofInstant(next, zone).equals(LocalDate.ofInstant(one.end(), zone));
+    return !LocalDate.ofInstant(next(one, time, zone, now), zone)
+        .equals(LocalDate.ofInstant(one.end(), zone));
+  }
+
+  private static Instant next(Open one, Period time, ZoneId zone, Instant now) {
+    return newEnd(TimeZones.after(zone, one.started(), time).plus(one.suspended()), one.end(), now);
   }
 
   private boolean changeDeadline(
@@ -530,7 +548,7 @@ public class RequestLifecycle {
     if (!getsAnotherDay(one, time, zone, now)) {
       return false;
     }
-    var next = newEnd(TimeZones.after(zone, one.started(), time), one.end(), now);
+    var next = next(one, time, zone, now);
     var isToSign = setting == Setting.REQUEST_TO_SIGN;
     try (var change =
         connection.prepareStatement(
@@ -538,7 +556,8 @@ public class RequestLifecycle {
                 ? "UPDATE transfers.request SET sign_by = ? WHERE id = ?"
                 // The practice is warned again, about the new day.
                 : "UPDATE transfers.request SET send_by = ?, warned_at = NULL WHERE id = ?")) {
-      change.setObject(1, next.atOffset(ZoneOffset.UTC));
+      // Without that time, which is added whenever it is read.
+      change.setObject(1, next.minus(one.suspended()).atOffset(ZoneOffset.UTC));
       change.setObject(2, request);
       change.executeUpdate();
     }

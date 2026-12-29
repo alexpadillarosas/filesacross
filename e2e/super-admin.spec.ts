@@ -13,6 +13,7 @@ import {
 import { helpPractices } from './helping';
 import { button, expectEverySetting, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, secret, STAFF, SUPER_ADMIN } from './steps';
+import { stopPractices } from './stopping';
 
 /** Right by their check digits, but of nobody. */
 const ABNS = {
@@ -118,6 +119,7 @@ for (const mode of MODES) {
     await expectAccessible(page);
 
     await helpPractices(browser, page, mode, label);
+    await stopPractices(browser, page, mode, label);
 
     // Neither browser has a device for passkeys here, so the list is an invented one, and only the
     // screens and their words are checked. e2e/passkeys.spec.ts uses real ones in Chrome.

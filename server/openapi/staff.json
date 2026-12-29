@@ -31,6 +31,15 @@
           }
         }
       },
+      "AllowNewRequestsRequest" : {
+        "required" : [ "stop" ],
+        "type" : "object",
+        "properties" : {
+          "stop" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
       "AnotherCodeRequest" : {
         "required" : [ "inbox", "codesSent" ],
         "type" : "object",
@@ -582,6 +591,37 @@
       "EndReason" : {
         "type" : "string",
         "enum" : [ "UNUSED", "REPLACED", "RETURNED", "TIMED_OUT", "WRONG_ANSWERS", "LEFT", "OTHER_CODE", "NOT_POSSIBLE", "ACCESS_ENDED", "SIGNED" ]
+      },
+      "EndSuspensionRequest" : {
+        "required" : [ "stop", "resetsDone" ],
+        "type" : "object",
+        "properties" : {
+          "stop" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "resetsDone" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "EndedMeanwhile" : {
+        "required" : [ "from", "to", "count", "signedUntil" ],
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "to" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "count" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "signedUntil" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
       },
       "EntryExistsProblem" : {
         "required" : [ "type", "status", "code", "entries", "more" ],
@@ -1996,6 +2036,12 @@
           },
           "createdAt" : {
             "$ref" : "#/components/schemas/Instant"
+          },
+          "suspendedSince" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "newRequestsStoppedSince" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -2214,6 +2260,72 @@
             "items" : {
               "$ref" : "#/components/schemas/NamedPractice"
             }
+          }
+        }
+      },
+      "PracticeStop" : {
+        "required" : [ "id", "kind", "reason", "startedAt" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/PracticeStopKind"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "startedBy" : {
+            "type" : "string"
+          },
+          "endedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "endedBy" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PracticeStopKind" : {
+        "type" : "string",
+        "enum" : [ "SUSPENDED", "NO_NEW_REQUESTS" ]
+      },
+      "PracticeStops" : {
+        "required" : [ "id", "name", "abn", "openRequests", "people", "stops" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "abn" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          },
+          "openRequests" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "people" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "stops" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PracticeStop"
+            }
+          },
+          "isNew" : {
+            "type" : "boolean"
           }
         }
       },
@@ -2508,6 +2620,12 @@
           },
           "next" : {
             "$ref" : "#/components/schemas/RequestPlace"
+          },
+          "endedMeanwhile" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/EndedMeanwhile"
+            }
           }
         }
       },
@@ -2777,7 +2895,7 @@
         }
       },
       "Session" : {
-        "required" : [ "role", "state", "mode", "modeVersion", "palette", "startPalette", "paletteVersion", "endsInSeconds", "warnInSeconds", "helpEnded" ],
+        "required" : [ "role", "state", "mode", "modeVersion", "palette", "startPalette", "paletteVersion", "endsInSeconds", "warnInSeconds", "helpEnded", "suspended", "newRequestsStopped" ],
         "type" : "object",
         "properties" : {
           "role" : {
@@ -2828,6 +2946,12 @@
           },
           "helpEnded" : {
             "type" : "boolean"
+          },
+          "suspended" : {
+            "type" : "boolean"
+          },
+          "newRequestsStopped" : {
+            "type" : "boolean"
           }
         }
       },
@@ -2837,7 +2961,7 @@
       },
       "Setting" : {
         "type" : "string",
-        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM" ]
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM" ]
       },
       "SettingChange" : {
         "required" : [ "id", "at", "support", "oldValue", "newValue", "openWork" ],
@@ -3330,6 +3454,18 @@
         "type" : "string",
         "enum" : [ "WAITING_FOR_SIGNATURE", "NEW_FROM_WEBSITE", "READY_TO_SEND", "SENT", "OPENED", "CANNOT_UPLOAD", "REFUSED", "BEING_CHECKED", "RECEIVED", "NOT_COLLECTED", "COMPLETE", "CLOSED" ]
       },
+      "StopRequest" : {
+        "required" : [ "reason" ],
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          },
+          "seen" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
       "StoredMode" : {
         "required" : [ "mode", "version" ],
         "type" : "object",
@@ -3414,7 +3550,7 @@
       },
       "Template" : {
         "type" : "string",
-        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "FILE_CHANGED", "REQUEST_ENDS_SOON", "REQUEST", "UPLOAD_CODE", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED" ]
+        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "REQUEST_ENDS_SOON", "REQUEST", "UPLOAD_CODE", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED" ]
       },
       "ThisComputer" : {
         "required" : [ "remembered", "possible" ],
@@ -10576,6 +10712,501 @@
         "summary" : "Record Signer Check",
         "tags" : [ "Signer Check Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/stop-new-requests" : {
+      "post" : {
+        "operationId" : "stopNewRequests",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StopRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It can start no new ones, also when it was so before. Then the first reason stays",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeStops"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "stop-changed, because another one began and ended since. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "reason-missing or reason-too-long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Stop New Requests",
+        "tags" : [ "Practice Stops Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/stop-new-requests/end" : {
+      "post" : {
+        "operationId" : "allowNewRequests",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AllowNewRequestsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "That one is over, also when it was before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeStops"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "stop-changed, because the page showed another one. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Allow New Requests",
+        "tags" : [ "Practice Stops Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/stops" : {
+      "get" : {
+        "operationId" : "seeStops",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "What is stopped, and what is open",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeStops"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "See Stops",
+        "tags" : [ "Practice Stops Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/suspend" : {
+      "post" : {
+        "operationId" : "suspend",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StopRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is suspended, also when it was before. Then the first reason stays",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeStops"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "stop-changed, because another one began and ended since. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "reason-missing or reason-too-long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Suspend",
+        "tags" : [ "Practice Stops Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/suspend/end" : {
+      "post" : {
+        "operationId" : "endSuspension",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EndSuspensionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "That one is over, also when it was before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeStops"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "stop-changed, because the page showed another one. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "resets-not-confirmed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "End Suspension",
+        "tags" : [ "Practice Stops Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
         "x-roles" : [ ]
       }
     },

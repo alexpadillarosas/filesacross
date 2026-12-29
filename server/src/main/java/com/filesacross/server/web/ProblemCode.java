@@ -86,6 +86,13 @@ public enum ProblemCode {
   EMAIL_WORDS_WRONG(422, "email-words-wrong"),
   /** The email has other words than the page showed. */
   EMAIL_WORDS_CHANGED(409, "email-words-changed"),
+  /** Why a practice is stopped. Only the Super Admin reads it. */
+  REASON_MISSING(422, "reason-missing"),
+  REASON_TOO_LONG(422, "reason-too-long"),
+  /** Before a suspension ends, somebody must say that no sign-in is left to be reset. */
+  RESETS_NOT_CONFIRMED(422, "resets-not-confirmed"),
+  /** The practice was stopped again, or something else, since the page was loaded. */
+  STOP_CHANGED(409, "stop-changed"),
   /** Something is missing in the details of the practice, so it can't be checked yet. */
   PRACTICE_NOT_READY(409, "practice-not-ready"),
   /** A person or an open invitation has it, in any practice. The answer never says which. */

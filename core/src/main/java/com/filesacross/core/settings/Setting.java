@@ -67,6 +67,9 @@ public enum Setting {
       60,
       ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START),
+  /** After it was suspended, and between two emails to the Super Admin who hasn't decided yet. */
+  SUSPENSION_REMINDER(
+      "suspension.reminder", Type.DAYS, 7, 1, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** Links to one person. Those of the practice and those of the Super Admin are counted apart. */
   RESET_LINKS_PER_PERSON(
       "reset-link.per-person-per-day", Type.COUNT, 5, 2, 20, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),

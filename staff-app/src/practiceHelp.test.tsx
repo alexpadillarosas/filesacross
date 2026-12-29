@@ -65,6 +65,7 @@ async function press(name: string) {
 }
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
 const bar = () => screen.queryByRole('region', { name: 'Acting in a practice' });
+const messageOfBar = () => within(bar() ?? document.body).getByRole('alert');
 const times = (what: string) => asked.filter((one) => one.what === what).length;
 const links = () => screen.queryAllByRole('link').map((link) => link.textContent);
 async function open(address: string) {
@@ -247,6 +248,104 @@ describe('acting in a practice', () => {
     answers['GET session'] = usual;
     await press('Leave');
     expect(bar()).toBeNull();
+  });
+
+  it('still says that leaving failed when the page has loaded meanwhile', async () => {
+    let load: (response: Response) => void = () => undefined;
+    answers[`GET ${P}/details`] = () => new Promise<Response>((resolve) => (load = resolve));
+    answers['DELETE practice-help'] = unreachable;
+    await openHelping('/practice');
+    expect(screen.queryByLabelText('Listed phone number')).toBeNull();
+    await press('Leave');
+    const message = messageOfBar();
+    expect(message.textContent).toContain('You still act in this practice');
+    expect(document.activeElement).toBe(message);
+
+    load(Response.json(DETAILS));
+    await pass(0);
+    expect(screen.queryByLabelText('Listed phone number')).not.toBeNull();
+    expect(messageOfBar()).toBe(message);
+    expect(message.textContent).toContain('You still act in this practice');
+    expect(document.activeElement).toBe(message);
+
+    // On another page too. There, the keyboard goes on at its beginning.
+    act(() => {
+      message.blur();
+      window.history.pushState(null, '', '/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await pass(0);
+    expect(heading()).toBe('Home');
+    expect(bar()?.textContent).toContain('You still act in this practice');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('leaves the keyboard at that message when another page takes the place of this one', async () => {
+    let load: (response: Response) => void = () => undefined;
+    answers['GET session'] = () => new Promise<Response>((resolve) => (load = resolve));
+    answers['DELETE practice-help'] = unreachable;
+    keepHelp({ entry: ENTRY, name: NAME });
+    await open('/');
+    expect(heading()).toBe('FilesAcross');
+    await press('Leave');
+    load(helping()());
+    await pass(0);
+    expect(heading()).toBe('Home');
+    expect(messageOfBar().textContent).toContain('You still act in this practice');
+    expect(document.activeElement).toBe(messageOfBar());
+  });
+
+  it('asks only once to leave, also when the page is drawn anew meanwhile', async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    let load: (response: Response) => void = () => undefined;
+    answers['GET session'] = () => new Promise<Response>((resolve) => (load = resolve));
+    answers['DELETE practice-help'] = () => new Promise<Response>((_, reject) => (refuse = reject));
+    keepHelp({ entry: ENTRY, name: NAME });
+    await open('/');
+    const leave = screen.getByRole('button', { name: 'Leave' });
+    // Twice before anything is drawn.
+    act(() => {
+      leave.click();
+      leave.click();
+    });
+    await pass(0);
+    load(helping()());
+    await pass(0);
+    expect(heading()).toBe('Home');
+    await press('Leaving…');
+    expect(times('DELETE practice-help')).toBe(1);
+
+    refuse(new TypeError('failed'));
+    await pass(0);
+    expect(bar()?.textContent).toContain('You still act in this practice');
+    answers['DELETE practice-help'] = nothing;
+    answers['GET session'] = usual;
+    await press('Leave');
+    expect(times('DELETE practice-help')).toBe(2);
+    expect(bar()).toBeNull();
+    expect(heading()).toBe('Practices');
+  });
+
+  it('stays in the next practice when leaving the one before ends late', async () => {
+    let end: (response: Response) => void = () => undefined;
+    answers['DELETE practice-help'] = () => new Promise<Response>((resolve) => (end = resolve));
+    await openHelping('/');
+    await press('Leave');
+    // Over by the clock meanwhile, and then another one begins.
+    answers['GET session'] = usual;
+    await pass(3_601_000);
+    expect(bar()).toBeNull();
+    await press('Go on to the practices');
+    const next = ENTRY.replace('aa', 'bb');
+    answers[`POST ${P}/help`] = () => Response.json({ entry: next });
+    answers['GET session'] = helping();
+    await press(`Act in this clinic: ${NAME}`);
+    expect(screen.getByRole('button', { name: 'Leave' })).not.toBeNull();
+
+    end(nothing());
+    await pass(0);
+    expect(bar()?.textContent).toContain(NAME);
+    expect(sessionStorage.length).toBeGreaterThan(0);
   });
 
   it('hides everything at the end by the clock, also without the server', async () => {

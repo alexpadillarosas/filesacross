@@ -2,6 +2,13 @@
   "product": "FilesAcross",
   "pageTitle": "{{page}} - FilesAcross",
   "moment": "{{date}}, {{time}}",
+  "contact": "Contact FilesAcross.",
+  "noNewRequests": "FilesAcross has stopped new requests for your practice. Requests that were sent go on, and forms that are open can be signed. A signed Request that wasn't sent yet can't be sent now, and its time to be sent runs on.",
+  "suspended": {
+    "title": "Your practice's account is suspended",
+    "help": "Until this ends, nobody at your practice can work with FilesAcross. Links to your Requests don't open, and nothing is sent.",
+    "kept": "Nothing was deleted."
+  },
   "status": {
     "checking": "Checking the system",
     "problem": "There is a problem. Please try again soon."
@@ -205,7 +212,112 @@
     },
     "checkedBy": "{{kind}}: {{by}}, {{date}}, {{time}}",
     "checksOf": "Checks of {{name}}",
-    "people": "People of {{name}}"
+    "people": "People of {{name}}",
+    "stops": "Suspend or stop {{name}}",
+    "suspendedSince": "Suspended since {{moment}}",
+    "stoppedSince": "New requests stopped since {{moment}}"
+  },
+  "stops": {
+    "title": "Suspend or stop a practice",
+    "loading": "Loading the practice",
+    "loadFailed": "This can't be shown, because the server didn't answer.",
+    "again": "Try again",
+    "of": {
+      "SUSPENDED": "The whole practice",
+      "NO_NEW_REQUESTS": "New Requests"
+    },
+    "since": {
+      "SUSPENDED": "Suspended since {{moment}}, by {{by}}",
+      "NO_NEW_REQUESTS": "Stopped since {{moment}}, by {{by}}"
+    },
+    "no": {
+      "SUSPENDED": "It isn't suspended.",
+      "NO_NEW_REQUESTS": "They aren't stopped."
+    },
+    "reasonWas": "Reason: {{reason}}",
+    "ask": {
+      "suspend": "Suspend it…",
+      "end": "End the suspension…",
+      "stopNew": "Stop new requests…",
+      "allowNew": "Allow new requests again…"
+    },
+    "before": "Earlier",
+    "none": "Nothing was stopped here before.",
+    "from": "From {{moment}}, by {{by}}",
+    "to": "To {{moment}}, by {{by}}",
+    "askTitle": {
+      "suspend": "Suspend this practice?",
+      "end": "End this suspension?",
+      "stopNew": "Stop new requests of this practice?",
+      "allowNew": "Allow new requests of this practice again?"
+    },
+    "openNow_one": "It has {{count}} open Request.",
+    "openNow_other": "It has {{count}} open Requests.",
+    "peopleNow_one": "{{count}} person belongs to it.",
+    "peopleNow_other": "{{count}} people belong to it.",
+    "effect": {
+      "suspend": {
+        "everything": "From the next action, nobody at this practice can prepare, send, sign, open or download anything. They only see that the account is suspended, and that they can contact FilesAcross.",
+        "links": "Whoever opens a link of this practice reads \"This request is on hold\", without any name. Whoever types a reference gets no code, and isn't told why.",
+        "signIns": "Deleted for good: everybody is signed out, and every remembered computer and every remembered browser of an Old Practice is forgotten. Codes for signing stop working.",
+        "opened": "A file link that was just opened works for up to 60 seconds.",
+        "kept": "Requests and files are kept. The time to sign and the time of the links get longer by the length of the suspension. The time to send a signed Request doesn't.",
+        "others": "Nobody gets an email about it, and other practices notice nothing."
+      },
+      "end": {
+        "works": "The practice can work again from the next action. If new requests are stopped, they stay stopped.",
+        "again": "Everybody signs in again with their code. An Old Practice needs a new code by email.",
+        "time": "The time to sign and the time of the links are longer by the length of this suspension. What had ended before stays ended.",
+        "over": "Signed Requests whose time to be sent ran out meanwhile are closed. The practice reads that above its list for 30 days."
+      },
+      "stopNew": {
+        "new": "Nobody at this practice can prepare or send a new Request. Staff read that FilesAcross has stopped this, and that they can contact FilesAcross. They don't read your reason.",
+        "open": "Requests that were sent go on, and forms that are open can be signed.",
+        "signed": "A signed Request that wasn't sent yet can't be sent. Its time to be sent runs on."
+      },
+      "allowNew": {
+        "all": "The practice can prepare and send Requests again from the next action. If it is suspended, it stays suspended."
+      }
+    },
+    "whoGetsIn": "Must any sign-in be reset first?",
+    "person": {
+      "JOINED": "{{name}}: {{role}}",
+      "RESET": "{{name}}: {{role}}, reset already, and gets in only with the link in the email",
+      "RESET_EXPIRED": "{{name}}: {{role}}, reset already, and the link is too old. Nobody gets in with it.",
+      "WAITING": "{{name}}: {{role}}, invited and not joined yet",
+      "EXPIRED": "{{name}}: {{role}}, invited, and the invitation is too old. Nobody gets in with it."
+    },
+    "unknown": "a Super Admin who isn't known any more",
+    "resetHelp": "Somebody else may know a password or have a phone of these people. Reset those sign-ins now, while the practice is still suspended. You reset a Practice Admin on the page of the people, and Staff by acting in the practice.",
+    "toPeople": "To the people of this practice",
+    "resetsDone": "I have reset every sign-in that must be reset, or none must be",
+    "reason": "Reason",
+    "reasonHelp": "Only the Super Admin reads it. No names of patients. Up to 500 characters.",
+    "now": {
+      "suspend": "Suspend {{name}}",
+      "end": "End the suspension of {{name}}",
+      "stopNew": "Stop new requests of {{name}}",
+      "allowNew": "Allow new requests of {{name}} again"
+    },
+    "busy": "Saving…",
+    "back": "Back without changing anything",
+    "backUnsure": "Back, and see how it is now",
+    "wrong": {
+      "reason-missing": "Write down why.",
+      "reason-too-long": "This is too long. Use 500 characters at most.",
+      "resets-not-confirmed": "Tick this only when it is true. Without it, the suspension can't end."
+    },
+    "done": {
+      "suspend": "{{name}} is suspended now. A file link that was just opened works for up to 60 seconds.",
+      "end": "The suspension of {{name}} has ended. Everybody there must sign in again.",
+      "stopNew": "New requests of {{name}} are stopped now.",
+      "allowNew": "{{name}} can prepare and send new requests again, unless it is suspended."
+    },
+    "wasThere": "This was stopped already, by an earlier press, in another window or by somebody else. The reason that you see here is the one that was saved.",
+    "overAgain": "This was stopped, but it has ended again already, in another window or by somebody else. Everything is shown as it is now.",
+    "stoppedAgain": "What you ended is over, but it was stopped again already, in another window or by somebody else. Everything is shown as it is now.",
+    "changed": "Nothing was changed, because this was changed in another window or by somebody else. Everything is shown as it is now.",
+    "failed": "There is a problem, and it may have worked although no answer came. Try again: nothing is done twice."
   },
   "help": {
     "start": "Act in this clinic: {{name}}",
@@ -317,6 +429,7 @@
   },
   "checks": {
     "pageTitle": "Checks of a practice",
+    "whileSuspended": "A practice that you suspend stays checked. These checks say who it is, not whether it may work.",
     "loading": "Loading the checks",
     "loadFailed": "The checks can't be shown, because the server didn't answer.",
     "again": "Try again",
@@ -914,6 +1027,7 @@
       "SIGNING_WARNING": "Warning before the form closes",
       "SESSION_WARNING": "Warning before somebody is signed out",
       "HELP_IDLE": "Time without activity while FilesAcross acts in a practice",
+      "SUSPENSION_REMINDER": "Reminder of a suspended practice",
       "REMEMBERED_COMPUTER": "How long a computer is remembered in practices",
       "REMEMBERED_COMPUTER_OF_SUPER_ADMIN": "How long a computer of the Super Admin is remembered",
       "RECOVERY_CODES": "Recovery codes in one set",
@@ -964,6 +1078,7 @@
       "SIGNING_WARNING": "The form says so long before its end that it is about to close.",
       "SESSION_WARNING": "The page says so long before the end when it comes.",
       "HELP_IDLE": "Then the Super Admin doesn't act in that practice any more. It starts again with each activity in that tab, and it ends at the latest with the sign-in.",
+      "SUSPENSION_REMINDER": "The Super Admin gets an email about each suspended practice this often, until the suspension ends.",
       "REMEMBERED_COMPUTER": "On such a computer, people in practices need only their password, and no code.",
       "REMEMBERED_COMPUTER_OF_SUPER_ADMIN": "The same for the Super Admin, until only passkeys let them in.",
       "RECOVERY_CODES": "For people who have lost their phone. Each one works once.",
@@ -995,6 +1110,7 @@
       "INVITATION": "Invitation to join a practice",
       "REPLY_INBOX_CODE": "Code to confirm a Reply Inbox",
       "PRACTICE_CHANGED": "A checked practice changed its details",
+      "PRACTICE_STILL_SUSPENDED": "A practice is still suspended",
       "FILE_CHANGED": "A stored file isn't what it was",
       "REQUEST_ENDS_SOON": "A signed Request closes soon",
       "REQUEST": "Request to an Old Practice",
@@ -1028,7 +1144,7 @@
       "URGENT": "\"Urgent:\" when the Request is urgent, otherwise nothing",
       "RESET_BY": "Who did the reset, in our words",
       "HELP": "Who can reset the sign-in of the reader, in our words",
-      "DAYS": "How many days the link works",
+      "DAYS": "How many days the link works, or how many days ago the practice was suspended",
       "HOURS": "How many hours the link works",
       "MINUTES": "How many minutes the code works",
       "FILE": "The ID of the file",
@@ -1166,7 +1282,7 @@
     "busy": "Nothing was saved, because it took too long. Please try again.",
     "limit": "Nothing was saved, because your practice added too many within 24 hours. You can add the next one at {{time}} on {{date}}.",
     "practice-suspended": "This isn't possible, because your practice is suspended.",
-    "product-off": "This isn't possible, because record transfers are switched off for your practice.",
+    "product-off": "This isn't possible, because FilesAcross has stopped new requests for your practice.",
     "problem": "There is a problem, and it may have been saved although no answer came. Try again: it is never saved twice."
   },
   "call": {
@@ -1177,7 +1293,7 @@
     "loadFailed": "We can't show what is known about its address, because the server didn't answer.",
     "seen": {
       "practice-suspended": "This can't be shown, because your practice is suspended.",
-      "product-off": "This can't be shown, because record transfers are switched off for your practice."
+      "product-off": "This can't be shown, because FilesAcross has stopped new requests for your practice."
     },
     "again": "Try again",
     "possibleDuplicate": "This Old Practice looks like another one in the list, or its name has unusual letters. FilesAcross decides about that first. Until then, nobody can confirm its address.",
@@ -1254,7 +1370,7 @@
       "temporarily-unavailable": "Nothing was saved, because it took too long. Please try again.",
       "practice-not-checked": "Nothing was saved. Your practice can't confirm an address at the moment, because FilesAcross must check your practice first.",
       "practice-suspended": "This isn't possible, because your practice is suspended.",
-      "product-off": "This isn't possible, because record transfers are switched off for your practice.",
+      "product-off": "This isn't possible, because FilesAcross has stopped new requests for your practice.",
       "entry-doubtful": "Nothing was saved, because FilesAcross must first decide whether this Old Practice is in the list twice.",
       "form-used": "Nothing was saved now, because an earlier try had worked with other details. This is how it stands.",
       "second-person-needed": "Nothing was changed, because you made this call yourself. Somebody else must look at the web page.",
@@ -1321,7 +1437,7 @@
       "loadFailed": "The calls can't be shown, because the server didn't answer.",
       "practice-not-checked": "Nothing was saved. The practice that called isn't fully checked at the moment, so its call can't confirm an address. You can only drop the call, or check the practice first.",
       "practice-suspended": "Nothing was saved, because the practice that called is suspended. You can only drop the call.",
-      "product-off": "Nothing was saved, because record transfers are switched off for the practice that called. You can only drop the call.",
+      "product-off": "Nothing was saved, because FilesAcross has stopped new requests for the practice that called. You can only drop the call.",
       "entry-doubtful": "Nothing was saved, because this Old Practice may be in the list twice. That must be decided first. Until then, you can only drop the call.",
       "entry-address-stopped": "Nothing was saved, because the confirmed address of this Old Practice can't be used any more, and a call isn't enough to replace it. You can only drop the call.",
       "entry-email-stopped": "Nothing was saved, because this email address can't be used. You can only drop the call."
@@ -1419,10 +1535,11 @@
     "form-used": "Nothing was saved now, because an earlier try had worked with other details. This is what was prepared then.",
     "pack-changed": "Nothing was saved yet, because somebody else changed this Request meanwhile. Their changes are in the form now, and what you changed is still there. Check it, then save again.",
     "pack-signed": "Nothing was saved, because this Request is signed.",
+    "off": "This can't be prepared now, because FilesAcross has stopped new requests for your practice. What you typed stays here as long as this page is open.",
     "pack-ended": "Nothing was saved, because this Request has ended.",
     "limit": "Nothing was saved, because your practice prepared too many Requests within 24 hours. You can prepare the next one at {{time}} on {{date}}.",
     "practice-suspended": "This isn't possible, because your practice is suspended.",
-    "product-off": "This isn't possible, because record transfers are switched off for your practice.",
+    "product-off": "This isn't possible, because FilesAcross has stopped new requests for your practice.",
     "temporarily-unavailable": "Nothing was saved, because it took too long. Please try again.",
     "problem": "There is a problem, and it may have been saved although no answer came. Try again: it is never saved twice.",
     "arrived": "{{place}}, {{reference}}: {{status}}",
@@ -1515,6 +1632,8 @@
     "status": "Status",
     "aboutToLeave": "About to be sent",
     "linkLocked": "The link is locked",
+    "endedMeanwhile_one": "Your account was suspended from {{from}} to {{to}}. The time to send {{count}} signed Request ran out meanwhile, so it may have ended. It was signed on {{signed}}.",
+    "endedMeanwhile_other": "Your account was suspended from {{from}} to {{to}}. The time to send {{count}} signed Requests ran out meanwhile, so they may have ended. They were signed on {{signed}} or earlier.",
     "emailProblem": {
       "RETURNED": "The email came back",
       "NO_MAILBOX": "The email came back",
@@ -1829,7 +1948,7 @@
       "ADDRESS_CHANGED": "The Old Practice has another confirmed email address now.",
       "PRACTICE_SUSPENDED": "Your practice was suspended.",
       "PRACTICE_NOT_CHECKED": "FilesAcross must check your practice first, or check it again.",
-      "PRODUCT_OFF": "Record transfers are switched off for your practice.",
+      "PRODUCT_OFF": "FilesAcross has stopped new requests for your practice.",
       "SENDER_LEFT": "Whoever pressed \"Send\" was removed from your practice or had their sign-in reset.",
       "OUR_FAULT": "FilesAcross had a fault. You can send it again."
     },
@@ -1909,7 +2028,7 @@
       "request-ended": "Nothing was changed, because this Request has ended. Its status says how.",
       "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
       "practice-not-checked": "Nothing was sent, because FilesAcross must check your practice first, or check it again.",
-      "product-off": "Nothing was sent, because record transfers are switched off for your practice.",
+      "product-off": "Nothing was sent, because FilesAcross has stopped new requests for your practice.",
       "practice-suspended": "Nothing was changed, because your practice is suspended.",
       "not-found": "This Request wasn't found in your practice."
     }

@@ -613,12 +613,27 @@ public class Grants {
    *     meanwhile
    */
   public void endAllBy(Connection connection, UUID person, Actor by) throws SQLException {
-    List<Live> grants;
     try (var question =
         connection.prepareStatement(LIVE + "g.made_by = ? ORDER BY g.id FOR NO KEY UPDATE")) {
       question.setObject(1, person);
-      grants = lives(question);
+      endAll(connection, lives(question), by);
     }
+  }
+
+  /**
+   * The same for everybody of the practice of the transaction, which is held.
+   *
+   * @param by who suspended it
+   */
+  public void endAllOfPractice(Connection connection, Actor by) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            LIVE + "g.practice_id = core.current_practice() ORDER BY g.id FOR NO KEY UPDATE")) {
+      endAll(connection, lives(question), by);
+    }
+  }
+
+  private void endAll(Connection connection, List<Live> grants, Actor by) throws SQLException {
     for (var grant : grants) {
       if (!endWhenOver(connection, grant)) {
         end(connection, grant, EndReason.ACCESS_ENDED, by);

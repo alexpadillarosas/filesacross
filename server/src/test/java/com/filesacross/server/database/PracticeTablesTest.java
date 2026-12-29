@@ -769,6 +769,10 @@ class PracticeTablesTest {
                 + " found_email_try_failed boolean, found_email_report text)",
             "core.list_practices() -> TABLE(found_practice_id uuid, found_name text, found_abn text,"
                 + " found_products text[], found_created_at timestamp with time zone)",
+            "core.list_practice_stops() -> TABLE(found_practice_id uuid, found_id uuid,"
+                + " found_kind text, found_reason text, found_started_at timestamp with time zone,"
+                + " found_started_by uuid, found_ended_at timestamp with time zone,"
+                + " found_ended_by uuid)",
             "transfers.find_due_deletions(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_due_sendings(timestamp with time zone)"
@@ -791,11 +795,15 @@ class PracticeTablesTest {
             helper.asAdministrator(
                 FUNCTIONS.formatted("p.oid::regprocedure::text", "NOT prosecdef")))
         .containsExactly(
+            "core.check_practice_stop()",
+            "core.check_stop()",
             "core.count_identity_change()",
             "core.count_reply_inbox_change()",
             "core.current_checks(uuid)",
             "core.current_practice()",
             "core.end_link_visits()",
+            "core.end_with_stops(timestamp with time zone,timestamp with time zone,timestamp with time"
+                + " zone)",
             "core.helped_practice()",
             "core.is_platform()",
             "core.keep_passkeys_only()",
@@ -858,6 +866,8 @@ class PracticeTablesTest {
             "core.practice_help SELECT ends_at helped_practice_id id session_id",
             "core.practice_identity SELECT abn id name phone practice_id reply_inbox version",
             "core.practice_product SELECT practice_id product switched_on",
+            "core.practice_stop SELECT ended_at ended_by id kind practice_id reason started_at"
+                + " started_by",
             "core.remembered_computer SELECT id practice_id",
             "core.reply_inbox SELECT address practice_id state",
             "core.session SELECT expires_at id person_id practice_id step token_hash",

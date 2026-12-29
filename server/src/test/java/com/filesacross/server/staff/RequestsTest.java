@@ -994,7 +994,10 @@ class RequestsTest {
     changeAppointment(id, 3, "6/2/2027").then().statusCode(200);
     move(id, Status.READY_TO_SEND);
 
-    var all = String.join("\n", helper.asAdministrator("SELECT t::text FROM core.history t"));
+    // A random id can contain the digits of a year by chance.
+    var all =
+        String.join("\n", helper.asAdministrator("SELECT t::text FROM core.history t"))
+            .replaceAll("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "id");
     assertThat(all)
         .contains("SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED")
         .doesNotContainIgnoringCase(

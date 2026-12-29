@@ -17,6 +17,7 @@ import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.requests.CloseChoice;
 import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.EndedMeanwhile;
 import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.HistoryActor;
 import com.filesacross.transfers.requests.HistoryPart;
@@ -176,17 +177,41 @@ public class RequestResource {
   }
 
   /**
+   * Requests whose time to be sent ran out while the practice was suspended.
+   *
+   * @param from when that began
+   * @param to when it ended
+   * @param signedUntil when the last one of them was signed
+   */
+  @Schema(
+      name = "EndedMeanwhile",
+      requiredProperties = {"from", "to", "count", "signedUntil"})
+  public record EndedMeanwhileAnswer(Instant from, Instant to, int count, Instant signedUntil) {
+
+    static EndedMeanwhileAnswer of(EndedMeanwhile ended) {
+      return new EndedMeanwhileAnswer(
+          ended.from(), ended.to(), ended.count(), ended.lastSignedAt());
+    }
+  }
+
+  /**
    * @param next where the rest begins. Left out when this is the end
+   * @param endedMeanwhile one for each suspension that ended some and isn't long over, the newest
+   *     first. Only at the beginning of a list, and empty otherwise
    */
   @Schema(
       name = "RequestList",
       requiredProperties = {"requests"})
-  public record RequestListAnswer(List<ListedRequestAnswer> requests, PlaceInList next) {
+  public record RequestListAnswer(
+      List<ListedRequestAnswer> requests,
+      PlaceInList next,
+      List<EndedMeanwhileAnswer> endedMeanwhile) {
 
     static RequestListAnswer of(RequestPage page) {
       return new RequestListAnswer(
           page.requests().stream().map(ListedRequestAnswer::of).toList(),
-          PlaceInList.of(page.next()));
+          PlaceInList.of(page.next()),
+          page.endedMeanwhile().stream().map(EndedMeanwhileAnswer::of).toList());
     }
   }
 

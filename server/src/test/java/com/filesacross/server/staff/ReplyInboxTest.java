@@ -941,7 +941,12 @@ class ReplyInboxTest {
     requests.forEach(
         (what, body) -> assertRefused(send(admin, what, body), 403, "practice-suspended"));
     assertThat(helper.history()).isEmpty();
-    assertThat(details().getString("newReplyInbox.id")).isEqualTo(inbox);
+    // Nobody of the practice sees it now, so this asks the database.
+    assertThat(
+            helper.asAdministrator(
+                "SELECT id FROM core.reply_inbox WHERE practice_id = '%s'"
+                    .formatted(both.one().id())))
+        .containsExactly(inbox);
     assertThat(codeRows("tries")).containsExactly("0");
   }
 

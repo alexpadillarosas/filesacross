@@ -5,6 +5,7 @@ import { Detail } from '../../shared/Detail';
 import { longDate } from '../../shared/dates';
 import { groupPhone } from '../../shared/phone';
 import { openedPage } from '../../shared/openedPage';
+import { useNewRequestsStopped } from '../../shared/NoNewRequests';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { AppointmentForm } from './AppointmentForm';
@@ -36,6 +37,7 @@ export function SignedRequests(props: SignedRequestsProps) {
   const statusText = useStatusText();
   const { previousName, phone, appointment } = pack;
   const isEnded = pack.state === 'ENDED';
+  const isStopped = useNewRequestsStopped();
   /** It ended while somebody changed the appointment, so the form for it is gone. */
   const [tooLate, setTooLate] = useState(false);
   const [reload, setReload] = useState<Reload>();
@@ -165,10 +167,12 @@ export function SignedRequests(props: SignedRequestsProps) {
           onSessionChanged={onSessionChanged}
         />
       )}
-      <TextButton
-        label={t(canCorrect(pack) ? 'request.correctedTitle' : 'request.prepareSame')}
-        onClick={onPrepare}
-      />
+      {!isStopped && (
+        <TextButton
+          label={t(canCorrect(pack) ? 'request.correctedTitle' : 'request.prepareSame')}
+          onClick={onPrepare}
+        />
+      )}
     </>
   );
 }

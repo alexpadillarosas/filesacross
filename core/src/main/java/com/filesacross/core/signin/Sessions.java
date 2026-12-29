@@ -394,6 +394,15 @@ public class Sessions {
     }
   }
 
+  /** Of the practice of the transaction. */
+  static int endAllOfPractice(Connection connection) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.session WHERE practice_id = core.current_practice()")) {
+      return change.executeUpdate();
+    }
+  }
+
   /**
    * Starts a session and gives its token, which is never shown again.
    *

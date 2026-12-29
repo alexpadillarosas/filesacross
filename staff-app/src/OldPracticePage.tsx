@@ -18,6 +18,7 @@ import { WhatIsKnown } from './features/old-practice-calls/WhatIsKnown';
 import { Page } from './layout/Page';
 import type { PrepareStart } from './Prepare';
 import { LINK } from './shared/link';
+import { useNewRequestsStopped } from './shared/NoNewRequests';
 import { Problem } from './shared/Problem';
 import type { Status } from './shared/status';
 import { TextButton } from './shared/TextButton';
@@ -50,6 +51,7 @@ interface OldPracticePageProps {
 export function OldPracticePage(props: OldPracticePageProps) {
   const { entry, isNew, practice, email, status, onBack, onSessionChanged } = props;
   const { t } = useTranslation();
+  const isStopped = useNewRequestsStopped();
   const [overview, setOverview] = useState<OldPracticeOverview>();
   const [hidden, setHidden] = useState<Hidden | 'failed'>();
   const [tries, setTries] = useState(0);
@@ -187,9 +189,11 @@ export function OldPracticePage(props: OldPracticePageProps) {
           onSessionChanged={onSessionChanged}
         />
       )}
-      <Link to="/prepare" state={start} className={LINK}>
-        {t('request.toThis')}
-      </Link>
+      {!isStopped && (
+        <Link to="/prepare" state={start} className={LINK}>
+          {t('request.toThis')}
+        </Link>
+      )}
       <TextButton label={t('directory.toSearch')} onClick={onBack} />
     </Page>
   );

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { forgetHelp, keepHelp, keptHelp } from '../api/helpEntry';
-import { goOnHelping } from '../api/practiceHelp';
+import { goOnHelping, stopHelping } from '../api/practiceHelp';
 import type { FoundSession } from '../api/session';
 
 export interface Help {
@@ -16,6 +16,12 @@ export interface Help {
    * so that nothing typed is lost before the person has read it. With "over", everything is hidden.
    */
   state: 'acting' | 'kept' | 'over';
+}
+
+/** What became of "Leave". It belongs to one entry, so the next one begins without it. */
+interface Leaving {
+  entry: string;
+  state: 'asking' | 'failed';
 }
 
 /** So often at most, the server hears that somebody is there. */
@@ -38,6 +44,10 @@ const start = (): Help | undefined => {
 export function useHelp(checkAgain: () => void, askNow: () => void) {
   const [help, setHelp] = useState(start);
   const [endAt, setEndAt] = useState<number>();
+  /** Here and not in the bar, so that it stays whatever is drawn meanwhile. */
+  const [leaving, setLeaving] = useState<Leaving>();
+  /** The entry whose end the server is asked for. Known at once, also before anything is drawn. */
+  const asking = useRef<string>(undefined);
   /** When a call of the page was refused, and nobody knows yet why. */
   const refusedAt = useRef<number>(undefined);
 
@@ -154,6 +164,35 @@ export function useHelp(checkAgain: () => void, askNow: () => void) {
     setEndAt(undefined);
     checkAgain();
   }, [checkAgain]);
+  /**
+   * Asks the server to end it, never twice at once.
+   *
+   * @return whether this tab has left. Not when it acts in another practice by now
+   */
+  const leave = useCallback(async () => {
+    const entry = keptHelp()?.entry;
+    if (entry === undefined || asking.current === entry) {
+      return false;
+    }
+    asking.current = entry;
+    setLeaving({ entry, state: 'asking' });
+    let isOver = false;
+    try {
+      await stopHelping();
+      isOver = true;
+    } catch {
+      // The bar says so.
+    }
+    if (asking.current === entry) {
+      asking.current = undefined;
+      setLeaving(isOver ? undefined : { entry, state: 'failed' });
+    }
+    if (!isOver || keptHelp()?.entry !== entry) {
+      return false;
+    }
+    forget();
+    return true;
+  }, [forget]);
   /** A call was refused as if somebody else were signed in. What was typed stays until it is known. */
   const refused = useCallback(() => {
     refusedAt.current = Date.now();
@@ -163,5 +202,6 @@ export function useHelp(checkAgain: () => void, askNow: () => void) {
   const leftPage = useCallback(() => {
     setHelp((before) => (before?.state === 'kept' ? { ...before, state: 'over' } : before));
   }, []);
-  return { help, found, begin, forget, refused, leftPage };
+  const leavingNow = leaving?.entry === help?.entry ? leaving?.state : undefined;
+  return { help, leaving: leavingNow, found, begin, leave, forget, refused, leftPage };
 }

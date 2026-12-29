@@ -49,6 +49,8 @@ public class Practices {
    * @param complete whether everything is filled in and the Reply Inbox is confirmed
    * @param changedSinceCheck whether it was checked, and has other details since
    * @param emailState of the email that said so, or null without one
+   * @param suspendedSince null while it isn't suspended
+   * @param newRequestsStoppedSince null while it may start new ones. Independent of the one before
    */
   public record Practice(
       UUID id,
@@ -59,7 +61,9 @@ public class Practices {
       boolean complete,
       List<Recorded> checks,
       boolean changedSinceCheck,
-      EmailState emailState) {
+      EmailState emailState,
+      Instant suspendedSince,
+      Instant newRequestsStoppedSince) {
 
     public CheckState check() {
       return CheckState.of(complete, checks.size());
@@ -101,9 +105,17 @@ public class Practices {
                       """
                       SELECT found_practice_id, found_name, found_abn, found_products,
                         found_created_at, is_complete, was_checked, found_kinds, found_checked_by,
-                        found_checked_at, %s
+                        found_checked_at, %s, suspended_since, stopped_since
                       FROM core.list_practices() JOIN core.list_practice_checks()
                         USING (found_practice_id)
+                        LEFT JOIN (
+                          SELECT found_practice_id,
+                            max(found_started_at) FILTER (WHERE found_kind = 'SUSPENDED')
+                              AS suspended_since,
+                            max(found_started_at) FILTER (WHERE found_kind = 'NO_NEW_REQUESTS')
+                              AS stopped_since
+                          FROM core.list_practice_stops() WHERE found_ended_at IS NULL
+                          GROUP BY 1) stops USING (found_practice_id)
                         CROSS JOIN LATERAL (SELECT found_email_state AS state,
                           found_email_try_failed AS try_failed, found_email_report AS report) e
                       ORDER BY lower(found_name), found_practice_id\
@@ -129,11 +141,17 @@ public class Practices {
                       changedSinceCheck,
                       changedSinceCheck && emailState != null
                           ? EmailState.valueOf(emailState)
-                          : null));
+                          : null,
+                      moment(answer.getObject(12, OffsetDateTime.class)),
+                      moment(answer.getObject(13, OffsetDateTime.class))));
             }
             return practices;
           }
         });
+  }
+
+  private static Instant moment(OffsetDateTime stored) {
+    return stored == null ? null : stored.toInstant();
   }
 
   /** The three lists have the same order. */
@@ -200,6 +218,8 @@ public class Practices {
             false,
             List.of(),
             false,
+            null,
+            null,
             null);
     // The new practice is made as one of its own, with an ID that nobody sent.
     var earlier =

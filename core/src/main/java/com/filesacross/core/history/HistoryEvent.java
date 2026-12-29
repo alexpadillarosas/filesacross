@@ -261,5 +261,16 @@ public enum HistoryEvent {
    */
   PRACTICE_HELP_ENDED,
   /** Which page is a detail. Once for each page and visit. */
-  PRACTICE_PAGE_SEEN
+  PRACTICE_PAGE_SEEN,
+  /**
+   * By the Super Admin. How many sessions ended and computers were forgotten are details. Why is
+   * stored beside the practice, and never in the History. Its subject is the practice, as in the
+   * three below, and no practice sees them.
+   */
+  PRACTICE_SUSPENDED,
+  /** For how many days it was suspended is a detail. */
+  PRACTICE_SUSPENSION_ENDED,
+  /** What is open can still be finished. Why, as above. */
+  NEW_REQUESTS_STOPPED,
+  NEW_REQUESTS_ALLOWED
 }

@@ -41,6 +41,7 @@ public class Outbox {
       CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
       REQUEST(Template.REQUEST, "about_id"),
+      SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
 
       private final Template template;
@@ -83,6 +84,11 @@ public class Outbox {
     /** A request to another business, which this email brings. */
     public static Subject request(UUID id) {
       return new Subject(Kind.REQUEST, id);
+    }
+
+    /** One time that a practice was suspended. */
+    public static Subject suspension(UUID id) {
+      return new Subject(Kind.SUSPENSION, id);
     }
 
     /** A stored file that isn't what it was. */

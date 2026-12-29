@@ -63,10 +63,18 @@ public class Requests {
           var zone = TimeZones.zone(connection);
           var now = clock.instant();
           var today = LocalDate.ofInstant(now, zone);
-          return which == OpenOrFinished.OPEN
-              ? RequestRows.open(
-                  connection, now, zone, today, after == null ? today : after.day(), after, MOST)
-              : RequestRows.finished(connection, now, zone, today, after, MOST);
+          var page =
+              which == OpenOrFinished.OPEN
+                  ? RequestRows.open(
+                      connection,
+                      now,
+                      zone,
+                      today,
+                      after == null ? today : after.day(),
+                      after,
+                      MOST)
+                  : RequestRows.finished(connection, now, zone, today, after, MOST);
+          return after == null ? page.with(EndedMeanwhile.find(connection, now)) : page;
         });
   }
 

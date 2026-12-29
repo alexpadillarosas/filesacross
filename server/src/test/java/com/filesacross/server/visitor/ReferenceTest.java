@@ -75,6 +75,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -88,6 +89,7 @@ class ReferenceTest {
   private static final String PRACTICE = "Invented Practice One";
   private static final String PHONE = "(02) 5550 1199";
   private static final String INVENTED = "WWW-222";
+  private static final Duration TEN_DAYS = Duration.ofDays(10);
   private static final String GRANTS = "core.access_grant WHERE purpose = 'UPLOAD'";
 
   @Inject SignInHelper helper;
@@ -120,7 +122,8 @@ class ReferenceTest {
 
   @BeforeEach
   void aSentRequest() {
-    helper.startEmpty();
+    // Later, because some of these press the real button that suspends.
+    helper.startEmptyLater();
     both = practices.add();
     practices.nothingIsSigned();
     practices.checkCompletely(both.one(), "0255501199");
@@ -280,6 +283,8 @@ class ReferenceTest {
   private static final String TRIED_BY_LINK = "WRONG CODES BY LINK";
   private static final String TWENTY = "TWENTY WRONG CODES BY LINK, NOT LOCKED YET";
   private static final String STATUS = "STATUS ";
+  private static final String SUSPENDED = "SUSPENDED BY THE SUPER ADMIN";
+  private static final String SUSPENSION_ENDED = "SUSPENDED FOR TEN DAYS, AND WORKS AGAIN";
 
   static Stream<String> kinds() {
     return Stream.concat(
@@ -299,13 +304,49 @@ class ReferenceTest {
             NOT_SENT,
             LIMIT,
             TRIED_BY_LINK,
-            TWENTY),
+            TWENTY,
+            SUSPENDED,
+            SUSPENSION_ENDED),
         Stream.of(Status.values()).map(status -> STATUS + status));
   }
 
   /** Not every step is possible yet, so the triggers rest. */
   private void withoutTriggers(String sql) {
     helper.asAdministrator("SET LOCAL session_replication_role = replica; " + sql);
+  }
+
+  private static final String SUPER_ADMIN = "SELECT id FROM core.person WHERE role = 'SUPER_ADMIN'";
+
+  /** For the first time, it writes to the History, so nobody may hold that. */
+  private void superAdminIsThere() {
+    if (helper.asAdministrator(SUPER_ADMIN).isEmpty()) {
+      helper.account();
+    }
+  }
+
+  /** A new session each time, because the last one can be long over. */
+  private Response asSuperAdmin(String what, Map<String, ?> body) {
+    superAdminIsThere();
+    var superAdmin = new Person(UUID.fromString(one(SUPER_ADMIN)), SignInHelper.EMAIL, null);
+    return postIn(
+        practices.sessionOf(superAdmin),
+        "/api/staff/practices/" + both.one().id() + "/" + what,
+        body);
+  }
+
+  private void suspend() {
+    asSuperAdmin("suspend", Map.of("reason", "Invented")).then().statusCode(200);
+  }
+
+  private void endSuspension() {
+    var stop = one("SELECT id FROM core.practice_stop WHERE ended_at IS NULL");
+    asSuperAdmin("suspend/end", Map.of("stop", stop, "resetsDone", true)).then().statusCode(200);
+  }
+
+  private void suspendedFor(Duration time) {
+    suspend();
+    clock.forward(time);
+    endSuspension();
   }
 
   private void make(String kind) {
@@ -340,6 +381,8 @@ class ReferenceTest {
               FROM core.access_grant, generate_series(1, 20) WHERE id = '%s'\
               """
                   .formatted(clock.instant(), link));
+      case SUSPENDED -> suspend();
+      case SUSPENSION_ENDED -> suspendedFor(TEN_DAYS);
       default -> {
         if (kind.startsWith(STATUS)) {
           var status = Status.valueOf(kind.substring(STATUS.length()));
@@ -883,6 +926,7 @@ class ReferenceTest {
     var works =
         kind.equals("OPEN")
             || kind.equals(TRIED_BY_LINK)
+            || kind.equals(SUSPENSION_ENDED)
             || kind.contains("unlocked_at")
             || Stream.of(Status.SENT, Status.OPENED, Status.CANNOT_UPLOAD, Status.BEING_CHECKED)
                 .anyMatch(status -> kind.equals(STATUS + status));
@@ -1775,7 +1819,8 @@ class ReferenceTest {
                         new Class<?>[] {Connection.class},
                         (_, asked, arguments) -> {
                           if (asked.getName().equals("prepareStatement")
-                              && ((String) arguments[0]).endsWith(" FOR NO KEY UPDATE")) {
+                              && ((String) arguments[0])
+                                  .endsWith(" FOR NO KEY UPDATE OF access_grant")) {
                             holds.incrementAndGet();
                           }
                           try {
@@ -1943,5 +1988,260 @@ class ReferenceTest {
     assertThat(later()).isEmpty();
     assertThat(count("core.reference_try WHERE kind = 'ASK' AND done_at IS NULL")).isEqualTo("0");
     assertThat(count("core.access_code WHERE grant_id IS NOT NULL")).isEqualTo("0");
+  }
+
+  // A real suspension (Story 6.2), beside the kinds above
+
+  private void assertNothingWaits() {
+    assertThat(count("core.reference_try WHERE done_at IS NULL")).isEqualTo("0");
+  }
+
+  /** What let somebody in before opens nothing, also not after the end. */
+  @Test
+  void aSuspensionEndsTheCodesAndTheRememberedBrowsers() {
+    var remembered = new Browser();
+    remembered.enter(reference, codeByReference(remembered), true).then().statusCode(200);
+    remembered.close();
+    clock.forward(Duration.ofMinutes(1));
+    var browser = new Browser();
+    var code = codeByReference(browser);
+    suspend();
+    var before = historyOfRequest();
+
+    var answer = browser.enter(reference, code, true);
+    answer.then().statusCode(422).body("code", equalTo("wrong-code")).body("triesLeft", equalTo(4));
+    assertThat(answer.getHeaders().getValues("Set-Cookie")).hasSize(1);
+    remembered.ask(reference).then().statusCode(200).body("link", nullValue());
+    settle();
+    assertThat(later()).isEmpty();
+    assertNothingWaits();
+    assertThat(count("core.link_visit") + count("core.remembered_browser")).isEqualTo("00");
+
+    clock.forward(TEN_DAYS);
+    endSuspension();
+    remembered.ask(reference).then().statusCode(200).body("link", nullValue());
+    var next = later();
+    assertThat(next).hasSize(1);
+    if (!next.contains(code)) {
+      assertRefused(browser.enter(reference, code), 422, "wrong-code");
+    }
+    assertThat(historyOfRequest()).isEqualTo(before);
+    browser.enter(reference, next.getFirst()).then().statusCode(200).body("link", equalTo(link));
+  }
+
+  /** It was typed before, and the job comes only afterwards. */
+  @ParameterizedTest
+  @ValueSource(strings = {"a press", "twenty wrong codes"})
+  void whatWaitsWhenTheSuspensionBeginsIsOnlyFinished(String what) {
+    clock.forward(Duration.ofMinutes(1));
+    if (what.equals("a press")) {
+      new Browser().ask(reference).then().statusCode(200);
+    } else {
+      typedByOthers(20);
+      settle();
+    }
+    suspend();
+    assertThat(count("core.reference_try WHERE done_at IS NULL")).isNotEqualTo("0");
+    var before = historyOfRequest();
+    assertThat(later()).isEmpty();
+    assertNothingWaits();
+    assertLocked(false);
+    assertThat(historyOfRequest()).isEqualTo(before);
+    assertThat(count("core.access_code WHERE grant_id IS NOT NULL")).isEqualTo("0");
+
+    // Nothing of it comes later either.
+    clock.forward(TEN_DAYS);
+    endSuspension();
+    assertThat(later()).isEmpty();
+    assertLocked(false);
+    assertThat(codeByReference(new Browser())).isNotEmpty();
+  }
+
+  /** The wrong codes of that day still count when it ends on the same day. */
+  @Test
+  void afterAShortSuspensionTheNextWrongCodeLocks() {
+    clock.forward(Duration.ofMinutes(1));
+    typedByOthers(20);
+    settle();
+    suspend();
+    work.runDue();
+    assertLocked(false);
+    clock.forward(Duration.ofHours(1));
+    endSuspension();
+    typedByOthers(1);
+    settle();
+    work.runDue();
+    assertLocked(true);
+    assertNothingWaits();
+  }
+
+  /** The code is made, and its email waits when the suspension begins. */
+  @Test
+  void anEmailWithACodeThatWaitsNeverLeaves() {
+    new Browser().ask(reference).then().statusCode(200);
+    work.runDue();
+    assertThat(count("core.email WHERE state = 'WAITING'")).isEqualTo("1");
+    suspend();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    clock.forward(Duration.ofMinutes(1));
+    endSuspension();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(codeByReference(new Browser())).isNotEmpty();
+  }
+
+  private static final String HOLDS_PRACTICE = "SELECT 1 FROM core.practice FOR UPDATE";
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theRightCodeBesideTheSuspension(boolean suspensionFirst) throws Exception {
+    superAdminIsThere();
+    var browser = new Browser();
+    var code = codeByReference(browser);
+    Callable<Integer> suspends =
+        () -> asSuperAdmin("suspend", Map.of("reason", "Invented")).statusCode();
+    Callable<Integer> enters = () -> browser.enter(reference, code, true).statusCode();
+    var answers =
+        suspensionFirst
+            ? helper.whileLocked(HOLDS_PRACTICE, suspends, enters)
+            : helper.whileLocked(HOLDS_PRACTICE, enters, suspends).reversed();
+    assertThat(answers.get(0).get()).isEqualTo(200);
+    assertThat(answers.get(1).get()).isEqualTo(suspensionFirst ? 422 : 200);
+    assertThat(one("SELECT status FROM transfers.request WHERE id = '%s'".formatted(request)))
+        .isEqualTo(suspensionFirst ? "SENT" : "OPENED");
+    // Whoever was first is out again too.
+    assertThat(count("core.link_visit") + count("core.remembered_browser")).isEqualTo("00");
+    browser.ask(reference).then().statusCode(200).body("link", nullValue());
+    assertThat(later()).isEmpty();
+  }
+
+  /** Where the job is when the practice is suspended. */
+  private enum Job {
+    /** It waits for the link, and has decided nothing. */
+    WAITS("SELECT 1 FROM " + GRANTS + " FOR UPDATE"),
+    /** It has made the code, and not saved it yet. */
+    SENDS("LOCK TABLE core.email IN SHARE MODE");
+
+    private final String held;
+
+    Job(String held) {
+      this.held = held;
+    }
+  }
+
+  private Object runTheJob() {
+    work.runDue();
+    return null;
+  }
+
+  @ParameterizedTest
+  @EnumSource(Job.class)
+  void theSuspensionBesideTheJobThatSends(Job job) throws Exception {
+    superAdminIsThere();
+    new Browser().ask(reference).then().statusCode(200);
+    helper.whileOneWaits(job.held, this::runTheJob, this::suspend);
+    assertNothingWaits();
+    assertThat(count("core.access_code WHERE grant_id IS NOT NULL"))
+        .isEqualTo(job == Job.WAITS ? "0" : "1");
+    assertNoCodeIsLeft();
+  }
+
+  /** The suspension has changed everything, and isn't saved, so the job doesn't see it. */
+  @Test
+  void theJobBesideASuspensionThatIsNotSavedYet() throws Exception {
+    superAdminIsThere();
+    new Browser().ask(reference).then().statusCode(200);
+    helper.whileOneWaits(
+        // Of Staff. It ends these after everything about the link.
+        "SELECT 1 FROM core.session WHERE practice_id IS NOT NULL FOR UPDATE",
+        () -> {
+          suspend();
+          return null;
+        },
+        work::runDue);
+    assertNothingWaits();
+    assertThat(count("core.access_code WHERE grant_id IS NOT NULL AND ended_at IS NULL"))
+        .isEqualTo("1");
+    assertNoCodeIsLeft();
+  }
+
+  /** Whatever the job had made, it doesn't leave, and opens nothing afterwards. */
+  private void assertNoCodeIsLeft() {
+    clock.forward(Duration.ofMinutes(1));
+    endSuspension();
+    // Also when no email was looked at meanwhile, which would end the code too.
+    assertThat(count("core.access_code WHERE grant_id IS NOT NULL AND ended_at IS NULL"))
+        .isEqualTo("0");
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(codeByReference(new Browser())).isNotEmpty();
+  }
+
+  @Test
+  void theSuspensionBesideTheJobThatLocks() throws Exception {
+    superAdminIsThere();
+    clock.forward(Duration.ofMinutes(1));
+    typedByOthers(20);
+    settle();
+    var before = historyOfRequest();
+    helper.whileOneWaits(Job.WAITS.held, this::runTheJob, this::suspend);
+    assertNothingWaits();
+    assertLocked(false);
+    assertThat(historyOfRequest()).isEqualTo(before);
+  }
+
+  /** The stored end is over, but not the one that is later by the suspension. */
+  @Test
+  void theReferenceWorksInTheDaysThatTheSuspensionAdded() {
+    var end =
+        Instant.parse(
+            one(
+                "SELECT to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM "
+                    + GRANTS
+                    + " AND id = '%s'".formatted(link)));
+    clock.forward(Duration.ofDays(5));
+    suspendedFor(TEN_DAYS);
+    clock.stopAt(end.plus(Duration.ofDays(1)));
+    var browser = new Browser();
+    var code = codeByReference(browser);
+    assertRefused(browser.enter(reference, wrong(code)), 422, "wrong-code");
+    browser.enter(reference, code, true).then().statusCode(200).body("link", equalTo(link));
+    browser.close();
+    browser.ask(reference).then().statusCode(200).body("link.link", equalTo(link));
+    // Too many wrong ones lock it then too.
+    clock.forward(Duration.ofMinutes(1));
+    typedByOthers(20);
+    settle();
+    work.runDue();
+    assertLocked(true);
+    helper.asAdministrator(
+        "UPDATE core.access_grant SET locked_at = NULL WHERE id = '%s'".formatted(link));
+
+    clock.stopAt(end.plus(TEN_DAYS).plusSeconds(1));
+    browser.ask(reference).then().statusCode(200).body("link", nullValue());
+    assertThat(later()).isEmpty();
+    assertNothingWaits();
+  }
+
+  /** Whoever opens a Request holds several of these, in any order. */
+  @Test
+  void whatNobodyWaitsForIsFinishedWithoutWaitingForWhoeverTakesItBack() throws SQLException {
+    new Browser().ask(reference);
+    new Browser().ask(INVENTED);
+    clock.forward(Duration.ofMinutes(10));
+    helper.whileHeld(
+        "DELETE FROM core.reference_try WHERE reference = '%s'".formatted(reference),
+        () ->
+            transactions.run(
+                PracticeScope.NONE,
+                connection -> {
+                  tries.finishOld(connection, Duration.ofMinutes(10));
+                  return null;
+                }));
+    assertThat(
+            helper.asAdministrator(
+                "SELECT reference FROM core.reference_try WHERE done_at IS NULL"))
+        .containsExactly(reference);
   }
 }

@@ -141,7 +141,8 @@ public class RunningTimes {
   }
 
   /**
-   * Each table in a transaction of its own, so that nobody who signs in waits for two.
+   * Each table in a transaction of its own, so that nobody who signs in waits for two. Each holds
+   * the practice, for which signing in never waits.
    *
    * @return whether everything is done
    */
@@ -156,6 +157,11 @@ public class RunningTimes {
               scope,
               "A shorter time",
               connection -> {
+                // Suspending a practice ends the same rows in another order. The platform has no
+                // practice that anybody could suspend.
+                if (!isPlatform) {
+                  PracticeLock.hold(connection);
+                }
                 cut.run(connection, clock.instant());
                 return null;
               });

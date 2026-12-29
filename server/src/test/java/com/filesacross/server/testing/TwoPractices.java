@@ -41,6 +41,7 @@ public class TwoPractices {
    * @param openingPage the page that was opened
    * @param historyEntry about the practice itself
    * @param link an Upload Link for that Request, which ended: see {@link #openLink}
+   * @param stop a moment in which it could start no new Requests. It is over
    */
   public record Practice(
       UUID id,
@@ -62,7 +63,8 @@ public class TwoPractices {
       UUID opening,
       UUID openingPage,
       UUID historyEntry,
-      UUID link) {}
+      UUID link,
+      UUID stop) {}
 
   /**
    * @param link the token of an open set-up link
@@ -108,6 +110,7 @@ public class TwoPractices {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID());
     var id = practice.id();
     var now = clock.instant().atOffset(ZoneOffset.UTC);
@@ -122,6 +125,19 @@ public class TwoPractices {
         practice.formId(),
         now);
     run("INSERT INTO core.practice_product VALUES (?, 'TRANSFERS', true)", id);
+    run(
+        """
+        INSERT INTO core.practice_stop (id, kind, reason, started_at, started_by, ended_at, ended_by,
+          practice_id)
+        VALUES (?, 'NO_NEW_REQUESTS', 'An invented reason', ?, ?, ?, ?, ?)\
+        """,
+        practice.stop(),
+        // Long ago, so that it is never the newest.
+        now.minusYears(1),
+        UUID.randomUUID(),
+        now.minusYears(1),
+        UUID.randomUUID(),
+        id);
     run(
         """
         INSERT INTO core.history (id, type, happened_at, actor_kind, subject_id, details, practice_id)
@@ -741,7 +757,7 @@ public class TwoPractices {
     return token;
   }
 
-  /** What Story 6.2 will do with a button. */
+  /** Only what the gate reads, so no time gets longer. The button does more: see SuspensionTest. */
   public void suspend(Practice practice) {
     run("UPDATE core.practice SET status = 'SUSPENDED' WHERE id = ?", practice.id());
   }

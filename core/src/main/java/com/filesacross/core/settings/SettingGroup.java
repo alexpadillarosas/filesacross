@@ -30,6 +30,7 @@ public enum SettingGroup {
           RESET_LINK,
           RESET_CALL,
           HELP_IDLE,
+          SUSPENSION_REMINDER,
           RESET_LINKS_PER_PERSON,
           RESET_LINKS_PER_PRACTICE ->
           ACCOUNTS;

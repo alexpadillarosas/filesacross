@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   changeRequests,
@@ -12,6 +12,7 @@ import { dayOf } from '../../shared/dates';
 import { Field } from '../../shared/Field';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
+import { useNewRequestsStopped } from '../../shared/NoNewRequests';
 import { openedPage } from '../../shared/openedPage';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
@@ -97,6 +98,9 @@ export function RequestForm(props: RequestFormProps) {
   const [saved, setSaved] = useState<'saved' | 'savedCheckEnded'>();
   const [busy, setBusy] = useState(false);
   const isUsed = exists?.why === 'form-used';
+  /** What is typed stays, for when new ones are allowed again. One that is there can be changed. */
+  const isOff = useNewRequestsStopped() && !base;
+  const whyOff = useId();
 
   /** Another name or date of birth ends it. */
   const isChecked = base?.patientCheck?.state === 'RECORDED';
@@ -262,7 +266,7 @@ export function RequestForm(props: RequestFormProps) {
       className="grid gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!busy && !isUsed) {
+        if (!busy && !isUsed && !isOff) {
           void save();
         }
       }}
@@ -304,6 +308,11 @@ export function RequestForm(props: RequestFormProps) {
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t('request.checkEnds')}</p>
       )}
       <News text={saved && t(`request.${saved}`)} />
+      {isOff && !isUsed && (
+        <p id={whyOff} className="rounded-xl bg-needbg px-4 py-3 text-need">
+          {t('request.off')}
+        </p>
+      )}
       {!isUsed && (
         <MainButton
           label={t(
@@ -312,6 +321,7 @@ export function RequestForm(props: RequestFormProps) {
               : `request.${base ? 'save' : 'prepare'}${exists ? 'Anyway' : ''}`,
           )}
           busy={busy}
+          {...(isOff && { offBecause: whyOff })}
         />
       )}
       {isUsed && (

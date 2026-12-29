@@ -16,6 +16,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -68,7 +69,7 @@ public class SignInHelper {
         "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
             + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
             + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
-            + " core.practice_identity, core.practice_check, core.reset_call,"
+            + " core.practice_identity, core.practice_check, core.practice_stop, core.reset_call,"
             + " core.setting_for_open_work, core.email_wording, core.practice_help,"
             + " core.practice_setting, core.practice_setting_for_open_work, core.access_grant,"
             + " core.visitor_session, core.link_visit, core.remembered_browser, core.link_try,"
@@ -83,6 +84,15 @@ public class SignInHelper {
     SentEmails.clear();
     StoredFiles.clear();
     clock.stopAt(START);
+  }
+
+  /**
+   * The same, ten years later. The database refuses a stop that began before its own time, which no
+   * test can stop, so a test that presses the real button needs a time that hasn't come yet.
+   */
+  public void startEmptyLater() {
+    startEmpty();
+    clock.stopAt(START.atOffset(ZoneOffset.UTC).plusYears(10).toInstant());
   }
 
   /** With the role that owns the tables. */

@@ -17,6 +17,10 @@ export interface FoundSession {
    * about Requests.
    */
   helped: { practice: string; name: string; endsInSeconds: number; suspended: boolean } | undefined;
+  /** Whether FilesAcross has suspended the own practice. Then nothing of it is shown. */
+  isSuspended: boolean;
+  /** Whether FilesAcross has stopped new Requests for the own practice. */
+  areNewRequestsStopped: boolean;
   /** This tab says that somebody acts in a practice, but that is over. */
   helpEnded: boolean;
   /** Of the practice, once it has chosen one. Also there before the sign-in is complete. */
@@ -43,6 +47,7 @@ export async function findSession(signal: AbortSignal): Promise<FoundSession | u
     const { role, state, email, practice, timeZone, mode, modeVersion } = data;
     const { palette, ownPalette, startPalette, paletteVersion } = data;
     const { endsInSeconds, warnInSeconds, helped, helpEnded } = data;
+    const { suspended, newRequestsStopped } = data;
     return {
       state: STATES[state],
       isSuperAdmin: role === 'SUPER_ADMIN',
@@ -50,6 +55,8 @@ export async function findSession(signal: AbortSignal): Promise<FoundSession | u
       email: email ?? undefined,
       practice: practice ?? undefined,
       helped: helped ?? undefined,
+      isSuspended: suspended,
+      areNewRequestsStopped: newRequestsStopped,
       helpEnded,
       timeZone: timeZone ?? undefined,
       mode: storedMode(mode, modeVersion),

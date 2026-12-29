@@ -17,6 +17,7 @@ import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.files.FilePurpose.Place;
 import com.filesacross.core.files.FileStore;
+import com.filesacross.core.files.FileVault;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.server.files.LocalFileStore;
@@ -99,6 +100,7 @@ class SignedFormsTest {
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
   @Inject CleanUp cleanUp;
+  @Inject FileVault files;
   @Inject EmailWorker emails;
 
   private final FileStore folder = new LocalFileStore(StoredFiles.FOLDER, Clock.systemUTC());
@@ -919,6 +921,10 @@ class SignedFormsTest {
 
   // The clean-up and a file that is just being linked
 
+  /**
+   * Only the part that removes files, because the clean-up waits for the practice before it, and
+   * that is held here. Somebody can begin to sign between the two.
+   */
   @Test
   void theCleanUpLeavesAFileThatIsJustBeingLinked() throws Exception {
     var signature = drawn();
@@ -929,11 +935,13 @@ class SignedFormsTest {
             () -> sign(signature),
             () -> {
               clock.forward(Duration.ofHours(2));
-              cleanUp.runDue();
+              files.removeUnfinished(
+                  PracticeScope.of(both.one().id()), clock.instant().plus(Duration.ofMinutes(1)));
               assertThat(StoredFiles.names()).hasSize(1);
             })
         .then()
         .statusCode(204);
+    cleanUp.runDue();
     assertSignedOnce("DRAWN");
     openSignedAfterHours().then().statusCode(200);
   }

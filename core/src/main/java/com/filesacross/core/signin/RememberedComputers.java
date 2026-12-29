@@ -298,6 +298,15 @@ public class RememberedComputers {
     }
   }
 
+  /** Of the practice of the transaction. */
+  static int deleteAllOfPractice(Connection connection) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.remembered_computer WHERE practice_id = core.current_practice()")) {
+      return change.executeUpdate();
+    }
+  }
+
   /** Skips what another sign-in holds, so that two never wait for each other. */
   static void deleteOld(Connection connection, Instant now) throws SQLException {
     try (var change =

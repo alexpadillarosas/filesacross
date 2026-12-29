@@ -16,8 +16,8 @@ public enum Field {
   RESET_BY(Audience.PEOPLE_OF_A_PRACTICE),
   /** Who can reset the sign-in of the reader, in words of ours. */
   HELP(Audience.ACCOUNT_HOLDER),
-  /** How long the link works. */
-  DAYS(Audience.PEOPLE_OF_A_PRACTICE),
+  /** How long the link works, or how long something has lasted. */
+  DAYS(Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN),
   /** How long the link works, when that is a day or so. */
   HOURS(Audience.PEOPLE_OF_A_PRACTICE),
   /** How long the code works. */

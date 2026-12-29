@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,8 +77,17 @@ class PaletteTest {
 
   /** As the settings page saves it, with everything else as it was. */
   private Response chooseForPractice(Practice practice, String by, String palette) {
-    var path = "/api/staff/practices/%s/details".formatted(practice.id());
-    var now = getIn(practices.sessionOf(practice, "PRACTICE_ADMIN", null), path).jsonPath();
+    return postIn(by, detailsOf(practice), formOf(practice, palette));
+  }
+
+  private static String detailsOf(Practice practice) {
+    return "/api/staff/practices/%s/details".formatted(practice.id());
+  }
+
+  private Map<String, Object> formOf(Practice practice, String palette) {
+    var now =
+        getIn(practices.sessionOf(practice, "PRACTICE_ADMIN", null), detailsOf(practice))
+            .jsonPath();
     var form = new HashMap<String, Object>();
     form.put("version", now.getInt("version"));
     form.put("name", now.getString("name"));
@@ -86,7 +96,7 @@ class PaletteTest {
     } else {
       form.put("palette", palette);
     }
-    return postIn(by, path, form);
+    return form;
   }
 
   private static void assertStored(Response answer, String own, String shown, int version) {
@@ -376,8 +386,10 @@ class PaletteTest {
     var one = practices.add().one();
     var admin = practices.sessionOf(one, "PRACTICE_ADMIN", null);
     chooseForPractice(one, admin, "SEA").then().statusCode(200);
+    // From a page that was opened before.
+    var form = formOf(one, "MANGO");
     practices.suspend(one);
-    assertRefused(chooseForPractice(one, admin, "MANGO"), 403, "practice-suspended");
+    assertRefused(postIn(admin, detailsOf(one), form), 403, "practice-suspended");
     assertThat(seen(admin)).isEqualTo("SEA null SEA 0");
   }
 

@@ -60,6 +60,7 @@ public enum Running {
           NEW_REQUESTS_PER_DAY,
           REQUEST_OPENINGS_PER_DAY,
           REQUEST_WARNING,
+          SUSPENSION_REMINDER,
           TIME_TO_UNDO,
           SENDINGS_PER_DAY,
           SHARED_ENTRIES_PER_DAY,

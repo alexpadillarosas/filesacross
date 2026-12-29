@@ -14,6 +14,7 @@ import {
   STAFF,
   SUPER_ADMIN as EMAIL,
 } from './steps';
+import { stopPractices } from './stopping';
 
 /** Lets the sessions of the Super Admin end soon, as if they had been open for hours. */
 function endSessionsIn(seconds: number) {
@@ -866,6 +867,7 @@ for (const [colorScheme, option, abn] of [
     await addPractices(page, colorScheme, abn);
     await inviteAndJoin(page, browser, colorScheme);
     await helpPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
+    await stopPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
 
     // The end of the time, in two tabs, which nobody touches.
     await second.goto(`${STAFF}/security`);

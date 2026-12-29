@@ -9,6 +9,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { dateOf, timeOf, TimeZone } from '../../shared/times';
+import { useMomentText } from '../../shared/useMomentText';
 
 const LOOKS = {
   NOT_CHECKED: 'bg-needbg text-need',
@@ -28,6 +29,7 @@ interface PracticeListProps {
 export function PracticeList({ onAdd, onHelp, onSessionChanged }: PracticeListProps) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);
+  const momentText = useMomentText();
   const [practices, setPractices] = useState<Practice[]>();
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
@@ -116,6 +118,7 @@ export function PracticeList({ onAdd, onHelp, onSessionChanged }: PracticeListPr
           {practices.map((practice) => {
             const { id, name, abn, check, checks } = practice;
             const { changedSinceCheck, emailState, switchedOn } = practice;
+            const { suspendedSince, newRequestsStoppedSince } = practice;
             return (
               <li key={id} className="grid gap-1 rounded-xl border border-line px-4 py-3">
                 <h2 className="font-bold wrap-anywhere">{name}</h2>
@@ -125,6 +128,16 @@ export function PracticeList({ onAdd, onHelp, onSessionChanged }: PracticeListPr
                 >
                   {t(`practices.check.${check}`)}
                 </p>
+                {suspendedSince && (
+                  <p className="text-sm font-semibold text-need">
+                    {t('practices.suspendedSince', { moment: momentText(suspendedSince) })}
+                  </p>
+                )}
+                {newRequestsStoppedSince && (
+                  <p className="text-sm font-semibold text-need">
+                    {t('practices.stoppedSince', { moment: momentText(newRequestsStoppedSince) })}
+                  </p>
+                )}
                 {changedSinceCheck && (
                   <p className="text-sm font-semibold text-need">
                     {t('practices.changedSinceCheck')}
@@ -170,6 +183,12 @@ export function PracticeList({ onAdd, onHelp, onSessionChanged }: PracticeListPr
                   className="justify-self-start rounded py-1 text-act underline"
                 >
                   {t('practices.people', { name })}
+                </Link>
+                <Link
+                  to={`/stops/${id}`}
+                  className="justify-self-start rounded py-1 text-act underline"
+                >
+                  {t('practices.stops', { name })}
                 </Link>
                 <TextButton
                   label={t('help.start', { name })}

@@ -1,18 +1,29 @@
 import { Button } from 'primereact/button';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { stopHelping } from '../api/practiceHelp';
-import type { HelpingIn } from './helping';
+import { HELP_MESSAGE } from './helping';
+
+interface HelpBarProps {
+  /** Of the practice. */
+  name: string;
+  /** Whether it is over, and only what was typed is still there. */
+  isOver: boolean;
+  /** What became of "Leave", when it was pressed. */
+  leaving: 'asking' | 'failed' | undefined;
+  onLeave: () => void;
+  /** Once somebody has read that it is over. */
+  onLeft: () => void;
+}
 
 /**
  * Which practice the Super Admin acts in, and the way out. It stays in sight on every screen, except
  * where the window is so low that nothing else would fit, or so narrow that its message would hide
- * the page.
+ * the page. It stands beside the pages and not in them, so it stays when another one is drawn.
  */
-export function HelpBar({ name, isOver, onLeft }: HelpingIn) {
+export function HelpBar({ name, isOver, leaving, onLeave, onLeft }: HelpBarProps) {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const busy = !isOver && leaving === 'asking';
+  const failed = leaving === 'failed';
   const bar = useRef<HTMLElement>(null);
   const message = useRef<HTMLParagraphElement>(null);
   // Safari scrolls to a field without its scroll-margin, so the bar would hide what has the focus.
@@ -48,18 +59,6 @@ export function HelpBar({ name, isOver, onLeft }: HelpingIn) {
     }
   }, [isOver, failed]);
 
-  async function leave() {
-    setBusy(true);
-    setFailed(false);
-    try {
-      await stopHelping();
-      onLeft();
-    } catch {
-      setFailed(true);
-      setBusy(false);
-    }
-  }
-
   return (
     <section
       ref={bar}
@@ -84,9 +83,15 @@ export function HelpBar({ name, isOver, onLeft }: HelpingIn) {
         label={t(isOver ? 'help.goOn' : busy ? 'help.leaving' : 'help.leave')}
         className="cursor-pointer rounded-lg border-2 border-need px-3 py-1 font-semibold aria-disabled:cursor-progress print:hidden"
         aria-disabled={busy}
-        onClick={isOver ? onLeft : busy ? undefined : () => void leave()}
+        onClick={isOver ? onLeft : busy ? undefined : onLeave}
       />
-      <p ref={message} role="alert" tabIndex={-1} className="basis-full text-center empty:hidden">
+      <p
+        ref={message}
+        id={HELP_MESSAGE}
+        role="alert"
+        tabIndex={-1}
+        className="basis-full text-center empty:hidden"
+      >
         {isOver ? t('help.kept') : failed ? t('help.leaveFailed') : ''}
       </p>
     </section>
