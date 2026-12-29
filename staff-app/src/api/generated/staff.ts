@@ -821,6 +821,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open Requests */
+        get: operations["openRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/open/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open Requests Mark */
+        get: operations["openRequestsMark"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/requests/{request}/close": {
         parameters: {
             query?: never;
@@ -2092,6 +2126,7 @@ export interface components {
             aboutToLeave: boolean;
             emailState?: components["schemas"]["EmailState"];
             locked: boolean;
+            onHold: boolean;
         };
         ListingRequest: {
             /** Format: int32 */
@@ -2255,6 +2290,21 @@ export interface components {
         OpenRequest: {
             page: string;
             openedBy: string;
+        };
+        OpenRequestPlace: {
+            id: components["schemas"]["UUID"];
+            name: string;
+            suburb: string;
+            state: components["schemas"]["AustralianState"];
+        };
+        OpenRequests: {
+            requests: components["schemas"]["RequestOnMap"][];
+            now: components["schemas"]["OpenRequestsMark"];
+        };
+        OpenRequestsMark: {
+            mark?: string;
+            /** Format: int64 */
+            askAgainSeconds: number;
         };
         OpenSetUpRequest: {
             token: string;
@@ -2637,10 +2687,21 @@ export interface components {
             requests: components["schemas"]["ListedRequest"][];
             next?: components["schemas"]["RequestPlace"];
             endedMeanwhile?: components["schemas"]["EndedMeanwhile"][];
+            now?: components["schemas"]["OpenRequestsMark"];
         };
         RequestListQuestion: {
             list: components["schemas"]["OpenOrFinished"];
             after?: components["schemas"]["RequestPlace"];
+        };
+        RequestOnMap: {
+            id: components["schemas"]["UUID"];
+            reference: string;
+            patient: string;
+            oldPractice: components["schemas"]["OpenRequestPlace"];
+            status?: components["schemas"]["Status"];
+            aboutToLeave: boolean;
+            locked: boolean;
+            onHold: boolean;
         };
         RequestOpening: {
             id: components["schemas"]["UUID"];
@@ -2764,7 +2825,7 @@ export interface components {
         /** @enum {string} */
         SessionState: "SIGNED_IN" | "NEW_APP" | "SAVE_CODES";
         /** @enum {string} */
-        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS";
+        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH";
         SettingChange: {
             id: components["schemas"]["UUID"];
             at: components["schemas"]["Instant"];
@@ -6867,6 +6928,122 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every open Request of the practice, or none when there are too many */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenRequests"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openRequestsMark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What stands for all open Requests now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenRequestsMark"];
                 };
             };
             /** @description not-signed-in */

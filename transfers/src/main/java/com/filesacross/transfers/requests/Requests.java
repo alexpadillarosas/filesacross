@@ -13,6 +13,7 @@ import com.filesacross.core.people.Names;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
+import com.filesacross.core.signin.RunningTries;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.transfers.requests.Openings.Opening;
@@ -24,12 +25,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Shows Requests to the people of their practice, and keeps who opened one. The gate has already
@@ -40,6 +43,15 @@ public class Requests {
 
   /** In one part of a list. */
   static final int MOST = 50;
+
+  /** With more open ones, a practice gets only the list, without a mark. */
+  static final int MOST_AT_ONCE = 2000;
+
+  /** Whoever reads all open ones. A person can have the Map and the list open. */
+  private final RunningTries<UUID> ofPerson = new RunningTries<>(2);
+
+  /** Together they leave most of the connections and of the memory to everything else. */
+  private final RunningTries<String> ofAll = new RunningTries<>(8);
 
   private final Transactions transactions;
   private final RequestAnswers answers;
@@ -57,27 +69,76 @@ public class Requests {
    * @param after where the part before ended, or null for the first one
    */
   public RequestPage list(PracticeScope scope, SignedIn who, OpenOrFinished which, Place after) {
+    return which == OpenOrFinished.OPEN && after == null
+        ? withPlace(who, () -> firstOpen(scope, who))
+        : show(
+            scope,
+            who,
+            Action.SEE_REQUEST,
+            connection -> {
+              var zone = TimeZones.zone(connection);
+              var now = clock.instant();
+              var today = LocalDate.ofInstant(now, zone);
+              if (which == OpenOrFinished.OPEN) {
+                return RequestRows.open(connection, now, zone, today, after.day(), after, MOST);
+              }
+              var page = RequestRows.finished(connection, now, zone, today, after, MOST);
+              return after == null ? page.with(EndedMeanwhile.find(connection, now), null) : page;
+            });
+  }
+
+  private RequestPage firstOpen(PracticeScope scope, SignedIn who) {
     return show(
         scope,
         who,
         Action.SEE_REQUEST,
         connection -> {
-          var zone = TimeZones.zone(connection);
           var now = clock.instant();
-          var today = LocalDate.ofInstant(now, zone);
-          var page =
-              which == OpenOrFinished.OPEN
-                  ? RequestRows.open(
-                      connection,
-                      now,
-                      zone,
-                      today,
-                      after == null ? today : after.day(),
-                      after,
-                      MOST)
-                  : RequestRows.finished(connection, now, zone, today, after, MOST);
-          return after == null ? page.with(EndedMeanwhile.find(connection, now)) : page;
+          var whole = whole(connection, now);
+          return whole
+              .first()
+              .with(
+                  EndedMeanwhile.find(connection, now),
+                  whole.isTooMany() ? null : OpenMark.of(whole.all(), askAgain(connection)));
         });
+  }
+
+  /**
+   * Every open one at once, for whoever must place them all. Its mark alone answers whether
+   * anything changed.
+   */
+  public OpenRequestsNow allOpen(PracticeScope scope, SignedIn who) {
+    return withPlace(
+        who,
+        () ->
+            show(
+                scope,
+                who,
+                Action.SEE_REQUEST,
+                connection -> {
+                  var whole = whole(connection, clock.instant());
+                  var askAgain = askAgain(connection);
+                  return new OpenRequestsNow(
+                      whole.all(),
+                      whole.isTooMany()
+                          ? OpenMark.ofTooMany(askAgain)
+                          : OpenMark.of(whole.all(), askAgain));
+                }));
+  }
+
+  /** Refuses one too many before it takes a connection, so that others still get theirs. */
+  private <T> T withPlace(SignedIn who, Supplier<T> work) {
+    return ofPerson.run(who.person(), () -> ofAll.run("all", work));
+  }
+
+  private static RequestRows.Whole whole(Connection connection, Instant now) throws SQLException {
+    var zone = TimeZones.zone(connection);
+    return RequestRows.whole(
+        connection, now, zone, LocalDate.ofInstant(now, zone), MOST, MOST_AT_ONCE);
+  }
+
+  private static Duration askAgain(Connection connection) throws SQLException {
+    return SettingValues.time(connection, Setting.OPEN_LIST_REFRESH);
   }
 
   /**

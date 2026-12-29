@@ -11,12 +11,15 @@ interface PageProps {
   statusKind?: 'neutral' | 'problem';
   /** For lists with many facts. Everything else is easier to read in a narrow one. */
   isWide?: boolean;
+  /** For the Map, which needs all the room there is. */
+  isWidest?: boolean;
   children?: ReactNode;
 }
 
 /** One card in the middle of the page, under the product name. */
 export function Page(props: PageProps) {
-  const { title, step, status = '', statusKind = 'neutral', isWide = false, children } = props;
+  const { title, step, status = '', statusKind = 'neutral', children } = props;
+  const { isWide = false, isWidest = false } = props;
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   const practice = useContext(Helping);
@@ -44,7 +47,7 @@ export function Page(props: PageProps) {
     >
       <p className="text-lg font-bold">{t('product')}</p>
       <section
-        className={`grid w-full ${isWide ? 'max-w-5xl' : 'max-w-md'} gap-5 rounded-3xl border border-line bg-paper p-6 sm:p-8`}
+        className={`grid w-full ${isWidest ? 'max-w-7xl sm:p-6' : `${isWide ? 'max-w-5xl' : 'max-w-md'} sm:p-8`} gap-5 rounded-3xl border border-line bg-paper p-6`}
       >
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
           {title}

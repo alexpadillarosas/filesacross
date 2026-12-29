@@ -1045,7 +1045,8 @@
       "UNSIGNED_REQUEST_KEPT": "How long an unsigned Request stays after it closes",
       "PASSKEY_CHALLENGE": "Time to use a passkey",
       "WHO_MAY_CONFIRM": "Who confirms the address of an Old Practice",
-      "NO_USB_STICKS": "Ask Old Practices not to post a USB stick"
+      "NO_USB_STICKS": "Ask Old Practices not to post a USB stick",
+      "OPEN_LIST_REFRESH": "How often the Map and the list look for changes"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1097,7 +1098,8 @@
       "UNSIGNED_REQUEST_KEPT": "Then it is deleted, with everything that was filled in.",
       "PASSKEY_CHALLENGE": "It starts when the page asks for the passkey.",
       "WHO_MAY_CONFIRM": "Requests go only to a confirmed address. A practice calls the Old Practice, and records the address that it was given.",
-      "NO_USB_STICKS": "When it is on, the email with the Request and its page say: \"Please don't post a USB stick. For security reasons we can't use them.\""
+      "NO_USB_STICKS": "When it is on, the email with the Request and its page say: \"Please don't post a USB stick. For security reasons we can't use them.\"",
+      "OPEN_LIST_REFRESH": "While somebody has the open Requests on the screen, the page asks the server this often whether anything changed. A shorter time is more work for the server."
     }
   },
   "emailWords": {
@@ -1642,6 +1644,15 @@
     "status": "Status",
     "aboutToLeave": "About to be sent",
     "linkLocked": "The link is locked",
+    "onHold": "On hold",
+    "hideNames": "Hide names",
+    "old": "This may be out of date, because the server doesn't answer. This page keeps trying by itself.",
+    "oldPaused": "This may be out of date, because the server doesn't answer. Check again in a moment.",
+    "pause": "Stop updating by itself",
+    "checkNow": "Check now",
+    "checked": "The page was checked just now.",
+    "renewed": "The list has changed.",
+    "tooMany": "There are too many open Requests for this list to update by itself. To see what changed, load the page again.",
     "endedMeanwhile_one": "Your account was suspended from {{from}} to {{to}}. The time to send {{count}} signed Request ran out meanwhile, so it may have ended. It was signed on {{signed}}.",
     "endedMeanwhile_other": "Your account was suspended from {{from}} to {{to}}. The time to send {{count}} signed Requests ran out meanwhile, so they may have ended. They were signed on {{signed}} or earlier.",
     "emailProblem": {
@@ -2166,5 +2177,26 @@
       "practice-suspended": "Nothing was changed, because your practice is suspended.",
       "not-found": "This Request wasn't found in your practice."
     }
+  },
+  "map": {
+    "title": "Map",
+    "help": "Each paper boat is an open Request, and each island around your practice is an Old Practice. A boat shows where its Request is now. Choose a boat to open its Request.",
+    "narrow": "The Map needs a wider window, so here is the list. The Map comes back when there is room for it.",
+    "tooMany": "There are too many open Requests to draw on the Map, so here is the list.",
+    "empty": "There is no open Request. To start one, choose \"Request records\", fill in the details of the patient, and choose the practices that have the records. Each Request is a paper boat here from then on.",
+    "own": "Your practice",
+    "before": "At your practice, not sent yet",
+    "arrived": "Back at your practice",
+    "there": "At {{name}}",
+    "between": "Between {{name}} and your practice",
+    "skip": "Skip the Map",
+    "end": "End of the Map",
+    "news": {
+      "moved": "Changed: {{boat}}",
+      "new": "New: {{boat}}",
+      "gone": "Not open any more: {{boat}}"
+    },
+    "changed_one": "{{count}} Request has changed.",
+    "changed_other": "{{count}} Requests have changed."
   }
 }

@@ -16,13 +16,16 @@ import { StopRequest } from './features/requests/StopRequest';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { WhoSigned, type Reload } from './features/requests/WhoSigned';
 import { Page } from './layout/Page';
+import { HideNames } from './shared/HideNames';
 import { LINK } from './shared/link';
 import { NoNewRequests, useNewRequestsStopped } from './shared/NoNewRequests';
 import { openedPage } from './shared/openedPage';
+import { PauseUpdates } from './shared/PauseUpdates';
 import { Problem } from './shared/Problem';
 import type { Status } from './shared/status';
 import { TextButton } from './shared/TextButton';
 import { useLimitText } from './shared/useLimitText';
+import { WithUpdates } from './shared/WithUpdates';
 
 interface RequestsProps {
   practice: string;
@@ -39,27 +42,38 @@ export function AllRequests(props: RequestsProps & { list: 'OPEN' | 'FINISHED' }
   const isOpen = list === 'OPEN';
   const isStopped = useNewRequestsStopped();
   return (
-    <Page title={t(isOpen ? 'requests.title' : 'requests.finishedTitle')} isWide {...status}>
-      <p>{t(isOpen ? 'requests.help' : 'requests.finishedHelp')}</p>
-      <NoNewRequests />
-      {!isStopped && (
-        <Link to="/prepare" className={LINK}>
-          {t('requests.start')}
+    <WithUpdates key={list}>
+      <Page title={t(isOpen ? 'requests.title' : 'requests.finishedTitle')} isWide {...status}>
+        <p>{t(isOpen ? 'requests.help' : 'requests.finishedHelp')}</p>
+        <NoNewRequests />
+        {!isStopped && (
+          <Link to="/prepare" className={LINK}>
+            {t('requests.start')}
+          </Link>
+        )}
+        {isOpen && (
+          <Link to="/map" className={LINK}>
+            {t('map.title')}
+          </Link>
+        )}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <HideNames />
+          {isOpen && <PauseUpdates />}
+        </div>
+        <RequestList
+          practice={practice}
+          email={email}
+          list={list}
+          onSessionChanged={onSessionChanged}
+        />
+        <Link to={isOpen ? '/requests/finished' : '/requests'} className={LINK}>
+          {t(isOpen ? 'requests.finishedTitle' : 'requests.title')}
         </Link>
-      )}
-      <RequestList
-        practice={practice}
-        email={email}
-        list={list}
-        onSessionChanged={onSessionChanged}
-      />
-      <Link to={isOpen ? '/requests/finished' : '/requests'} className={LINK}>
-        {t(isOpen ? 'requests.finishedTitle' : 'requests.title')}
-      </Link>
-      <Link to="/" className={LINK}>
-        {t('security.toHome')}
-      </Link>
-    </Page>
+        <Link to="/" className={LINK}>
+          {t('security.toHome')}
+        </Link>
+      </Page>
+    </WithUpdates>
   );
 }
 
@@ -280,6 +294,9 @@ function Opened(props: OneRequestProps & { request: string }) {
           )}
         </>
       )}
+      <Link to="/map" className={LINK}>
+        {t('map.title')}
+      </Link>
       <Link to="/requests" className={LINK}>
         {t('requests.title')}
       </Link>

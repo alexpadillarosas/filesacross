@@ -9,7 +9,7 @@ const ADD = "Add a practice that isn't listed";
 
 /**
  * All browsers add to the same list at the same time, so each has a practice that looks like none of
- * the others.
+ * the others. Nor does any of another file: a search for "Wombat" also finds every "Numbat".
  */
 const INVENTED = {
   running: {

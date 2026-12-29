@@ -412,6 +412,8 @@ public final class EndpointRegistry {
               new Id("pack", Practice::signingPack)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
+          openWorkOfPractice("GET", "requests/open"),
+          openWorkOfPractice("GET", "requests/open/mark"),
           openWorkOfPractice(
               "POST",
               "requests/{request}/open",

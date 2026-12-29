@@ -27,6 +27,8 @@ import com.filesacross.transfers.requests.LinkState;
 import com.filesacross.transfers.requests.ListedRequest;
 import com.filesacross.transfers.requests.MissingForSending;
 import com.filesacross.transfers.requests.NotSent;
+import com.filesacross.transfers.requests.OpenMark;
+import com.filesacross.transfers.requests.OpenRequestsNow;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.Openings;
@@ -134,6 +136,7 @@ public class RequestResource {
    * @param aboutToLeave whether somebody pressed "Send" and it hasn't left
    * @param emailState what is known of the newest email, only as long as it is sent
    * @param locked whether its link was locked after too many wrong codes
+   * @param onHold whether its link waits for a decision about the Old Practice
    */
   @Schema(
       name = "ListedRequest",
@@ -145,7 +148,8 @@ public class RequestResource {
         "since",
         "days",
         "aboutToLeave",
-        "locked"
+        "locked",
+        "onHold"
       })
   public record ListedRequestAnswer(
       UUID id,
@@ -159,7 +163,8 @@ public class RequestResource {
       LocalDate appointment,
       boolean aboutToLeave,
       EmailState emailState,
-      boolean locked) {
+      boolean locked,
+      boolean onHold) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -175,7 +180,93 @@ public class RequestResource {
           one.appointment(),
           one.isAboutToLeave(),
           one.email(),
-          one.isLocked());
+          one.isLocked(),
+          one.isOnHold());
+    }
+  }
+
+  /**
+   * Stands for what is open now, and says nothing about it.
+   *
+   * @param mark another one as soon as anything changed that the lists show. Left out when there
+   *     are too many to look at all of them again and again
+   * @param askAgainSeconds after this time, the page asks whether it is still the same
+   */
+  @Schema(
+      name = "OpenRequestsMark",
+      requiredProperties = {"askAgainSeconds"})
+  public record OpenMarkAnswer(String mark, long askAgainSeconds) {
+
+    static OpenMarkAnswer of(OpenMark mark) {
+      return mark == null ? null : new OpenMarkAnswer(mark.value(), mark.askAgain().toSeconds());
+    }
+  }
+
+  /**
+   * The Old Practice of an open Request.
+   *
+   * @param id of its entry, because two can have the same name
+   */
+  @Schema(
+      name = "OpenRequestPlace",
+      requiredProperties = {"id", "name", "suburb", "state"})
+  public record OpenPlaceAnswer(UUID id, String name, String suburb, AustralianState state) {}
+
+  /**
+   * One open Request, with only what the Map shows.
+   *
+   * @param patient the name
+   * @param status left out when this version doesn't know it
+   * @param aboutToLeave as in the list, and so are the next two
+   */
+  @Schema(
+      name = "RequestOnMap",
+      requiredProperties = {
+        "id",
+        "reference",
+        "patient",
+        "oldPractice",
+        "aboutToLeave",
+        "locked",
+        "onHold"
+      })
+  public record OpenRequestAnswer(
+      UUID id,
+      String reference,
+      String patient,
+      OpenPlaceAnswer oldPractice,
+      Status status,
+      boolean aboutToLeave,
+      boolean locked,
+      boolean onHold) {
+
+    static OpenRequestAnswer of(ListedRequest one) {
+      var old = one.oldPractice();
+      return new OpenRequestAnswer(
+          one.id(),
+          one.reference(),
+          one.patient(),
+          new OpenPlaceAnswer(old.id(), old.name(), old.suburb(), old.state()),
+          one.status(),
+          one.isAboutToLeave(),
+          one.isLocked(),
+          one.isOnHold());
+    }
+  }
+
+  /**
+   * @param requests in the order of the list. Empty when there are too many for the Map
+   * @param now without a mark when there are too many
+   */
+  @Schema(
+      name = "OpenRequests",
+      requiredProperties = {"requests", "now"})
+  public record OpenRequestsAnswer(List<OpenRequestAnswer> requests, OpenMarkAnswer now) {
+
+    static OpenRequestsAnswer of(OpenRequestsNow open) {
+      return new OpenRequestsAnswer(
+          open.requests().stream().map(OpenRequestAnswer::of).toList(),
+          OpenMarkAnswer.of(open.mark()));
     }
   }
 
@@ -201,6 +292,8 @@ public class RequestResource {
    * @param next where the rest begins. Left out when this is the end
    * @param endedMeanwhile one for each suspension that ended some and isn't long over, the newest
    *     first. Only at the beginning of a list, and empty otherwise
+   * @param now only at the beginning of the list of open ones, and not when there are too many.
+   *     Left out otherwise
    */
   @Schema(
       name = "RequestList",
@@ -208,13 +301,15 @@ public class RequestResource {
   public record RequestListAnswer(
       List<ListedRequestAnswer> requests,
       PlaceInList next,
-      List<EndedMeanwhileAnswer> endedMeanwhile) {
+      List<EndedMeanwhileAnswer> endedMeanwhile,
+      OpenMarkAnswer now) {
 
     static RequestListAnswer of(RequestPage page) {
       return new RequestListAnswer(
           page.requests().stream().map(ListedRequestAnswer::of).toList(),
           PlaceInList.of(page.next()),
-          page.endedMeanwhile().stream().map(EndedMeanwhileAnswer::of).toList());
+          page.endedMeanwhile().stream().map(EndedMeanwhileAnswer::of).toList(),
+          OpenMarkAnswer.of(page.refresh()));
     }
   }
 
@@ -679,6 +774,95 @@ public class RequestResource {
             caller.signedIn(),
             ProblemException.unlessPresent(asked.list()),
             asked.after() == null ? null : asked.after().place()));
+  }
+
+  /**
+   * For the Map: the same Requests as in the list of open ones, all at once and shorter. One person
+   * can ask only two such questions at the same moment.
+   */
+  @GET
+  @Path("open")
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_REQUEST, signIn = SignIn.PERSON_OF_PRACTICE)
+  @APIResponse(
+      responseCode = "200",
+      description = "Every open Request of the practice, or none when there are too many",
+      content = @Content(schema = @Schema(implementation = OpenRequestsAnswer.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, or practice-suspended",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for something of another practice, and for the Super Admin",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public OpenRequestsAnswer openRequests(@PathParam("practice") UUID practice) {
+    onlyOwn(practice);
+    return OpenRequestsAnswer.of(requests.allOpen(caller.scope(), caller.signedIn()));
+  }
+
+  /**
+   * Whether anything changed. As every other question, it leaves the end of the session as it is.
+   */
+  @GET
+  @Path("open/mark")
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_REQUEST, signIn = SignIn.PERSON_OF_PRACTICE)
+  @APIResponse(
+      responseCode = "200",
+      description = "What stands for all open Requests now",
+      content = @Content(schema = @Schema(implementation = OpenMarkAnswer.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, or practice-suspended",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for something of another practice, and for the Super Admin",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public OpenMarkAnswer openRequestsMark(@PathParam("practice") UUID practice) {
+    onlyOwn(practice);
+    return OpenMarkAnswer.of(requests.allOpen(caller.scope(), caller.signedIn()).mark());
   }
 
   /** Records who opened it, so it is no GET. */

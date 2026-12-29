@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { OpenMark } from '../../api/openRequests';
 import type { OpenResult } from '../../api/requests';
+import { heading, isFocusLost } from '../../shared/focus';
 
 export interface Part<Row, Next> {
   rows: Row[];
@@ -7,12 +9,16 @@ export interface Part<Row, Next> {
   next?: Next | undefined;
   /** The ID of the row where somebody was before, unless they went on already. */
   back?: string | undefined;
+  /** What stands for the whole list, when the server can say whether it changed. */
+  now?: OpenMark | null | undefined;
 }
 
 type Refused = 'practice-suspended' | 'not-found';
 type Load<Row, Next> = (
   after: Next | undefined,
   signal: AbortSignal,
+  /** For everything again: so many at least, or it rejects. */
+  atLeast?: number,
 ) => Promise<Part<Row, Next> | Refused | 'session-changed'>;
 
 /** What came of asking for a part of something that somebody opened. */
@@ -31,6 +37,8 @@ export function partOf<Shown, Row, Next>(
 interface Focus {
   id: string | undefined;
   isPolite?: boolean;
+  /** It was there before the list was drawn again. */
+  isKept?: boolean;
 }
 
 /** What was there before keeps its place, with what is known now. Nobody is there twice. */
@@ -56,14 +64,21 @@ export function useParts<Row extends { id: string }, Next>(
   /** A new one each time, also for the same place. */
   const [focus, setFocus] = useState<Focus>();
   const closed = useRef<AbortController>(undefined);
+  /** Somebody waits for a part. */
+  const isAsking = useRef(false);
+  const refreshing = useRef<AbortController>(undefined);
 
   const ask = useCallback(
     async (closing: AbortSignal, before?: Part<Row, Next>, isPressed = false) => {
+      // Its answer would put back what this one goes on from.
+      refreshing.current?.abort();
+      isAsking.current = true;
       const signal = AbortSignal.any([closing, AbortSignal.timeout(20_000)]);
       const answer = await load(before?.next, signal).catch(() => 'failed' as const);
       if (closing.aborted) {
         return;
       }
+      isAsking.current = false;
       setBusy(false);
       if (typeof answer === 'string') {
         // When the same person is still there, they can try again.
@@ -79,7 +94,7 @@ export function useParts<Row extends { id: string }, Next>(
       setProblem(undefined);
       if (before) {
         const rows = together(before.rows, answer.rows);
-        setPart({ rows, next: answer.next });
+        setPart({ rows, next: answer.next, now: before.now });
         // When all of them were there already, the last one, because the button can be gone.
         setFocus({ id: (rows[before.rows.length] ?? rows.at(-1))?.id });
       } else {
@@ -113,12 +128,17 @@ export function useParts<Row extends { id: string }, Next>(
     if (!focus) {
       return;
     }
-    const heading = document.querySelector<HTMLElement>('h1');
     const row = focus.id === undefined ? null : document.getElementById(focus.id);
     const now = document.activeElement;
+    if (focus.isKept) {
+      if (isFocusLost()) {
+        (row ?? heading())?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (!focus.isPolite) {
-      (row ?? heading)?.focus();
-    } else if (now === heading || now === document.body) {
+      (row ?? heading())?.focus();
+    } else if (now === heading() || isFocusLost()) {
       row?.focus();
     }
   }, [focus]);
@@ -130,5 +150,70 @@ export function useParts<Row extends { id: string }, Next>(
       void ask(closed.current.signal, part, true);
     }
   };
-  return { rows: part?.rows, hasMore: Boolean(part?.next), problem, busy, more };
+
+  /** Nothing of the practice stays on the screen. */
+  const clear = useCallback((why: Refused | 'session-changed') => {
+    setPart(undefined);
+    setProblem(why === 'session-changed' ? 'failed' : why);
+  }, []);
+
+  const count = part?.rows.length ?? 0;
+  /**
+   * Asks for everything that is there again, because something changed. Gives what shows it, and says
+   * whether it did: when somebody pressed something meanwhile, that comes first. Rejects when any part
+   * had no answer: then everything stays as it is. The keyboard stays where it is.
+   */
+  const refresh = useCallback(
+    async (signal: AbortSignal): Promise<(() => boolean) | undefined> => {
+      const page = closed.current;
+      if (isAsking.current || !page) {
+        return undefined;
+      }
+      const own = new AbortController();
+      refreshing.current = own;
+      const newer = AbortSignal.any([own.signal, page.signal]);
+      const answer = await load(undefined, AbortSignal.any([signal, newer]), count).catch(
+        (error: unknown) => {
+          if (newer.aborted) {
+            return undefined;
+          }
+          throw error;
+        },
+      );
+      if (newer.aborted || answer === undefined) {
+        return undefined;
+      }
+      signal.throwIfAborted();
+      return () => {
+        if (newer.aborted) {
+          return false;
+        }
+        if (typeof answer === 'string') {
+          clear(answer);
+          onSessionChanged();
+          return false;
+        }
+        const focused = document.activeElement;
+        const { rows, next, now } = answer;
+        setProblem(undefined);
+        setPart({ rows, next, now });
+        if (!isFocusLost()) {
+          // Its own row, or the last one after the button for more.
+          setFocus({ id: focused?.closest('li') ? focused.id : rows.at(-1)?.id, isKept: true });
+        }
+        return true;
+      };
+    },
+    [load, onSessionChanged, clear, count],
+  );
+  return {
+    now: part?.now ?? undefined,
+    refresh,
+    clear,
+    rows: part?.rows,
+    hasMore: Boolean(part?.next),
+    problem,
+    busy,
+    more,
+  };
 }

@@ -350,7 +350,12 @@ public enum Setting {
    * for the page behind its link. An email that was made keeps what it says.
    */
   NO_USB_STICKS(
-      "request.no-usb-sticks", Type.CHOICE, 1, 1, 2, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE);
+      "request.no-usb-sticks", Type.CHOICE, 1, 1, 2, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How often a page that shows what is open asks whether anything changed. Not in a hidden tab.
+   */
+  OPEN_LIST_REFRESH(
+      "open-list.refresh", Type.SECONDS, 15, 5, 60, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

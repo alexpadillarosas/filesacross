@@ -43,6 +43,7 @@ import { OldPracticePage } from './OldPracticePage';
 import { OldPracticeSteps } from './OldPracticeSteps';
 import { PasskeySecurity } from './PasskeySecurity';
 import { Prepare } from './Prepare';
+import { RequestMapPage } from './RequestMapPage';
 import { AllRequests, OneRequest } from './Requests';
 import { Stops } from './Stops';
 import { LINK } from './shared/link';
@@ -71,6 +72,7 @@ export function App() {
       <Route path="/prepare/:pack" element={<Start screen="prepare" />} />
       <Route path="/prepare/:pack/corrected" element={<Start screen="corrected" />} />
       <Route path="/prepare/:pack/another" element={<Start screen="another" />} />
+      <Route path="/map" element={<Start screen="map" />} />
       <Route path="/requests" element={<Start screen="requests" />} />
       <Route path="/requests/finished" element={<Start screen="finished" />} />
       <Route path="/requests/:request" element={<Start screen="request" />} />
@@ -108,6 +110,7 @@ type ScreenName =
   | 'prepare'
   | 'corrected'
   | 'another'
+  | 'map'
   | 'requests'
   | 'finished'
   | 'request';
@@ -127,7 +130,8 @@ function Start({ screen }: { screen: ScreenName }) {
       forgetOpenedPage();
     }
   }, [isAtRequest]);
-  const isAtList = !isSignedOut && (screen === 'requests' || screen === 'finished');
+  const isAtList =
+    !isSignedOut && (screen === 'map' || screen === 'requests' || screen === 'finished');
   const isPlaceKept = isAtRequest || isAtList;
   useEffect(() => {
     if (!isPlaceKept) {
@@ -419,6 +423,18 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           />
         );
       }
+      if (screen === 'map' && practice && found.email) {
+        return (
+          <RequestMapPage
+            // As above.
+            key={`${practice} ${found.email}`}
+            practice={practice}
+            email={found.email}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
       if ((screen === 'requests' || screen === 'finished') && practice && found.email) {
         return (
           <AllRequests
@@ -515,6 +531,9 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           {practice && (
             <>
               <NoNewRequests />
+              <Link to="/map" className={LINK}>
+                {t('map.title')}
+              </Link>
               <Link to="/requests" className={LINK}>
                 {t('requests.title')}
               </Link>

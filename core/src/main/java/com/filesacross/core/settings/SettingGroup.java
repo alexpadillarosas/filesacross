@@ -49,7 +49,8 @@ public enum SettingGroup {
           REQUEST_TO_SIGN,
           REQUEST_TO_SEND,
           REQUEST_WARNING,
-          UNSIGNED_REQUEST_KEPT ->
+          UNSIGNED_REQUEST_KEPT,
+          OPEN_LIST_REFRESH ->
           REQUESTS;
       case TIME_TO_UNDO, SENDINGS_PER_DAY, UPLOAD_LINK, NO_USB_STICKS -> SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,

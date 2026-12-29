@@ -62,6 +62,8 @@ class SettingTest {
     assertRange(Setting.TIME_TO_UNDO, 10, 5, 60);
     assertRange(Setting.SENDINGS_PER_DAY, 20, 5, 100);
     assertRange(Setting.UPLOAD_LINK, 60, 14, 180);
+    assertRange(Setting.OPEN_LIST_REFRESH, 15, 5, 60);
+    assertThat(Setting.OPEN_LIST_REFRESH.type()).isEqualTo(Setting.Type.SECONDS);
     assertThat(Setting.TIME_TO_UNDO.type()).isEqualTo(Setting.Type.SECONDS);
     assertThat(Setting.UPLOAD_LINK.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.UPLOAD_LINK.behaviour()).isEqualTo(Setting.Behaviour.FIXED_AT_START);

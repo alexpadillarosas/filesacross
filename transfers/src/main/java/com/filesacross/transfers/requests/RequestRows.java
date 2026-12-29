@@ -40,16 +40,30 @@ final class RequestRows {
       """
           .formatted(Addresses.IS_IN_USE);
 
+  /**
+   * SQL: whether the link of the Request "r" waits at the moment of the parameter. In the order of
+   * {@link LinkConditions}: one that is over or locked says that instead. A proposed change of its
+   * address belongs here too (Story 3.9).
+   */
+  private static final String ON_HOLD =
+      """
+      r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') AND EXISTS (
+        SELECT FROM transfers.directory_entry d WHERE d.id = r.entry_id AND d.needs_approval)
+        AND EXISTS (SELECT FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
+          WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
+            AND g.locked_at IS NULL AND core.end_with_stops(g.made_at, g.expires_at, moment) > moment)\
+      """;
+
   private static final String SELECT =
       """
       SELECT r.id, r.reference, p.patient_name, r.entry_id, r.status, r.closed_reason,
         r.status_since, p.appointment_date, r.created_at, r.sending_at IS NOT NULL,
         CASE WHEN r.status = 'SENT' THEN coalesce((SELECT %s FROM core.email e
           WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED') END,
-        (%s) IS NOT NULL
+        (%s) IS NOT NULL, %s
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
       """
-          .formatted(EmailState.SQL, LOCKED_AT);
+          .formatted(EmailState.SQL, LOCKED_AT, ON_HOLD);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -89,15 +103,57 @@ final class RequestRows {
       Place after,
       int most)
       throws SQLException {
+    return page(connection, openRows(connection, now, zone, today, day, after, most + 1), most);
+  }
+
+  /**
+   * The first part of the open ones, and all of them, from the same moment.
+   *
+   * @param all in the same order. Empty when there are too many
+   */
+  record Whole(RequestPage first, List<ListedRequest> all, boolean isTooMany) {}
+
+  /**
+   * @param most in the first part
+   * @param limit of all
+   */
+  static Whole whole(
+      Connection connection, Instant now, ZoneId zone, LocalDate today, int most, int limit)
+      throws SQLException {
+    var rows = openRows(connection, now, zone, today, today, null, limit + 1);
+    if (rows.size() > limit) {
+      return new Whole(page(connection, rows, most), List.of(), true);
+    }
+    var all = shown(connection, rows);
+    return new Whole(
+        new RequestPage(
+            all.subList(0, Math.min(all.size(), most)),
+            rows.size() > most ? rows.get(most - 1).place() : null,
+            List.of(),
+            null),
+        all,
+        false);
+  }
+
+  private static List<Row> openRows(
+      Connection connection,
+      Instant now,
+      ZoneId zone,
+      LocalDate today,
+      LocalDate day,
+      Place after,
+      int most)
+      throws SQLException {
     try (var question = connection.prepareStatement(OPEN)) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
-      question.setObject(2, day);
-      question.setObject(3, idOf(after), java.sql.Types.OTHER);
-      question.setObject(4, after == null ? null : after.appointment(), java.sql.Types.DATE);
-      question.setObject(5, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(6, idOf(after), java.sql.Types.OTHER);
-      question.setInt(7, most + 1);
-      return page(connection, question, zone, today, day, most, true);
+      question.setObject(2, now.atOffset(ZoneOffset.UTC));
+      question.setObject(3, day);
+      question.setObject(4, idOf(after), java.sql.Types.OTHER);
+      question.setObject(5, after == null ? null : after.appointment(), java.sql.Types.DATE);
+      question.setObject(6, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(7, idOf(after), java.sql.Types.OTHER);
+      question.setInt(8, most);
+      return rows(question, zone, today, day, true);
     }
   }
 
@@ -107,11 +163,12 @@ final class RequestRows {
       throws SQLException {
     try (var question = connection.prepareStatement(FINISHED)) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
-      question.setObject(2, idOf(after), java.sql.Types.OTHER);
-      question.setObject(3, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(4, idOf(after), java.sql.Types.OTHER);
-      question.setInt(5, most + 1);
-      return page(connection, question, zone, today, today, most, false);
+      question.setObject(2, now.atOffset(ZoneOffset.UTC));
+      question.setObject(3, idOf(after), java.sql.Types.OTHER);
+      question.setObject(4, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(5, idOf(after), java.sql.Types.OTHER);
+      question.setInt(6, most + 1);
+      return page(connection, rows(question, zone, today, today, false), most);
     }
   }
 
@@ -128,14 +185,8 @@ final class RequestRows {
    */
   private record Row(UUID entry, Place place, Function<DirectoryEntry, ListedRequest> make) {}
 
-  private static RequestPage page(
-      Connection connection,
-      PreparedStatement question,
-      ZoneId zone,
-      LocalDate today,
-      LocalDate day,
-      int most,
-      boolean isOpen)
+  private static List<Row> rows(
+      PreparedStatement question, ZoneId zone, LocalDate today, LocalDate day, boolean isOpen)
       throws SQLException {
     var rows = new ArrayList<Row>();
     try (var answer = question.executeQuery()) {
@@ -150,6 +201,7 @@ final class RequestRows {
         var isAboutToLeave = answer.getBoolean(10);
         var email = Known.of(EmailState.class, answer.getString(11));
         var isLocked = answer.getBoolean(12);
+        var isOnHold = answer.getBoolean(13);
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
@@ -172,16 +224,31 @@ final class RequestRows {
                         appointment,
                         isAboutToLeave,
                         email,
-                        isLocked)));
+                        isLocked,
+                        isOnHold)));
       }
     }
+    return rows;
+  }
+
+  /**
+   * @param rows one more than fit in the part when there are others after it
+   */
+  private static RequestPage page(Connection connection, List<Row> rows, int most)
+      throws SQLException {
     var shown = rows.subList(0, Math.min(rows.size(), most));
-    var entries =
-        Directory.entries(connection, new HashSet<>(shown.stream().map(Row::entry).toList()));
     return new RequestPage(
-        shown.stream().map(row -> row.make().apply(entries.get(row.entry()))).toList(),
+        shown(connection, shown),
         rows.size() > most ? shown.getLast().place() : null,
-        List.of());
+        List.of(),
+        null);
+  }
+
+  private static List<ListedRequest> shown(Connection connection, List<Row> rows)
+      throws SQLException {
+    var entries =
+        Directory.entries(connection, new HashSet<>(rows.stream().map(Row::entry).toList()));
+    return rows.stream().map(row -> row.make().apply(entries.get(row.entry()))).toList();
   }
 
   /**

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { findOpenMark } from '../../api/openRequests';
 import {
   listRequests,
   type EndedMeanwhile,
@@ -9,7 +10,11 @@ import {
 } from '../../api/requests';
 import { longDate } from '../../shared/dates';
 import { Detail } from '../../shared/Detail';
+import { OutOfDate } from '../../shared/OutOfDate';
 import { useDateText } from '../../shared/useDateText';
+import { useNamesHidden } from '../../shared/useNamesHidden';
+import { usePointerRest } from '../../shared/usePointerRest';
+import { useRepeatedly } from '../../shared/useRepeatedly';
 import { PartsEnd } from './PartsEnd';
 import { forgetPlace, keepPlace, keptPlace } from './keptPlace';
 import { together, useParts } from './useParts';
@@ -20,19 +25,26 @@ interface RequestListProps {
   /** Of whoever is signed in. */
   email: string;
   list: 'OPEN' | 'FINISHED';
+  /** A Request that had the keyboard before this list was here. */
+  startAt?: string | undefined;
   onSessionChanged: () => void;
 }
 
+const LIST = 'list-of-requests';
+/** As many rows are loaded at most to find where somebody was. */
+const LONGEST_SEARCH = 500;
+
 /** Each Request in its own row, in the order of the server. */
-export function RequestList({ practice, email, list, onSessionChanged }: RequestListProps) {
+export function RequestList(props: RequestListProps) {
+  const { practice, email, list, startAt, onSessionChanged } = props;
   const { t } = useTranslation();
   const whose = `${practice} ${email} ${list}`;
   /** Somebody comes back from a Request. Everything is asked for again, so nothing old is shown. */
-  const [back] = useState(() => keptPlace(whose));
+  const [back] = useState(() => (startAt ? { rows: 0, id: startAt } : keptPlace(whose)));
   useEffect(forgetPlace, []);
   const [meanwhile, setMeanwhile] = useState<EndedMeanwhile[]>([]);
   const load = useCallback(
-    async (after: RequestPlace | undefined, signal: AbortSignal) => {
+    async (after: RequestPlace | undefined, signal: AbortSignal, again?: number) => {
       const answer = await listRequests(practice, email, list, after, signal);
       if (typeof answer === 'string') {
         return answer;
@@ -40,9 +52,23 @@ export function RequestList({ practice, email, list, onSessionChanged }: Request
       if (!after) {
         setMeanwhile(answer.endedMeanwhile ?? []);
       }
+      const { now } = answer;
       let { requests: rows, next } = answer;
-      while (!after && back && next && rows.length < back.rows) {
-        const more = await listRequests(practice, email, list, next, signal).catch(() => undefined);
+      const isEnough = () =>
+        rows.length >= (again ?? back?.rows ?? 0) &&
+        (again !== undefined ||
+          !startAt ||
+          rows.length >= LONGEST_SEARCH ||
+          rows.some(({ id }) => id === startAt));
+      while (!after && next && !isEnough()) {
+        const more = await listRequests(practice, email, list, next, signal).catch(
+          (error: unknown) => {
+            if (again !== undefined) {
+              throw error;
+            }
+            return undefined;
+          },
+        );
         if (more === undefined) {
           // The button for the next part is there.
           break;
@@ -53,20 +79,26 @@ export function RequestList({ practice, email, list, onSessionChanged }: Request
         rows = together(rows, more.requests);
         next = more.next;
       }
-      return { rows, next, back: back?.id };
+      return { rows, next, back: back?.id, now };
     },
-    [practice, email, list, back],
+    [practice, email, list, back, startAt],
   );
   const parts = useParts(load, onSessionChanged);
   const { rows } = parts;
+  const { hasFailed, news } = useFreshRows(practice, email, parts, onSessionChanged);
   return (
     <>
+      <OutOfDate isShown={hasFailed} />
+      <p aria-live="polite" className="sr-only">
+        {news > 0 && <span key={news}>{t('requests.renewed')}</span>}
+      </p>
+      {list === 'OPEN' && rows && !parts.now && <p>{t('requests.tooMany')}</p>}
       {meanwhile.map((one) => (
         <AfterSuspension key={one.from} of={one} />
       ))}
       {rows?.length === 0 && <p>{t(`requests.empty.${list}`)}</p>}
       {rows && rows.length > 0 && (
-        <ul className="grid gap-3">
+        <ul id={LIST} className="grid gap-3">
           {rows.map((request) => (
             <Row
               key={request.id}
@@ -82,6 +114,58 @@ export function RequestList({ practice, email, list, onSessionChanged }: Request
       <PartsEnd of={parts} label={t('requests.more')} />
     </>
   );
+}
+
+type Mark = Awaited<ReturnType<typeof findOpenMark>>;
+
+/**
+ * Asks whether the list changed, and then for its rows. Finished ones, and too many open ones, have
+ * nothing to ask with.
+ */
+function useFreshRows(
+  practice: string,
+  email: string,
+  { now, refresh, clear }: Pick<ReturnType<typeof useParts>, 'now' | 'refresh' | 'clear'>,
+  onSessionChanged: () => void,
+) {
+  /** How often it changed. */
+  const [news, setNews] = useState(0);
+  const latest = useRef({ now, refresh });
+  useEffect(() => {
+    latest.current = { now, refresh };
+  }, [now, refresh]);
+  const ask = useCallback(
+    async (signal: AbortSignal): Promise<{ found: Mark; show?: (() => boolean) | undefined }> => {
+      const found = await findOpenMark(practice, email, signal);
+      signal.throwIfAborted();
+      const isSame =
+        typeof found === 'string' || (found.mark && found.mark === latest.current.now?.mark);
+      return isSame ? { found } : { found, show: await latest.current.refresh(signal) };
+    },
+    [practice, email],
+  );
+  const onAnswer = useCallback(
+    ({ found, show }: Awaited<ReturnType<typeof ask>>) => {
+      if (typeof found === 'string') {
+        clear(found);
+        onSessionChanged();
+        return 15;
+      }
+      // Without a mark, nobody knows whether it changed.
+      const hadMark = latest.current.now !== undefined;
+      if (show?.() && hadMark) {
+        setNews((before) => before + 1);
+      }
+      return found.askAgainSeconds;
+    },
+    [clear, onSessionChanged],
+  );
+  const rest = usePointerRest(LIST);
+  const { hasFailed } = useRepeatedly({
+    ...{ ask, onAnswer, rest },
+    startAfter: now?.askAgainSeconds,
+  });
+  return { hasFailed, news };
 }
 
 /** What ended while the practice was suspended that time, because that time runs on. */
@@ -106,18 +190,19 @@ function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => voi
   const { t, i18n } = useTranslation();
   const dateText = useDateText();
   const statusText = useStatusText();
+  const { areHidden } = useNamesHidden();
   const { id, patient, oldPractice, appointment, reference, days, since } = request;
   const { name, suburb, state } = oldPractice;
   const problem = `requests.emailProblem.${request.emailState ?? ''}`;
   return (
-    <li className="grid gap-2 rounded-xl border border-line px-4 py-3">
+    <li data-request={id} className="grid gap-2 rounded-xl border border-line px-4 py-3">
       <Link
         id={id}
         to={`/requests/${id}`}
         onClick={onOpen}
         className="justify-self-start rounded font-semibold wrap-anywhere text-act underline"
       >
-        {patient}
+        {areHidden ? reference : patient}
       </Link>
       <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <Detail label={t('directory.entryTitle')}>
@@ -127,6 +212,7 @@ function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => voi
           {statusText(request)}
           {request.aboutToLeave && <span className="block">{t('requests.aboutToLeave')}</span>}
           {request.locked && <span className="block text-need">{t('requests.linkLocked')}</span>}
+          {request.onHold && <span className="block text-need">{t('requests.onHold')}</span>}
           {i18n.exists(problem) && (
             <span className="block text-need">
               {t(problem as 'requests.emailProblem.RETURNED')}
@@ -141,7 +227,7 @@ function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => voi
         {appointment && (
           <Detail label={t('requests.appointment')}>{longDate(appointment, i18n.language)}</Detail>
         )}
-        <Detail label={t('requests.reference')}>{reference}</Detail>
+        {!areHidden && <Detail label={t('requests.reference')}>{reference}</Detail>}
       </dl>
     </li>
   );

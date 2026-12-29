@@ -10,12 +10,17 @@ import java.util.UUID;
  *
  * @param next where the rest begins, or null when there is none
  * @param endedMeanwhile what stands above the list, only with its first part. Usually empty
+ * @param refresh how to notice that the list changed, only with the first part of the open ones.
+ *     Null otherwise
  */
 public record RequestPage(
-    List<ListedRequest> requests, Place next, List<EndedMeanwhile> endedMeanwhile) {
+    List<ListedRequest> requests,
+    Place next,
+    List<EndedMeanwhile> endedMeanwhile,
+    OpenMark refresh) {
 
-  RequestPage with(List<EndedMeanwhile> ended) {
-    return new RequestPage(requests, next, ended);
+  RequestPage with(List<EndedMeanwhile> ended, OpenMark mark) {
+    return new RequestPage(requests, next, ended, mark);
   }
 
   /** Every Request is in one of the two lists. */

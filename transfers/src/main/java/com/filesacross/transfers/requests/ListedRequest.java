@@ -19,6 +19,7 @@ import java.util.UUID;
  * @param email what is known of the newest email, only while it is sent and nobody opened it, or
  *     null
  * @param isLocked whether its link was locked after too many wrong codes
+ * @param isOnHold whether its link waits for a decision about the Old Practice. Never whose
  */
 public record ListedRequest(
     UUID id,
@@ -32,4 +33,5 @@ public record ListedRequest(
     LocalDate appointment,
     boolean isAboutToLeave,
     EmailState email,
-    boolean isLocked) {}
+    boolean isLocked,
+    boolean isOnHold) {}
