@@ -498,6 +498,11 @@ class EmailWorkerTest {
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");
       }
+      case REQUEST_ENDED -> {
+        columns.put("about_id", "gen_random_uuid()");
+        columns.put("sender_name", "'Invented Practice'");
+        columns.put("reply_to", "'reply@clinic.example'");
+      }
       case COLLEAGUE_RESET -> {
         columns.put("person_id", "gen_random_uuid()");
         columns.put("reader_id", "gen_random_uuid()");

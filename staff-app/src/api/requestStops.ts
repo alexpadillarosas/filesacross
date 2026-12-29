@@ -19,7 +19,7 @@ export type Ending =
 const REFUSALS = [
   'request-changed',
   'request-ended',
-  'request-sent',
+  'request-received',
   'temporarily-unavailable',
 ] as const;
 
@@ -37,6 +37,8 @@ export async function endRequest(
   pressedBy: string,
   /** As the page showed it. */
   status: NonNullable<OpenedRequest['status']>,
+  /** What the page said about telling the Old Practice. */
+  telling: RequestStop['telling'],
   ending: Ending,
 ): Promise<StopResult> {
   const signal = AbortSignal.timeout(20_000);
@@ -45,13 +47,14 @@ export async function endRequest(
     ending.kind === 'withdraw'
       ? await api.POST('/api/staff/practices/{practice}/requests/{request}/withdraw', {
           params,
-          body: { status, pressedBy },
+          body: { status, telling, pressedBy },
           signal,
         })
       : await api.POST('/api/staff/practices/{practice}/requests/{request}/close', {
           params,
           body: {
             status,
+            telling,
             pressedBy,
             ...(ending.choice && { choice: ending.choice }),
             // Words that belong to no other reason never leave the page.

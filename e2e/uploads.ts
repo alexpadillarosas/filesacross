@@ -108,6 +108,15 @@ export async function enter(page: Page, sent: Sent, before?: string) {
   return code;
 }
 
+/** As if the email with the link had left, so that somebody has to hear of its end. */
+export function emailLeft(practice: string, { request, grant }: Sent) {
+  inDatabase(
+    'INSERT INTO core.email (id, practice_id, template, about_id, grant_id, state, message_id,' +
+      ` valid_until, due_at) VALUES (gen_random_uuid(), '${practice}', 'REQUEST', '${request}',` +
+      ` '${grant}', 'SENT', '${randomUUID()}', now(), now())`,
+  );
+}
+
 export async function codeFor({ address }: Sent, before = 'none'): Promise<string> {
   const known = `${before.slice(0, 3)} ${before.slice(3)}`;
   const pattern = new RegExp(`^Your code is (?!${known})(\\d{3} \\d{3})$`, 'm');

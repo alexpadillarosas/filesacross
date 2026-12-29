@@ -33,8 +33,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** The rules of AD-9, for every email that exists now or later. */
 class TemplateTest {
 
-  /** The module that sends it has its words, and the same tests for them: RequestEmailTest. */
-  private static final String OF_A_MODULE = "REQUEST";
+  /** The module that sends them has their words, and RequestEmailTest has the same tests. */
+  private static final String OF_A_MODULE = "REQUEST|REQUEST_ENDED";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -45,7 +45,10 @@ class TemplateTest {
       new Links("https://app.filesacross.com", "https://secure.filesacross.com");
 
   @ParameterizedTest
-  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = OF_A_MODULE)
+  @EnumSource(
+      value = Template.class,
+      mode = EnumSource.Mode.MATCH_NONE,
+      names = "^(" + OF_A_MODULE + ")$")
   void theWordsUseExactlyTheDeclaredFields(Template template) {
     var used = new TreeSet<String>();
     for (var part : List.of("subject", "body")) {
@@ -66,13 +69,16 @@ class TemplateTest {
 
   /** What the Super Admin may not write isn't in our own words either. */
   @ParameterizedTest
-  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = OF_A_MODULE)
+  @EnumSource(
+      value = Template.class,
+      mode = EnumSource.Mode.MATCH_NONE,
+      names = "^(" + OF_A_MODULE + ")$")
   void theStandardWordsAreRightThemselves(Template template) {
     assertThat(WordsCheck.of(template, Letter.OURS, Letter.OURS.text(template))).isEmpty();
     assertThat(Letter.OURS.sentences(template)).isNotEmpty();
   }
 
-  /** By hand, so that none of them can vanish from the file. RequestEmailTest has the other two. */
+  /** By hand, so that none of them can vanish from the file. RequestEmailTest has the others. */
   @Test
   void everyFixedSentenceIsThere() {
     var link = "Don't forward this email, because whoever opens the link first can use it.";
@@ -152,7 +158,7 @@ class TemplateTest {
                     "If you didn't use any, reset your sign-in at once with the private command on"
                         + " the server.")));
     for (var template : Template.values()) {
-      if (!template.name().equals(OF_A_MODULE)) {
+      if (!template.name().matches(OF_A_MODULE)) {
         assertThat(Letter.OURS.sentences(template))
             .as(template.name())
             .isEqualTo(expected.get(template));
@@ -176,7 +182,7 @@ class TemplateTest {
         .containsExactlyInAnyOrderElementsOf(
             Stream.concat(
                     Stream.of(Template.values())
-                        .filter(template -> !template.name().equals(OF_A_MODULE))
+                        .filter(template -> !template.name().matches(OF_A_MODULE))
                         .flatMap(template ->
                             Stream.concat(
                                 Stream.of(template + ".subject", template + ".body"),
@@ -195,7 +201,10 @@ class TemplateTest {
 
   /** Whatever somebody typed as a name, and also in words that somebody writes later. */
   @ParameterizedTest
-  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = OF_A_MODULE)
+  @EnumSource(
+      value = Template.class,
+      mode = EnumSource.Mode.MATCH_NONE,
+      names = "^(" + OF_A_MODULE + ")$")
   void everyLinkGoesToOurOwnAddress(Template template) {
     for (var typed :
         List.of(
@@ -259,7 +268,7 @@ class TemplateTest {
             Field.MINUTES);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
-        .containsExactly(Template.REQUEST, Template.UPLOAD_CODE);
+        .containsExactly(Template.REQUEST, Template.REQUEST_ENDED, Template.UPLOAD_CODE);
   }
 
   /** It goes to another business, so it says nothing about who asks or about any patient. */
@@ -446,7 +455,10 @@ class TemplateTest {
 
   /** What waits in the outbox names its secret, and never holds it. */
   @ParameterizedTest
-  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = OF_A_MODULE)
+  @EnumSource(
+      value = Template.class,
+      mode = EnumSource.Mode.MATCH_NONE,
+      names = "^(" + OF_A_MODULE + ")$")
   void aWaitingEmailHoldsOnlyThePlaceOfItsSecret(Template template) {
     var letter = letter(template, "Invented");
     if (template.secret() == null) {
@@ -474,6 +486,7 @@ class TemplateTest {
                     || template == Template.REQUEST_ENDS_SOON
                     || template == Template.REQUEST_ANSWERED
                     || template == Template.REQUEST
+                    || template == Template.REQUEST_ENDED
                     || template == Template.UPLOAD_CODE
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);

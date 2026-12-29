@@ -183,7 +183,8 @@ class PatientChecksTest {
     return postIn(
         session,
         "/api/staff/practices/%s/requests/%s/close".formatted(both.one().id(), request),
-        Map.of("status", status, "pressedBy", staff.email(), "choice", choice));
+        Map.of(
+            "status", status, "telling", "NOBODY", "pressedBy", staff.email(), "choice", choice));
   }
 
   private Response checkSigner(int version, String seen) {

@@ -3,7 +3,7 @@ import { isFocusLost } from './focus';
 
 /**
  * The Map needs this much, 900 pixels with letters of the usual size. Less is a phone, a small tablet,
- * a laptop at 200% zoom (D-38), or somebody whose browser has larger letters.
+ * a laptop at 200% zoom, or somebody whose browser has larger letters.
  */
 const WIDE = '(min-width: 56.25em)';
 

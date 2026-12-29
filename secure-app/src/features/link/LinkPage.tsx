@@ -141,6 +141,15 @@ function Shown({ link, isTyping, view, store }: ShownProps) {
       <Words title={t('link.ended.title')} text={t('link.ended.text', practice)} news={kept} />
     );
   }
+  if (link.state === 'STOPPED') {
+    return (
+      <Page title={t('link.stopped.title')}>
+        {kept}
+        <p>{t('link.stopped.text')}</p>
+        <p>{t('link.stopped.phone', practice)}</p>
+      </Page>
+    );
+  }
   if (link.visit) {
     return (
       <>

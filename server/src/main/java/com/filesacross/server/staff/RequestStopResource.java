@@ -8,6 +8,7 @@ import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.requests.CloseChoice;
+import com.filesacross.transfers.requests.EndNotices.Telling;
 import com.filesacross.transfers.requests.RequestStops;
 import com.filesacross.transfers.requests.Status;
 import com.filesacross.transfers.requests.StopResult;
@@ -25,7 +26,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * Ends a Request that wasn't sent: the Patient changed their mind, or the practice has a reason.
+ * Ends a Request until its Record has arrived: the Patient changed their mind, or the practice has
+ * a reason. When it was sent, its link stops at once and the Old Practice is told.
  */
 @Path("/api/staff/practices/{practice}/requests/{request}")
 @Extension(name = "x-smallrye-profile-staff", value = "")
@@ -33,11 +35,12 @@ public class RequestStopResource {
 
   /**
    * @param status that the page showed
+   * @param telling as the page showed it
    * @param pressedBy the email of whoever pressed the button, as the session said it. An old page
    *     can belong to somebody else
    */
-  @Schema(requiredProperties = {"status", "pressedBy"})
-  public record RequestWithdrawal(Status status, String pressedBy) {}
+  @Schema(requiredProperties = {"status", "telling", "pressedBy"})
+  public record RequestWithdrawal(Status status, Telling telling, String pressedBy) {}
 
   /**
    * As above.
@@ -45,8 +48,9 @@ public class RequestStopResource {
    * @param choice left out when nobody chose one
    * @param note only counts for "OTHER". It goes into no History and no email
    */
-  @Schema(requiredProperties = {"status", "pressedBy"})
-  public record RequestClosing(Status status, String pressedBy, CloseChoice choice, String note) {}
+  @Schema(requiredProperties = {"status", "telling", "pressedBy"})
+  public record RequestClosing(
+      Status status, Telling telling, String pressedBy, CloseChoice choice, String note) {}
 
   /** A {@link Problem} that says what is wrong with the reason, and never repeats it. */
   @Schema(requiredProperties = {"type", "status", "code", "why"})
@@ -97,7 +101,7 @@ public class RequestStopResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed",
+          "request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -118,10 +122,7 @@ public class RequestStopResource {
     onlyBy(practice, asked.pressedBy());
     return answer(
         stops.withdraw(
-            caller.scope(),
-            caller.signedIn(),
-            request,
-            ProblemException.unlessPresent(asked.status())));
+            caller.scope(), caller.signedIn(), request, shown(asked.status(), asked.telling())));
   }
 
   @POST
@@ -160,7 +161,7 @@ public class RequestStopResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed",
+          "request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -191,9 +192,14 @@ public class RequestStopResource {
             caller.scope(),
             caller.signedIn(),
             request,
-            ProblemException.unlessPresent(asked.status()),
+            shown(asked.status(), asked.telling()),
             asked.choice(),
             asked.note()));
+  }
+
+  private static RequestStops.Shown shown(Status status, Telling telling) {
+    return new RequestStops.Shown(
+        ProblemException.unlessPresent(status), ProblemException.unlessPresent(telling));
   }
 
   private static Response answer(StopResult result) {
@@ -209,7 +215,7 @@ public class RequestStopResource {
       case StopResult.NotFound() -> throw new ProblemException(ProblemCode.NOT_FOUND);
       case StopResult.ChangedMeanwhile() -> throw new ProblemException(ProblemCode.REQUEST_CHANGED);
       case StopResult.Ended() -> throw new ProblemException(ProblemCode.REQUEST_ENDED);
-      case StopResult.Sent() -> throw new ProblemException(ProblemCode.REQUEST_SENT);
+      case StopResult.Received() -> throw new ProblemException(ProblemCode.REQUEST_RECEIVED);
     };
   }
 

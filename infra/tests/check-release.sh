@@ -130,7 +130,7 @@ link_key=$(random 43) new_link_key=$(random 43)
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
-  EVIDENCE_BUCKET=invented-evidence LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev >"$work/settings"
+  EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -171,7 +171,8 @@ part_1() {
     /etc/systemd/system/filesacross-dispose.timer /etc/systemd/system/filesacross-dispose.service \
     /etc/systemd/system/filesacross-kms.socket /etc/systemd/system/filesacross-kms@1.service \
     /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
-    /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service
+    /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service \
+    /etc/systemd/system/filesacross-log.socket /etc/systemd/system/filesacross-log@1.service
   check "only root and the deletion can hold the lock of the releases" lock_is_closed
   check "the size of the logs is looked at every hour" box sh -c \
     'systemctl show -p TimersCalendar logrotate.timer | grep -F "OnCalendar=*-*-* *:00:00" &&
@@ -912,6 +913,74 @@ END
   check_not "the log never says the name of the store" box sh -c \
     'journalctl --no-pager -t file-one | grep invented-evidence'
   check "nothing of a file is left" box sh -c '! ls -d /run/filesacross-file-* /run/private/filesacross-file-* 2>/dev/null'
+
+  say "" "The log outside the database"
+  check "only the server can add to it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-log.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-log/' /tmp/ask-files.py >"$work/ask-log.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-log.py' <"$work/ask-log.py"
+  log_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-log.py; }
+  local line=0190c1a0-0000-4000-8000-0000000000e1 one=0190c1a0-0000-7000-8000-0000000000e2
+  local about="$form $form - 2026-12-24T01:00:00.123456Z"
+  local entry="1 $line 9 $one REQUEST_WITHDRAWN $about"
+  check "an entry goes to the store, through the narrow way and the real AWS command" \
+    test "$(echo "add $entry" | log_one)" = ok
+  check "as one file with its number and its ID" test \
+    "$(box cat "/run/invented/changes/$line/$(printf %012d 9)-$one")" = "$entry"
+  check "the same again is no failure" test "$(echo "add $entry" | log_one)" = ok
+  check "and there is still one" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 1
+  local stopped="1 $line 10 $one ADDRESS_STOPPED $form $form $line 2026-12-24T01:00:00Z"
+  check "an address that was stopped, with its mark" test "$(echo "add $stopped" | log_one)" = ok
+  check "as it came" test "$(box cat "/run/invented/changes/$line/$(printf %012d 10)-$one")" = "$stopped"
+  while IFS= read -r question; do
+    check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
+  done <<END
+
+read $entry
+remove $entry
+END
+  # The server tries these no more, and goes on with the next one.
+  while IFS= read -r question; do
+    check "it refuses for good: $question" test "$(echo "$question" | log_one)" = refused
+  done <<END
+add
+add 2 $line 10 $one REQUEST_WITHDRAWN $about
+add 1 ../$line 10 $one REQUEST_WITHDRAWN $about
+add 1 $line 0 $one REQUEST_WITHDRAWN $about
+add 1 $line -10 $one REQUEST_WITHDRAWN $about
+add 1 $line 1234567890123 $one REQUEST_WITHDRAWN $about
+add 1 $line 10 $one Invented $about
+add 1 $line 10 $one INVENTED $about
+add 1 $line 10 $one ADDRESS_STOPPED $about
+add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one REQUEST_WITHDRAWN $about Invented Patient
+add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
+add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
+add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
+END
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 2
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is a failure" test \
+    "$(echo "add 1 $line 11 $one REQUEST_WITHDRAWN $about" | log_one)" = failed
+  check "the log of the server gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t log-one | grep -q "Amazon S3 could not add an entry (AccessDenied)"'
+  box rm /run/invented/files-problem
+  check_not "and never the name of the store" box sh -c 'journalctl --no-pager -t log-one | grep invented-changes'
+  # The server itself writes what waits in its database. It looks every few seconds.
+  local own=0190c1a0-0000-7000-8000-0000000000e3
+  in_database() { box runuser -u postgres -- psql -d filesacross -v ON_ERROR_STOP=1 -XAtqc "$1"; }
+  check "an entry waits in the database" in_database "BEGIN;
+    SELECT set_config('filesacross.practice', id::text, true) FROM core.practice LIMIT 1;
+    INSERT INTO core.outside_entry (id, practice_id, kind, subject_id, happened_at)
+    VALUES ('$own', core.current_practice(), 'REQUEST_CLOSED', '$form', '2026-12-24T01:00:00Z');
+    COMMIT"
+  written() { [ "$(box find /run/invented/changes -name "*-$own" -type f | wc -l | tr -d ' ')" = 1 ]; }
+  check "the server adds it to the store" wait_until written
+  check "as an entry with its number" box sh -c \
+    "grep -qE ' [1-9][0-9]* $own REQUEST_CLOSED [0-9a-f-]{36} $form - 2026-12-24T01:00:00Z\$' /run/invented/changes/*/*-$own"
+  gone() { [ "$(in_database "SELECT count(*) FROM core.outside_entry WHERE id = '$own'")" = 0 ]; }
+  check "and then it is gone from the database" wait_until gone
+  check "nothing of an entry is left" box sh -c '! ls -d /run/filesacross-log-* /run/private/filesacross-log-* 2>/dev/null'
 
   check "no password is left in /run" box sh -c '[ -z "$(ls -A /run/filesacross)" ]'
   local known="$email|$password|$invited|$joining|$links|$keys$recovery$tokens|$app_password|$migration_password"

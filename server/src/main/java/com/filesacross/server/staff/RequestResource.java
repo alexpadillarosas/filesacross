@@ -18,6 +18,8 @@ import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.CloseChoice;
 import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.EndNotices.Telling;
+import com.filesacross.transfers.requests.EndNotices.Told;
 import com.filesacross.transfers.requests.EndedMeanwhile;
 import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.GivenAnswer;
@@ -427,16 +429,27 @@ public class RequestResource {
    *
    * @param others how many other Requests of the same signature go on
    * @param keptDays how long it stays when it ends unsigned. Afterwards it is deleted
+   * @param canWithdraw false when it can only be closed
+   * @param telling what the Old Practice will hear: nothing, an email, or only what somebody says
+   *     on the phone. It goes back with the button
    */
   @Schema(
       name = "RequestStop",
-      requiredProperties = {"others", "keptDays"})
-  public record StopAnswer(int others, int keptDays) {
+      requiredProperties = {"others", "keptDays", "canWithdraw", "telling"})
+  public record StopAnswer(int others, int keptDays, boolean canWithdraw, Telling telling) {
 
     static StopAnswer of(OpenedRequest.Stop stop) {
-      return stop == null ? null : new StopAnswer(stop.others(), stop.keptDays());
+      return stop == null
+          ? null
+          : new StopAnswer(stop.others(), stop.keptDays(), stop.canWithdraw(), stop.telling());
     }
   }
+
+  /** Another Request of the same signature that was sent. Its link goes on. */
+  @Schema(
+      name = "SentOther",
+      requiredProperties = {"id", "reference", "status", "oldPractice"})
+  public record SentOtherAnswer(UUID id, String reference, Status status, String oldPractice) {}
 
   /** Another Request for the same Patient to the same Old Practice, of another signature. */
   @Schema(
@@ -566,6 +579,11 @@ public class RequestResource {
    * @param closedChoice what Staff chose as the reason when they closed it. Left out without one
    * @param closedNote their own words, only for "OTHER"
    * @param stop left out when it can't be withdrawn or closed
+   * @param told what the Old Practice learned about the end. Left out unless Staff withdrew or
+   *     closed it after it was sent
+   * @param filesDeleted whether it was withdrawn or closed while files that had arrived weren't
+   *     released to the practice yet, so that they are deleted
+   * @param sentOthers of the same signature, which this Request doesn't end
    * @param sending left out when it can't be sent now
    * @param sent left out when it was never sent
    * @param answers what the Old Practice answered, the newest first
@@ -598,6 +616,8 @@ public class RequestResource {
         "canCheckPatient",
         "notBelieved",
         "missing",
+        "filesDeleted",
+        "sentOthers",
         "answers",
         "history",
         "moreHistory"
@@ -612,6 +632,9 @@ public class RequestResource {
       CloseChoice closedChoice,
       String closedNote,
       StopAnswer stop,
+      Told told,
+      boolean filesDeleted,
+      List<SentOtherAnswer> sentOthers,
       SendingAnswer sending,
       SentAnswer sent,
       List<GivenAnswerAnswer> answers,
@@ -648,6 +671,13 @@ public class RequestResource {
           closing == null ? null : closing.choice(),
           closing == null ? null : closing.note(),
           StopAnswer.of(opened.stop()),
+          opened.told(),
+          opened.wasBeingChecked(),
+          opened.sentOthers().stream()
+              .map(one ->
+                  new SentOtherAnswer(
+                      one.id(), one.reference(), one.status(), one.oldPractice().name()))
+              .toList(),
           SendingAnswer.of(opened.sending()),
           SentAnswer.of(opened.sent()),
           opened.answers().stream().map(GivenAnswerAnswer::of).toList(),

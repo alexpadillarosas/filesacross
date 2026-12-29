@@ -13,6 +13,12 @@ import java.util.List;
  * @param days since then, by the calendar of the practice
  * @param closing what Staff said when they closed it, or null
  * @param stop what to know before ending it, or null when it can't be ended here
+ * @param told what became of telling the Old Practice that Staff ended it, or null when it isn't
+ *     ended like this or nobody had to be told
+ * @param wasBeingChecked whether Staff ended it while files that had arrived weren't released yet.
+ *     Those are deleted
+ * @param sentOthers the other Requests of the same signature that were sent and that Staff can
+ *     still end. Each has a link of its own that goes on
  * @param sending what sending it needs, or null when it can't be sent now
  * @param sent what became of it since it was sent, or null when it never was
  * @param answers what the Old Practice answered, the newest first
@@ -26,6 +32,9 @@ public record OpenedRequest(
     long days,
     StaffClosing closing,
     Stop stop,
+    EndNotices.Told told,
+    boolean wasBeingChecked,
+    List<SigningPack.Request> sentOthers,
     Sending sending,
     Sent sent,
     List<GivenAnswer> answers,
@@ -35,8 +44,10 @@ public record OpenedRequest(
   /**
    * @param others how many other Requests of the same signature go on
    * @param keptDays how long it stays when it ends unsigned. Afterwards it is deleted
+   * @param canWithdraw false when only closing it is possible
+   * @param telling what the Old Practice will hear
    */
-  public record Stop(int others, int keptDays) {}
+  public record Stop(int others, int keptDays, boolean canWithdraw, EndNotices.Telling telling) {}
 
   /**
    * @param version goes up with each "Send", each "Undo" and when it wasn't sent after all, so that

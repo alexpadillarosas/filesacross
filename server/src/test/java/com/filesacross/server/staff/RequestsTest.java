@@ -18,6 +18,7 @@ import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
+import com.filesacross.core.outside.OutsideLog;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
@@ -25,6 +26,7 @@ import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.NewerRequestException;
 import com.filesacross.transfers.requests.References;
 import com.filesacross.transfers.requests.RequestLifecycle;
@@ -77,6 +79,8 @@ class RequestsTest {
   @Inject UploadLinks links;
   @Inject AccessCodes codes;
   @Inject Outbox outbox;
+  @Inject EndNotices notices;
+  @Inject OutsideLog outside;
 
   private Both both;
   private Person staff;
@@ -957,7 +961,9 @@ class RequestsTest {
             grants,
             links,
             codes,
-            outbox);
+            outbox,
+            notices,
+            outside);
     var other = both.other();
     var pack = UUID.randomUUID();
     helper.asAdministrator(

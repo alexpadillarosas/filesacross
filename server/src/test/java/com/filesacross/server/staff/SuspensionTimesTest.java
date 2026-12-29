@@ -398,7 +398,7 @@ class SuspensionTimesTest {
     postIn(
             session,
             path(both.one(), "requests/" + requestOf(both.one()) + "/withdraw"),
-            Map.of("status", "READY_TO_SEND", "pressedBy", staff.email()))
+            Map.of("status", "READY_TO_SEND", "telling", "NOBODY", "pressedBy", staff.email()))
         .then()
         .statusCode(204);
     assertThat(one("SELECT count(*) FROM transfers.request WHERE send_by IS NOT NULL"))
@@ -1053,7 +1053,13 @@ class SuspensionTimesTest {
               postIn(
                       session,
                       request + "/withdraw",
-                      Map.of("status", "WAITING_FOR_SIGNATURE", "pressedBy", staff.email()))
+                      Map.of(
+                          "status",
+                          "WAITING_FOR_SIGNATURE",
+                          "telling",
+                          "NOBODY",
+                          "pressedBy",
+                          staff.email()))
                   .statusCode();
       case TIME_IS_OVER -> {
         clock.forward(Duration.ofDays(14));

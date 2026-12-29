@@ -19,9 +19,9 @@ interface OldRequestsProps {
   practice: string;
   /** Of whoever is signed in. */
   email: string;
-  /** Those that were signed and not sent, and still aren't closed. */
+  /** Those that were signed and not sent when the correction began, and still aren't closed. */
   requests: OldRequest[];
-  /** It has ended or was sent, so there is nothing to offer for it any more. */
+  /** It has ended, or its Record has arrived, so there is nothing to offer for it any more. */
   onGone: (id: string) => void;
   onSessionChanged: () => void;
 }
@@ -30,7 +30,7 @@ type Refusal =
   Exclude<StopResult, { result: 'done' | 'wrong' | 'session-changed' }>['result'] | 'failed';
 
 /** After these, there is nothing to close any more. */
-const GONE: readonly Refusal[] = ['request-ended', 'request-sent', 'not-found'];
+const GONE: readonly Refusal[] = ['request-ended', 'request-received', 'not-found'];
 
 /** Offers to close what a corrected form takes the place of. Nothing is closed by itself. */
 export function OldRequests(props: OldRequestsProps) {
@@ -42,6 +42,8 @@ export function OldRequests(props: OldRequestsProps) {
   const [busy, setBusy] = useState(false);
   const [closed, setClosed] = useState<string>();
   const [refusal, setRefusal] = useState<Refusal>();
+  /** Sent meanwhile. What its end does then stands on its own page. */
+  const [sent, setSent] = useState<string[]>([]);
   if (requests.length === 0 && !closed && !refusal) {
     return null;
   }
@@ -50,7 +52,7 @@ export function OldRequests(props: OldRequestsProps) {
     setBusy(true);
     setRefusal(undefined);
     const ending = { kind: 'close', choice: 'WRONG_DETAILS', note: '' } as const;
-    const answer = await endRequest(practice, id, email, 'READY_TO_SEND', ending).catch(
+    const answer = await endRequest(practice, id, email, 'READY_TO_SEND', 'NOBODY', ending).catch(
       () => ({ result: 'failed' }) as const,
     );
     setBusy(false);
@@ -73,6 +75,9 @@ export function OldRequests(props: OldRequestsProps) {
         if (GONE.includes(answer.result)) {
           setAsked(undefined);
           onGone(id);
+        } else if (answer.result === 'request-changed') {
+          setAsked(undefined);
+          setSent((before) => [...before, id]);
         }
     }
   }
@@ -81,7 +86,13 @@ export function OldRequests(props: OldRequestsProps) {
     <section className="grid gap-3 rounded-xl border border-line px-4 py-3">
       <h2 className="text-lg font-bold">{t('correct.oldHeading')}</h2>
       <News takesFocus text={closed && t('correct.closed', { reference: closed })} />
-      <Problem takesFocus text={refusal && t(`stop.refused.${refusal}`)} />
+      <Problem
+        takesFocus
+        text={
+          refusal &&
+          t(refusal === 'request-changed' ? 'correct.changed' : `stop.refused.${refusal}`)
+        }
+      />
       {requests.length > 0 && <p>{t('correct.oldHelp')}</p>}
       <ul className="grid gap-3">
         {requests.map((one) => (
@@ -94,7 +105,9 @@ export function OldRequests(props: OldRequestsProps) {
             >
               {t('correct.old', { ...one })}
             </Link>
-            {asked === one.id ? (
+            {sent.includes(one.id) ? (
+              <p>{t('correct.sent')}</p>
+            ) : asked === one.id ? (
               <Question
                 text={t('correct.question', { ...one })}
                 busy={busy}

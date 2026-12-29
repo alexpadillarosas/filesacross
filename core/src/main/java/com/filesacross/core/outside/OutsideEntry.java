@@ -1,0 +1,58 @@
+package com.filesacross.core.outside;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * One change that a restored backup must not undo, as it stands in the log outside the database. It
+ * holds IDs, and nothing about anybody: no name, address, Reference, reason or note.
+ *
+ * @param line of numbers. A restored database starts another one
+ * @param number goes up by one with each entry of a line, so that a missing one is noticed
+ * @param id its own
+ * @param subject what it is about, which its kind says
+ * @param mark which state of the subject it is about, or null when that doesn't matter
+ */
+public record OutsideEntry(
+    UUID line,
+    long number,
+    UUID id,
+    Kind kind,
+    UUID practice,
+    UUID subject,
+    UUID mark,
+    Instant at) {
+
+  /** The database has the same list. A later kind is added there and here. */
+  public enum Kind {
+    /** A Request. Nobody can open it again. */
+    REQUEST_WITHDRAWN,
+    /** A Request. The practice can open it again later. */
+    REQUEST_CLOSED,
+    /** What one signature was for. A check of the private person doesn't count any more. */
+    PERSON_NOT_BELIEVED,
+    /**
+     * A business in the shared list. Its email address isn't used any more. The mark is the one of
+     * the confirmation of that address, so a later address of the same business isn't meant.
+     */
+    ADDRESS_STOPPED
+  }
+
+  /** Of the text below. Whoever reads the log refuses one that it doesn't know. */
+  private static final int VERSION = 1;
+
+  /** As it is written, on one line. */
+  public String text() {
+    return "%d %s %d %s %s %s %s %s %s"
+        .formatted(
+            VERSION, line, number, id, kind, practice, subject, mark == null ? "-" : mark, at);
+  }
+
+  /**
+   * Its place in the store: the folder of its line, and a file with its number and its own ID. So
+   * what is there under this name is the same entry. infra/server/bin/log-one makes the same name.
+   */
+  public String name() {
+    return "%s/%012d-%s".formatted(line, number, id);
+  }
+}

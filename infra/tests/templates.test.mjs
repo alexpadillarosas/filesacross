@@ -22,6 +22,7 @@ const ofType = (content, type) =>
 const budget = template('budget');
 const backup = template('backup');
 const evidence = template('evidence');
+const changes = template('changes');
 const server = template('server');
 const release = template('github-release');
 const email = template('email');
@@ -124,6 +125,7 @@ describe('the server', () => {
     expect(server.Resources.ServerRole.Properties.ManagedPolicyArns).toEqual([
       'ImportValue:filesacross-backup-rights',
       'ImportValue:filesacross-evidence-rights',
+      'ImportValue:filesacross-changes-rights',
     ]);
   });
 
@@ -386,6 +388,82 @@ describe('the signed forms', () => {
   });
 });
 
+describe('the log outside the database', () => {
+  const { Changes, ChangesPolicy, ChangesRights } = changes.Resources;
+
+  it('is private, kept after its stack, and costs no key', () => {
+    expect(changes.Rules.OnlySydney.Assertions[0].Assert).toContain('ap-southeast-2');
+    expect(ofType(changes, 'AWS::S3::Bucket')).toEqual([Changes]);
+    expect(ofType(changes, 'AWS::KMS::Key')).toEqual([]);
+    expect(Changes).toMatchObject({
+      DeletionPolicy: 'RetainExceptOnCreate',
+      UpdateReplacePolicy: 'Retain',
+      Properties: { VersioningConfiguration: { Status: 'Enabled' } },
+    });
+    expect(new Set(Object.values(Changes.Properties.PublicAccessBlockConfiguration))).toEqual(
+      new Set([true]),
+    );
+  });
+
+  it('keeps each entry for 60 days, which is longer than any backup', () => {
+    const [old, left] = Changes.Properties.LifecycleConfiguration.Rules;
+    expect(old).toMatchObject({
+      Status: 'Enabled',
+      ExpirationInDays: 60,
+      NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+    });
+    expect(left).toMatchObject({ Status: 'Enabled', ExpiredObjectDeleteMarker: true });
+  });
+
+  it('can only be added to, by the server and by everybody else', () => {
+    const [encrypted, once, ...others] = ChangesPolicy.Properties.PolicyDocument.Statement;
+    expect(others).toEqual([]);
+    expect(encrypted.Condition).toEqual({ Bool: { 'aws:SecureTransport': 'false' } });
+    expect(once).toMatchObject({
+      Effect: 'Deny',
+      Principal: '*',
+      Action: 's3:PutObject',
+      Condition: { Null: { 's3:if-none-match': 'true' } },
+    });
+    const [add, nothingElse, ...more] = ChangesRights.Properties.PolicyDocument.Statement;
+    expect(more).toEqual([]);
+    expect(add).toMatchObject({
+      Effect: 'Allow',
+      Action: 's3:PutObject',
+      Resource: 'Sub:${Changes.Arn}/*',
+    });
+    expect(nothingElse).toMatchObject({
+      Effect: 'Deny',
+      NotAction: 's3:PutObject',
+      Resource: ['GetAtt:Changes.Arn', 'Sub:${Changes.Arn}/*'],
+    });
+    expect(nothingElse).not.toHaveProperty('Condition');
+    const program = read('infra/server/bin/log-one');
+    expect(program).toContain("--if-none-match '*'");
+    expect(program.match(/aws s3api \S+/g)).toEqual(['aws s3api put-object']);
+  });
+
+  it('goes to the store that the server is told about', () => {
+    const [script, values] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    expect(script).toContain('\nCHANGES_BUCKET=${ChangesBucket}\n');
+    expect(values.ChangesBucket).toBe('ImportValue:filesacross-changes-bucket');
+    expect(changes.Outputs.ChangesBucket.Export.Name).toBe('filesacross-changes-bucket');
+    expect(changes.Outputs.ChangesRightsArn.Export.Name).toBe('filesacross-changes-rights');
+  });
+
+  it('is waited for by the server for longer than the program behind it may take', () => {
+    const store = read('server/src/main/java/com/filesacross/server/aws/S3OutsideStore.java');
+    const unit = read('infra/server/units/filesacross-log@.service');
+    const [, most] = /RuntimeMaxSec=(\d+)/.exec(unit) ?? [];
+    const [, waits] = /Duration\.ofSeconds\(\d+\), Duration\.ofSeconds\((\d+)\)/.exec(store) ?? [];
+    expect(Number(most)).toBeLessThan(Number(waits));
+    const [, atOnce] = /AT_ONCE = (\d+);/.exec(store) ?? [];
+    const [, connections] =
+      /MaxConnections=(\d+)/.exec(read('infra/server/units/filesacross-log.socket')) ?? [];
+    expect(Number(connections)).toBe(Number(atOnce) + 1);
+  });
+});
+
 describe('the emails', () => {
   const { Domain, Sending, SendingEvents, Reports, ReportsPolicy, EmailRights } = email.Resources;
   const { ReportsRule, ReturnedRule } = email.Resources;
@@ -504,7 +582,9 @@ describe('the emails', () => {
 
 describe('the files for AWS', () => {
   it('have no default for an account, address, email or amount', () => {
-    for (const { Parameters = {} } of [budget, backup, evidence, server, release, email]) {
+    for (const { Parameters = {} } of [
+      ...[budget, backup, evidence, changes, server, release, email],
+    ]) {
       const withDefault = Object.keys(Parameters).filter((name) => 'Default' in Parameters[name]);
       expect([
         'CreateServer',

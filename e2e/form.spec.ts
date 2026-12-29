@@ -1649,15 +1649,17 @@ for (const mode of MODES) {
       staff.locator('form').filter({ has: staff.getByRole('heading', { name, exact: true }) });
     /** What it says, without the fields. */
     const says = (name: string) => question(name).locator(':scope > p:not(:empty)');
+    /** The patient, the Old Practice and the Reference. */
+    const which = /^.+, .+, [2-9A-Z]{3}-[2-9A-Z]{3}$/;
     const signed = [
       "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.",
-      'This Request is signed, so it stays in your finished Requests, with the signed form.',
+      'This Request is signed, so it stays in your finished Requests, with the signed form. Nothing about the patient is deleted.',
       'The same signature is for 1 other Request too. That one goes on unchanged.',
     ];
 
     await test.step('it changes while the question is open', async () => {
       await button(staff, CLOSE).press('Enter');
-      await expect(says('Close this Request?').nth(1)).toHaveText(NO_UNDO);
+      await expect(says('Close this Request?').nth(2)).toHaveText(NO_UNDO);
       await staff.getByRole('combobox', { name: 'Reason' }).selectOption({ index: 1 });
       inDatabase(
         `UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack.id}';` +
@@ -1667,7 +1669,7 @@ for (const mode of MODES) {
       await expect(
         staff.getByText(
           'Nothing was changed, because something happened to this Request meanwhile. Look at its' +
-            ' status, and then choose again if you still want to end it.',
+            ' status. If you still want to end it, choose again, and read what that does now.',
           { exact: true },
         ),
       ).toBeFocused();
@@ -1678,6 +1680,7 @@ for (const mode of MODES) {
     await test.step('both questions say what is true for a signed one', async () => {
       await button(staff, WITHDRAW).press('Enter');
       await expect(says('Withdraw this Request?')).toHaveText([
+        which,
         "Withdraw it only if the patient changed their mind and doesn't give permission any more. If your practice has another reason, close the Request instead.",
         ...signed,
       ]);
@@ -1685,6 +1688,7 @@ for (const mode of MODES) {
       await button(staff, KEEP).press('Enter');
       await button(staff, CLOSE).press('Enter');
       await expect(says('Close this Request?')).toHaveText([
+        which,
         'Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.',
         ...signed,
       ]);

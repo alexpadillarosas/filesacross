@@ -201,6 +201,9 @@ describe('a link', () => {
   it.each([
     ['LOCKED', RED_GUM, 'This link is locked', '(02) 5550 1234'],
     ['ENDED', RED_GUM, "This link doesn't work any more", '(02) 5550 1234'],
+    ['STOPPED', RED_GUM, 'This request has ended', "Please don't send anything for it."],
+    ['STOPPED', RED_GUM, 'This request has ended', 'please phone Red Gum Clinic on (02) 5550 1234'],
+    ['STOPPED', null, 'This request is on hold', "It can't be used for now."],
     ['ON_HOLD', RED_GUM, 'This request is on hold', '(02) 5550 1234'],
     ['ON_HOLD', null, 'This request is on hold', "It can't be used for now."],
   ])('that is %s says so and offers nothing', async (state, practice, title, words) => {
@@ -1106,6 +1109,7 @@ describe('what was sent', () => {
   describe('leaves nothing on the page', () => {
     it.each([
       ['ENDED', "This link doesn't work any more"],
+      ['STOPPED', 'This request has ended'],
       ['ON_HOLD', 'This request is on hold'],
       ['LOCKED', 'This link is locked'],
     ])('when it is %s', async (state, title) => {
@@ -1506,6 +1510,7 @@ describe('an answer instead of the records', () => {
     [{ state: 'LOCKED' }, 'This link is locked'],
     [{ state: 'ON_HOLD' }, 'This request is on hold'],
     [{ state: 'ENDED' }, "This link doesn't work any more"],
+    [{ state: 'STOPPED' }, 'This request has ended'],
   ])('that was kept is known when the visit ended: %o', async (more, title) => {
     answers[ANSWER] = closed;
     answers[ANSWERED] = did(true);

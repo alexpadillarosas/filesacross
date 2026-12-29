@@ -100,6 +100,7 @@ class ChangeKindsTest {
               "SENT_EMAIL_CAME_BACK",
               "SENT_EMAIL_MARKED_AS_SPAM",
               "SENT_EMAIL_NEVER_LEFT",
+              "ENDED_EMAIL_NOT_DELIVERED",
               "LINK_OPENED",
               "BROWSER_REMEMBERED",
               "LINK_OPENED_WITHOUT_CODE",

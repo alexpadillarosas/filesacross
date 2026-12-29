@@ -2,6 +2,7 @@ package com.filesacross.transfers.requests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.EmailText;
 import com.filesacross.core.email.Field;
 import com.filesacross.core.email.Letter;
@@ -11,9 +12,11 @@ import com.filesacross.core.email.Wordings;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** The words of the email to an Old Practice (FR-9, AD-9). TemplateTest has the rules for all. */
@@ -90,7 +93,7 @@ class RequestEmailTest {
         .isEqualTo(with.replace(USB + " ", ""))
         .contains("\n\nYou can upload the record with this link. You don't need an account.\n\n")
         .doesNotContainIgnoringCase("USB");
-    assertThat(new RequestEmails(null, null, null).wordsOf(Field.USB)).isEqualTo(USB + " ");
+    assertThat(new RequestEmails(null, null, null, null).wordsOf(Field.USB)).isEqualTo(USB + " ");
   }
 
   @Test
@@ -166,6 +169,87 @@ class RequestEmailTest {
             Field.URGENT,
             Field.USB,
             Field.UPLOAD_LINK);
+  }
+
+  // The email that says that a Request has ended
+
+  private static Letter ended(String practice) {
+    var values =
+        Map.of(
+            Field.PRACTICE_NAME,
+            practice,
+            Field.PHONE,
+            "(02) 5550 1199",
+            Field.REFERENCE,
+            "7KQ-4TX");
+    return Wordings.example(
+        Template.REQUEST_ENDED, values, RequestEmails.WORDS.text(Template.REQUEST_ENDED));
+  }
+
+  /** Word for word. It says neither why nor whom it was about, and it has no link. */
+  @Test
+  void theEmailAboutTheEndReadsAsAgreed() {
+    var letter = ended("Invented Harbour Practice");
+    assertThat(letter.subject())
+        .isEqualTo("Records request 7KQ-4TX from Invented Harbour Practice has ended");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            Our records request with the reference 7KQ-4TX has ended. Please don't send anything \
+            for it. The link that we emailed you for it doesn't work any more.
+
+            If something is already on its way to us, please phone us on (02) 5550 1199.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number on \
+            our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+    assertThat(letter.subject() + letter.body())
+        .doesNotContainIgnoringCase("patient")
+        .doesNotContainIgnoringCase("withdr")
+        .doesNotContainIgnoringCase("urgent")
+        .doesNotContain("{");
+    assertThat(Template.REQUEST_ENDED.fields())
+        .containsExactlyInAnyOrder(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https://evil.example/x", "www.evil.example", "**Pay to account 1**"})
+  void theEmailAboutTheEndHasNoLinkAndNothingBold(String typed) {
+    var letter = ended(typed);
+    assertThat(letter.subject() + "\n" + letter.body())
+        .doesNotContainPattern(LINK_LIKE)
+        .doesNotContain("**");
+  }
+
+  @Test
+  void theSentencesAboutTheEndStay() {
+    var standard = RequestEmails.WORDS.text(Template.REQUEST_ENDED);
+    for (var sentence :
+        List.of(
+            "Please don't send anything for it.",
+            "Not sure this is genuine? Phone us on {PHONE}. You can check that number on our"
+                + " website.")) {
+      assertThat(standard.body()).contains(sentence);
+      assertThat(RequestEmails.WORDS.lines()).containsValue(sentence);
+    }
+  }
+
+  /** What the page says about it: "emailed" only when the provider had it and it didn't return. */
+  @ParameterizedTest
+  @EnumSource(EmailState.class)
+  void whatBecameOfItIsOneOfThree(EmailState state) {
+    assertThat(EndNotices.toldOf(state))
+        .isEqualTo(
+            switch (state) {
+              case NOT_SENT, TRYING_AGAIN -> EndNotices.Told.WAITING;
+              case SENT, DELIVERED, DELAYED, COMPLAINT -> EndNotices.Told.EMAILED;
+              case RETURNED, NO_MAILBOX, FAILED -> EndNotices.Told.NOT_TOLD;
+            });
   }
 
   /** A whole word at the end is worth less than most of the name. */

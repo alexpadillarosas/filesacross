@@ -16,9 +16,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Staff withdraw or close a Request that wasn't sent, or that was refused (FR-10). The others of
- * the same signature go on, but {@link CloseChoice#NOT_BELIEVED} ends the check of the Patient for
- * all of them.
+ * Staff withdraw or close a Request until the Record has arrived (FR-10). The others of the same
+ * signature go on, but {@link CloseChoice#NOT_BELIEVED} ends the check of the Patient for all of
+ * them. Those that were sent keep their links all the same (D-16, open).
  */
 @ApplicationScoped
 public class RequestStops {
@@ -28,27 +28,32 @@ public class RequestStops {
 
   private final Transactions transactions;
   private final RequestLifecycle lifecycle;
+  private final EndNotices notices;
   private final Clock clock;
 
-  public RequestStops(Transactions transactions, RequestLifecycle lifecycle, Clock clock) {
+  public RequestStops(
+      Transactions transactions, RequestLifecycle lifecycle, EndNotices notices, Clock clock) {
+    this.notices = notices;
     this.transactions = transactions;
     this.lifecycle = lifecycle;
     this.clock = clock;
   }
 
   /**
-   * Because the Patient changed their mind. Nobody can open it again.
+   * What the page showed when the person decided.
    *
-   * @param shown the status that the page showed
+   * @param telling what the Old Practice would hear
    */
-  public StopResult withdraw(PracticeScope scope, SignedIn who, UUID request, Status shown) {
+  public record Shown(Status status, EndNotices.Telling telling) {}
+
+  /** Because the Patient changed their mind. Nobody can open it again. */
+  public StopResult withdraw(PracticeScope scope, SignedIn who, UUID request, Shown shown) {
     return stop(scope, who, Action.WITHDRAW_REQUEST, request, shown, null, null);
   }
 
   /**
    * For a reason of the practice.
    *
-   * @param shown as above
    * @param choice or null when nobody chose one
    * @param typed only counts for {@link CloseChoice#OTHER}, or null. When it is refused, it is
    *     written nowhere
@@ -57,7 +62,7 @@ public class RequestStops {
       PracticeScope scope,
       SignedIn who,
       UUID request,
-      Status shown,
+      Shown shown,
       CloseChoice choice,
       String typed) {
     var note = choice == CloseChoice.OTHER ? TypedName.clean(typed == null ? "" : typed) : null;
@@ -92,7 +97,7 @@ public class RequestStops {
       SignedIn who,
       Action action,
       UUID request,
-      Status shown,
+      Shown shown,
       StaffClosing why,
       WrongClosing wrong) {
     return LimitedTime.run(
@@ -113,10 +118,13 @@ public class RequestStops {
           if (now.status() == Status.COMPLETE) {
             return new StopResult.Ended();
           }
-          if (!canBeStopped(now.status())) {
-            return new StopResult.Sent();
+          if (now.status() == Status.RECEIVED) {
+            return new StopResult.Received();
           }
-          if (now.status() != shown) {
+          if (!canBeStopped(now.status(), reasonOf(why))
+              || !isAsShown(now.status(), shown.status(), why)
+              // Otherwise nobody would phone an Old Practice that no email tells.
+              || notices.tellingOf(connection, request) != shown.telling()) {
             return new StopResult.ChangedMeanwhile();
           }
           if (wrong != null) {
@@ -133,13 +141,32 @@ public class RequestStops {
   }
 
   /**
-   * Until it was sent, and once it was refused, because the Old Practice can do nothing with it
-   * then. What is between needs more (FR-10).
+   * Until the Record has arrived. The status table says it, and one from the website waits for the
+   * check by Staff first. That a Patient can change their mind so long is decided only here (D-80,
+   * open).
+   *
+   * @param status null when only a later release knows it
    */
-  static boolean canBeStopped(Status status) {
-    return status == Status.WAITING_FOR_SIGNATURE
-        || status == Status.READY_TO_SEND
-        || status == Status.REFUSED;
+  static boolean canBeStopped(Status status, ClosedReason reason) {
+    return status != null
+        && status != Status.NEW_FROM_WEBSITE
+        && StatusTable.allows(status, Status.CLOSED, reason);
+  }
+
+  private static ClosedReason reasonOf(StaffClosing why) {
+    return why == null ? ClosedReason.WITHDRAWN : ClosedReason.CLOSED_BY_STAFF;
+  }
+
+  /**
+   * Whether the person has read what is so now. After sending, the question is the same whatever
+   * the Old Practice does meanwhile, so its answer never stops a withdrawal. But files that arrived
+   * would be deleted, and somebody who closes it must know that.
+   */
+  private static boolean isAsShown(Status now, Status shown, StaffClosing why) {
+    return now == shown
+        || now.isAfterSending()
+            && shown.isAfterSending()
+            && (why == null || now != Status.BEING_CHECKED);
   }
 
   /**

@@ -73,10 +73,18 @@ public class EmailWorker {
    * Without a link, but still right after a suspension. Its own time runs on meanwhile, so it never
    * leaves when it is no news any more.
    */
-  private static final Set<Template> WAITS_FOR_PRACTICE = EnumSet.of(Template.REQUEST_ANSWERED);
+  private static final Set<Template> WAITS_FOR_PRACTICE =
+      EnumSet.of(Template.REQUEST_ANSWERED, Template.REQUEST_ENDED);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
+
+  /** SQL: nothing tries it any more, and nothing of what it said stays. */
+  static final String FINISH =
+      """
+      UPDATE core.email SET state = 'FAILED', recipient = NULL, subject = NULL, body = NULL,
+        closed_link = NULL, sender_name = NULL, reply_to = NULL\
+      """;
 
   /**
    * @param recipient null when it is for the Super Admin or the Reply Inbox and there is none
@@ -233,7 +241,7 @@ public class EmailWorker {
               CASE WHEN e.grant_id IS NULL THEN e.valid_until
                 ELSE core.end_with_stops(g.made_at, e.valid_until, ?) END, e.tries,
               g.subject_id, g.id, e.sender_name, e.reply_to,
-              g.key_version, g.token_hash, e.grant_id IS NOT NULL, e.access_code_id
+              g.key_version, g.token_hash, e.grant_id IS NOT NULL, e.access_code_id, e.about_id
             FROM core.email e LEFT JOIN core.access_code c ON c.id = e.access_code_id
               LEFT JOIN core.access_grant g ON g.id = coalesce(e.grant_id, c.grant_id)
             WHERE e.id = ? AND e.state = 'WAITING' AND e.due_at <= ?
@@ -250,25 +258,25 @@ public class EmailWorker {
         var grant = answer.getObject(9, UUID.class);
         // A code for a link belongs to the same grant, but the link isn't in its email.
         var isWithLink = answer.getBoolean(14);
+        var about = answer.getObject(grant == null ? 16 : 8, UUID.class);
         var email =
-            grant == null
-                ? null
-                : new ModuleEmails.Sent(
-                    answer.getObject(8, UUID.class), grant, answer.getObject(15, UUID.class));
+            isOfModule(template, grant)
+                ? new ModuleEmails.Sent(about, grant, answer.getObject(15, UUID.class))
+                : null;
         var practice = PracticeStates.current(connection);
         // Before anything is asked about its time, which doesn't run meanwhile.
         if (isWithLink && isSuspended(practice, template)) {
           postpone(connection, due.id(), now.plus(LOOK_AGAIN));
           return Optional.empty();
         }
+        var tries = answer.getInt(7);
         if (!now.isBefore(answer.getObject(6, OffsetDateTime.class).toInstant())) {
-          giveUp(connection, due.id(), template, email);
+          giveUp(connection, due.id(), tries, template, email);
           return Optional.empty();
         }
-        var tries = answer.getInt(7);
         if (tries >= MOST_TRIES) {
           // The worker stopped during the last try.
-          fail(connection, due.id(), tries, template, email);
+          fail(connection, due.id(), tries, false, template, email);
           return Optional.empty();
         }
         if (WAITS_FOR_PRACTICE.contains(template) && isSuspended(practice, template)) {
@@ -278,7 +286,7 @@ public class EmailWorker {
         if (email != null) {
           var validity = validity(connection, template, practice, email, answer.getString(2));
           // Most of the time of a code would be over when it is looked at again.
-          switch (validity == Validity.WAIT && !isWithLink ? Validity.NO : validity) {
+          switch (validity == Validity.WAIT && email.code() != null ? Validity.NO : validity) {
             case YES -> {
               // Below.
             }
@@ -287,7 +295,7 @@ public class EmailWorker {
               return Optional.empty();
             }
             case NO -> {
-              giveUp(connection, due.id(), template, email);
+              giveUp(connection, due.id(), tries, template, email);
               return Optional.empty();
             }
           }
@@ -314,7 +322,9 @@ public class EmailWorker {
                 closed == null ? null : new ClosedSecret(due.id(), closed),
                 email,
                 isWithLink ? new Link(grant, answer.getInt(12)) : null,
-                isWithLink ? new Sender(answer.getString(10), answer.getString(11)) : null,
+                template.isFromPractice()
+                    ? new Sender(answer.getString(10), answer.getString(11))
+                    : null,
                 tries + 1));
       }
     }
@@ -343,10 +353,20 @@ public class EmailWorker {
   }
 
   private ModuleEmails moduleOf(Template template) {
-    return modules.stream()
-        .filter(module -> module.isFor(template))
-        .findFirst()
+    return findModule(template)
         .orElseThrow(() -> new IllegalStateException("No module knows " + template));
+  }
+
+  private Optional<ModuleEmails> findModule(Template template) {
+    return modules.stream().filter(module -> module.isFor(template)).findFirst();
+  }
+
+  /**
+   * Whether a module must be asked and told about it: always when it brings a link or a code of a
+   * grant, and otherwise when one knows its kind.
+   */
+  private boolean isOfModule(Template template, UUID grant) {
+    return grant != null || findModule(template).isPresent();
   }
 
   /** Only when nobody could take it meanwhile. */
@@ -392,7 +412,7 @@ public class EmailWorker {
           email.scope(),
           connection -> {
             if (email.number() >= MOST_TRIES) {
-              fail(connection, email);
+              fail(connection, email, false);
             } else {
               tryAgain(connection, email);
             }
@@ -404,7 +424,8 @@ public class EmailWorker {
       transactions.run(
           email.scope(),
           connection -> {
-            fail(connection, email);
+            // After any other fault, nobody knows whether it has left.
+            fail(connection, email, e instanceof EmailRefusedException);
             return null;
           });
       return true;
@@ -456,25 +477,30 @@ public class EmailWorker {
   }
 
   /** Like {@link #tryAgain}, only when it is still the same try. */
-  private void fail(Connection connection, Claimed email) throws SQLException {
-    fail(connection, email.id(), email.number(), email.template(), email.ofModule());
+  private void fail(Connection connection, Claimed email, boolean isRefused) throws SQLException {
+    fail(connection, email.id(), email.number(), isRefused, email.template(), email.ofModule());
   }
 
   /**
+   * @param isRefused whether this try surely sent nothing
    * @param ofModule null unless a module must hear of it
    */
   private void fail(
-      Connection connection, UUID id, int tries, Template template, ModuleEmails.Sent ofModule)
+      Connection connection,
+      UUID id,
+      int tries,
+      boolean isRefused,
+      Template template,
+      ModuleEmails.Sent ofModule)
       throws SQLException {
     try (var change =
         connection.prepareStatement(
-            """
-            UPDATE core.email SET state = 'FAILED', recipient = NULL, subject = NULL, body = NULL,
-              closed_link = NULL, sender_name = NULL, reply_to = NULL
-            WHERE id = ? AND state = 'WAITING' AND tries = ?\
-            """)) {
-      change.setObject(1, id);
-      change.setInt(2, tries);
+            FINISH
+                + ", refused_tries = refused_tries + ?"
+                + " WHERE id = ? AND state = 'WAITING' AND tries = ?")) {
+      change.setInt(1, isRefused ? 1 : 0);
+      change.setObject(2, id);
+      change.setInt(3, tries);
       if (change.executeUpdate() == 1 && ofModule != null) {
         moduleOf(template).neverLeft(connection, ofModule);
       }
@@ -497,16 +523,21 @@ public class EmailWorker {
   }
 
   /**
-   * It isn't valid any more, or too late.
+   * It isn't valid any more, or too late. Its row stays only when another business can have got it.
    *
+   * @param tries that were made
    * @param ofModule as above
    */
-  private void giveUp(Connection connection, UUID id, Template template, ModuleEmails.Sent ofModule)
+  private void giveUp(
+      Connection connection, UUID id, int tries, Template template, ModuleEmails.Sent ofModule)
       throws SQLException {
     if (ofModule != null) {
       moduleOf(template).neverLeft(connection, ofModule);
     }
-    try (var change = connection.prepareStatement("DELETE FROM core.email WHERE id = ?")) {
+    try (var change =
+        connection.prepareStatement(
+            (tries > 0 && template.isFromPractice() ? FINISH : "DELETE FROM core.email")
+                + " WHERE id = ?")) {
       change.setObject(1, id);
       change.executeUpdate();
     }
@@ -555,20 +586,26 @@ public class EmailWorker {
                   WHERE e.id = b.id AND (b.report IS NULL OR b.report = ANY (?))
                   RETURNING e.template, b.report, coalesce(e.grant_id, (
                     SELECT grant_id FROM core.access_code WHERE id = e.access_code_id)),
-                    e.access_code_id\
+                    e.access_code_id, e.about_id\
                   """)) {
             change.setString(1, report.messageId());
             change.setString(2, report.kind().name());
             change.setArray(3, connection.createArrayOf("text", earlier));
             try (var answer = change.executeQuery()) {
-              if (answer.next() && answer.getObject(3) != null) {
-                var grant = answer.getObject(3, UUID.class);
+              if (!answer.next()) {
+                return null;
+              }
+              var template = Template.valueOf(answer.getString(1));
+              var grant = answer.getObject(3, UUID.class);
+              if (isOfModule(template, grant)) {
                 var before = answer.getString(2);
-                moduleOf(Template.valueOf(answer.getString(1)))
+                moduleOf(template)
                     .reported(
                         connection,
                         new ModuleEmails.Sent(
-                            links.find(connection, grant).orElseThrow().subject(),
+                            grant == null
+                                ? answer.getObject(5, UUID.class)
+                                : links.find(connection, grant).orElseThrow().subject(),
                             grant,
                             answer.getObject(4, UUID.class)),
                         before == null ? null : EmailReports.Kind.valueOf(before),

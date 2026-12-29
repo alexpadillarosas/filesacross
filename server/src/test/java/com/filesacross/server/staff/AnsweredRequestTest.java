@@ -5,7 +5,16 @@ import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 
+import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.access.UploadLinks;
+import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.EmailReports;
+import com.filesacross.core.email.EmailSender;
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.core.email.ModuleEmails;
+import com.filesacross.core.email.Outbox;
+import com.filesacross.core.email.SendingAddress;
+import com.filesacross.core.gate.Gate;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
@@ -22,6 +31,8 @@ import com.filesacross.transfers.requests.LinkState;
 import com.filesacross.transfers.requests.Sendings;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
+import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,11 +43,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -66,6 +79,12 @@ class AnsweredRequestTest {
   @Inject OpenedRequests requests;
   @Inject Sendings sendings;
   @Inject EmailWorker emails;
+  @Inject Transactions transactions;
+  @Inject Outbox outbox;
+  @Inject SendingAddress from;
+  @Inject UploadLinks uploadLinks;
+  @Inject @Any Instance<ModuleEmails> modules;
+  @Inject Gate gate;
 
   private Both both;
   private Practice practice;
@@ -258,6 +277,13 @@ class AnsweredRequestTest {
               "UPDATE core.access_grant SET locked_at = made_at WHERE purpose = 'UPLOAD'");
       case ON_HOLD ->
           helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = true");
+      // Only together with the end of the Request, so there is nothing to resume.
+      case STOPPED -> {
+        close("CANNOT_UPLOAD").then().statusCode(204);
+        assertThat(page().getString("resume")).isNull();
+        assertRefused(resume(newest()), 409, "request-ended");
+        return;
+      }
     }
     // The page says of each what the Old Practice can do with it.
     assertThat(page().getString("resume.link")).isEqualTo(state.name());
@@ -648,19 +674,88 @@ class AnsweredRequestTest {
     assertThat(page.getString("history[0].at")).isEqualTo(at.toString());
   }
 
+  private EmailWorker workerWith(EmailSender sender) {
+    var none =
+        new EmailReports() {
+          @Override
+          public List<Report> next() {
+            return List.of();
+          }
+
+          @Override
+          public void remove(Report report) {}
+        };
+    return new EmailWorker(
+        transactions, outbox, sender, none, from, uploadLinks, modules, gate, clock);
+  }
+
+  /**
+   * A worker has the news of an answer when Staff see the answer itself, and the provider doesn't
+   * take it. The next try would call them to nothing.
+   */
+  @ParameterizedTest
+  @CsvSource({"resume, NEEDS_HELP", "withdraw, NEEDS_HELP", "close, CANNOT_SEND"})
+  void theNewsOfAnAnswerIsAskedAgainBeforeTheNextTry(String what, String kind) {
+    answered(kind);
+    var asked = new AtomicInteger();
+    EmailSender slow =
+        _ -> {
+          if (asked.incrementAndGet() == 1) {
+            var shown = status();
+            (switch (what) {
+                  case "resume" -> resume(newest());
+                  case "withdraw" -> withdraw(shown);
+                  default -> close(shown);
+                })
+                .then()
+                .statusCode(204);
+          }
+          throw new TemporarilyUnavailableException("invented");
+        };
+    workerWith(slow).sendDue();
+    assertThat(asked).hasValue(1);
+    for (var minutes = 0; minutes < 60; minutes += 15) {
+      clock.forward(Duration.ofMinutes(15));
+      emails.sendDue();
+    }
+    assertThat(SentEmails.all())
+        .extracting(EmailSender.Email::subject)
+        .allMatch(subject -> subject.endsWith(" has ended"))
+        .hasSize(what.equals("resume") ? 0 : 1);
+    assertThat(one("SELECT count(*) FROM core.email WHERE template = 'REQUEST_ANSWERED'"))
+        .isEqualTo("0");
+  }
+
+  /** While Staff are still needed, the same news is tried again, and arrives. */
+  @Test
+  void theNewsOfAnAnswerThatCountsIsTriedAgain() {
+    answered("NEEDS_HELP");
+    workerWith(
+            _ -> {
+              throw new TemporarilyUnavailableException("invented");
+            })
+        .sendDue();
+    clock.forward(Duration.ofMinutes(1));
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(1);
+  }
+
   // Close and withdraw
 
   private Response close(String shown) {
     var body = new HashMap<String, Object>();
     body.put("status", shown);
+    body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     body.put("choice", "NOT_NEEDED");
     return postIn(session, path("close"), body);
   }
 
-  private Response withdraw() {
+  private Response withdraw(String shown) {
     return postIn(
-        session, path("withdraw"), Map.of("status", "REFUSED", "pressedBy", staff.email()));
+        session,
+        path("withdraw"),
+        Map.of("status", shown, "telling", "EMAIL", "pressedBy", staff.email()));
   }
 
   @ParameterizedTest
@@ -669,22 +764,29 @@ class AnsweredRequestTest {
     answered("CANNOT_SEND");
     // Also while it is about to leave again.
     sendAgain(version()).then().statusCode(204);
-    (isClosed ? close("REFUSED") : withdraw()).then().statusCode(204);
+    (isClosed ? close("REFUSED") : withdraw("REFUSED")).then().statusCode(204);
     afterTheSeconds();
     emails.sendDue();
     assertThat(status()).isEqualTo("CLOSED");
-    assertThat(SentEmails.all()).isEmpty();
+    // The first email had left, so the Old Practice hears of the end, and of nothing else.
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.to()).isEqualTo(address);
+          assertThat(email.subject()).endsWith(" has ended");
+        });
     assertRefused(sendAgain(1), 409, "request-ended");
     assertThat(page().getList("answers")).hasSize(1);
     assertThat(page().getString("stop")).isNull();
-    assertEnded(opened);
+    opened.reopen().then().statusCode(200).body("state", equalTo("STOPPED"));
   }
 
   @Test
-  void whatAsksForHelpIsNotEndedHere() {
+  void whatAsksForHelpCanEndToo() {
     answered("NEEDS_HELP");
-    assertThat(page().getString("stop")).isNull();
-    assertRefused(close("CANNOT_UPLOAD"), 409, "request-sent");
+    assertThat(page().getString("stop.telling")).isEqualTo("EMAIL");
+    close("CANNOT_UPLOAD").then().statusCode(204);
+    assertThat(status()).isEqualTo("CLOSED");
   }
 
   @ParameterizedTest

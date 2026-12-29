@@ -138,8 +138,10 @@ public enum ProblemCode {
   REQUEST_CHANGED(409, "request-changed"),
   /** It ended before, in another way or for another reason. */
   REQUEST_ENDED(409, "request-ended"),
-  /** It was sent, so it can't be ended like one that wasn't. */
+  /** It was sent, so it can't be sent as one that wasn't. */
   REQUEST_SENT(409, "request-sent"),
+  /** Its Record has arrived, so it can't be withdrawn or closed any more. */
+  REQUEST_RECEIVED(409, "request-received"),
   /** The email address that was given on the phone was stopped already, for whichever entry. */
   ENTRY_EMAIL_STOPPED(409, "entry-email-stopped"),
   /** The Old Practice has another confirmed address than the page showed. */

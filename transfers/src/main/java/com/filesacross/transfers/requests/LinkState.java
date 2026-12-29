@@ -7,6 +7,13 @@ public enum LinkState {
   ON_HOLD,
   /** Never again: the Request ended or is with somebody else, or the link was replaced. */
   ENDED,
+  /** Never again, because the practice doesn't want the Record any more. */
+  STOPPED,
   /** After too many wrong codes, until Staff unlock it. */
-  LOCKED
+  LOCKED;
+
+  /** Whether it can't work again, whatever happens. */
+  boolean isOver() {
+    return this == ENDED || this == STOPPED;
+  }
 }

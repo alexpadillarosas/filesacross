@@ -128,6 +128,7 @@ public final class EndpointRegistry {
           "strokes",
           "subject",
           "suburb",
+          "telling",
           "template",
           "text",
           "ticked",

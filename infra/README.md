@@ -9,6 +9,7 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 | `budget.yaml`              | Step 1: an email when spending gets near a limit                                                 |
 | `backup.yaml`              | Step 3: the store of the encrypted backups, its key, and the server's rights there               |
 | `evidence.yaml`            | Step 3: the store of the signed forms, its key, and the server's rights there                    |
+| `changes.yaml`             | Step 3: the log of changes that a restore must not undo, and the server's right to add to it     |
 | `server.yaml`              | Step 4: network, server, disks, address, logs and the store of release packages                  |
 | `github-release.yaml`      | Step 7: lets GitHub install a release, and nothing else                                          |
 | `email.yaml`               | Step 9: emails from our domain, and what happened to them                                        |
@@ -53,7 +54,7 @@ The first four each need its own random value of 32 to 128 letters and digits, f
 - **Creates:** five stored values.
 - **To undo:** delete them. Never delete the passphrase while you may still need a backup.
 
-### 3. The stores of the backups and of the signed forms
+### 3. The stores of the backups, of the signed forms and of the log of changes
 
 **A. The backups.** Upload `backup.yaml` and name the stack `filesacross-backup`. It has no parameters.
 
@@ -71,6 +72,13 @@ The first four each need its own random value of 32 to 128 letters and digits, f
 - **Never delete the key `FilesAcross signed forms` in KMS.** Without it no signed form can be read again, also not a locked one. AWS waits 30 days before it really deletes a key.
 - **To undo:** delete the stack `filesacross-server` first, because it uses this one. The store and the key stay on purpose, and are charged until you delete them by hand.
 - **Never delete this stack once patients have signed.** A new stack makes a new, empty store, and the server would no longer find what was signed.
+
+**C. The log of changes.** A backup that is restored would undo what happened after it: a request that staff withdrew would be open again. So each such change is also written here, outside the database. Upload `changes.yaml` and name the stack `filesacross-changes`. It has no parameters.
+
+- **Creates:** a private store that keeps older versions, and the right of the server there. The server can only add an entry. It can't read, change or remove one. An entry is one small file with the IDs of a practice and of a request, what kind of change it was, and when. It says nothing about a patient. Entries disappear after 60 days, which is longer than any backup. There is no key of its own, so this should cost very little. The price wasn't looked up.
+- **Can't be undone:** nothing.
+- **To undo:** delete the stack `filesacross-server` first, because it uses this one. The store stays on purpose, and is charged until you delete it by hand.
+- **Never delete this stack while you may still need a backup.** Without the log, nobody knows what a restore brought back.
 
 Looked up on 26 December 2026: [Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html), [how to manage it](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html), [adding a file only once](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html), [how a store demands that](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html), [the bucket in CloudFormation](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucket.html) and [the command that adds a file](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-object.html). Look again before you start, because AWS changes its terms.
 
@@ -343,6 +351,12 @@ The version is the number in `package.json` with the commit, such as `1.0.0-<com
 
 To go back by hand, or after a rebuild, run `sudo filesacross-release <version>` on the server. It remembers the SHA-256 of every version that was installed on this database. For another one, add it after the version. It is in the summary of that version's workflow run.
 
+**Don't go back to a release from before Story 3.8 while something of it still waits.** The older one doesn't know the email that tells an old practice about the end of a request, and it writes nothing into the log of changes. Both numbers must be 0:
+
+```
+sudo runuser -u postgres -- psql -d filesacross -c "SELECT (SELECT count(*) FROM core.email WHERE template = 'REQUEST_ENDED' AND state = 'WAITING') AS emails, (SELECT count(*) FROM core.outside_entry) AS entries"
+```
+
 This accepts the last release and the one before it. Anything older may not work with the database as it is now, so it needs `sudo filesacross-release --older <version>`. Do that only when you know that the later database changes don't matter to it.
 
 ## Work on the server
@@ -425,6 +439,26 @@ A version that isn't the newest is gone after 28 days, unless it is locked. So d
 
 If the store can't be reached, nobody can sign or open a signed form, and the page says so. `journalctl -t file-one` on the server shows the name of the problem.
 
+### When the log of changes is late
+
+The server writes each withdrawal, each closed request and each stopped email address into the log of step 3 C, a few seconds after it happened. When that doesn't work, the change counts all the same. Its entry waits in the database, and the server tries again every minute, in the same order.
+
+When the oldest entry has waited for more than 15 minutes, `/var/log/filesacross/server.log` has an ERROR line, and another one every 15 minutes:
+
+```
+The log outside the database is late: 3 entries wait, the oldest for more than 15 minutes
+```
+
+**Nobody is alerted yet.** Until Story 6.6 does that, somebody must look for this line. While entries wait, a lost database takes them with it, and nobody would know what a restore brought back. `journalctl -t log-one` on the server shows the name of the problem. The usual ones: the stack `filesacross-changes` is missing, or the server was set up from a commit before Story 3.8, so it has neither the program `log-one` nor the line `CHANGES_BUCKET=` in `/etc/filesacross/settings`. Then [rebuild the server](#rebuild-the-server). As soon as it works, everything that waited is written.
+
+An entry that the log refuses for good doesn't keep the others back. It stays in the database, is tried again every 15 minutes, and has its own ERROR line each time:
+
+```
+The log outside the database refuses the entry 0190c1a0-0000-7000-8000-00000000abcd, and it stays in the database
+```
+
+The usual reason is a server that was set up from an older commit than its release, so that its `log-one` doesn't know this kind of entry. Then rebuild the server too. Until then, that change is missing in the log.
+
 ### Replace a database password
 
 1. Change the value in Parameter Store.
@@ -481,7 +515,7 @@ Every night at 1:00 in Sydney, before the backup, `filesacross-dispose` deletes 
 - `sudo systemctl start filesacross-dispose` runs it at once.
 - No server exists yet, so the first one is set up with all of this from the start.
 - After going back to a release from before this deletion, the run of each night fails and deletes nothing.
-- **The backups still hold it for a while:** see below. After a restore, the next night deletes again what was closed before the restored moment and is due. What was closed later is open again there, so somebody must close it again.
+- **The backups still hold it for a while:** see below. After a restore, the next night deletes again what was closed before the restored moment and is due. What was closed later is open again there, so somebody must close it again. The [log of changes](#restore-the-database) says which requests that are.
 
 ## Backups
 
@@ -536,7 +570,16 @@ The first backup of this new, empty database fails, because it doesn't fit the b
 
    Compare them with the names in the bucket of the stack `filesacross-evidence`, in **S3**. **Keep every file that is only in the store, and don't delete or hide it.** Tell the Super Admin the names and when the files were made. The file itself says who signed what and when. A few can also be left over from signatures that failed. A name that is only in the database means that a file is missing: see "When a signed form was changed".
 
-5. Open it: `sudo filesacross-restore --open`. This deletes the database from before and makes a new full copy. On a new server, install the release next, with its version and SHA-256 from the summary of its workflow run. **It must be the version that ran last, or a newer one.** The list of installed versions was on the lost disk, so the server can't refuse one that is too old for the database.
+5. **After a restore to an earlier moment, look for changes that it undid.** Requests that were withdrawn or closed after that moment are open again, their links work again as soon as the server opens, and an email address that was stopped can be used again. The log of changes says which ones. The server doesn't read it by itself yet (Story 6.9), so somebody must do it by hand before step 6:
+
+   - In **S3**, open the bucket of the stack `filesacross-changes`. It has one folder for each line of numbers, and `--open` begins a new one after each restore. Take the files whose moment inside is later than the restored moment, in the order of their names. If a number is missing in the middle, an entry is missing.
+   - **The last ones can be missing without any gap.** What still waited when the database was lost was never written, and no number shows that. So look in the logs of the server for the lines "is late" and "refuses the entry" from before the loss: see [When the log of changes is late](#when-the-log-of-changes-is-late). If there is one, ask the practices what they ended after that time.
+   - Each file is one line: a version, the line of numbers, the number, the ID of the entry, the kind, the ID of the practice, the ID of what it is about, the mark, and the moment. The mark is only for a stopped address, and "-" for the others. It says which confirmation of the address was stopped. The kinds are `REQUEST_WITHDRAWN` and `REQUEST_CLOSED` for a request, `PERSON_NOT_BELIEVED` for what one signature was for, and `ADDRESS_STOPPED` for an old practice in the list.
+   - An entry counts only for what the restored database already has from before the moment of the entry. An address that has another mark there was confirmed again, so the entry isn't about that. A request can only end once, so there every entry counts. When you aren't sure, take the safe side: end the request, or stop the address. Both can be made new, and nothing that was sent can be called back.
+   - Whoever took over the server could have added false entries. So look at each one before you act on it.
+   - **There is no command yet that applies them.** While there is none, don't open a restored system that real patients use.
+
+6. Open it: `sudo filesacross-restore --open`. This deletes the database from before and makes a new full copy. On a new server, install the release next, with its version and SHA-256 from the summary of its workflow run. **It must be the version that ran last, or a newer one.** The list of installed versions was on the lost disk, so the server can't refuse one that is too old for the database.
 
 Two more cases:
 
@@ -596,6 +639,7 @@ Tested on a developer's computer, by `./check.sh`:
 - The command for the Super Admin with the real package: set-up, sign-in, a remembered computer, a recovery code with a new app, and reset, and that the link, email address, passwords, codes and tokens are in no log of the server. The key in AWS KMS is replaced by a small stand-in there. One sign-in also goes through the real AWS command, with a stand-in for the service behind it.
 - Emails with the real package and the real AWS command of Amazon Linux: an invitation goes from the server through `filesacross-email.socket` to stand-ins for Amazon SES and SQS on the same computer, its link works, and a returned email is shown beside the name. Also refused questions, every kind of character, warnings of the command, a service that refuses or doesn't answer, and that addresses and links are in no argument, on no disk and in no log. Also the email of a practice with its HTML part, its sender and its address for replies.
 - The key of the links: that the server gets it with its number, the one before after a replacement, and doesn't start without the newest one. Without the one before it starts with a warning, but not when that one can't be read for another reason.
+- The log of changes with the real AWS command of Amazon Linux: entries added through `filesacross-log.socket`, with the same stand-in for S3. Also the same entry twice, refused questions, and a store that refuses.
 - Files with the real AWS command of Amazon Linux: added, read, locked and removed through `filesacross-files.socket`, with a stand-in for S3 on the same computer. Also refused questions, a file that is there already, one that didn't arrive whole, and a store that refuses.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on, and the search of the Directory after a restore. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
@@ -606,7 +650,7 @@ Tested on a developer's computer, by `./check.sh`:
 **Not tested, because it needs AWS or the live addresses:**
 
 - **The public website:** its stack, its certificate, its real headers and the page for an unknown address. **The old domain:** everything, also whether Cloudflare accepts each record.
-- Creating the seven stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
+- Creating the eight stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
 - Connecting, formatting and mounting the real database disk, making it larger, connecting a kept one, and rebuilding the server.
 - Real certificates, and opening the sites from the internet.
 - The release workflow as a whole, GitHub's access to AWS, and the real AWS command for the package, the passwords and Session Manager. For emails, their reports and the key it was tested, but only with stand-ins for the services.
@@ -619,6 +663,7 @@ Tested on a developer's computer, by `./check.sh`:
 - **AWS KMS:** that AWS itself encrypts and decrypts the secrets of the authenticator apps, that it accepts the right as written, and how long a sign-in takes with it on the small server.
 - **Emails:** that SES sends at all and accepts the email as the server writes it, that AWS accepts the rights as written, also with the name of a practice as the sender, the DNS records, and whether emails land in the inbox. Also that the events really reach the queue in the form that the server reads, with the reason why an email came back and with complaints, and that an automatic "out of the office" is left out. AWS doesn't say where all message data is stored: see step 9.
 - **Signed forms:** everything in the real S3 and with its real key: that AWS accepts the rights and the rules as written, that the store refuses to replace a file, how long a signature takes with it, that hidden files are gone after their time, whether a hidden name can be used again, and everything about Object Lock: that the server may set and move on a lock with the limit of 36 days, that it can't shorten one, and whether a file can be locked again after its lock has ended.
+- **The log of changes:** everything in the real S3: that AWS accepts the right and the rules as written, that the server can add and nothing else, that the same entry is refused in the form that `log-one` expects, that entries are gone after their time, and what it costs.
 - Session Manager, the logs in CloudWatch, and the extra memory (zram).
 - A real weekly update with its restart.
 - Whether 2 GB is enough under load.

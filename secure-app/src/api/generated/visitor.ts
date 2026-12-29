@@ -480,7 +480,7 @@ export interface components {
             nextAt?: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "LOCKED";
+        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED";
         LinkTime: {
             /** Format: int64 */
             secondsLeft: number;

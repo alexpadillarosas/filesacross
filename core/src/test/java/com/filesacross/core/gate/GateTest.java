@@ -379,6 +379,7 @@ class GateTest {
           entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
           entry(Action.EMAIL_REQUEST_ANSWERED, WORKER),
+          entry(Action.EMAIL_REQUEST_ENDED, WORKER),
           entry(Action.END_OVERDUE_REQUESTS, WORKER),
           entry(Action.DELETE_UNSIGNED_REQUESTS, COMMAND),
           entry(Action.EMAIL_INVITATION, WORKER),

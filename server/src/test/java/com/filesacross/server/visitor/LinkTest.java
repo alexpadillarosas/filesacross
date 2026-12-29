@@ -1827,7 +1827,7 @@ class LinkTest {
         ANOTHER_ADDRESS + " | ENDED | true",
         "UPDATE core.access_grant SET expires_at = '2026-12-24T01:00:30Z' WHERE purpose = 'UPLOAD' | ENDED | true",
         "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED' WHERE purpose = 'UPLOAD' | ENDED | true",
-        "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF' | ENDED | true",
+        "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF' | STOPPED | true",
         "UPDATE transfers.directory_entry SET needs_approval = true | ON_HOLD | true",
         "UPDATE core.practice SET status = 'SUSPENDED' | ON_HOLD | false"
       })
@@ -1858,7 +1858,7 @@ class LinkTest {
     emails.sendDue();
     assertThat(SentEmails.all()).hasSize(sent);
     assertThat(count("core.link_try")).isEqualTo("0");
-    if (state.equals("ENDED") || !says) {
+    if (!state.equals("ON_HOLD") || !says) {
       // For good.
       assertThat(one(OPEN_ROWS)).startsWith("0 0 ");
     }
@@ -1902,8 +1902,10 @@ class LinkTest {
         """
             .formatted(
                 status, status == Status.CLOSED ? "'CLOSED_BY_STAFF'" : "NULL", first.request()));
+    // Here Staff closed it.
+    var over = status == Status.CLOSED ? "STOPPED" : "ENDED";
     var browser = new Browser();
-    browser.open(first).then().body("state", equalTo(works ? "WORKS" : "ENDED"));
+    browser.open(first).then().body("state", equalTo(works ? "WORKS" : over));
     if (!works) {
       assertRefused(browser.askForCode(first, 0), 409, "link-changed");
       assertRefused(browser.enter(first, "000000"), 409, "link-changed");
@@ -1911,7 +1913,7 @@ class LinkTest {
     helper.asAdministrator(
         "UPDATE core.access_grant SET locked_at = '%s' WHERE id = '%s'"
             .formatted(clock.instant(), first.link()));
-    browser.open(first).then().body("state", equalTo(works ? "LOCKED" : "ENDED"));
+    browser.open(first).then().body("state", equalTo(works ? "LOCKED" : over));
     assertThat(requestPage(first).getString("sent.lockedAt") != null).isEqualTo(works);
   }
 

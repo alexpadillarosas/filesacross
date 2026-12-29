@@ -57,6 +57,12 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
     var identity = Identities.standing(connection).lastChecked().identity();
     var practice = new Practice(identity.name(), FormWords.grouped(identity.phone()));
     var request = Sent.of(connection, link.subject());
+    // Before anything about this link, because it is so for every link that the Request ever had.
+    // Which of the two it was isn't said, so nobody learns that the Patient changed their mind.
+    if (request.reason() == ClosedReason.WITHDRAWN
+        || request.reason() == ClosedReason.CLOSED_BY_STAFF) {
+      return new LinkConditions(LinkState.STOPPED, practice);
+    }
     if (link.isOver() || !OPEN.contains(request.status())) {
       return new LinkConditions(LinkState.ENDED, practice);
     }
@@ -76,21 +82,23 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
 
   /**
    * @param status null when only a later release knows it
+   * @param reason why it is closed, or null
    */
-  private record Sent(UUID entry, Status status, String to) {
+  private record Sent(UUID entry, Status status, String to, ClosedReason reason) {
 
     private static Sent of(Connection connection, UUID request) throws SQLException {
       try (var question =
           connection.prepareStatement(
-              "SELECT entry_id, status, sent_to FROM transfers.request WHERE id = ?")) {
+              "SELECT entry_id, status, sent_to, closed_reason FROM transfers.request WHERE id = ?")) {
         question.setObject(1, request);
         try (var answer = question.executeQuery()) {
           return answer.next()
               ? new Sent(
                   answer.getObject(1, UUID.class),
                   Known.of(Status.class, answer.getString(2)),
-                  answer.getString(3))
-              : new Sent(null, null, null);
+                  answer.getString(3),
+                  Known.of(ClosedReason.class, answer.getString(4)))
+              : new Sent(null, null, null, null);
         }
       }
     }

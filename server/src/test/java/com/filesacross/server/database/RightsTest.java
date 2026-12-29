@@ -205,6 +205,15 @@ class RightsTest {
         "UPDATE transfers.request_answer SET reason = NULL",
         "UPDATE transfers.request_answer SET kind = 'NEEDS_HELP'",
         "DELETE FROM transfers.request_answer",
+        "UPDATE core.outside_entry SET kind = 'REQUEST_CLOSED'",
+        "UPDATE core.outside_entry SET number = 1",
+        "UPDATE core.outside_entry SET line_id = NULL",
+        "UPDATE core.outside_counter SET line_id = gen_random_uuid()",
+        "UPDATE core.outside_counter SET last_number = 0",
+        "SELECT last_number FROM core.outside_counter",
+        "ALTER TABLE core.outside_entry DISABLE TRIGGER number_outside_entry",
+        "INSERT INTO core.outside_counter VALUES (true, gen_random_uuid(), 1)",
+        "DELETE FROM core.outside_counter",
         "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
@@ -326,6 +335,7 @@ class RightsTest {
             "core.link_try DELETE INSERT SELECT",
             "core.link_visit DELETE INSERT SELECT",
             "core.network_try DELETE INSERT SELECT",
+            "core.outside_entry DELETE INSERT SELECT",
             "core.passkey DELETE INSERT SELECT",
             "core.passkey_challenge DELETE INSERT SELECT",
             "core.person SELECT",
@@ -373,7 +383,7 @@ class RightsTest {
             "core.access_code ended_at expires_at tries",
             "core.access_grant codes_sent confirmed_at end_reason ended_at expires_at locked_at"
                 + " opened_at tries unlocked_at wrong_answers",
-            "core.email body closed_link due_at message_id recipient reply_to report"
+            "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
@@ -812,6 +822,37 @@ class RightsTest {
         "INSERT INTO core.email (id, practice_id, template, about_id, recipient, subject, body,"
             + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
             + " 'REQUEST_ANSWERED', gen_random_uuid(), 'a@b.example', 'a', 'b', now(), now())",
+        // One about a Request that ended has an address, and no link.
+        "INSERT INTO core.email (id, practice_id, template, recipient, subject, body, sender_name,"
+            + " reply_to, valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'REQUEST_ENDED', 'a@b.example', 'a', 'b', 'c', 'd@e.example', now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, about_id, recipient, subject, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'REQUEST_ENDED', gen_random_uuid(), 'a@b.example', 'a', 'b', now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, about_id, subject, body, closed_link,"
+            + " sender_name, reply_to, valid_until, due_at) VALUES (gen_random_uuid(),"
+            + " gen_random_uuid(), 'REQUEST_ENDED', gen_random_uuid(), 'a', 'b', 'x', 'c',"
+            + " 'd@e.example', now(), now())",
+        // The log outside the database has one counter, and knows its kinds.
+        "INSERT INTO core.outside_counter VALUES (false, gen_random_uuid(), 1)",
+        "INSERT INTO core.outside_counter VALUES (true, gen_random_uuid(), 1)",
+        "INSERT INTO core.outside_entry (id, practice_id, line_id, number, kind, subject_id,"
+            + " happened_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1,"
+            + " 'INVENTED', gen_random_uuid(), now())",
+        // The mark of an address belongs to its kind, and to no other.
+        // Without the links, because an invented practice would be refused as well.
+        "SET LOCAL session_replication_role = replica; INSERT INTO core.outside_entry (id,"
+            + " practice_id, kind, subject_id, happened_at) VALUES (gen_random_uuid(),"
+            + " gen_random_uuid(), 'ADDRESS_STOPPED', gen_random_uuid(), now())",
+        "SET LOCAL session_replication_role = replica; INSERT INTO core.outside_entry (id,"
+            + " practice_id, kind, subject_id, mark, happened_at) VALUES (gen_random_uuid(),"
+            + " gen_random_uuid(), 'REQUEST_CLOSED', gen_random_uuid(), gen_random_uuid(), now())",
+        // No more tries are refused than were made.
+        "SET LOCAL session_replication_role = replica; INSERT INTO core.email (id, practice_id,"
+            + " template, about_id, subject, body, sender_name, reply_to, recipient, valid_until,"
+            + " due_at, refused_tries) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'REQUEST_ENDED', gen_random_uuid(), 'a', 'b', 'c', 'd@e.example', 'a@b.example',"
+            + " now(), now(), 1)",
         // Nobody adds an entry without a practice.
         "INSERT INTO transfers.directory_addition (entry_id, added_by, added_at, form_id)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), now(), gen_random_uuid())"

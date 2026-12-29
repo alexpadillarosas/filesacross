@@ -13,6 +13,8 @@ import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
+import com.filesacross.core.outside.OutsideEntry;
+import com.filesacross.core.outside.OutsideLog;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.transfers.directory.Addresses;
@@ -52,8 +54,10 @@ public class RequestEmails implements ModuleEmails {
   private final Outbox outbox;
   private final UploadLinks links;
   private final History history;
+  private final OutsideLog log;
 
-  public RequestEmails(Outbox outbox, UploadLinks links, History history) {
+  public RequestEmails(Outbox outbox, UploadLinks links, History history, OutsideLog log) {
+    this.log = log;
     this.outbox = outbox;
     this.links = links;
     this.history = history;
@@ -223,9 +227,13 @@ public class RequestEmails implements ModuleEmails {
             "SELECT entry_id, sent_to FROM transfers.request WHERE id = ?")) {
       question.setObject(1, email.subject());
       try (var answer = question.executeQuery()) {
-        if (answer.next()) {
-          Addresses.stop(
-              connection, answer.getObject(1, UUID.class), answer.getString(2), isComplaint);
+        if (!answer.next()) {
+          return;
+        }
+        var entry = answer.getObject(1, UUID.class);
+        var mark = Addresses.stop(connection, entry, answer.getString(2), isComplaint);
+        if (mark.isPresent()) {
+          log.add(connection, OutsideEntry.Kind.ADDRESS_STOPPED, entry, mark.get());
         }
       }
     }

@@ -1,16 +1,19 @@
 /**
  * The Old Practice opens a Request from the link in the email (Story 3.4) or by typing its Reference
- * (Story 3.6), sees it (Story 3.5), and can answer that it doesn't send the records (Story 3.7).
+ * (Story 3.6), sees it (Story 3.5), and can answer that it doesn't send the records (Story 3.7). Staff
+ * can withdraw it at any time until then (Story 3.8).
  */
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { expectAccessible } from './apps';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expectAccessible, setting } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
-import { expectHeading, inDatabase, inEmailTo, secret, STAFF } from './steps';
+import { expectHeading, expectOnlyRefusals, inDatabase, inEmailTo, secret, STAFF } from './steps';
 import {
   CODE,
   codeFor,
+  emailLeft,
   enter,
   newReference,
   newSent,
@@ -248,7 +251,7 @@ for (const mode of MODES) {
         `UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '${sent.request}'`,
       );
       await page.goto(sent.link);
-      await expectScreen(page, "This link doesn't work any more", mode);
+      await expectScreen(page, 'This request has ended', mode);
       await expect(page.getByText(PHONE, { exact: false })).toBeVisible();
       inDatabase(`UPDATE core.practice SET status = 'SUSPENDED' WHERE id = '${practice.id}'`);
       await page.goto(sent.link);
@@ -406,7 +409,7 @@ for (const mode of MODES) {
       await page.goBack();
       await expectNowhere(page, ...facts);
       await page.goto(sent.link);
-      await expectHeading(page, "This link doesn't work any more");
+      await expectHeading(page, 'This request has ended');
       await expectNowhere(page, ...facts);
     });
 
@@ -795,6 +798,167 @@ for (const mode of MODES) {
       await expectScreen(desk, 'Prepare a Request', mode);
       await expect(field(desk, 'Full name')).toHaveValue(sent.patient);
       await expect(desk.getByText('Possum', { exact: false })).toHaveCount(0);
+    });
+
+    expect([...visitor.mistakes, ...clinic.mistakes]).toEqual([]);
+    await visitor.context.close();
+    await clinic.context.close();
+  });
+
+  /** CLOSE of Story 3.8. The reason stays with the practice. */
+  test(`Staff close a sent Request with a reason in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(120_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Closing ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Zita ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Wim ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, `Closed ${label}`);
+    emailLeft(practice.id, sent);
+    const visitor = await open(browser, mode);
+    const clinic = await open(browser, mode);
+    const { page } = visitor;
+    const { page: desk } = clinic;
+    const why = `Invented reason ${label}`;
+
+    await signInAs(clinic.context, staff);
+    await desk.goto(`${STAFF}/requests/${sent.request}`);
+    await button(desk, 'Close it for another reason').press('Enter');
+    await expect(desk.getByRole('heading', { name: 'Close this Request?' })).toBeFocused();
+    await expect(desk.getByText('We tell ', { exact: false })).toBeVisible();
+    await button(desk, 'Close this Request').press('Enter');
+    await expect(desk.getByText('Choose a reason.')).toBeVisible();
+    await desk.getByRole('combobox', { name: 'Reason' }).selectOption('Another reason');
+    await field(desk, 'What is the reason?').fill(why);
+    await expectScreen(desk, 'Request', mode);
+    await expectAccessibleOnPhone(desk);
+    await button(desk, 'Close this Request').press('Enter');
+    await expect(
+      desk.getByText("The Request is closed. Its link doesn't work any more."),
+    ).toBeFocused();
+    await expect(desk.getByText(why).first()).toBeVisible();
+    await expectScreen(desk, 'Request', mode);
+
+    await page.goto(sent.link);
+    await expectHeading(page, 'This request has ended');
+    await expectNowhere(page, why, sent.patient);
+    const subject = `Records request ${sent.reference} from ${practice.name} has ended`;
+    const email = await inEmailTo(sent.address, new RegExp(`^([^]*\nSubject: ${subject}\n[^]*)$`));
+    expect(email).not.toContain(why);
+    expect(email).not.toContain(sent.patient);
+
+    expect(visitor.mistakes).toEqual([]);
+    // The reason that was missing first.
+    expectOnlyRefusals(clinic.mistakes);
+    await visitor.context.close();
+    await clinic.context.close();
+  });
+
+  /** WITHDRAW, PAGE_OPEN and REOPEN of Story 3.8. */
+  test(`Staff withdraw a Request that is open in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Ending ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Hugo ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Nell ${label}`, 'STAFF');
+    const other = `Wombat ${label}`;
+    const sent = await newSent(browser, practice.id, staff, `Ended ${label}`, {
+      others: [other],
+    });
+    emailLeft(practice.id, sent);
+    inDatabase(
+      "UPDATE transfers.request SET sent_to = 'invented@old.example' " +
+        `WHERE pack_id = '${sent.pack}' AND id <> '${sent.request}';` +
+        ` UPDATE transfers.request SET status = 'SENT' WHERE pack_id = '${sent.pack}'` +
+        ` AND id <> '${sent.request}'`,
+    );
+    const possum = `Possum Ended ${label}`;
+    const visitor = await open(browser, mode);
+    const clinic = await open(browser, mode);
+    const { page } = visitor;
+    const { page: desk } = clinic;
+    await enter(page, sent);
+
+    await test.step('Staff read what it does before anything ends', async () => {
+      await signInAs(clinic.context, staff);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await button(desk, 'Withdraw it, because the patient changed their mind').press('Enter');
+      await expect(desk.getByRole('heading', { name: 'Withdraw this Request?' })).toBeFocused();
+      const which = `${sent.patient}, ${possum}, ${sent.reference}`;
+      await expect(desk.getByText(which, { exact: true })).toBeVisible();
+      await expect(desk.getByText(`We tell ${possum} by email that`)).toBeVisible();
+      await expect(desk.getByText('Nothing about the patient is deleted.')).toBeVisible();
+      await expect(desk.getByRole('link', { name: `${other}: Sent` })).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await expectHeading(page, OPENED);
+    });
+
+    await test.step('it ends, and the page says who is told', async () => {
+      await button(desk, 'Withdraw this Request').press('Enter');
+      await expect(
+        desk.getByText("The Request is withdrawn. Its link doesn't work any more."),
+      ).toBeFocused();
+      await expect(desk.getByText('Closed: the permission was withdrawn').first()).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+    });
+
+    await test.step('the open page ends by itself, and nothing about the patient stays', async () => {
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('This request has ended', {
+        timeout: 30_000,
+      });
+      await expectScreen(page, 'This request has ended', mode);
+      await expect(page.getByText("Please don't send anything for it.")).toBeVisible();
+      await expect(page.getByText(PHONE, { exact: false })).toBeVisible();
+      await expectNowhere(page, sent.patient, sent.reference, '1961', 'withdr');
+      await expectAccessibleOnPhone(page);
+    });
+
+    await test.step('the link says the same, also in another browser', async () => {
+      const another = await open(browser, mode);
+      for (const one of [page, another.page]) {
+        await one.goto('about:blank');
+        await one.goto(sent.link);
+        await expectHeading(one, 'This request has ended');
+        await expect(one.getByRole('button')).toHaveCount(0);
+      }
+      expect(another.mistakes).toEqual([]);
+      await another.context.close();
+    });
+
+    await test.step('the old practice gets an email with the reference only', async () => {
+      const subject = `Records request ${sent.reference} from ${practice.name} has ended`;
+      const email = await inEmailTo(
+        sent.address,
+        new RegExp(`^([^]*\nSubject: ${subject}\n[^]*)$`),
+      );
+      expect(email).toContain("Please don't send anything for it.");
+      expect(email).toContain(PHONE);
+      for (const about of [sent.patient, 'http', 'withdr', 'patient']) {
+        expect(email).not.toContain(about);
+      }
+      await expect(async () => {
+        await desk.reload();
+        await expect(desk.getByText(`We have sent ${possum} an email that says`)).toBeVisible({
+          timeout: 5000,
+        });
+      }).toPass({ timeout: 30_000 });
+      await expectScreen(desk, 'Request', mode);
+    });
+
+    await test.step('the log outside the database has its ID, and nothing about the patient', async () => {
+      const folder = join(setting('FILESACROSS_FILES'), 'outside-log');
+      const entries = () =>
+        readdirSync(folder, { recursive: true, encoding: 'utf8' })
+          .filter((name) => /\/\d{12}-[\da-f-]{36}$/.test(name))
+          .map((name) => readFileSync(join(folder, name), 'utf8'))
+          .filter((line) => line.includes(sent.request));
+      await expect.poll(entries, { timeout: 30_000 }).toHaveLength(1);
+      expect(entries()[0]).toMatch(
+        new RegExp(
+          `^1 \\S+ \\d+ \\S+ REQUEST_WITHDRAWN ${practice.id} ${sent.request} - \\S+Z\\n$`,
+        ),
+      );
     });
 
     expect([...visitor.mistakes, ...clinic.mistakes]).toEqual([]);

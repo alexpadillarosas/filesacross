@@ -25,6 +25,7 @@ final class PracticeTables {
    *       about any of them
    *   <li>reference_try: what visitors typed, also for Requests that don't exist, and nothing in it
    *       says which
+   *   <li>outside_counter: one number, for the entries of all practices together
    *   <li>directory_entry: the list of Old Practices that every practice sees (AD-14). Who added
    *       one is in directory_addition, which belongs to a practice
    *   <li>directory_address: their confirmed addresses, as above. Who confirmed one is in
@@ -39,6 +40,7 @@ final class PracticeTables {
           "core.sign_in_try",
           "core.network_try",
           "core.reference_try",
+          "core.outside_counter",
           "transfers.directory_entry",
           "transfers.directory_address");
 
@@ -117,7 +119,7 @@ final class PracticeTables {
    *
    * <ul>
    *   <li>FILE_CHANGED: about a file of a Request
-   *   <li>REQUEST, REQUEST_ENDS_SOON, REQUEST_ANSWERED, UPLOAD_CODE: about a Request
+   *   <li>REQUEST, REQUEST_ENDED, REQUEST_ENDS_SOON, REQUEST_ANSWERED, UPLOAD_CODE: about a Request
    *   <li>PASSWORD_CHANGED: only the person writes and gets it, so nothing here needs it
    *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED,
    *       PRACTICE_STILL_SUSPENDED: to the Super Admin, not of the practice
@@ -127,6 +129,7 @@ final class PracticeTables {
       Set.of(
           "FILE_CHANGED",
           "REQUEST",
+          "REQUEST_ENDED",
           "REQUEST_ENDS_SOON",
           "REQUEST_ANSWERED",
           "UPLOAD_CODE",
@@ -147,6 +150,7 @@ final class PracticeTables {
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
    *   <li>practice_stop: helping a practice never ends what stopped it
+   *   <li>outside_entry: which Requests ended
    * </ul>
    */
   static final Set<String> CLOSED_WHILE_HELPING =
@@ -159,6 +163,7 @@ final class PracticeTables {
           "core.passkey_challenge",
           "core.practice_help",
           "core.practice_stop",
+          "core.outside_entry",
           "transfers.directory_addition",
           "transfers.directory_call",
           "transfers.patient_check",
@@ -198,9 +203,12 @@ final class PracticeTables {
    *   <li>stored_file.subject_id: what a file belongs to is in another module, as above
    *   <li>stored_file.stored_name: made by chance, and only the store of files has it too
    *   <li>email.about_id: what the email is about is in another module, as above
+   *   <li>outside_entry.subject_id: what ended is in another module, as above
+   *   <li>outside_entry.line_id, outside_counter.line_id: made by chance for one line of numbers
    *   <li>recovery_code.set_id: a set has no row of its own
-   *   <li>directory_address.mark, link_visit.basis, remembered_browser.basis: made by chance for
-   *       one confirmation of an address, whose row can go before what was opened with it
+   *   <li>directory_address.mark, link_visit.basis, remembered_browser.basis, outside_entry.mark:
+   *       made by chance for one confirmation of an address, whose row can go before what was
+   *       opened with it, or before the entry about it is written
    *   <li>request_opening.page_id: made by the browser for one page
    *   <li>request_answer.press: made by the browser for one answer
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
@@ -217,6 +225,10 @@ final class PracticeTables {
           "core.email_wording.made_by",
           "core.stored_file.subject_id",
           "core.stored_file.stored_name",
+          "core.outside_entry.subject_id",
+          "core.outside_entry.line_id",
+          "core.outside_entry.mark",
+          "core.outside_counter.line_id",
           "core.recovery_code.set_id",
           "core.practice.form_id",
           "core.practice_check.checked_by",

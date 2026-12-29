@@ -81,6 +81,14 @@ if [ -n "$open" ]; then
     systemctl start "filesacross-migrate@$version.service" ||
       fail "the database structure could not be updated. The database stays closed"
   fi
+  # Its next entries for the log outside the database would have numbers that are there already, so
+  # they begin a line of their own. A restored moment from before that log has none yet.
+  runuser -u postgres -- psql -d filesacross -v ON_ERROR_STOP=1 -Xqc "SET lock_timeout = '10s'" -c "
+    DO \$\$ BEGIN
+      IF to_regclass('core.outside_counter') IS NOT NULL THEN
+        UPDATE core.outside_counter SET line_id = gen_random_uuid(), last_number = 0;
+      END IF;
+    END \$\$" || fail "the log of changes can't begin a new line. The database stays closed"
   # The new database begins its own line of changes, which needs its own full copy.
   touch "$STATE/full-backup-needed" && rm -rf "$BEFORE" && sync && rm -f "$RESTORED" && sync ||
     fail "the database disk can't be written"

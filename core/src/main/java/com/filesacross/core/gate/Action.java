@@ -197,6 +197,8 @@ public enum Action implements Gate.Rule {
   EMAIL_REQUEST_ANSWERED(Who.WORKER, Work.OPEN),
   /** What was sent is something open. While the practice is suspended, the email waits. */
   EMAIL_REQUEST(Who.WORKER, Work.OPEN),
+  /** It names the practice, so it waits for the end of a suspension until it is too old. */
+  EMAIL_REQUEST_ENDED(Who.WORKER, Work.OPEN),
   /** Somebody waits for it on a page that says nothing while the practice is suspended. */
   EMAIL_LINK_CODE(Who.WORKER, Work.SHOWN_TO_VISITORS),
   /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */

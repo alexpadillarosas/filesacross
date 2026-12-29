@@ -81,6 +81,7 @@ class SuspendedActionsTest {
           RESUME_REQUEST,
           UNDO_SENDING,
           EMAIL_REQUEST,
+          EMAIL_REQUEST_ENDED,
           EMAIL_REQUEST_ENDS_SOON,
           EMAIL_REQUEST_ANSWERED,
           END_OVERDUE_REQUESTS ->

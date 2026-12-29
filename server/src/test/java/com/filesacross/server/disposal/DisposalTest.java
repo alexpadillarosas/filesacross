@@ -13,6 +13,7 @@ import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.jobs.CleanUp;
+import com.filesacross.core.outside.OutsideWork;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -62,6 +63,7 @@ class DisposalTest {
 
   @Inject SignInHelper helper;
   @Inject TestClock clock;
+  @Inject OutsideWork outside;
   @Inject TwoPractices practices;
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
@@ -151,6 +153,7 @@ class DisposalTest {
     var staff = practices.person(both.one(), "STAFF");
     var body = new HashMap<String, String>(why);
     body.put("status", "WAITING_FOR_SIGNATURE");
+    body.put("telling", "NOBODY");
     body.put("pressedBy", staff.email());
     postIn(
             practices.sessionOf(staff),
@@ -173,8 +176,10 @@ class DisposalTest {
     return isFine;
   }
 
+  /** By then, what waited for the log outside the database is written, and has no row any more. */
   private void after(int days) {
     clock.stopAt(SignInHelper.START.plus(Duration.ofDays(days)));
+    outside.runDue();
   }
 
   private List<String> left() {
@@ -276,6 +281,7 @@ class DisposalTest {
             "core.history.subject_id",
             "transfers.request.id",
             "transfers.request_opening.request_id");
+    after(30);
     var others = rowsOf(both.other().id());
     for (var table :
         List.of(
@@ -286,7 +292,6 @@ class DisposalTest {
       assertThat(others).as(table).anyMatch(row -> row.startsWith(table + " "));
     }
 
-    after(30);
     assertThat(dispose()).isTrue();
 
     for (var secret : secrets) {
@@ -372,8 +377,8 @@ class DisposalTest {
                 "SELECT state FROM transfers.patient_check WHERE pack_id = '%s'".formatted(pack)))
         .containsExactly(state);
     assertThat(placesOf(pack)).contains("transfers.patient_check.pack_id");
-    var others = rowsOf(both.other().id());
     after(30);
+    var others = rowsOf(both.other().id());
     assertThat(dispose()).isTrue();
 
     assertThat(placesOf(pack)).isEmpty();
@@ -401,6 +406,7 @@ class DisposalTest {
             RequestEvent.SENT_EMAIL_CAME_BACK,
             RequestEvent.SENT_EMAIL_MARKED_AS_SPAM,
             RequestEvent.SENT_EMAIL_NEVER_LEFT,
+            RequestEvent.ENDED_EMAIL_NOT_DELIVERED,
             RequestEvent.LINK_OPENED,
             RequestEvent.BROWSER_REMEMBERED,
             RequestEvent.LINK_OPENED_WITHOUT_CODE,

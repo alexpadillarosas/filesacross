@@ -42,8 +42,9 @@ public enum Template {
   REQUEST_ANSWERED(
       Audience.REPLY_INBOX, Action.EMAIL_REQUEST_ANSWERED, EnumSet.of(Field.REFERENCE)),
   /**
-   * To another business, with a link for files. Of all kinds only this one has a sender's name and
-   * a reply address. The module that sends it brings the words, because core knows no trade.
+   * To another business, with a link for files. As the next one, it has the name of the practice as
+   * the sender, and its reply address. The module that sends them brings the words, because core
+   * knows no trade.
    */
   REQUEST(
       Audience.OUTSIDER,
@@ -55,6 +56,14 @@ public enum Template {
           Field.URGENT,
           Field.USB,
           Field.UPLOAD_LINK)),
+  /**
+   * To the same business, when what it was asked for isn't wanted any more. It doesn't say why, and
+   * has no link.
+   */
+  REQUEST_ENDED(
+      Audience.OUTSIDER,
+      Action.EMAIL_REQUEST_ENDED,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
   /**
    * To the same business, which asked for it on the page that the link opens. It comes from us and
    * not from the practice, and says no more than it needs.
@@ -107,6 +116,14 @@ public enum Template {
 
   public Audience audience() {
     return audience;
+  }
+
+  /**
+   * Whether the practice is shown as its sender and gets the replies. Such an email also leaves as
+   * HTML.
+   */
+  boolean isFromPractice() {
+    return this == REQUEST || this == REQUEST_ENDED;
   }
 
   /** What the gate is asked before each one is sent. */

@@ -490,7 +490,7 @@ class PracticeTablesTest {
         SELECT gen_random_uuid(), type, now(), 'JOB', '{}', '%s'
         FROM unnest(ARRAY['REQUEST_STATUS_CHANGED', 'SIGNING_ENDED', 'LINK_OPENED', 'SIGNED_IN',
           'SETTING_APPLIED', 'ROLE_CHANGED', 'SOMETHING_LATER', 'SIGNED_FORM_COPY_SAVED',
-          'SIGNED_FORM_NOT_READABLE']) type\
+          'SIGNED_FORM_NOT_READABLE', 'ENDED_EMAIL_NOT_DELIVERED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -751,6 +751,8 @@ class PracticeTablesTest {
             "core.find_invitation(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_open_invitations(text,timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_outside_entries(uuid[]) -> TABLE(found_id uuid, found_practice_id uuid,"
+                + " found_count bigint, found_oldest timestamp with time zone)",
             "core.find_person(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_practice_help(bytea,uuid,timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid,"
@@ -773,6 +775,8 @@ class PracticeTablesTest {
                 + " found_kind text, found_reason text, found_started_at timestamp with time zone,"
                 + " found_started_by uuid, found_ended_at timestamp with time zone,"
                 + " found_ended_by uuid)",
+            // Not a way across practices: its role sees only the practice of the transaction.
+            "core.number_outside_entry() -> trigger",
             "transfers.find_due_deletions(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_due_sendings(timestamp with time zone)"
@@ -790,7 +794,10 @@ class PracticeTablesTest {
                 + " {filesacross_lookup=X/filesacross_lookup,filesacross_app=X/filesacross_lookup}",
             // Only the command that deletes learns what is due.
             "filesacross_lookup {\"search_path=pg_catalog, pg_temp\"}"
-                + " {filesacross_lookup=X/filesacross_lookup,filesacross_disposal=X/filesacross_lookup}");
+                + " {filesacross_lookup=X/filesacross_lookup,filesacross_disposal=X/filesacross_lookup}",
+            // Nobody calls it. It runs when an entry for the log outside the database is added.
+            "filesacross_migrator {\"search_path=pg_catalog, pg_temp\"}"
+                + " {filesacross_migrator=X/filesacross_migrator}");
     assertThat(
             helper.asAdministrator(
                 FUNCTIONS.formatted("p.oid::regprocedure::text", "NOT prosecdef")))
@@ -859,6 +866,8 @@ class PracticeTablesTest {
                 + " template try_failed",
             "core.invitation SELECT email expires_at id practice_id state",
             "core.job SELECT due_at practice_id type",
+            "core.outside_counter SELECT line_id",
+            "core.outside_entry SELECT happened_at id line_id number practice_id",
             "core.person SELECT email id practice_id removed_at",
             "core.practice SELECT abn colour created_at form_id id identity_version name phone software"
                 + " state time_zone",
@@ -1024,6 +1033,7 @@ class PracticeTablesTest {
             "DELETE FROM core.access_grant WHERE practice_id",
             "DELETE FROM core.person WHERE practice_id",
             "DELETE FROM core.history WHERE practice_id",
+            "DELETE FROM core.outside_entry WHERE practice_id",
             "DELETE FROM core.practice WHERE id")) {
       helper.asAdministrator("%s = '%s'".formatted(statement, id));
     }

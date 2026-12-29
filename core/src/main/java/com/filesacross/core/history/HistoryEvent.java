@@ -202,6 +202,11 @@ public enum HistoryEvent {
    */
   SENT_EMAIL_NEVER_LEFT,
   /**
+   * The other business had got a request that ended since, and the email that says so couldn't be
+   * delivered. So only a call can tell it.
+   */
+  ENDED_EMAIL_NOT_DELIVERED,
+  /**
    * By the other business, with its link and the code from the email. Its subject is the Request,
    * as in the eight below.
    */

@@ -2,6 +2,7 @@ package com.filesacross.transfers.directory;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Optional;
 import java.util.UUID;
 
 /** The confirmed email addresses of Old Practices. Each has one at most. */
@@ -97,6 +98,27 @@ public final class Addresses {
   }
 
   /**
+   * Whether it is still the confirmed address of the entry, and emails to it arrive. An entry that
+   * may be there twice keeps it. So this is for whoever has heard from us at this address before,
+   * and {@link #of} for everything new.
+   *
+   * @param address can be null, and then the answer is no
+   */
+  public static boolean isStillUsed(Connection connection, UUID entry, String address)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM transfers.directory_address a WHERE a.entry_id = ? AND a.address = ? AND "
+                + IS_IN_USE)) {
+      question.setObject(1, entry);
+      question.setString(2, address);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /**
    * Stands for one confirmation of the address of an entry, or null when it has none. It is another
    * one when the same address was confirmed again. It is random, because every practice sees it.
    */
@@ -114,23 +136,33 @@ public final class Addresses {
   /**
    * No practice sends to this address any more. Nothing happens when the entry has another one by
    * now. The database demands the report about an email of this practice. A complaint stays one.
+   *
+   * @return the mark that its confirmation had until now, and nothing when it was stopped before
    */
-  public static void stop(Connection connection, UUID entry, String email, boolean isComplaint)
-      throws SQLException {
+  public static Optional<UUID> stop(
+      Connection connection, UUID entry, String email, boolean isComplaint) throws SQLException {
     hold(connection, entry);
     holdMailbox(connection, email);
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE transfers.directory_address SET problem = ?
-            WHERE entry_id = ? AND address = ? AND (problem IS NULL OR problem = 'RETURNED' AND ?)\
+            WITH before AS (
+              SELECT entry_id, mark, problem FROM transfers.directory_address
+              WHERE entry_id = ? AND address = ? AND (problem IS NULL OR problem = 'RETURNED' AND ?)
+              FOR UPDATE)
+            UPDATE transfers.directory_address a SET problem = ? FROM before b
+            WHERE a.entry_id = b.entry_id RETURNING b.mark, b.problem IS NULL\
             """)) {
+      change.setObject(1, entry);
+      change.setString(2, email);
+      change.setBoolean(3, isComplaint);
       change.setString(
-          1, (isComplaint ? SendingAddress.None.COMPLAINT : SendingAddress.None.RETURNED).name());
-      change.setObject(2, entry);
-      change.setString(3, email);
-      change.setBoolean(4, isComplaint);
-      change.executeUpdate();
+          4, (isComplaint ? SendingAddress.None.COMPLAINT : SendingAddress.None.RETURNED).name());
+      try (var answer = change.executeQuery()) {
+        return answer.next() && answer.getBoolean(2)
+            ? Optional.of(answer.getObject(1, UUID.class))
+            : Optional.empty();
+      }
     }
   }
 

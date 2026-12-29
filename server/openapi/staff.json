@@ -962,7 +962,7 @@
       },
       "LinkState" : {
         "type" : "string",
-        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "LOCKED" ]
+        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED" ]
       },
       "LinkToUnlock" : {
         "required" : [ "pressedBy", "lockedAt" ],
@@ -1620,7 +1620,7 @@
         }
       },
       "OpenedRequest" : {
-        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "answers", "history", "moreHistory" ],
+        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "filesDeleted", "sentOthers", "answers", "history", "moreHistory" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -1650,6 +1650,18 @@
           },
           "stop" : {
             "$ref" : "#/components/schemas/RequestStop"
+          },
+          "told" : {
+            "$ref" : "#/components/schemas/Told"
+          },
+          "filesDeleted" : {
+            "type" : "boolean"
+          },
+          "sentOthers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SentOther"
+            }
           },
           "sending" : {
             "$ref" : "#/components/schemas/RequestSending"
@@ -2530,11 +2542,14 @@
         }
       },
       "RequestClosing" : {
-        "required" : [ "status", "pressedBy" ],
+        "required" : [ "status", "telling", "pressedBy" ],
         "type" : "object",
         "properties" : {
           "status" : {
             "$ref" : "#/components/schemas/Status"
+          },
+          "telling" : {
+            "$ref" : "#/components/schemas/Telling"
           },
           "pressedBy" : {
             "type" : "string"
@@ -2598,7 +2613,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -2857,7 +2872,7 @@
       },
       "RequestStop" : {
         "type" : "object",
-        "required" : [ "others", "keptDays" ],
+        "required" : [ "others", "keptDays", "canWithdraw", "telling" ],
         "properties" : {
           "others" : {
             "type" : "integer",
@@ -2866,6 +2881,12 @@
           "keptDays" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "canWithdraw" : {
+            "type" : "boolean"
+          },
+          "telling" : {
+            "$ref" : "#/components/schemas/Telling"
           }
         }
       },
@@ -2901,11 +2922,14 @@
         }
       },
       "RequestWithdrawal" : {
-        "required" : [ "status", "pressedBy" ],
+        "required" : [ "status", "telling", "pressedBy" ],
         "type" : "object",
         "properties" : {
           "status" : {
             "$ref" : "#/components/schemas/Status"
+          },
+          "telling" : {
+            "$ref" : "#/components/schemas/Telling"
           },
           "pressedBy" : {
             "type" : "string"
@@ -3017,6 +3041,24 @@
           "version" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "SentOther" : {
+        "type" : "object",
+        "required" : [ "id", "reference", "status", "oldPractice" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/Status"
+          },
+          "oldPractice" : {
+            "type" : "string"
           }
         }
       },
@@ -3692,9 +3734,13 @@
         "type" : "string",
         "enum" : [ "PRACTICE_ADMIN", "STAFF" ]
       },
+      "Telling" : {
+        "type" : "string",
+        "enum" : [ "NOBODY", "EMAIL", "PHONE", "PHONE_UNSURE", "PHONE_EARLIER" ]
+      },
       "Template" : {
         "type" : "string",
-        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "REQUEST_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "UPLOAD_CODE", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED" ]
+        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "REQUEST_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_ENDED", "UPLOAD_CODE", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED" ]
       },
       "ThisComputer" : {
         "required" : [ "remembered", "possible" ],
@@ -3707,6 +3753,10 @@
             "type" : "boolean"
           }
         }
+      },
+      "Told" : {
+        "type" : "string",
+        "enum" : [ "WAITING", "EMAILED", "NOT_TOLD", "UNSURE" ]
       },
       "UUID" : {
         "type" : "string",
@@ -8753,7 +8803,7 @@
             }
           },
           "409" : {
-            "description" : "request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed",
+            "description" : "request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -9681,7 +9731,7 @@
             }
           },
           "409" : {
-            "description" : "request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed",
+            "description" : "request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

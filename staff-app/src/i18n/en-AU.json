@@ -1123,6 +1123,7 @@
       "FILE_CHANGED": "A stored file isn't what it was",
       "REQUEST_ENDS_SOON": "A signed Request closes soon",
       "REQUEST": "Request to an Old Practice",
+      "REQUEST_ENDED": "The end of a Request, for the Old Practice",
       "UPLOAD_CODE": "Code that opens a Request for an Old Practice",
       "SIGN_IN_RESET": "Link after a reset",
       "COLLEAGUE_RESET": "A colleague was reset",
@@ -1791,7 +1792,8 @@
   },
   "stop": {
     "title": "End this Request",
-    "help": "If this Request isn't wanted any more, you can end it as long as it hasn't been sent.",
+    "help": "If this Request isn't wanted any more, you can end it.",
+    "helpSent": "If this Request isn't wanted any more, you can end it until the records have arrived. The link of the Old Practice then stops working at once.",
     "withdraw": "Withdraw it, because the patient changed their mind",
     "close": "Close it for another reason",
     "withdrawTitle": "Withdraw this Request?",
@@ -1802,11 +1804,33 @@
     "closeHelp": "Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.",
     "deleted_one": "Nobody has signed this Request. {{count}} day after it ends, it is deleted for good, with its History. The patient's details are deleted too, once no other Request of the same signature needs them. All that stays is a note that one Request was deleted, without any details.",
     "deleted_other": "Nobody has signed this Request. {{count}} days after it ends, it is deleted for good, with its History. The patient's details are deleted too, once no other Request of the same signature needs them. All that stays is a note that one Request was deleted, without any details.",
-    "stays": "This Request is signed, so it stays in your finished Requests, with the signed form.",
+    "stays": "This Request is signed, so it stays in your finished Requests, with the signed form. Nothing about the patient is deleted.",
+    "staysChecked": "This Request is signed, so it stays in your finished Requests, with the signed form.",
+    "which": "{{patient}}, {{name}}, {{reference}}",
+    "linkStops": "The link of {{name}} stops working at once, also where the Request is open now.",
+    "linkStopped": "The link of {{name}} has stopped already.",
+    "notBack": "What {{name}} has seen or saved can't be called back. The records may be on their way already, and the patient may have paid a fee. Records that you have received aren't deleted.",
+    "notBackChecked": "What {{name}} has seen or saved can't be called back. More records may be on their way, and the patient may have paid a fee. Files that have arrived are still being checked. They were never released to you, and are deleted.",
+    "filesDeleted": "Files had arrived and were still being checked. They weren't released to you, and are deleted.",
+    "telling": {
+      "NOBODY": "The email with the link hasn't left, or never reached {{name}}. So we don't tell them anything, and the link doesn't leave any more.",
+      "EMAIL": "We tell {{name}} by email that the Request has ended, and ask them not to send anything. The email doesn't say why.",
+      "PHONE": "We can't tell {{name}} by email, because the address that got the Request isn't used any more. Please phone them: {{phone}}.",
+      "PHONE_UNSURE": "We don't know whether the email with the link has left. {{name}} may have it, and we don't send them another email. Please phone them: {{phone}}.",
+      "PHONE_EARLIER": "The newest email with the link hasn't left, so we don't send an email about the end. But {{name}} may have got an earlier one. Please phone them: {{phone}}."
+    },
+    "told": {
+      "WAITING": "{{name}} gets an email that says that the Request has ended. It hadn't left yet when this page was loaded.",
+      "EMAILED": "We have sent {{name}} an email that says that the Request has ended.",
+      "NOT_TOLD": "We couldn't tell {{name}} by email that the Request has ended. Please phone them: {{phone}}.",
+      "UNSURE": "We don't know whether {{name}} got the email with the link, so we haven't told them that the Request has ended. Please phone them: {{phone}}."
+    },
+    "sentOthers": "These Requests of the same signature were sent too, and don't end with this one. Open one to see how it stands, and to end it.",
+    "sentOther": "{{reference}}, {{name}}: {{status}} (opens in a new tab)",
     "others_one": "The same signature is for {{count}} other Request too. That one goes on unchanged.",
     "others_other": "The same signature is for {{count}} other Requests too. They go on unchanged.",
-    "othersNotBelieved_one": "The same signature is for {{count}} other Request too. It stays open, but nothing is sent for it until somebody checks the patient again.",
-    "othersNotBelieved_other": "The same signature is for {{count}} other Requests too. They stay open, but nothing is sent for them until somebody checks the patient again.",
+    "othersNotBelieved_one": "The same signature is for {{count}} other Request too. It stays open, but nothing new is sent for it until somebody checks the patient again. If it was sent already, its link goes on working.",
+    "othersNotBelieved_other": "The same signature is for {{count}} other Requests too. They stay open, but nothing new is sent for them until somebody checks the patient again. If one was sent already, its link goes on working.",
     "formChanges": "If the form is open on a tablet or phone, this Old Practice is taken off it there. It can still be signed for the others.",
     "formCloses": "If the form is open on a tablet or phone, it closes there, and can't be signed any more.",
     "reason": "Reason",
@@ -1834,18 +1858,22 @@
       "withdraw": "The Request is withdrawn.",
       "close": "The Request is closed."
     },
+    "doneSent": {
+      "withdraw": "The Request is withdrawn. Its link doesn't work any more.",
+      "close": "The Request is closed. Its link doesn't work any more."
+    },
     "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
     "again": "Try again",
     "refused": {
       "failed": "We can't say whether the Request has ended, because the server didn't answer. Please try again: it never ends twice.",
       "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
-      "request-changed": "Nothing was changed, because something happened to this Request meanwhile. Look at its status, and then choose again if you still want to end it.",
+      "request-changed": "Nothing was changed, because something happened to this Request meanwhile. Look at its status. If you still want to end it, choose again, and read what that does now.",
       "request-ended": "Nothing was changed, because this Request had ended already. Its status says how.",
-      "request-sent": "Nothing was changed, because this Request has been sent meanwhile.",
+      "request-received": "Nothing was changed. The records have arrived. Say whether they belong to this patient.",
       "not-found": "This Request wasn't found in your practice.",
       "practice-suspended": "Nothing was changed, because your practice is suspended."
     },
-    "helpRefused": "If this Request isn't wanted any more, you can end it. The Old Practice isn't told, because its link has stopped already."
+    "helpRefused": "If this Request isn't wanted any more, you can end it. The link of the Old Practice has stopped already."
   },
   "history": {
     "title": "History",
@@ -1876,6 +1904,7 @@
       "SENT_EMAIL_CAME_BACK": "The email to the Old Practice came back.",
       "SENT_EMAIL_MARKED_AS_SPAM": "The email to the Old Practice was marked as spam.",
       "SENT_EMAIL_NEVER_LEFT": "The email never reached the Old Practice.",
+      "ENDED_EMAIL_NOT_DELIVERED": "The email to the Old Practice, which says that the Request has ended, couldn't be delivered.",
       "LINK_OPENED": "The Request was opened with a code from the email.",
       "BROWSER_REMEMBERED": "A browser of the Old Practice was remembered. For a while, it opens this Request without a code.",
       "LINK_OPENED_WITHOUT_CODE": "The Request was opened in a remembered browser, without a code.",
@@ -2132,6 +2161,8 @@
     "question": "Close {{reference}}, {{name}}? You can't undo this. It stays in your finished Requests, with the signed form and the reason \"Something in the Request is wrong\".",
     "closeNow": "Close this old Request",
     "keep": "Keep it open",
+    "sent": "This one was sent or changed meanwhile, so it can be ended only on its own page.",
+    "changed": "Nothing was changed, because something happened to this Request meanwhile. Open it to see how it stands.",
     "closed": "{{reference}} is closed."
   },
   "answer": {

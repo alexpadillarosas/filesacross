@@ -11,6 +11,8 @@ import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.ids.Ids;
+import com.filesacross.core.outside.OutsideEntry;
+import com.filesacross.core.outside.OutsideLog;
 import com.filesacross.core.settings.OpenWork;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
@@ -67,6 +69,8 @@ public class RequestLifecycle {
   private final UploadLinks links;
   private final AccessCodes codes;
   private final Outbox outbox;
+  private final EndNotices notices;
+  private final OutsideLog log;
 
   public RequestLifecycle(
       History history,
@@ -75,7 +79,11 @@ public class RequestLifecycle {
       Grants grants,
       UploadLinks links,
       AccessCodes codes,
-      Outbox outbox) {
+      Outbox outbox,
+      EndNotices notices,
+      OutsideLog log) {
+    this.notices = notices;
+    this.log = log;
     this.codes = codes;
     this.outbox = outbox;
     this.history = history;
@@ -180,6 +188,8 @@ public class RequestLifecycle {
           actor,
           PackRows.read(connection, pack).orElseThrow(),
           PatientCheckState.NOT_BELIEVED);
+      // Also without a check that counts, because the backup can still have one.
+      log.add(connection, OutsideEntry.Kind.PERSON_NOT_BELIEVED, pack);
     }
   }
 
@@ -314,6 +324,16 @@ public class RequestLifecycle {
     if (wasWaiting && to.isFinished() && holdWaiting(connection, pack).isEmpty()) {
       // Nothing is left to sign.
       grants.endFor(connection, pack, actor);
+    }
+    if (reason == ClosedReason.WITHDRAWN || reason == ClosedReason.CLOSED_BY_STAFF) {
+      notices.add(connection, request);
+      // Those that a job closes need none: after a restore, it closes them again.
+      log.add(
+          connection,
+          reason == ClosedReason.WITHDRAWN
+              ? OutsideEntry.Kind.REQUEST_WITHDRAWN
+              : OutsideEntry.Kind.REQUEST_CLOSED,
+          request);
     }
   }
 

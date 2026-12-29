@@ -159,6 +159,18 @@ public class UploadLinks {
     return link(connection, "ended_at IS NULL AND subject_id = ?", subject, false);
   }
 
+  /** The one that was made last, whatever became of it. */
+  public Optional<Link> newest(Connection connection, UUID subject) throws SQLException {
+    return link(
+        connection,
+        """
+        id = (SELECT id FROM core.access_grant WHERE purpose = 'UPLOAD' AND subject_id = ?
+          ORDER BY made_at DESC, ended_at DESC NULLS FIRST LIMIT 1)\
+        """,
+        subject,
+        false);
+  }
+
   private Optional<Link> link(Connection connection, String which, Object value, boolean isHeld)
       throws SQLException {
     try (var question =

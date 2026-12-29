@@ -55,10 +55,17 @@ public class Requests {
 
   private final Transactions transactions;
   private final RequestAnswers answers;
+  private final EndNotices notices;
   private final Gate gate;
   private final Clock clock;
 
-  public Requests(Transactions transactions, RequestAnswers answers, Gate gate, Clock clock) {
+  public Requests(
+      Transactions transactions,
+      RequestAnswers answers,
+      EndNotices notices,
+      Gate gate,
+      Clock clock) {
+    this.notices = notices;
     this.answers = answers;
     this.transactions = transactions;
     this.gate = gate;
@@ -169,7 +176,13 @@ public class Requests {
               found.since(),
               RequestRows.days(found.since(), zone, LocalDate.ofInstant(clock.instant(), zone)),
               found.why(),
-              RequestStops.canBeStopped(one.status()) ? stop(connection, pack) : null,
+              stop(connection, pack, one),
+              isStopped(one) ? notices.toldOf(connection, request) : null,
+              isStopped(one)
+                  && History.statusBefore(connection, request)
+                      .filter(Status.BEING_CHECKED.name()::equals)
+                      .isPresent(),
+              sentOthers(pack, one),
               one.status() != null && one.status().canBeSent()
                   ? sending(connection, who, pack, one)
                   : null,
@@ -178,6 +191,10 @@ public class Requests {
               answers.resumeOf(connection, request, one.status()),
               history);
         });
+  }
+
+  private static boolean isStopped(SigningPack.Request one) {
+    return one.reason() == ClosedReason.WITHDRAWN || one.reason() == ClosedReason.CLOSED_BY_STAFF;
   }
 
   private OpenedRequest.Sending sending(
@@ -256,11 +273,24 @@ public class Requests {
     }
   }
 
-  private static OpenedRequest.Stop stop(Connection connection, SigningPack pack)
+  private OpenedRequest.Stop stop(Connection connection, SigningPack pack, SigningPack.Request one)
       throws SQLException {
+    if (!RequestStops.canBeStopped(one.status(), ClosedReason.CLOSED_BY_STAFF)) {
+      return null;
+    }
     return new OpenedRequest.Stop(
         pack.stillAsked().size() - 1,
-        SettingValues.period(connection, Setting.UNSIGNED_REQUEST_KEPT).getDays());
+        SettingValues.period(connection, Setting.UNSIGNED_REQUEST_KEPT).getDays(),
+        RequestStops.canBeStopped(one.status(), ClosedReason.WITHDRAWN),
+        notices.tellingOf(connection, one.id()));
+  }
+
+  private static List<SigningPack.Request> sentOthers(SigningPack pack, SigningPack.Request one) {
+    return pack.requests().stream()
+        .filter(other -> !other.id().equals(one.id()))
+        .filter(other -> other.status() != null && other.status().isAfterSending())
+        .filter(other -> RequestStops.canBeStopped(other.status(), ClosedReason.CLOSED_BY_STAFF))
+        .toList();
   }
 
   /**

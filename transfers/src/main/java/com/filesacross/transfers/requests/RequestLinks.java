@@ -194,7 +194,7 @@ public class RequestLinks {
    */
   private LinkConditions conditions(Connection connection, Link link) throws SQLException {
     var conditions = LinkConditions.of(connection, gate, link);
-    if (conditions.state() == LinkState.ENDED || conditions.practice() == null) {
+    if (conditions.state().isOver() || conditions.practice() == null) {
       LinkVisits.endAll(connection, link);
     }
     return conditions;

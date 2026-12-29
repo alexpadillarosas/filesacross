@@ -759,7 +759,15 @@ class SendRequestTest {
     postIn(
             session,
             path(first, "close"),
-            Map.of("status", "READY_TO_SEND", "pressedBy", staff.email(), "choice", "NOT_NEEDED"))
+            Map.of(
+                "status",
+                "READY_TO_SEND",
+                "telling",
+                "NOBODY",
+                "pressedBy",
+                staff.email(),
+                "choice",
+                "NOT_NEEDED"))
         .then()
         .statusCode(204);
     assertRefused(undo(first, 1), 409, "request-ended");
@@ -969,10 +977,10 @@ class SendRequestTest {
     sent(first, address);
     emails.sendDue();
     // Every email that another business ever gets. A new one must be tried too, as the code for a
-    // link is in LinkTest.
+    // link is in LinkTest, and the end of a Request in WithdrawSentRequestTest.
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
-        .containsExactly(Template.REQUEST, Template.UPLOAD_CODE);
+        .containsExactly(Template.REQUEST, Template.REQUEST_ENDED, Template.UPLOAD_CODE);
     var email = SentEmails.all().getFirst();
     var said =
         String.join(
@@ -1299,9 +1307,280 @@ class SendRequestTest {
       clock.forward(Duration.ofMinutes(5));
       emails.sendDue();
       assertThat(SentEmails.all()).isEmpty();
-      assertThat(count(EMAILS)).isEqualTo("0");
+      // Nobody knows whether it left. That stays, and nothing of what it said (Story 3.8).
+      assertThat(
+              one(
+                  "SELECT concat_ws(' ', state, num_nonnulls(recipient, subject, body,"
+                      + " closed_link, sender_name, reply_to)) FROM "
+                      + EMAILS))
+          .isEqualTo("FAILED 0");
       assertThat(history()).noneMatch(entry -> entry.contains("NEVER_LEFT"));
     }
+  }
+
+  // Withdrawn while the email with the link hasn't left (Story 3.8)
+
+  private Response withdraw(String request, String shown) {
+    return withdraw(request, shown, "NOBODY");
+  }
+
+  private Response withdraw(String request, String shown, String telling) {
+    return postIn(
+        session,
+        path(request, "withdraw"),
+        Map.of("pressedBy", staff.email(), "status", shown, "telling", telling));
+  }
+
+  private static final String NOTICES = "core.email WHERE template = 'REQUEST_ENDED'";
+  private static final String NOTICE_FAILED = "ENDED_EMAIL_NOT_DELIVERED";
+
+  /** During the seconds to undo nothing was sent, so nobody is told and nothing leaves later. */
+  @Test
+  void aWithdrawalDuringTheSecondsSendsNothing() {
+    send(first, address, false, 0).then().statusCode(204);
+    assertThat(open(first).getString("stop.telling")).isEqualTo("NOBODY");
+    withdraw(first, "READY_TO_SEND").then().statusCode(204);
+    afterTheSeconds();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(count("core.email") + count(GRANTS)).isEqualTo("00");
+    assertThat(open(first).getString("told")).isNull();
+  }
+
+  /** The job and "Withdraw" at the same moment, from a page that still says "Ready to send". */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void withdrawingAndSendingAtTheSameMoment(boolean isSentFirst) throws Exception {
+    send(first, address, false, 0).then().statusCode(204);
+    clock.forward(TO_UNDO);
+    Callable<Integer> job =
+        () -> {
+          sendings.runDue();
+          return 0;
+        };
+    Callable<Integer> withdraws = () -> withdraw(first, "READY_TO_SEND").statusCode();
+    var lock = "SELECT 1 FROM core.practice FOR UPDATE";
+    var answers =
+        isSentFirst
+            ? helper.whileLocked(lock, job, withdraws)
+            : helper.whileLocked(lock, withdraws, job);
+    // What the page said about sending wasn't true any more, so Staff are asked again.
+    assertThat(answers.get(isSentFirst ? 1 : 0).get()).isEqualTo(isSentFirst ? 409 : 204);
+    answers.get(isSentFirst ? 0 : 1).get();
+    assertThat(statusOf(first)).isEqualTo(isSentFirst ? "SENT" : "CLOSED");
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(isSentFirst ? 1 : 0);
+  }
+
+  /** "Sent" on the page, and the email still waits: neither the link nor the news leaves. */
+  @Test
+  void aWithdrawalBeforeTheEmailLeavesTellsNobody() {
+    sent(first, address);
+    assertThat(open(first).getString("stop.telling")).isEqualTo("NOBODY");
+    withdraw(first, "SENT").then().statusCode(204);
+    clock.forward(Duration.ofHours(1));
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(count("core.email")).isEqualTo("0");
+    assertThat(history()).noneMatch(entry -> entry.contains(NOTICE_FAILED));
+    assertThat(open(first).getString("told")).isNull();
+  }
+
+  /** What becomes of the email that the provider is just being given. */
+  private enum Attempt {
+    LEFT,
+    FOR_NOW_NOT,
+    REFUSED,
+    CRASHED
+  }
+
+  /** Only when the link left does the news of the end follow it, and never before it. */
+  @ParameterizedTest
+  @EnumSource(Attempt.class)
+  void aWithdrawalWhileTheEmailIsBeingSent(Attempt attempt) {
+    sent(first, address);
+    var telling = new ArrayList<String>();
+    var worker =
+        workerWith(email -> {
+          if (email.subject().contains("has ended")) {
+            return recording.send(email);
+          }
+          telling.add(open(first).getString("stop.telling"));
+          withdraw(first, "SENT", "EMAIL").then().statusCode(204);
+          // Another server looks at what is due, and the news waits for the first one.
+          emails.sendDue();
+          assertThat(SentEmails.all()).isEmpty();
+          return switch (attempt) {
+            case LEFT -> recording.send(email);
+            case FOR_NOW_NOT -> throw new TemporarilyUnavailableException("invented");
+            case REFUSED -> throw new EmailRefusedException("invented");
+            case CRASHED -> throw new WorkerStopped();
+          };
+        });
+    if (attempt == Attempt.CRASHED) {
+      assertThatThrownBy(worker::sendDue).isInstanceOf(WorkerStopped.class);
+    } else {
+      worker.sendDue();
+    }
+    assertThat(telling).containsExactly("EMAIL");
+    for (var minutes = 0; minutes < 60; minutes += 15) {
+      clock.forward(Duration.ofMinutes(15));
+      emails.sendDue();
+    }
+    assertThat(SentEmails.all())
+        .extracting(Email::subject)
+        .filteredOn(subject -> subject.contains("has ended"))
+        .hasSize(attempt == Attempt.LEFT ? 1 : 0);
+    assertThat(SentEmails.all()).hasSize(attempt == Attempt.LEFT ? 2 : 0);
+    assertThat(count(NOTICES)).isEqualTo(attempt == Attempt.LEFT ? "1" : "0");
+    // Nothing failed that somebody waits for. But whether it left is unclear after two of these.
+    assertThat(history()).noneMatch(entry -> entry.contains(NOTICE_FAILED));
+    assertThat(open(first).getString("told"))
+        .isEqualTo(
+            switch (attempt) {
+              case LEFT -> "EMAILED";
+              case REFUSED -> null;
+              case FOR_NOW_NOT, CRASHED -> "UNSURE";
+            });
+  }
+
+  /** How a try can end without anybody knowing whether the email has left. */
+  private enum Unclear {
+    NO_ANSWER,
+    CRASHED,
+    LAST_TRY
+  }
+
+  private void tryWithoutAnswer(String request, Unclear how) {
+    sent(request, address);
+    var worker =
+        workerWith(_ -> {
+          if (how == Unclear.CRASHED) {
+            throw new WorkerStopped();
+          }
+          throw new TemporarilyUnavailableException("invented");
+        });
+    if (how == Unclear.CRASHED) {
+      assertThatThrownBy(worker::sendDue).isInstanceOf(WorkerStopped.class);
+    } else {
+      worker.sendDue();
+    }
+    for (var hour = 0; how == Unclear.LAST_TRY && hour < 12; hour++) {
+      clock.forward(Duration.ofHours(1));
+      worker.sendDue();
+    }
+    session = practices.sessionOf(staff);
+    // Longer than any worker can still have it.
+    clock.forward(Duration.ofMinutes(4));
+  }
+
+  /** The link can have arrived, so the page never says that it hasn't left, and asks to phone. */
+  @ParameterizedTest
+  @EnumSource(Unclear.class)
+  void afterATryWithoutAnAnswerStaffAreAskedToPhone(Unclear how) {
+    tryWithoutAnswer(first, how);
+    assertThat(one("SELECT state FROM " + EMAILS))
+        .isEqualTo(how == Unclear.LAST_TRY ? "FAILED" : "WAITING");
+    assertThat(open(first).getString("stop.telling")).isEqualTo("PHONE_UNSURE");
+    var before = everything();
+    assertRefused(withdraw(first, "SENT", "NOBODY"), 409, "request-changed");
+    assertThat(everything()).isEqualTo(before);
+
+    withdraw(first, "SENT", "PHONE_UNSURE").then().statusCode(204);
+    // That a try was made stays, and nothing of what the email said.
+    assertThat(
+            one(
+                """
+                SELECT concat_ws(' ', state, tries > 0, num_nonnulls(recipient, subject, body,
+                  closed_link, sender_name, reply_to)) FROM\
+                """
+                    + " "
+                    + EMAILS))
+        .isEqualTo("FAILED t 0");
+    clock.forward(Duration.ofHours(1));
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(count(NOTICES)).isEqualTo("0");
+    assertThat(open(first).getString("told")).isEqualTo("UNSURE");
+  }
+
+  /** The provider said no, so nothing has left. A try before that one can have, all the same. */
+  @ParameterizedTest
+  @CsvSource({"false, NOBODY,", "true, PHONE_UNSURE, UNSURE"})
+  void afterASureRefusalNobodyIsTold(boolean isAfterNoAnswer, String telling, String told) {
+    if (isAfterNoAnswer) {
+      tryWithoutAnswer(first, Unclear.NO_ANSWER);
+    } else {
+      sent(first, address);
+    }
+    workerWith(
+            _ -> {
+              throw new EmailRefusedException("invented");
+            })
+        .sendDue();
+    assertThat(one("SELECT state FROM " + EMAILS)).isEqualTo("FAILED");
+    assertThat(open(first).getString("stop.telling")).isEqualTo(telling);
+    withdraw(first, "SENT", telling).then().statusCode(204);
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(open(first).getString("told")).isEqualTo(told);
+  }
+
+  /** The clock of the server that is sending can be a little later than ours. */
+  @Test
+  void aWorkerWithALaterClockIsNotOverlooked() {
+    sent(first, address);
+    helper.asAdministrator(
+        "UPDATE core.email SET tries = 1, due_at = '%s'"
+            .formatted(clock.instant().plus(Duration.ofSeconds(170))));
+    assertThat(open(first).getString("stop.telling")).isEqualTo("EMAIL");
+    withdraw(first, "SENT", "EMAIL").then().statusCode(204);
+    assertThat(one("SELECT state || ' ' || (recipient IS NULL) FROM " + EMAILS))
+        .isEqualTo("WAITING false");
+  }
+
+  /**
+   * It went to one address, was refused there, and goes to another one now. That one hasn't got it,
+   * so it hears nothing. Somebody at the first one has. That an address can change is Story 3.9.
+   */
+  @Test
+  void onlyTheNewestSendingGetsTheNews() {
+    sent(first, address);
+    emails.sendDue();
+    move(first, Status.OPENED);
+    move(first, Status.REFUSED);
+    helper.asAdministrator(
+        """
+        ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_problem;
+        UPDATE transfers.directory_address SET address = 'new@old.example' WHERE address = '%s';
+        ALTER TABLE transfers.directory_address ENABLE TRIGGER check_address_problem\
+        """
+            .formatted(address));
+    postIn(
+            session,
+            path(first, "send-again"),
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "address",
+                "new@old.example",
+                "urgent",
+                false,
+                "version",
+                open(first).getInt("sending.version")))
+        .then()
+        .statusCode(204);
+    afterTheSeconds();
+    assertThat(statusOf(first)).isEqualTo("SENT");
+    SentEmails.clear();
+
+    assertThat(open(first).getString("stop.telling")).isEqualTo("PHONE_EARLIER");
+    withdraw(first, "SENT", "PHONE_EARLIER").then().statusCode(204);
+    clock.forward(Duration.ofHours(1));
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(count(NOTICES)).isEqualTo("0");
+    assertThat(open(first).getString("told")).isEqualTo("NOT_TOLD");
   }
 
   /** One that nobody can even look at goes behind the others, however often it is due. */
@@ -1688,6 +1967,7 @@ class SendRequestTest {
             .formatted(address));
     report(first, EmailReports.Kind.RETURNED);
     assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("0");
+    assertThat(count("core.outside_entry WHERE kind = 'ADDRESS_STOPPED'")).isEqualTo("0");
     assertThat(open(first).getString("sent.emailState")).isEqualTo("RETURNED");
   }
 

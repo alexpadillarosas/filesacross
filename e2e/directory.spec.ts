@@ -8,21 +8,22 @@ const SEARCH = 'Name, suburb or phone number';
 const ADD = "Add a practice that isn't listed";
 
 /**
- * All browsers add to the same list at the same time, so each has a practice that looks like none of
- * the others. Nor does any of another file: a search for "Wombat" also finds every "Numbat".
+ * All browsers add to the same list at the same time, and the tests of other files add to it too. The
+ * search forgives mistakes, so a name of an animal or a place is found when another test invents one
+ * like it. These words are in no language, so that no other name looks like them.
  */
 const INVENTED = {
   running: {
-    light: { name: 'Acacia Harbour Medical', misspelt: 'Acacia Harbor Medcal', suburb: 'Kiama' },
-    dark: { name: 'Banksia Rooms', misspelt: 'Banksa Roms', suburb: 'Ballarat' },
+    light: { name: 'Vrimquoz Medical', misspelt: 'Vrimquos Medcal', suburb: 'Kiama' },
+    dark: { name: 'Yultrebix Rooms', misspelt: 'Yultrebiks Roms', suburb: 'Ballarat' },
   },
   firefox: {
-    light: { name: 'Wombat Medical', misspelt: 'Wombet Medcal', suburb: 'Cairns' },
-    dark: { name: 'Jacaranda Clinic', misspelt: 'Jackaranda Clinc', suburb: 'Broome' },
+    light: { name: 'Ozgruvim Medical', misspelt: 'Ozgruvin Medcal', suburb: 'Cairns' },
+    dark: { name: 'Hjuxandor Clinic', misspelt: 'Hjuksandor Clinc', suburb: 'Broome' },
   },
   webkit: {
-    light: { name: 'Quartz Medical', misspelt: 'Quarts Medcal', suburb: 'Hobart' },
-    dark: { name: 'Echidna Surgery', misspelt: 'Echidner Surgry', suburb: 'Whyalla' },
+    light: { name: 'Quidzermo Medical', misspelt: 'Quitzermo Medcal', suburb: 'Hobart' },
+    dark: { name: 'Ekvintash Surgery', misspelt: 'Ekvintasch Surgry', suburb: 'Whyalla' },
   },
 };
 

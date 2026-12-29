@@ -66,7 +66,7 @@ administrator=$(random) server_key=$(random) link_key=$(random 43)
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented "BACKUPS_BUCKET=$BUCKET" AWS_REGION=ap-southeast-2 HEALTH_SECONDS=90 \
   RETURN_SECONDS=90 AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com \
-  EMAIL_REPORTS=invented-queue EVIDENCE_BUCKET=invented-evidence LINK_KEY_VERSION=1 >"$work/settings"
+  EMAIL_REPORTS=invented-queue EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 >"$work/settings"
 # $1: file, $2: names. Certificates that only the throwaway servers trust.
 certificate() {
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 -subj /CN=invented \
@@ -547,6 +547,13 @@ part_3() {
   check "a backup of it" box filesacross-backup
   stop_all
   check "restored" box filesacross-restore
+  # What waited keeps its old line, and what comes next begins a new one.
+  line_now() { sql "SELECT line_id || ' ' || last_number FROM core.outside_counter"; }
+  sql "UPDATE core.outside_counter SET last_number = 7"
+  line=$(line_now)
+  check "opened again" box filesacross-restore --open
+  check_not "the log of changes goes on in the old line" grep -q "^${line% *} " <<<"$(line_now)"
+  same "the new line begins with its first number" 0 "$(line_now | cut -d' ' -f2)"
   same "it finds the same afterwards" "Harbour Medical" "$(misspelt)"
   show_logs
 }

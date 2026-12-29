@@ -102,6 +102,23 @@ public class History {
     }
   }
 
+  /** The status that this had before the one it has now, or nothing when it never changed. */
+  public static Optional<String> statusBefore(Connection connection, UUID subject)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT details #>> '{STATUS,OLD}' FROM core.history
+            WHERE subject_id = ? AND details #>> '{STATUS,NEW}' IS NOT NULL
+            ORDER BY happened_at DESC, id DESC LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      try (var answer = question.executeQuery()) {
+        return answer.next() ? Optional.ofNullable(answer.getString(1)) : Optional.empty();
+      }
+    }
+  }
+
   /** When the last entry about this was written, not after a moment. */
   public static Optional<Instant> lastUntil(Connection connection, UUID subject, Instant moment)
       throws SQLException {

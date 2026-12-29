@@ -307,6 +307,11 @@
       "title": "This link doesn't work any more",
       "text": "Please phone {{name}} on {{phone}}. They can tell you whether they still need the records."
     },
+    "stopped": {
+      "title": "This request has ended",
+      "text": "The practice that asked for these records has ended its request. Please don't send anything for it.",
+      "phone": "If something is already on its way, please phone {{name}} on {{phone}}."
+    },
     "hold": {
       "title": "This request is on hold",
       "text": "It can't be used for now.",

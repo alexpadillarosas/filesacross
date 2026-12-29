@@ -41,7 +41,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Staff withdraw or close a Request that wasn't sent (Story 2.8, FR-10). */
+/** Staff withdraw or close a Request (Stories 2.8 and 3.8, FR-10). Most of these weren't sent. */
 @ServerTest
 class StopRequestTest {
 
@@ -121,7 +121,9 @@ class StopRequestTest {
 
   private Response withdraw(String request, String status) {
     return postIn(
-        session, path(request, "withdraw"), Map.of("status", status, "pressedBy", staff.email()));
+        session,
+        path(request, "withdraw"),
+        Map.of("status", status, "telling", "NOBODY", "pressedBy", staff.email()));
   }
 
   private Response close(String request, String status, String choice, String note) {
@@ -132,6 +134,7 @@ class StopRequestTest {
       Person who, String status, String choice, String note) {
     var body = new HashMap<String, Object>();
     body.put("status", status);
+    body.put("telling", "NOBODY");
     body.put("pressedBy", who.email());
     body.put("choice", choice);
     body.put("note", note);
@@ -397,14 +400,25 @@ class StopRequestTest {
   @ValueSource(strings = {"withdraw", "close"})
   void aBodyThatMissesSomethingIsRefused(String what) {
     var before = everything();
-    postIn(session, path(first, what), Map.of("status", "WAITING_FOR_SIGNATURE"))
-        .then()
-        .statusCode(400);
-    postIn(session, path(first, what), Map.of("pressedBy", staff.email())).then().statusCode(400);
+    var whole =
+        Map.of("status", "WAITING_FOR_SIGNATURE", "telling", "NOBODY", "pressedBy", staff.email());
+    for (var missing : whole.keySet()) {
+      var body = new HashMap<>(whole);
+      body.remove(missing);
+      postIn(session, path(first, what), body).then().statusCode(400);
+    }
     postIn(
             session,
             path(first, what),
-            Map.of("pressedBy", staff.email(), "status", "OPENED", "choice", "BECAUSE"))
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "status",
+                "OPENED",
+                "telling",
+                "NOBODY",
+                "choice",
+                "BECAUSE"))
         .then()
         .statusCode(what.equals("close") ? 400 : 409);
     assertThat(everything()).isEqualTo(before);
@@ -470,7 +484,13 @@ class StopRequestTest {
                 postIn(
                     other,
                     path(second, "withdraw"),
-                    Map.of("status", "WAITING_FOR_SIGNATURE", "pressedBy", admin.email())));
+                    Map.of(
+                        "status",
+                        "WAITING_FOR_SIGNATURE",
+                        "telling",
+                        "NOBODY",
+                        "pressedBy",
+                        admin.email())));
     for (var answer : same) {
       assertThat(answer.get().statusCode()).isEqualTo(204);
     }
@@ -489,31 +509,105 @@ class StopRequestTest {
   }
 
   /**
-   * Once it was sent, it takes more than this (FR-10), and nothing opens what is complete. How a
-   * refused one ends is in AnsweredRequestTest.
+   * The table of Story 3.8: what can be withdrawn, what can only be closed, and what each refusal
+   * says. One that was sent, with everything that ends with it, is in WithdrawSentRequestTest.
    */
   @ParameterizedTest
-  @EnumSource(
-      value = Status.class,
-      names = {"WAITING_FOR_SIGNATURE", "READY_TO_SEND", "REFUSED"},
-      mode = EnumSource.Mode.EXCLUDE)
-  void whatWasSentIsNotEndedHere(Status status) {
-    // The rows of the status table aren't what this is about.
+  @EnumSource(Status.class)
+  void theStatusSaysWhatCanEnd(Status status) {
+    for (var kind : List.of("withdraw", "close")) {
+      isNow(first, status);
+      var page = open(first);
+      var before = everything();
+      var answer =
+          kind.equals("withdraw")
+              ? withdraw(first, status.name())
+              : close(first, status.name(), "NOT_NEEDED", null);
+      var refusal =
+          switch (status) {
+            case WAITING_FOR_SIGNATURE,
+                READY_TO_SEND,
+                SENT,
+                OPENED,
+                CANNOT_UPLOAD,
+                REFUSED,
+                BEING_CHECKED ->
+                null;
+            case NOT_COLLECTED -> kind.equals("withdraw") ? "request-changed" : null;
+            case NEW_FROM_WEBSITE -> "request-changed";
+            case RECEIVED -> "request-received";
+            case COMPLETE, CLOSED -> "request-ended";
+          };
+      if (refusal == null) {
+        answer.then().statusCode(204);
+        assertThat(stateOf(first))
+            .isEqualTo(
+                kind.equals("withdraw") ? "CLOSED WITHDRAWN" : "CLOSED CLOSED_BY_STAFF NOT_NEEDED");
+        assertThat(page.getBoolean("stop.canWithdraw")).isEqualTo(status != Status.NOT_COLLECTED);
+        // No email of it has left, so nobody else knows of it.
+        assertThat(page.getString("stop.telling")).isEqualTo("NOBODY");
+        assertThat(open(first).getString("told")).isNull();
+      } else {
+        assertRefused(answer, 409, refusal);
+        assertThat(everything()).isEqualTo(before);
+        assertThat(page.getString("stop") == null).isEqualTo(status != Status.NOT_COLLECTED);
+      }
+    }
+    assertThat(
+            helper.asAdministrator(
+                "SELECT count(*) FROM core.email WHERE template = 'REQUEST_ENDED'"))
+        .containsExactly("0");
+  }
+
+  /** The rows of the status table aren't what this is about. */
+  private void isNow(String request, Status status) {
     helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
     try {
       helper.asAdministrator(
-          "UPDATE transfers.request SET status = '%s', closed_reason = %s, sent_to = 'a@old.example' WHERE id = '%s'"
-              .formatted(status, status == Status.CLOSED ? "'NOT_SIGNED'" : "NULL", first));
+          """
+          UPDATE transfers.request SET status = '%s', closed_reason = %s, closed_choice = NULL,
+            closed_note = NULL, delete_at = NULL, sent_to = 'a@old.example' WHERE id = '%s'\
+          """
+              .formatted(status, status == Status.CLOSED ? "'NOT_SIGNED'" : "NULL", request));
     } finally {
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
     }
-    var before = everything();
-    var code =
-        status == Status.CLOSED || status == Status.COMPLETE ? "request-ended" : "request-sent";
-    assertRefused(withdraw(first, status.name()), 409, code);
-    assertRefused(close(first, status.name(), "NOT_NEEDED", null), 409, code);
-    assertThat(everything()).isEqualTo(before);
-    assertThat(open(first).getString("stop")).isNull();
+  }
+
+  /**
+   * What the page showed and what it is now, both after sending: the question is the same, so it
+   * goes on. Only files that arrived are news for whoever closes it.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "SENT, OPENED, true, true",
+    "SENT, REFUSED, true, true",
+    "OPENED, CANNOT_UPLOAD, true, true",
+    "REFUSED, SENT, true, true",
+    "OPENED, BEING_CHECKED, true, false",
+    "BEING_CHECKED, OPENED, true, true",
+    "BEING_CHECKED, BEING_CHECKED, true, true",
+    "READY_TO_SEND, SENT, false, false",
+    "READY_TO_SEND, OPENED, false, false",
+    "SENT, READY_TO_SEND, false, false",
+    "WAITING_FOR_SIGNATURE, READY_TO_SEND, false, false"
+  })
+  void anOlderPageEndsItOnlyWhenItSaidTheSame(
+      Status shown, Status now, boolean isWithdrawn, boolean isClosed) {
+    for (var kind : List.of("withdraw", "close")) {
+      isNow(first, now);
+      var before = everything();
+      var answer =
+          kind.equals("withdraw")
+              ? withdraw(first, shown.name())
+              : close(first, shown.name(), "NOT_NEEDED", null);
+      if (kind.equals("withdraw") ? isWithdrawn : isClosed) {
+        answer.then().statusCode(204);
+      } else {
+        assertRefused(answer, 409, "request-changed");
+        assertThat(everything()).isEqualTo(before);
+      }
+    }
   }
 
   /** ONE_OF_THREE: the form stays open, with the two that are left, and can be signed. */
@@ -701,7 +795,13 @@ class StopRequestTest {
         postIn(
             session,
             path(first, "withdraw"),
-            Map.of("status", "WAITING_FOR_SIGNATURE", "pressedBy", admin.email())),
+            Map.of(
+                "status",
+                "WAITING_FOR_SIGNATURE",
+                "telling",
+                "NOBODY",
+                "pressedBy",
+                admin.email())),
         404,
         "not-found");
     assertRefused(

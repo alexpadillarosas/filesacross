@@ -11,12 +11,12 @@ public sealed interface StopResult {
 
   record Wrong(WrongClosing why) implements StopResult {}
 
-  /** It has another status than the page showed, so the person was told something else. */
+  /** What it is now means something else than what the page showed when the person decided. */
   record ChangedMeanwhile() implements StopResult {}
 
   /** It ended before in another way, or for another reason. */
   record Ended() implements StopResult {}
 
-  /** It was sent, and the Old Practice hasn't refused it. That is another matter. */
-  record Sent() implements StopResult {}
+  /** The Record has arrived, so the question is whether it belongs to the Patient. */
+  record Received() implements StopResult {}
 }

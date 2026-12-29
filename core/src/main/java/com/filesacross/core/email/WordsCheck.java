@@ -40,8 +40,8 @@ final class WordsCheck {
   private WordsCheck(Template template, Letter.Words words) {
     this.template = template;
     this.sentences = words.sentences(template);
-    // Only this kind of email also leaves as HTML.
-    this.canBeBold = template == Template.REQUEST;
+    // Only these also leave as HTML.
+    this.canBeBold = template.isFromPractice();
   }
 
   /**

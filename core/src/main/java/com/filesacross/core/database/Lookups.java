@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -136,6 +137,45 @@ public final class Lookups {
 
   public static List<Due> dueEmails(Connection connection, Instant now) throws SQLException {
     return due(connection, "SELECT found_id, found_practice_id FROM core.find_due_emails(?)", now);
+  }
+
+  /**
+   * What waits for the log outside the database.
+   *
+   * @param entries the first ones: those of older lines of numbers, and then in the order of their
+   *     numbers
+   * @param count of all
+   * @param oldest when the first of all happened, or null when there is none
+   */
+  public record OutsideEntries(List<Due> entries, long count, Instant oldest) {}
+
+  /**
+   * @param without these, which don't count either
+   */
+  public static OutsideEntries outsideEntries(Connection connection, Collection<UUID> without)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT found_id, found_practice_id, found_count, found_oldest
+            FROM core.find_outside_entries(?)\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", without.toArray()));
+      try (var answer = question.executeQuery()) {
+        var entries = new ArrayList<Due>();
+        var count = 0L;
+        Instant oldest = null;
+        while (answer.next()) {
+          entries.add(
+              new Due(
+                  answer.getObject(1, UUID.class),
+                  PracticeScope.of(answer.getObject(2, UUID.class))));
+          count = answer.getLong(3);
+          oldest = answer.getObject(4, OffsetDateTime.class).toInstant();
+        }
+        return new OutsideEntries(entries, count, oldest);
+      }
+    }
   }
 
   /** The practices whose expired rows should be removed. The ID is the one of the practice. */

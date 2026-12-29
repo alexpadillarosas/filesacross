@@ -7,6 +7,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextArea } from '../../shared/TextArea';
 import { TextButton } from '../../shared/TextButton';
+import { EffectsAfterSending, SentOthers, wasSent } from './StopSent';
 
 const CHOICES: readonly CloseChoice[] = [
   'NOT_NEEDED',
@@ -58,6 +59,13 @@ export function StopQuestion(props: StopQuestionProps) {
       <h2 ref={title} tabIndex={-1} className="text-lg font-bold">
         {t(`stop.${kind}Title`)}
       </h2>
+      <p className="font-semibold wrap-anywhere">
+        {t('stop.which', {
+          patient: request.patient,
+          name: request.oldPractice.name,
+          reference: request.reference,
+        })}
+      </p>
       <p>{t(`stop.${kind}Help`)}</p>
       <Effects request={request} isNotBelieved={isNotBelieved} />
       {kind === 'close' && (
@@ -97,6 +105,7 @@ export function StopQuestion(props: StopQuestionProps) {
           )}
         </>
       )}
+      <SentOthers others={request.sentOthers} />
       <Problem takesFocus text={problem} />
       <div className="justify-self-start">
         <MainButton label={t(busy ? 'stop.busy' : `stop.${kind}Now`)} busy={busy} />
@@ -123,7 +132,12 @@ function Effects({ request, isNotBelieved }: EffectsProps) {
   return (
     <>
       <p className="font-semibold">{t(isWaiting ? 'stop.noUndo' : 'stop.noUndoSigned')}</p>
-      <p>{isWaiting ? t('stop.deleted', { count: keptDays }) : t('stop.stays')}</p>
+      {wasSent(request) && <EffectsAfterSending request={request} telling={stop.telling} />}
+      <p>
+        {isWaiting
+          ? t('stop.deleted', { count: keptDays })
+          : t(status === 'BEING_CHECKED' ? 'stop.staysChecked' : 'stop.stays')}
+      </p>
       {others > 0 && !isNotBelieved && <p>{t('stop.others', { count: others })}</p>}
       {isWaiting && <p>{t(others > 0 ? 'stop.formChanges' : 'stop.formCloses')}</p>}
     </>

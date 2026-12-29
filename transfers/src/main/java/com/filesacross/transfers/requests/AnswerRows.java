@@ -87,6 +87,31 @@ final class AnswerRows {
     }
   }
 
+  /**
+   * Whether this is the newest answer to its Request, and nobody let it go on or ended it since.
+   */
+  static boolean isWaitedFor(Connection connection, UUID id) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT a.kind, r.status FROM transfers.request_answer a JOIN transfers.request r
+              ON r.id = a.request_id
+            WHERE a.id = ? AND NOT EXISTS (SELECT FROM transfers.request_answer newer
+              WHERE newer.request_id = a.request_id
+                AND (newer.answered_at, newer.id) > (a.answered_at, a.id))\
+            """)) {
+      question.setObject(1, id);
+      try (var answer = question.executeQuery()) {
+        if (!answer.next()) {
+          return false;
+        }
+        var kind = Known.of(AnswerKind.class, answer.getString(1));
+        // One that only a later release knows isn't ours to judge.
+        return kind == null || kind.status() == Known.of(Status.class, answer.getString(2));
+      }
+    }
+  }
+
   /** Whether something with this press was kept, also when only a later release knows what. */
   static boolean hasPress(Connection connection, UUID request, UUID press) throws SQLException {
     try (var question =

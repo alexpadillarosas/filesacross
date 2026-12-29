@@ -6,6 +6,7 @@ import com.filesacross.core.ids.Ids;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Clock;
@@ -42,6 +43,7 @@ public class Outbox {
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
       ANSWER(Template.REQUEST_ANSWERED, "about_id"),
       REQUEST(Template.REQUEST, "about_id"),
+      ENDED_REQUEST(Template.REQUEST_ENDED, "about_id"),
       SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
 
@@ -92,6 +94,11 @@ public class Outbox {
       return new Subject(Kind.REQUEST, id);
     }
 
+    /** A request to another business that ended. */
+    public static Subject endedRequest(UUID id) {
+      return new Subject(Kind.ENDED_REQUEST, id);
+    }
+
     /** One time that a practice was suspended. */
     public static Subject suspension(UUID id) {
       return new Subject(Kind.SUSPENSION, id);
@@ -105,6 +112,20 @@ public class Outbox {
 
   /** Nobody needs to hear of it later. The last try comes long before. */
   private static final Duration NEWS = Duration.ofDays(1);
+
+  /** Another server can have a clock that is a little later. */
+  private static final Duration LONGEST_CLAIM = EmailWorker.CLAIM.plus(Duration.ofMinutes(1));
+
+  /**
+   * SQL: whether a try was made that nobody knows the end of. The provider can have taken the email
+   * although its answer was lost, or the worker stopped before it was written down.
+   */
+  private static final String IS_UNCLEAR =
+      "(state <> 'SENT' AND (tries > refused_tries OR state = 'FAILED' AND refused_tries = 0))";
+
+  /** SQL: whether a worker may be sending it now, with the two places of {@link #setNow}. */
+  private static final String IS_TAKEN =
+      "(state = 'WAITING' AND tries > 0 AND due_at > ? AND due_at <= ?)";
 
   private final SecretBox secretBox;
   private final Clock clock;
@@ -215,15 +236,16 @@ public class Outbox {
   /**
    * How an email introduces itself that a practice sends through us, and what its link is for.
    *
-   * @param grant of the link, which {@link EmailWorker} makes again when it sends
+   * @param grant of the link, which {@link EmailWorker} makes again when it sends. Null when the
+   *     email has none
    */
   public record FromPractice(EmailSender.Sender sender, UUID grant) {}
 
   /**
-   * To another business, with a link that nothing in the outbox tells. There is one at most for
-   * each grant, and the database sees to that.
+   * To another business. When it has a link, nothing in the outbox tells it, and there is one at
+   * most for each grant. The database sees to that.
    *
-   * @param validUntil the end of the link
+   * @param validUntil after it, the email isn't sent any more
    */
   public void addFromPractice(
       Connection connection,
@@ -233,8 +255,8 @@ public class Outbox {
       FromPractice from,
       Instant validUntil)
       throws SQLException {
-    if (letter.template().audience() != Audience.OUTSIDER) {
-      throw new IllegalArgumentException(letter.template() + " is for somebody else");
+    if (!letter.template().isFromPractice()) {
+      throw new IllegalArgumentException(letter.template() + " doesn't come from a practice");
     }
     var now = clock.instant();
     insert(
@@ -346,6 +368,56 @@ public class Outbox {
     }
   }
 
+  /** Whether whoever an email is for can have got it. */
+  public enum Departure {
+    /** No try was made, or the provider surely refused each one. */
+    NONE,
+    /** A worker may be sending one at this moment. */
+    PERHAPS,
+    /** A try was made, and nobody will ever know what came of it, unless another one succeeds. */
+    UNKNOWN,
+    LEFT
+  }
+
+  /**
+   * Of the emails about it. Whether one arrived is another question.
+   *
+   * @param grant only those with the link of this one, or null for all
+   */
+  public Departure departureOf(Connection connection, Subject subject, UUID grant)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT coalesce(bool_or(state = 'SENT'), false), coalesce(bool_or(%s), false),
+              coalesce(bool_or(%s), false)
+            FROM core.email WHERE %s = ? AND template = ? AND (?::uuid IS NULL OR grant_id = ?)\
+            """
+                .formatted(IS_TAKEN, IS_UNCLEAR, subject.kind().column))) {
+      setNow(question, 1);
+      question.setObject(3, subject.id());
+      question.setString(4, subject.kind().template.name());
+      question.setObject(5, grant, Types.OTHER);
+      question.setObject(6, grant, Types.OTHER);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        if (answer.getBoolean(1)) {
+          return Departure.LEFT;
+        }
+        if (answer.getBoolean(2)) {
+          return Departure.PERHAPS;
+        }
+        return answer.getBoolean(3) ? Departure.UNKNOWN : Departure.NONE;
+      }
+    }
+  }
+
+  private void setNow(PreparedStatement question, int place) throws SQLException {
+    var now = clock.instant();
+    question.setObject(place, now.atOffset(ZoneOffset.UTC));
+    question.setObject(place + 1, now.plus(LONGEST_CLAIM).atOffset(ZoneOffset.UTC));
+  }
+
   /** Whatever there is about these, which are deleted for good (AD-6). */
   public static void delete(Connection connection, Collection<UUID> about) throws SQLException {
     ForGood.delete(connection, "core.email", "about_id", about);
@@ -354,22 +426,30 @@ public class Outbox {
   /**
    * Its subject ended, so what hasn't left says something wrong. What left stays, for reports. So
    * does one that a worker may be sending at this moment: when it has left, that is written down,
-   * and when it hasn't, the worker asks before the next try whether one with a link or a code is
-   * still valid. Any other one, such as the news of an answer, is then tried again all the same.
+   * and when it hasn't, the worker asks before the next try whether one of a module is still valid.
+   *
+   * <p>One to another business that was tried before stays too, without its address and its words,
+   * because it can have arrived. {@link #departureOf} says so.
    */
   public void removeWaiting(Connection connection, Subject subject) throws SQLException {
-    var now = clock.instant();
+    if (subject.kind().template.isFromPractice()) {
+      try (var change =
+          connection.prepareStatement(
+              "%s WHERE %s = ? AND template = ? AND state = 'WAITING' AND tries > 0 AND NOT %s"
+                  .formatted(EmailWorker.FINISH, subject.kind().column, IS_TAKEN))) {
+        change.setObject(1, subject.id());
+        change.setString(2, subject.kind().template.name());
+        setNow(change, 3);
+        change.executeUpdate();
+      }
+    }
     try (var change =
         connection.prepareStatement(
-            """
-            DELETE FROM core.email WHERE %s = ? AND template = ? AND state = 'WAITING'
-              AND NOT (tries > 0 AND due_at > ? AND due_at <= ?)\
-            """
-                .formatted(subject.kind().column))) {
+            "DELETE FROM core.email WHERE %s = ? AND template = ? AND state = 'WAITING' AND NOT %s"
+                .formatted(subject.kind().column, IS_TAKEN))) {
       change.setObject(1, subject.id());
       change.setString(2, subject.kind().template.name());
-      change.setObject(3, now.atOffset(ZoneOffset.UTC));
-      change.setObject(4, now.plus(EmailWorker.CLAIM).atOffset(ZoneOffset.UTC));
+      setNow(change, 3);
       change.executeUpdate();
     }
   }

@@ -6,6 +6,7 @@ It keeps what it gets in /run/invented, and the test puts there what it answers:
   problem    "<HTTP status> <name>", then the message, with which SES refuses. {} becomes the address
   queue      a line "<text> <receipt>" for each report, separated by a tab
   files      a folder with each file of the store of signed forms
+  changes    a folder with each entry of the log outside the database
   locks      a line "<name> <mode> <until>" for each lock that S3 gave a file
   files-problem   "<HTTP status> <name>" with which S3 refuses
 """
@@ -47,7 +48,14 @@ class Services(BaseHTTPRequestHandler):
             return self.xml_problem(int(status), name)
         (HERE / "files").mkdir(exist_ok=True)
         found = re.fullmatch(r"/invented-evidence/([0-9a-f-]{36})(\?x-id=\w+|\?retention)?", self.path)
-        return HERE / "files" / found[1] if found else self.xml_problem(400, "InvalidRequest")
+        if found:
+            return HERE / "files" / found[1]
+        # There, the server may only add.
+        entry = re.fullmatch(r"/invented-changes/([0-9a-f-]{36}/\d{12}-[0-9a-f-]{36})(\?x-id=\w+)?", self.path)
+        if not entry or self.command != "PUT":
+            return self.xml_problem(400, "InvalidRequest")
+        (HERE / "changes" / entry[1]).parent.mkdir(parents=True, exist_ok=True)
+        return HERE / "changes" / entry[1]
 
     def do_PUT(self):
         content = self.rfile.read(int(self.headers["Content-Length"]))
@@ -93,7 +101,7 @@ class Services(BaseHTTPRequestHandler):
             self.send(204, b"")
 
     def xml_problem(self, status, name):
-        words = f"<Error><Code>{name}</Code><Message>About invented-evidence</Message></Error>"
+        words = f"<Error><Code>{name}</Code><Message>About {self.path.split('/')[1]}</Message></Error>"
         self.send(status, words.encode(), [("Content-Type", "application/xml")])
 
     def send(self, status, body, headers=()):

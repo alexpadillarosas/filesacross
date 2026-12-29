@@ -385,6 +385,17 @@ public class TwoPractices {
         now,
         id);
     run(
+        """
+        INSERT INTO core.outside_entry (id, practice_id, kind, subject_id, happened_at)
+        SELECT ?, ?, 'REQUEST_CLOSED', ?, ?
+        WHERE set_config('filesacross.practice', ?, true) IS NOT NULL\
+        """,
+        UUID.randomUUID(),
+        id,
+        UUID.randomUUID(),
+        now,
+        id.toString());
+    run(
         "INSERT INTO core.practice_setting (practice_id, key, value)"
             + " VALUES (?, 'signing-code.length', 10)",
         id);

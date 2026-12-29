@@ -68,7 +68,10 @@ class WordsCheckTest {
 
   /** For every kind of email: whatever its readers may not see is refused as such. */
   @ParameterizedTest
-  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = "REQUEST")
+  @EnumSource(
+      value = Template.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = {"REQUEST", "REQUEST_ENDED"})
   void noFieldOfOtherReadersCanBeInAnyEmail(Template template) {
     var text = Letter.OURS.text(template);
     for (var field : Field.values()) {
@@ -312,7 +315,10 @@ class WordsCheckTest {
 
   /** Each one alone, in every kind of email. */
   @ParameterizedTest
-  @EnumSource(value = Template.class, mode = EnumSource.Mode.EXCLUDE, names = "REQUEST")
+  @EnumSource(
+      value = Template.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = {"REQUEST", "REQUEST_ENDED"})
   void everyFixedSentenceMustStay(Template template) {
     var text = Letter.OURS.text(template);
     for (var sentence : Letter.OURS.sentences(template)) {

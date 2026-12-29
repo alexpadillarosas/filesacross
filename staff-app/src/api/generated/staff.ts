@@ -2102,7 +2102,7 @@ export interface components {
             emailState?: components["schemas"]["EmailState"];
         };
         /** @enum {string} */
-        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "LOCKED";
+        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED";
         LinkToUnlock: {
             pressedBy: string;
             lockedAt: components["schemas"]["Instant"];
@@ -2334,6 +2334,9 @@ export interface components {
             closedChoice?: components["schemas"]["CloseChoice"];
             closedNote?: string;
             stop?: components["schemas"]["RequestStop"];
+            told?: components["schemas"]["Told"];
+            filesDeleted: boolean;
+            sentOthers: components["schemas"]["SentOther"][];
             sending?: components["schemas"]["RequestSending"];
             sent?: components["schemas"]["SentRequest"];
             answers: components["schemas"]["GivenAnswer"][];
@@ -2629,6 +2632,7 @@ export interface components {
         };
         RequestClosing: {
             status: components["schemas"]["Status"];
+            telling: components["schemas"]["Telling"];
             pressedBy: string;
             choice?: components["schemas"]["CloseChoice"];
             note?: string;
@@ -2650,7 +2654,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -2737,6 +2741,8 @@ export interface components {
             others: number;
             /** Format: int32 */
             keptDays: number;
+            canWithdraw: boolean;
+            telling: components["schemas"]["Telling"];
         };
         RequestToResume: {
             pressedBy: string;
@@ -2751,6 +2757,7 @@ export interface components {
         };
         RequestWithdrawal: {
             status: components["schemas"]["Status"];
+            telling: components["schemas"]["Telling"];
             pressedBy: string;
         };
         ResetCallRequest: {
@@ -2792,6 +2799,12 @@ export interface components {
             pressedBy: string;
             /** Format: int32 */
             version: number;
+        };
+        SentOther: {
+            id: components["schemas"]["UUID"];
+            reference: string;
+            status: components["schemas"]["Status"];
+            oldPractice: string;
         };
         SentRequest: {
             address: string;
@@ -3039,11 +3052,15 @@ export interface components {
         /** @enum {string} */
         TeamRole: "PRACTICE_ADMIN" | "STAFF";
         /** @enum {string} */
-        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "REQUEST_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "UPLOAD_CODE" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED";
+        Telling: "NOBODY" | "EMAIL" | "PHONE" | "PHONE_UNSURE" | "PHONE_EARLIER";
+        /** @enum {string} */
+        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "REQUEST_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_ENDED" | "UPLOAD_CODE" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED";
         ThisComputer: {
             remembered: boolean;
             possible: boolean;
         };
+        /** @enum {string} */
+        Told: "WAITING" | "EMAILED" | "NOT_TOLD" | "UNSURE";
         /** Format: uuid */
         UUID: string;
         /** @enum {string} */
@@ -7143,7 +7160,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed */
+            /** @description request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7876,7 +7893,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description request-changed, when it has another status than the page showed, request-ended, when it ended in another way or for another reason, or request-sent. Nothing was changed */
+            /** @description request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;

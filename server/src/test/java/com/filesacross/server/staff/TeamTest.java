@@ -1058,7 +1058,13 @@ class TeamTest {
               postIn(
                   session,
                   own + "/requests/%s/withdraw".formatted(both.one().request()),
-                  Map.of("pressedBy", admin.email(), "status", "WAITING_FOR_SIGNATURE"));
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "status",
+                      "WAITING_FOR_SIGNATURE",
+                      "telling",
+                      "NOBODY"));
           case CLOSE_REQUEST ->
               postIn(
                   session,
@@ -1068,6 +1074,8 @@ class TeamTest {
                       admin.email(),
                       "status",
                       "WAITING_FOR_SIGNATURE",
+                      "telling",
+                      "NOBODY",
                       "choice",
                       "NOT_NEEDED"));
           case SEND_REQUEST ->

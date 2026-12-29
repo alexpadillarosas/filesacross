@@ -12,6 +12,7 @@ import { News } from '../../shared/News';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { StopQuestion } from './StopQuestion';
+import { EndOfSent, SentOthers, wasSent } from './StopSent';
 import type { Reload } from './WhoSigned';
 
 interface StopRequestProps {
@@ -35,7 +36,7 @@ type Refusal =
 /** After these, the same question can be answered again as it is. */
 const CAN_REPEAT: readonly Refusal[] = ['failed', 'temporarily-unavailable'];
 
-/** Two ways to end a Request that wasn't sent or was refused, each with its question first. */
+/** Two ways to end a Request until its Record has arrived, each with its question first. */
 export function StopRequest(props: StopRequestProps) {
   const { practice, email, request, onChanged, reload, onSessionChanged } = props;
   const { t } = useTranslation();
@@ -48,24 +49,24 @@ export function StopRequest(props: StopRequestProps) {
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<WrongClosing>();
   const [refusal, setRefusal] = useState<Refusal>();
-  const [done, setDone] = useState<Kind>();
+  const [done, setDone] = useState<{ kind: Kind; wasSent: boolean }>();
 
   async function end(kind: Kind, about: OpenedRequest) {
-    const { id, status } = about;
-    if (!status) {
+    const { id, status, stop } = about;
+    if (!status || !stop) {
       return;
     }
     setBusy(true);
     setWrong(undefined);
     setRefusal(undefined);
     const ending = kind === 'withdraw' ? { kind } : { kind, choice, note };
-    const answer = await endRequest(practice, id, email, status, ending).catch(
+    const answer = await endRequest(practice, id, email, status, stop.telling, ending).catch(
       () => ({ result: 'failed' }) as const,
     );
     setBusy(false);
     switch (answer.result) {
       case 'done':
-        setDone(kind);
+        setDone({ kind, wasSent: wasSent(about) });
         setAsked(undefined);
         onChanged();
         break;
@@ -86,13 +87,27 @@ export function StopRequest(props: StopRequestProps) {
     }
   }
 
-  const { stop } = request;
-  if (!asked && !stop && !done && !refusal) {
+  const { stop, status, closedReason } = request;
+  const isStopped =
+    status === 'CLOSED' && (closedReason === 'WITHDRAWN' || closedReason === 'CLOSED_BY_STAFF');
+  const hasMore =
+    isStopped &&
+    (request.told !== undefined || request.filesDeleted || request.sentOthers.length > 0);
+  if (!asked && !stop && !done && !refusal && !hasMore) {
     return null;
   }
   return (
     <section className="grid justify-items-start gap-3">
-      <News takesFocus text={done && t(`stop.done.${done}`)} />
+      <News
+        takesFocus
+        text={done && t(`${done.wasSent ? 'stop.doneSent' : 'stop.done'}.${done.kind}`)}
+      />
+      {hasMore && (
+        <>
+          <EndOfSent request={request} />
+          <SentOthers others={request.sentOthers} />
+        </>
+      )}
       {asked ? (
         <StopQuestion
           kind={asked.kind}
@@ -128,9 +143,15 @@ export function StopRequest(props: StopRequestProps) {
             <>
               <h2 className="text-lg font-bold">{t('stop.title')}</h2>
               <p className="text-soft">
-                {t(request.status === 'REFUSED' ? 'stop.helpRefused' : 'stop.help')}
+                {t(
+                  request.status === 'REFUSED'
+                    ? 'stop.helpRefused'
+                    : wasSent(request)
+                      ? 'stop.helpSent'
+                      : 'stop.help',
+                )}
               </p>
-              {KINDS.map((kind) => (
+              {KINDS.filter((kind) => kind === 'close' || stop.canWithdraw).map((kind) => (
                 <TextButton
                   key={kind}
                   label={t(`stop.${kind}`)}

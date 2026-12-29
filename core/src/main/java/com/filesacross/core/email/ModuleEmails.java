@@ -23,7 +23,7 @@ public interface ModuleEmails {
    * An email of this module.
    *
    * @param subject what it is about
-   * @param grant that its link or its code belongs to
+   * @param grant that its link or its code belongs to, or null when it has neither
    * @param code that it brings, or null
    */
   record Sent(UUID subject, UUID grant, UUID code) {}

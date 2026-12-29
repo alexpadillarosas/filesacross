@@ -540,6 +540,8 @@ class DeadlinesTest {
             Map.of(
                 "status",
                 "WAITING_FOR_SIGNATURE",
+                "telling",
+                "NOBODY",
                 "pressedBy",
                 staff.email(),
                 "choice",

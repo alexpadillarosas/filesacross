@@ -74,7 +74,7 @@ public class SignInHelper {
             + " core.practice_setting, core.practice_setting_for_open_work, core.access_grant,"
             + " core.visitor_session, core.link_visit, core.remembered_browser, core.link_try,"
             + " core.network_try, core.reference_try,"
-            + " core.passkey, core.passkey_challenge, core.stored_file,"
+            + " core.passkey, core.passkey_challenge, core.stored_file, core.outside_entry,"
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
@@ -82,8 +82,10 @@ public class SignInHelper {
             + " transfers.signed_form, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check, transfers.signed_recipient");
     asAdministrator("TRUNCATE core.history");
+    asAdministrator("UPDATE core.outside_counter SET last_number = 0");
     SentEmails.clear();
     StoredFiles.clear();
+    OutsideFiles.clear();
     clock.stopAt(START);
   }
 

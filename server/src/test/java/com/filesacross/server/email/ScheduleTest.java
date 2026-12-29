@@ -3,8 +3,11 @@ package com.filesacross.server.email;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.core.jobs.CleanUp;
+import com.filesacross.core.outside.OutsideWork;
 import com.filesacross.transfers.requests.ReferenceWork;
 import com.filesacross.transfers.requests.Sendings;
+import io.quarkus.runtime.LaunchMode;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -25,6 +28,10 @@ class ScheduleTest {
     return new ReferenceWork(null, null, null, null, Clock.systemUTC());
   }
 
+  private static OutsideWork noOutside() {
+    return new OutsideWork(null, null, Clock.systemUTC());
+  }
+
   private static EmailWorker noEmails() {
     return new EmailWorker(null, null, null, null, null, null, null, null, Clock.systemUTC());
   }
@@ -35,7 +42,7 @@ class ScheduleTest {
    */
   @Test
   void workThatFailsIsTriedAgain() throws InterruptedException {
-    var schedule = new Schedule(noSendings(), noEmails(), null, noReferences());
+    var schedule = new Schedule(noSendings(), noEmails(), null, noReferences(), noOutside());
     var tries = new CountDownLatch(4);
     schedule.repeat(
         "Invented work",
@@ -53,7 +60,7 @@ class ScheduleTest {
 
   @Test
   void stoppingWaitsForTheWorkUnderWay() throws InterruptedException {
-    var schedule = new Schedule(noSendings(), noEmails(), null, noReferences());
+    var schedule = new Schedule(noSendings(), noEmails(), null, noReferences(), noOutside());
     var started = new CountDownLatch(1);
     var finished = new CountDownLatch(1);
     schedule.repeat(
@@ -78,7 +85,7 @@ class ScheduleTest {
   @ValueSource(booleans = {false, true})
   void theSecondThreadGoesOnWhileTheFirstIsBusyAndStoppingWaitsForBoth(boolean isFirstSlower)
       throws InterruptedException {
-    var schedule = new Schedule(noSendings(), noEmails(), null, noReferences());
+    var schedule = new Schedule(noSendings(), noEmails(), null, noReferences(), noOutside());
     var busy = new CountDownLatch(1);
     var beside = new CountDownLatch(3);
     var stopping = new CountDownLatch(1);
@@ -116,6 +123,81 @@ class ScheduleTest {
     assertThat(finished.getCount()).isZero();
   }
 
+  /** Its store can be slow, and a code for somebody who waits must leave meanwhile. */
+  @Test
+  void theLogOutsideTheDatabaseKeepsNothingElseBack() throws InterruptedException {
+    var others = new CountDownLatch(4);
+    var isWriting = new CountDownLatch(1);
+    var finished = new AtomicBoolean();
+    var stopped = new CountDownLatch(1);
+    var outside =
+        new OutsideWork(null, null, Clock.systemUTC()) {
+          @Override
+          public void runDue() {
+            isWriting.countDown();
+            try {
+              stopped.await();
+              Thread.sleep(200);
+              finished.set(true);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+          }
+
+          @Override
+          public void stop() {
+            stopped.countDown();
+          }
+        };
+    var emails =
+        new EmailWorker(null, null, null, null, null, null, null, null, Clock.systemUTC()) {
+          @Override
+          public void sendDue() {
+            await(isWriting);
+            others.countDown();
+          }
+
+          @Override
+          public void readReports() {
+            await(isWriting);
+            others.countDown();
+          }
+        };
+    var references =
+        new ReferenceWork(null, null, null, null, Clock.systemUTC()) {
+          @Override
+          public void runDue() {
+            await(isWriting);
+            others.countDown();
+          }
+        };
+    var sendings =
+        new Sendings(null, null, null, null, null, Clock.systemUTC()) {
+          @Override
+          public void runDue() {
+            others.countDown();
+          }
+        };
+    var cleanUp =
+        new CleanUp(null, null, null, null, null, null, null, null, null, null) {
+          @Override
+          public void runDue() {}
+        };
+    var schedule = new Schedule(sendings, emails, cleanUp, references, outside);
+    schedule.start(null, LaunchMode.NORMAL);
+    assertThat(others.await(10, TimeUnit.SECONDS)).isTrue();
+    schedule.stop(null);
+    assertThat(finished).isTrue();
+  }
+
+  private static void await(CountDownLatch moment) {
+    try {
+      moment.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
   /** The worker hears of it before the wait for it begins. */
   @Test
   void stoppingTellsTheWorkerFirst() throws InterruptedException {
@@ -143,7 +225,15 @@ class ScheduleTest {
             stopped.set(true);
           }
         };
-    var schedule = new Schedule(sendings, worker, null, references);
+    var outsideStopped = new AtomicBoolean();
+    var outside =
+        new OutsideWork(null, null, Clock.systemUTC()) {
+          @Override
+          public void stop() {
+            outsideStopped.set(true);
+          }
+        };
+    var schedule = new Schedule(sendings, worker, null, references, outside);
     var started = new CountDownLatch(1);
     schedule.repeat(
         "Invented work",
@@ -159,5 +249,6 @@ class ScheduleTest {
     assertThat(stopped).isTrue();
     assertThat(sendingsStopped).isTrue();
     assertThat(referencesStopped).isTrue();
+    assertThat(outsideStopped).isTrue();
   }
 }

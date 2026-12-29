@@ -214,7 +214,7 @@ public class RequestAnswers {
           if (!isNewest || status != Status.CANNOT_UPLOAD) {
             return ResumeResult.CHANGED;
           }
-          if (stateOf(connection, request) == LinkState.ENDED) {
+          if (stateOf(connection, request).isOver()) {
             return ResumeResult.LINK_ENDED;
           }
           lifecycle.change(connection, Actor.person(who.person()), request, Status.OPENED, null);

@@ -229,7 +229,7 @@
       },
       "LinkState" : {
         "type" : "string",
-        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "LOCKED" ]
+        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED" ]
       },
       "LinkTime" : {
         "required" : [ "secondsLeft", "secondsUntilWarning" ],
