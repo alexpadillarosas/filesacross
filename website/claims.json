@@ -99,7 +99,7 @@
   "privacy.html": {
     "Privacy | FilesAcross": [],
     "FilesAcross is run by {{legal name}}. This page says what we do with personal information.": [],
-    "Last changed on 28 December 2026.": [],
+    "Last changed on 29 December 2026.": [],
     "On this website": [],
     "This website sets no cookies, has no advertising, and doesn't count its visitors. When you type a reference, your browser takes it to secure.filesacross.com.": [
       "6-7"
@@ -123,6 +123,9 @@
     "About people who send a record: their name, their practice and its email address.": [
       "3-1",
       "4-2"
+    ],
+    "About people who answer a request without sending a record: what they answer, when, and anything that they write with it. Only the new practice sees what they write.": [
+      "3-7"
     ],
     "About anybody who uses our pages: we use the internet address to stop people who guess codes. Our logs keep only a part of it.": [
       "1-2",

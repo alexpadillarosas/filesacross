@@ -817,7 +817,7 @@
     "theirs": "{{field}}: {{value}}",
     "nothing": "nothing",
     "replyInbox": "Reply Inbox",
-    "replyInboxHelp": "The email address that gets the replies to your practice. Choose one that several people read, so that nothing waits while somebody is away.",
+    "replyInboxHelp": "The email address that gets the replies to your practice. Choose one that several people read, so that nothing waits while somebody is away. Our emails about your Requests go to the address that we checked last. After a change, that is the earlier one until we have checked the new one.",
     "inboxSuspended": "While the practice is suspended, no code can be sent, so the Reply Inbox can't be changed.",
     "inUse": "In use: {{address}}",
     "waiting": "Not in use yet, waiting for its code: {{address}}",
@@ -921,6 +921,10 @@
       "WHO_MAY_CONFIRM": {
         "1": "Checked practices, by a phone call",
         "2": "Only FilesAcross, after the call of a practice"
+      },
+      "NO_USB_STICKS": {
+        "1": "On",
+        "2": "Off"
       }
     },
     "change": "Change: {{name}}",
@@ -962,7 +966,8 @@
       "UPLOAD_LINK": "Links that were sent already keep their end.",
       "REMEMBERED_BROWSER": "The privacy page and the security page of the website name the standard time. They don't change by themselves.",
       "UNSIGNED_REQUEST_KEPT": "Requests that are closed already keep the day of their deletion. The privacy page of the website names the standard time. It doesn't change by itself.",
-      "WHO_MAY_CONFIRM": "Calls that wait for FilesAcross still wait after you change this back. Then a second person in the practice can decide too."
+      "WHO_MAY_CONFIRM": "Calls that wait for FilesAcross still wait after you change this back. Then a second person in the practice can decide too.",
+      "NO_USB_STICKS": "The page of the link changes at once. Emails that wait to leave or were sent already keep their words."
     },
     "save": "Save this value",
     "saving": "Saving…",
@@ -1039,7 +1044,8 @@
       "REQUEST_WARNING": "Warning before a signed Request closes",
       "UNSIGNED_REQUEST_KEPT": "How long an unsigned Request stays after it closes",
       "PASSKEY_CHALLENGE": "Time to use a passkey",
-      "WHO_MAY_CONFIRM": "Who confirms the address of an Old Practice"
+      "WHO_MAY_CONFIRM": "Who confirms the address of an Old Practice",
+      "NO_USB_STICKS": "Ask Old Practices not to post a USB stick"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1087,10 +1093,11 @@
       "TIME_TO_UNDO": "After somebody presses \"Send\", the email waits this long, and they can still stop it.",
       "SENDINGS_PER_DAY": "Each press of \"Send\" counts, also when it is undone. Far more than anybody needs.",
       "UPLOAD_LINK": "It starts when the email with the link leaves. Until then, the Old Practice can upload the record.",
-      "REQUEST_WARNING": "An email goes to the Reply Inbox of the practice so long before the end.",
+      "REQUEST_WARNING": "An email goes to the Reply Inbox of the practice so long before the end. It is the one that FilesAcross checked last, also when the practice has a newer one.",
       "UNSIGNED_REQUEST_KEPT": "Then it is deleted, with everything that was filled in.",
       "PASSKEY_CHALLENGE": "It starts when the page asks for the passkey.",
-      "WHO_MAY_CONFIRM": "Requests go only to a confirmed address. A practice calls the Old Practice, and records the address that it was given."
+      "WHO_MAY_CONFIRM": "Requests go only to a confirmed address. A practice calls the Old Practice, and records the address that it was given.",
+      "NO_USB_STICKS": "When it is on, the email with the Request and its page say: \"Please don't post a USB stick. For security reasons we can't use them.\""
     }
   },
   "emailWords": {
@@ -1122,13 +1129,14 @@
       "PASSKEY_ADDED": "A passkey was added",
       "PASSKEY_REMOVED": "Passkeys were removed",
       "PASSKEYS_COMPLETE": "Only passkeys count now",
-      "PASSKEY_COPIED": "A passkey may have been copied"
+      "PASSKEY_COPIED": "A passkey may have been copied",
+      "REQUEST_ANSWERED": "There is an answer to a Request"
     },
     "audience": {
       "PEOPLE_OF_A_PRACTICE": "People of a practice, or whoever is invited",
       "ACCOUNT_HOLDER": "The person whose account it is",
       "SUPER_ADMIN": "The Super Admin",
-      "REPLY_INBOX": "The Reply Inbox of a practice",
+      "REPLY_INBOX": "The Reply Inbox of a practice that was checked last",
       "OUTSIDER": "An Old Practice"
     },
     "subject": "Subject",
@@ -1152,7 +1160,8 @@
       "DATE": "The day when the Request closes",
       "LINK": "The link. It stands once in the text, on a line of its own",
       "UPLOAD_LINK": "The link for the Old Practice. It stands once in the text, on a line of its own",
-      "CODE": "The code. It stands once in the text"
+      "CODE": "The code. It stands once in the text",
+      "USB": "\"Please don't post a USB stick. For security reasons we can't use them.\" when the practice has that setting on, otherwise nothing"
     },
     "sentences": "Sentences that must stay",
     "sentencesHelp": "They keep the readers safe, so each one must stay in the text word for word.",
@@ -1550,7 +1559,8 @@
       "NOT_SIGNED": "Closed: not signed in time",
       "NOT_SENT_IN_TIME": "Closed: not sent in time",
       "CLOSED_BY_STAFF": "Closed by your practice"
-    }
+    },
+    "anotherHelp": "This form begins with the details of the patient. Choose the Old Practice that you want to ask now. It needs a new signature and a new check of the patient."
   },
   "passkeys": {
     "part": "Passkeys",
@@ -1823,7 +1833,8 @@
       "request-sent": "Nothing was changed, because this Request has been sent meanwhile.",
       "not-found": "This Request wasn't found in your practice.",
       "practice-suspended": "Nothing was changed, because your practice is suspended."
-    }
+    },
+    "helpRefused": "If this Request isn't wanted any more, you can end it. The Old Practice isn't told, because its link has stopped already."
   },
   "history": {
     "title": "History",
@@ -1925,7 +1936,8 @@
       "PRIVATE_PERSON_CHECK_WITHDRAWN": "{{event}} It was: {{before}}.",
       "PRIVATE_PERSON_CHECK_ENDED": "{{event}} It was: {{before}}.",
       "PRIVATE_PERSON_NOT_BELIEVED": "{{event}} It was: {{before}}."
-    }
+    },
+    "answered": "The Old Practice answered \"{{answer}}\". The status changed from \"{{from}}\" to \"{{to}}\"."
   },
   "viewed": {
     "title": "Viewed by",
@@ -1996,7 +2008,8 @@
     "done": {
       "undone": "It wasn't sent. The Request is still ready to send.",
       "sent": "The Request is sent.",
-      "ended": "It wasn't sent, because somebody ended this Request before it left. Its status says how."
+      "ended": "It wasn't sent, because somebody ended this Request before it left. Its status says how.",
+      "undoneAgain": "It wasn't sent again. The Request is still refused."
     },
     "notSent": "This Request wasn't sent after somebody pressed \"Send\". {{why}}",
     "emailIs": "Email",
@@ -2031,7 +2044,10 @@
       "product-off": "Nothing was sent, because FilesAcross has stopped new requests for your practice.",
       "practice-suspended": "Nothing was changed, because your practice is suspended.",
       "not-found": "This Request wasn't found in your practice."
-    }
+    },
+    "titleAgain": "Send this Request again",
+    "helpAgain": "The Old Practice gets a new email with a new link, which works for the full time again. The link that it had stays closed. The email says nothing about the patient.",
+    "sendAgain": "Send the Request again"
   },
   "patientCheck": {
     "title": "Check of the patient",
@@ -2106,5 +2122,49 @@
     "closeNow": "Close this old Request",
     "keep": "Keep it open",
     "closed": "{{reference}} is closed."
+  },
+  "answer": {
+    "title": "Answer of the Old Practice",
+    "kind": {
+      "NEEDS_HELP": "I need help uploading",
+      "PHONE_FIRST": "Please phone us first",
+      "NOT_A_PATIENT": "Not a patient here",
+      "CANNOT_SEND": "Can't send this"
+    },
+    "unknown": "Another answer",
+    "is": "Answer",
+    "at": "Answered on",
+    "reason": "From {{name}}",
+    "noReason": "Nothing was added.",
+    "phone": "Phone the Old Practice: {{phone}}. This number is from the list of Old Practices. If the answer names another number or address, don't use it before you have checked it.",
+    "usb": "If they insist on a USB stick, help them upload by phone first, and if that doesn't work, ask for secure messaging or paper. Only as the last way, let your IT provider open the USB stick on a separate computer.",
+    "resumeHelp": "The link of the Old Practice still works, until {{moment}}. With \"Resume\", the status is \"Opened\" again, and the Old Practice can answer again. No email is sent, so tell them by phone. If they still have the page open, they may have to load it again.",
+    "resumeLocked": "The link of the Old Practice is locked after too many wrong codes. With \"Resume\", the status is \"Opened\" again, but the link works only after you unlock it. No email is sent, so tell them by phone.",
+    "resumeOnHold": "The link of the Old Practice is on hold, so it doesn't work at the moment. With \"Resume\", the status is \"Opened\" again, but the link works only when it isn't on hold any more. No email is sent, so tell them by phone.",
+    "resume": "Resume",
+    "busy": "Please wait",
+    "over": "The link of the Old Practice doesn't work any more, so this Request can't be resumed.",
+    "overNew": "You can prepare a new Request, which needs a new signature.",
+    "refusedHelp": "The link that the Old Practice had doesn't work any more. Check whether this is the right practice. Then you can send this Request again, ask another Old Practice, or end this Request.",
+    "refusedHelpStopped": "The link that the Old Practice had doesn't work any more. Check whether this is the right practice. Then you can send this Request again or end it.",
+    "another": "Ask another Old Practice",
+    "anotherHelp": "This opens a new form with the details of the patient. It needs a new signature. This Request stays as it is until you end it.",
+    "new": "Prepare a new Request",
+    "earlier_one": "{{count}} earlier answer",
+    "earlier_other": "{{count}} earlier answers",
+    "done": "The Request is open again. The Old Practice can use the same link. If they still have the page open, they may have to load it again.",
+    "doneLocked": "The Request is open again. The link of the Old Practice is locked, so it works only after you unlock it.",
+    "doneOnHold": "The Request is open again. The link of the Old Practice is on hold, so it works only when it isn't on hold any more.",
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again",
+    "refused": {
+      "failed": "We can't say whether the Request is open again, because the server didn't answer. Please try again.",
+      "request-changed": "Nothing was changed, because something happened to this Request meanwhile. This is how it stands now.",
+      "link-ended": "Nothing was changed, because the link of the Old Practice doesn't work any more.",
+      "request-ended": "Nothing was changed, because this Request has ended. Its status says how.",
+      "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
+      "practice-suspended": "Nothing was changed, because your practice is suspended.",
+      "not-found": "This Request wasn't found in your practice."
+    }
   }
 }

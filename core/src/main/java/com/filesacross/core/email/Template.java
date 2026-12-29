@@ -38,6 +38,9 @@ public enum Template {
       Audience.REPLY_INBOX,
       Action.EMAIL_REQUEST_ENDS_SOON,
       EnumSet.of(Field.REFERENCE, Field.DATE)),
+  /** What was answered stands only on the screen, and so do the words of whoever answered. */
+  REQUEST_ANSWERED(
+      Audience.REPLY_INBOX, Action.EMAIL_REQUEST_ANSWERED, EnumSet.of(Field.REFERENCE)),
   /**
    * To another business, with a link for files. Of all kinds only this one has a sender's name and
    * a reply address. The module that sends it brings the words, because core knows no trade.
@@ -46,7 +49,12 @@ public enum Template {
       Audience.OUTSIDER,
       Action.EMAIL_REQUEST,
       EnumSet.of(
-          Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.URGENT, Field.UPLOAD_LINK)),
+          Field.PRACTICE_NAME,
+          Field.PHONE,
+          Field.REFERENCE,
+          Field.URGENT,
+          Field.USB,
+          Field.UPLOAD_LINK)),
   /**
    * To the same business, which asked for it on the page that the link opens. It comes from us and
    * not from the practice, and says no more than it needs.

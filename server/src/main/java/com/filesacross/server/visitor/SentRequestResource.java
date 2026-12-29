@@ -9,6 +9,7 @@ import com.filesacross.server.visitor.LinkResource.LinkProblem;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.Authority;
 import com.filesacross.transfers.requests.FormCopy;
 import com.filesacross.transfers.requests.PatientDetails;
@@ -35,7 +36,8 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
  * The Request behind an Upload Link that is open in this browser: the only calls with such a link
- * that say something about the Patient. They never say or hint that there are other Old Practices.
+ * that say something about the Patient. What can be answered instead of sending the Record goes to
+ * {@link AnswerResource}. They never say or hint that there are other Old Practices.
  *
  * <p>Both are a POST, so no typed address, no history of a browser and no program that loads pages
  * ahead can reach them.
@@ -145,6 +147,10 @@ public class SentRequestResource {
   }
 
   /**
+   * @param answer what somebody answered and still counts. Left out without one, and never with
+   *     what they wrote
+   * @param answers what can be answered now
+   * @param usbRefused whether the practice asks for no USB sticks
    * @param software the program of the practice that asks, as it wrote that itself
    * @param patient left out only when the form can't be shown
    * @param helper the name of whoever helped the Patient to sign. Left out when nobody did
@@ -153,11 +159,21 @@ public class SentRequestResource {
    */
   @Schema(
       name = "LinkedRequest",
-      requiredProperties = {"reference", "urgent", "practice", "formState"})
+      requiredProperties = {
+        "reference",
+        "urgent",
+        "practice",
+        "answers",
+        "usbRefused",
+        "formState"
+      })
   public record SentRequestAnswer(
       String reference,
       boolean urgent,
       AskingPracticeAnswer practice,
+      AnswerKind answer,
+      List<AnswerKind> answers,
+      boolean usbRefused,
       FormState formState,
       String software,
       PatientAnswer patient,
@@ -173,6 +189,9 @@ public class SentRequestResource {
               request.reference(),
               request.isUrgent(),
               practice,
+              request.answer(),
+              request.possible(),
+              request.isUsbRefused(),
               FormState.CHANGED,
               null,
               null,
@@ -183,6 +202,9 @@ public class SentRequestResource {
               request.reference(),
               request.isUrgent(),
               practice,
+              request.answer(),
+              request.possible(),
+              request.isUsbRefused(),
               shown.form() == null ? FormState.NOT_NOW : FormState.READY,
               shown.software(),
               PatientAnswer.of(shown.patient()),

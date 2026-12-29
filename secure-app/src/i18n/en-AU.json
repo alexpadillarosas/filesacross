@@ -221,8 +221,66 @@
       },
       "sending": "Sending the records",
       "phone": "You can't send the records on this page yet. Until you can, please phone {{name}} on {{phone}}.",
+      "noUsb": "Please don't post a USB stick. For security reasons we can't use them.",
       "close": "Close the request",
       "closing": "Closing the request"
+    },
+    "answer": {
+      "help": "I need help uploading",
+      "cannot": "I can't send this",
+      "kind": {
+        "NEEDS_HELP": "I need help uploading",
+        "PHONE_FIRST": "Please phone us first",
+        "NOT_A_PATIENT": "Not a patient here",
+        "CANNOT_SEND": "Can't send this"
+      },
+      "whyTitle": "Why can't you send it?",
+      "why": "Nothing is sent to {{name}} yet. You can check your answer first.",
+      "question": {
+        "NEEDS_HELP": {
+          "title": "Ask {{name}} for help?",
+          "text": "They can phone you and help you upload. The link will still work afterwards.",
+          "confirm": "Yes, I need help"
+        },
+        "PHONE_FIRST": {
+          "title": "Ask {{name}} to phone you?",
+          "text": "The link will still work afterwards.",
+          "confirm": "Yes, please phone us"
+        },
+        "NOT_A_PATIENT": {
+          "title": "Tell {{name}} that {{patient}} isn't your patient?",
+          "text": "You won't be able to send files after this. If you're not sure, choose \"Please phone us first\" instead.",
+          "confirm": "Yes, not a patient here"
+        },
+        "CANNOT_SEND": {
+          "title": "Tell {{name}} that you can't send these records?",
+          "text": "You won't be able to send files after this. If you're not sure, choose \"Please phone us first\" instead.",
+          "confirm": "Yes, we can't send them"
+        }
+      },
+      "reason": "Is there anything to add?",
+      "reasonHelp": "You can leave this empty. Use 500 characters at most. Please don't write medical details. Only {{name}} sees this.",
+      "back": "Go back",
+      "busy": "Sending your answer",
+      "too-long": "This is too long. Use 500 characters at most. Your answer wasn't sent.",
+      "not-sent": "We don't know whether your answer arrived. Please try again. It never counts twice.",
+      "too-busy": "Your answer wasn't sent, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "saved": "Thank you. {{name}} can see your answer.",
+      "kept": "Your answer was kept. {{name}} can see it.",
+      "already": "Your answer wasn't kept, because this request was answered before. The answer that counts: \"{{answer}}\".",
+      "already-same": "What you wrote now wasn't kept, because this request was answered with \"{{answer}}\" before. To add something, please phone {{name}} on {{phone}}.",
+      "changed": "Your answer wasn't kept, because this request can't be answered at the moment. Please phone {{name}} on {{phone}}.",
+      "chosen": "Your practice's answer: {{answer}}",
+      "next": {
+        "NEEDS_HELP": "{{name}} can phone you and help you upload.",
+        "PHONE_FIRST": "{{name}} can phone your practice.",
+        "NOT_A_PATIENT": "You don't need to do anything else.",
+        "CANNOT_SEND": "They may phone you."
+      },
+      "stillWorks": "This link still works, so you can come back to it. If something changed, please phone {{name}} on {{phone}}.",
+      "thanksTitle": "Thank you. {{name}} can see your answer",
+      "ended": "The link doesn't work any more. You can close this page.",
+      "mistake": "Was this a mistake? Please phone {{name}} on {{phone}}."
     },
     "changed": {
       "title": "This request can't be shown",

@@ -157,6 +157,13 @@ public enum Action implements Gate.Rule {
   DOWNLOAD_WHAT_WAS_SIGNED(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** Nobody has to have a visit to be rid of it. */
   LEAVE_LINK(Who.ANYONE),
+  /** Something else than sending what was asked for. Some answers end the link. */
+  ANSWER_REQUEST(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /**
+   * After an answer that ended the link, nothing is open any more. Only the page that sent it knows
+   * what to ask, and it hears yes or no and nothing else.
+   */
+  SEE_WHETHER_ANSWERED(Who.ANYONE),
   /** After too many wrong codes. It only lets the same business go on as before. */
   UNLOCK_LINK(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /**
@@ -168,13 +175,12 @@ public enum Action implements Gate.Rule {
   CLOSE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** For the first time. Asked when somebody presses, and again when it really leaves (FR-1). */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
-  /**
-   * One that is open already. No page can do it yet. The rule is here so that nothing can be built
-   * without it.
-   */
+  /** One that was sent before. Asked twice, as above. */
   SEND_REQUEST_AGAIN(Who.PERSON_OF_PRACTICE, Work.SENDING_AGAIN),
   /** Before it has left. It only stops something, so it needs no practice that was checked. */
   UNDO_SENDING(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** After an answer that left the link as it was. The other business can go on with it. */
+  RESUME_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** By the platform to somebody of a practice, whatever its condition. */
   EMAIL_INVITATION(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */
@@ -187,6 +193,8 @@ public enum Action implements Gate.Rule {
   EMAIL_FILE_CHANGED(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */
   EMAIL_REQUEST_ENDS_SOON(Who.WORKER, Work.OPEN),
+  /** As above, but it waits for the end of the suspension until it is too old. */
+  EMAIL_REQUEST_ANSWERED(Who.WORKER, Work.OPEN),
   /** What was sent is something open. While the practice is suspended, the email waits. */
   EMAIL_REQUEST(Who.WORKER, Work.OPEN),
   /** Somebody waits for it on a page that says nothing while the practice is suspended. */

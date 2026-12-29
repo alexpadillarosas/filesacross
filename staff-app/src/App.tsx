@@ -70,6 +70,7 @@ export function App() {
       <Route path="/prepare" element={<Start screen="prepare" />} />
       <Route path="/prepare/:pack" element={<Start screen="prepare" />} />
       <Route path="/prepare/:pack/corrected" element={<Start screen="corrected" />} />
+      <Route path="/prepare/:pack/another" element={<Start screen="another" />} />
       <Route path="/requests" element={<Start screen="requests" />} />
       <Route path="/requests/finished" element={<Start screen="finished" />} />
       <Route path="/requests/:request" element={<Start screen="request" />} />
@@ -106,6 +107,7 @@ type ScreenName =
   | 'calls'
   | 'prepare'
   | 'corrected'
+  | 'another'
   | 'requests'
   | 'finished'
   | 'request';
@@ -400,10 +402,14 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           />
         );
       }
-      if ((screen === 'prepare' || screen === 'corrected') && practice && found.email) {
+      if (
+        (screen === 'prepare' || screen === 'corrected' || screen === 'another') &&
+        practice &&
+        found.email
+      ) {
         return (
           <Prepare
-            isCorrecting={screen === 'corrected'}
+            way={screen}
             // As above.
             key={`${practice} ${found.email}`}
             practice={practice}

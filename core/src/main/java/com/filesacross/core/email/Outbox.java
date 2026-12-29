@@ -40,6 +40,7 @@ public class Outbox {
       CHECKED_DETAILS(Template.PRACTICE_CHANGED, "practice_identity_id"),
       CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
+      ANSWER(Template.REQUEST_ANSWERED, "about_id"),
       REQUEST(Template.REQUEST, "about_id"),
       SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
@@ -79,6 +80,11 @@ public class Outbox {
     /** A request whose time is nearly over. */
     public static Subject endingRequest(UUID id) {
       return new Subject(Kind.ENDING_REQUEST, id);
+    }
+
+    /** An answer to a request, and not the request itself: each answer has its own email. */
+    public static Subject answer(UUID id) {
+      return new Subject(Kind.ANSWER, id);
     }
 
     /** A request to another business, which this email brings. */
@@ -348,7 +354,8 @@ public class Outbox {
   /**
    * Its subject ended, so what hasn't left says something wrong. What left stays, for reports. So
    * does one that a worker may be sending at this moment: when it has left, that is written down,
-   * and when it hasn't, the worker finds that it isn't valid any more.
+   * and when it hasn't, the worker asks before the next try whether one with a link or a code is
+   * still valid. Any other one, such as the news of an answer, is then tried again all the same.
    */
   public void removeWaiting(Connection connection, Subject subject) throws SQLException {
     var now = clock.instant();

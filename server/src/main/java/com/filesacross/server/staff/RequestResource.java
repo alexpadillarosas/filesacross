@@ -15,12 +15,15 @@ import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.CloseChoice;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.EndedMeanwhile;
 import com.filesacross.transfers.requests.FormProblem;
+import com.filesacross.transfers.requests.GivenAnswer;
 import com.filesacross.transfers.requests.HistoryActor;
 import com.filesacross.transfers.requests.HistoryPart;
+import com.filesacross.transfers.requests.LinkState;
 import com.filesacross.transfers.requests.ListedRequest;
 import com.filesacross.transfers.requests.MissingForSending;
 import com.filesacross.transfers.requests.NotSent;
@@ -256,6 +259,7 @@ public class RequestResource {
    * @param from the status before. Left out for a new Request
    * @param choice what Staff chose as the reason for closing it. Left out without one, and never
    *     their own words
+   * @param answer what the Old Practice answered. Left out without one, and never what it wrote
    * @param problem what the Patient said is wrong with the form. Left out without one
    * @param formEnded why the form was closed unsigned. Left out for everything else
    * @param wrongDates how many wrong dates of birth were given before that, never which. As above
@@ -282,6 +286,7 @@ public class RequestResource {
       Status to,
       ClosedReason closedReason,
       CloseChoice choice,
+      AnswerKind answer,
       FormProblem problem,
       EndReason formEnded,
       Integer wrongDates,
@@ -306,6 +311,7 @@ public class RequestResource {
           entry.to(),
           entry.reason(),
           entry.choice(),
+          entry.answer(),
           entry.problem(),
           entry.ended(),
           entry.wrongDates(),
@@ -357,13 +363,14 @@ public class RequestResource {
   public record PendingAnswer(String by, String address, long millisecondsLeft) {}
 
   /**
-   * What sending it needs, as long as it is ready to be sent.
+   * What sending it needs, as long as it is ready to be sent, or was refused and can go again.
    *
    * @param version to send back with "Send" and "Undo"
    * @param address the confirmed one, which goes back with "Send". Left out when there is none that
    *     can be used
    * @param missing why it can't be sent now. Empty when it can
-   * @param urgent what was chosen the last time
+   * @param urgent what was chosen the last time. Always false for one that was refused, until
+   *     somebody presses "Send" again
    * @param notSent why it wasn't sent after somebody had pressed "Send". Left out without a reason
    * @param others open ones, the newest first
    */
@@ -419,6 +426,42 @@ public class RequestResource {
   }
 
   /**
+   * What the Old Practice answered instead of sending the Record.
+   *
+   * @param kind left out when this version doesn't know it
+   * @param reason in its own words, for the people of the practice only. Left out without one
+   */
+  @Schema(
+      name = "GivenAnswer",
+      requiredProperties = {"id", "at"})
+  public record GivenAnswerAnswer(UUID id, AnswerKind kind, String reason, Instant at) {
+
+    static GivenAnswerAnswer of(GivenAnswer given) {
+      return new GivenAnswerAnswer(given.id(), given.kind(), given.reason(), given.at());
+    }
+
+    /** Never the reason. */
+    @Override
+    public String toString() {
+      return "GivenAnswerAnswer " + id;
+    }
+  }
+
+  /**
+   * What to know before letting the Old Practice go on with the link that it has.
+   *
+   * @param until when that link is or was over. Left out when it has none
+   * @param link what that link is good for. With one that has ended, nobody can resume
+   */
+  @Schema(name = "RequestResume", requiredProperties = "link")
+  public record ResumeAnswer(Instant until, LinkState link) {
+
+    static ResumeAnswer of(OpenedRequest.Resume resume) {
+      return resume == null ? null : new ResumeAnswer(resume.until(), resume.link());
+    }
+  }
+
+  /**
    * Everything about one Request.
    *
    * @param pack what one signature is for, which can hold more Requests
@@ -428,8 +471,10 @@ public class RequestResource {
    * @param closedChoice what Staff chose as the reason when they closed it. Left out without one
    * @param closedNote their own words, only for "OTHER"
    * @param stop left out when it can't be withdrawn or closed
-   * @param sending left out when it isn't ready to be sent
+   * @param sending left out when it can't be sent now
    * @param sent left out when it was never sent
+   * @param answers what the Old Practice answered, the newest first
+   * @param resume left out unless Staff can let the Old Practice go on
    * @param patient the name
    * @param days since it got its status, by the calendar of the practice
    * @param patientCheck the last check of the Patient, also when it ended. Left out without one
@@ -458,6 +503,7 @@ public class RequestResource {
         "canCheckPatient",
         "notBelieved",
         "missing",
+        "answers",
         "history",
         "moreHistory"
       })
@@ -473,6 +519,8 @@ public class RequestResource {
       StopAnswer stop,
       SendingAnswer sending,
       SentAnswer sent,
+      List<GivenAnswerAnswer> answers,
+      ResumeAnswer resume,
       Instant since,
       long days,
       OldPracticeAnswer oldPractice,
@@ -507,6 +555,8 @@ public class RequestResource {
           StopAnswer.of(opened.stop()),
           SendingAnswer.of(opened.sending()),
           SentAnswer.of(opened.sent()),
+          opened.answers().stream().map(GivenAnswerAnswer::of).toList(),
+          ResumeAnswer.of(opened.resume()),
           opened.since(),
           opened.days(),
           OldPracticeAnswer.of(request.oldPractice()),

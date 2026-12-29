@@ -35,7 +35,7 @@ type Refusal =
 /** After these, the same question can be answered again as it is. */
 const CAN_REPEAT: readonly Refusal[] = ['failed', 'temporarily-unavailable'];
 
-/** Two ways to end a Request that wasn't sent, each with its question first. */
+/** Two ways to end a Request that wasn't sent or was refused, each with its question first. */
 export function StopRequest(props: StopRequestProps) {
   const { practice, email, request, onChanged, reload, onSessionChanged } = props;
   const { t } = useTranslation();
@@ -127,7 +127,9 @@ export function StopRequest(props: StopRequestProps) {
           {stop && !done && (
             <>
               <h2 className="text-lg font-bold">{t('stop.title')}</h2>
-              <p className="text-soft">{t('stop.help')}</p>
+              <p className="text-soft">
+                {t(request.status === 'REFUSED' ? 'stop.helpRefused' : 'stop.help')}
+              </p>
               {KINDS.map((kind) => (
                 <TextButton
                   key={kind}

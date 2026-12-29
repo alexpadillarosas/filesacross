@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.EnumSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -102,6 +103,17 @@ public class Identities {
               Map.of(Field.PRACTICE_NAME, checked.identity().name())),
           clock.instant().plus(LONGEST_WAIT));
     }
+  }
+
+  /**
+   * Where emails about its open work go (G-16): the Reply Inbox that was checked last, or nothing
+   * when nobody ever checked one. A newer one counts only once it was checked too, because somebody
+   * may have taken over the sign-in that changed it.
+   */
+  public static Optional<String> inboxForNotices(Connection connection) throws SQLException {
+    return Optional.ofNullable(standing(connection))
+        .map(Standing::lastChecked)
+        .map(checked -> checked.identity().replyInbox());
   }
 
   /**

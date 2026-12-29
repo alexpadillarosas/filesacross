@@ -5,6 +5,7 @@ import com.filesacross.server.testing.TwoPractices.Practice;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -434,6 +435,17 @@ public final class EndpointRegistry {
               new Id("request", Practice::request)),
           openWorkOfPractice(
               "POST", "requests/{request}/undo", new Id("request", Practice::request)),
+          // And of these two in AnswerTest.
+          workOfPractice(
+              "POST",
+              "requests/{request}/send-again",
+              Work.SENDING_AGAIN,
+              new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/resume",
+              new Id("request", Practice::request),
+              new Id("answer", Practice::answer)),
           // And of this one in LinkTest.
           openWorkOfPractice(
               "POST", "requests/{request}/unlock", new Id("request", Practice::request)),
@@ -493,6 +505,16 @@ public final class EndpointRegistry {
           link("POST", "/signed-form", SignIn.LINK_VISITOR, 401),
           // It answers the same, whatever the browser had open.
           link("POST", "/leave", SignIn.NONE, 204),
+          link("POST", "/answer", SignIn.LINK_VISITOR, 401, new Id("press", Practice::press)),
+          // Only the page that made a press knows it, so nobody has the one of another practice.
+          // For
+          // any other, it says "no", also with a link that exists. More is in AnswerTest.
+          link(
+              "POST",
+              "/answered",
+              SignIn.NONE,
+              200,
+              new Id("press", practice -> UUID.randomUUID())),
           // A Reference is no ID, and that nobody hears whose it is, is in ReferenceTest. The body
           // misses it. A press only counts, and nothing else has its ID.
           entry(
@@ -634,14 +656,16 @@ public final class EndpointRegistry {
   }
 
   /** What a visitor does with an Upload Link. */
-  private static Entry link(String method, String path, SignIn signIn, int answer) {
+  private static Entry link(String method, String path, SignIn signIn, int answer, Id... more) {
+    var ids = new ArrayList<>(List.of(new Id("link", Practice::link)));
+    ids.addAll(List.of(more));
     return new Entry(
         method,
         "/api/visitor/links/{link}" + path,
         signIn,
         List.of(),
         signIn == SignIn.NONE ? Work.NOT_OF_A_PRACTICE : Work.SHOWN_TO_VISITORS,
-        new Names(List.of(new Id("link", Practice::link)), answer));
+        new Names(ids, answer));
   }
 
   static boolean isReachedWhileHelping(Endpoints.Endpoint endpoint) {

@@ -6561,6 +6561,46 @@ describe('a Request', () => {
     });
   });
 
+  describe('for another Old Practice after one that refused', () => {
+    beforeEach(() => {
+      answers[FIND] = saved({
+        state: 'SIGNED',
+        requests: [requestTo(HARBOUR, 'REFUSED'), requestTo(HILL, 'SENT', '222-222')],
+      });
+    });
+
+    it('begins with the details of the patient, and nobody is chosen', async () => {
+      await open(`/prepare/${PACK}/another`);
+      expect(heading()).toBe('Prepare a Request');
+      expect(text()).toContain(words.request.anotherHelp);
+      expect(valueOf('Full name')).toBe('Zoë Invented');
+      expect(text()).not.toContain('Harbour Medical');
+      expect(text()).not.toContain('Hill');
+      expect(text()).not.toContain(words.correct.oldHeading);
+      expect(screen.getByRole('button', { name: words.request.add })).toBeTruthy();
+    });
+
+    it('gets no form while the practice can start no new Requests', async () => {
+      const session = answers['GET session'];
+      answers['GET session'] = async () => {
+        const now = await session?.();
+        return Response.json({ ...((await now?.json()) as object), newRequestsStopped: true });
+      };
+      await open(`/prepare/${PACK}/another`);
+      expect(text()).toContain(words.noNewRequests);
+      expect(text()).not.toContain(words.request.anotherHelp);
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('button', { name: words.request.prepare })).toBeNull();
+    });
+
+    it('is not asked again by mistake with the same details either', async () => {
+      await open(`/prepare/${PACK}`);
+      await press(words.request.prepareSame);
+      expect(text()).not.toContain('Harbour Medical');
+      expect(text()).toContain('Hill');
+    });
+  });
+
   describe('that corrects one that is signed', () => {
     const CORRECTED = 'Prepare a corrected form';
     const READY = [
@@ -6773,6 +6813,7 @@ describe('the Requests', () => {
     ...row('one', { patient: 'Zoë Invented', appointment: '2027-02-03' }),
     pack: 'pack-of-one',
     packVersion: 1,
+    answers: [],
     canCheckPatient: false,
     notBelieved: false,
     missing: [],
@@ -8839,6 +8880,346 @@ describe('the Requests', () => {
       for (const event of events) {
         expect(text()).toContain(words.history.event[event]);
       }
+    });
+  });
+
+  describe('and the answer of the Old Practice', () => {
+    const RESUME = `POST practices/${PRACTICE}/requests/one/resume`;
+    const AGAIN = `POST practices/${PRACTICE}/requests/one/send-again`;
+    const NOW = 'Resume';
+    const said = words.answer;
+    const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+    const given = (id: string, kind: string, reason?: string) => ({
+      ...{ id, kind, at: '2026-12-23T01:02:03Z' },
+      ...(reason !== undefined && { reason }),
+    });
+    const sent = { address: 'records@harbour.example', urgent: true, emailState: 'DELIVERED' };
+    const cannotUpload = (more: object = {}) =>
+      one({
+        ...{ status: 'CANNOT_UPLOAD', sent, signedForm: SIGNED_FORM },
+        answers: [given('second', 'PHONE_FIRST', 'The parents live apart.')],
+        resume: { until: '2027-02-22T01:02:03Z', link: 'WORKS' },
+        ...more,
+      });
+    const sending = {
+      ...{ version: 3, address: 'records@harbour.example', urgent: false },
+      ...{ missing: [] as string[], others: [] },
+    };
+    const refused = (more: object = {}) =>
+      one({
+        ...{ status: 'REFUSED', sent, signedForm: SIGNED_FORM, sending },
+        ...{ answers: [given('no', 'NOT_A_PATIENT')], stop: { others: 0, keptDays: 60 } },
+        ...more,
+      });
+    const opened = () => one({ status: 'OPENED', sent, answers: [given('second', 'PHONE_FIRST')] });
+
+    beforeEach(() => {
+      answers[OPEN] = cannotUpload();
+      answers[RESUME] = () => {
+        answers[OPEN] = opened();
+        return nothing();
+      };
+    });
+
+    it('is shown as its own words, with whom to phone', async () => {
+      const written = '<b>See</b> https://trap.example/ {{name}}';
+      answers[OPEN] = cannotUpload({ answers: [given('second', 'NEEDS_HELP', written)] });
+      await open('/requests/one');
+      expect(screen.getByRole('heading', { name: said.title })).toBeTruthy();
+      expect(text()).toContain('AnswerI need help uploading');
+      expect(text()).toContain('Answered on23 December 2026');
+      expect(text()).toContain('From Harbour Medical' + written);
+      expect(screen.getByText(written).getAttribute('dir')).toBe('auto');
+      expect(screen.queryByRole('link', { name: /trap/ })).toBeNull();
+      expect(text()).toContain('Phone the Old Practice: (02) 5550 1234.');
+      expect(text()).toContain(said.usb);
+    });
+
+    it.each(['NEEDS_HELP', 'PHONE_FIRST', 'NOT_A_PATIENT', 'CANNOT_SEND'] as const)(
+      'is named: %s',
+      async (kind) => {
+        answers[OPEN] = cannotUpload({ answers: [given('second', kind)] });
+        await open('/requests/one');
+        expect(text()).toContain(`Answer${said.kind[kind]}`);
+        expect(text()).toContain(said.noReason);
+      },
+    );
+
+    it('is never a code, also when this page does not know it', async () => {
+      answers[OPEN] = cannotUpload({ answers: [given('second', 'INVENTED_LATER')] });
+      await open('/requests/one');
+      expect(text()).toContain(said.unknown);
+      expect(text()).not.toContain('INVENTED');
+    });
+
+    it('can be followed by Resume, with the end of the link', async () => {
+      await open('/requests/one');
+      expect(text()).toContain('still works, until 22 February 2027');
+      await press(NOW);
+      expect(bodies(RESUME)).toEqual([{ pressedBy: EMAIL, answer: 'second' }]);
+      expect(text()).toContain(said.done);
+      expect(document.activeElement?.textContent).toBe(said.done);
+      expect(has(NOW)).toBe(false);
+      // It stays there, folded.
+      const earlier = screen.getByText('1 earlier answer').closest('details');
+      expect(earlier?.open).toBe(false);
+      expect(earlier?.textContent).toContain(said.kind.PHONE_FIRST);
+    });
+
+    it.each([
+      ['LOCKED', 'resumeLocked', 'doneLocked'],
+      ['ON_HOLD', 'resumeOnHold', 'doneOnHold'],
+    ] as const)('is not said to work when it is %s', async (link, before, after) => {
+      const itsLink = {
+        ...sent,
+        ...(link === 'LOCKED' && { lockedAt: '2026-12-24T01:02:03Z' }),
+      };
+      answers[OPEN] = cannotUpload({
+        sent: itsLink,
+        resume: { until: '2027-02-22T01:02:03Z', link },
+      });
+      answers[RESUME] = () => {
+        answers[OPEN] = one({
+          ...{ status: 'OPENED', sent: itsLink },
+          answers: [given('second', 'PHONE_FIRST')],
+        });
+        return nothing();
+      };
+      await open('/requests/one');
+      expect(text()).toContain(said[before]);
+      expect(text()).not.toContain('still works');
+      await press(NOW);
+      expect(text()).toContain(said[after]);
+      expect(text()).not.toContain('can use the same link');
+    });
+
+    it('that is newer than the one on the page is read before Resume', async () => {
+      await open('/requests/one');
+      answers[RESUME] = problem(409, 'request-changed');
+      answers[OPEN] = cannotUpload({
+        answers: [given('third', 'NEEDS_HELP', 'Another one'), given('second', 'PHONE_FIRST')],
+      });
+      await press(NOW);
+      expect(reason()).toContain(said.refused['request-changed']);
+      expect(text()).toContain('Another one');
+      answers[RESUME] = nothing;
+      await press(NOW);
+      expect(bodies(RESUME).at(-1)).toMatchObject({ answer: 'third' });
+    });
+
+    it.each([
+      ['it takes too long', problem(503, 'temporarily-unavailable'), 'temporarily-unavailable'],
+      ['nothing answers', unreachable, 'failed'],
+    ] as const)('can be resumed again when %s', async (_, answer, why) => {
+      await open('/requests/one');
+      answers[RESUME] = answer;
+      await press(NOW);
+      expect(reason()).toContain(said.refused[why]);
+      answers[RESUME] = nothing;
+      answers[OPEN] = opened();
+      await press(NOW);
+      expect(reason()).toBe('');
+      expect(text()).toContain(said.done);
+    });
+
+    it('stays resumed when the page cannot be loaded again', async () => {
+      await open('/requests/one');
+      answers[RESUME] = nothing;
+      answers[OPEN] = unreachable;
+      await press(NOW);
+      expect(text()).toContain(said.done);
+      expect(reason()).toContain(said.notLoaded);
+      expect(has(NOW)).toBe(false);
+      answers[OPEN] = opened();
+      await press('Try again');
+      expect(reason()).toBe('');
+    });
+
+    it('leads to another form when the link is over', async () => {
+      await open('/requests/one');
+      answers[RESUME] = problem(409, 'link-ended');
+      answers[OPEN] = cannotUpload({
+        resume: { until: '2026-12-01T01:02:03Z', link: 'ENDED' },
+      });
+      await press(NOW);
+      expect(reason()).toContain(said.refused['link-ended']);
+      expect(text()).toContain(said.over);
+      expect(text()).toContain(said.overNew);
+      expect(has(NOW)).toBe(false);
+      expect(screen.getByRole('link', { name: said.new }).getAttribute('href')).toBe(
+        '/prepare/pack-of-one/another',
+      );
+    });
+
+    it('leads to the sign-in when the session has ended', async () => {
+      await open('/requests/one');
+      answers[RESUME] = signedOut;
+      answers['GET session'] = signedOut;
+      await press(NOW);
+      expect(heading()).toBe('Sign in');
+    });
+
+    it('can be followed by sending it again, by another Old Practice, or by its end', async () => {
+      answers[OPEN] = refused();
+      await open('/requests/one');
+      expect(text()).toContain(said.refusedHelp);
+      expect(has(NOW)).toBe(false);
+      expect(screen.getByRole('link', { name: said.another }).getAttribute('href')).toBe(
+        '/prepare/pack-of-one/another',
+      );
+      expect(text()).toContain(words.stop.helpRefused);
+      expect(has(words.stop.close)).toBe(true);
+      expect(has(words.stop.withdraw)).toBe(true);
+      expect(text()).toContain(words.sending.helpAgain);
+      // It was urgent the last time, which says nothing about this time.
+      const urgent = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Mark it as urgent' });
+      expect(urgent.checked).toBe(false);
+      answers[AGAIN] = () => {
+        const pending = { by: 'Kim', address: sending.address, millisecondsLeft: 9_000 };
+        answers[OPEN] = refused({ sending: { ...sending, version: 4, pending } });
+        return nothing();
+      };
+      await press('Send the Request again');
+      expect(bodies(AGAIN)).toEqual([
+        { pressedBy: EMAIL, address: sending.address, urgent: false, version: 3 },
+      ]);
+      expect(text()).toContain(words.sending.pending);
+      answers[`POST practices/${PRACTICE}/requests/one/undo`] = () => {
+        answers[OPEN] = refused({ sending: { ...sending, version: 5 } });
+        return nothing();
+      };
+      await press('Undo');
+      expect(text()).toContain(words.sending.done.undoneAgain);
+      expect(text()).not.toContain(words.sending.done.undone);
+    });
+
+    it('is not taken for sent when a colleague ended it before it left again', async () => {
+      const pending = { by: 'Kim', address: sending.address, millisecondsLeft: 1_000 };
+      answers[OPEN] = refused({ sending: { ...sending, pending } });
+      await open('/requests/one');
+      answers[OPEN] = refused({
+        ...{ status: 'CLOSED', sending: undefined, stop: undefined },
+        history: [
+          entry('4', { event: 'REQUEST_STATUS_CHANGED', from: 'REFUSED', to: 'CLOSED' }),
+          entry('3', { event: 'SENDING_STARTED' }),
+          entry('2', { event: 'REQUEST_STATUS_CHANGED', from: 'OPENED', to: 'REFUSED' }),
+          entry('1', { event: 'REQUEST_STATUS_CHANGED', from: 'READY_TO_SEND', to: 'SENT' }),
+        ],
+      });
+      await pass(1_000);
+      await pass(2_000);
+      expect(text()).toContain(words.sending.done.ended);
+      expect(text()).not.toContain(words.sending.done.sent);
+    });
+
+    it.each(['before the page knew that it left', 'after that'])(
+      'is not taken for unsent when somebody closed it %s',
+      async (when) => {
+        const pending = { by: 'Kim', address: sending.address, millisecondsLeft: 1_000 };
+        answers[OPEN] = refused({ sending: { ...sending, pending } });
+        await open('/requests/one');
+        const left = [
+          entry('4', { event: 'REQUEST_STATUS_CHANGED', from: 'REFUSED', to: 'SENT' }),
+          entry('3', { event: 'SENDING_STARTED' }),
+        ];
+        const waiting = { ...sent, emailState: 'NOT_SENT' };
+        const over = { sending: undefined, stop: undefined, sent: waiting };
+        const closed = refused({
+          ...{ status: 'CLOSED', ...over },
+          history: [
+            entry('5', { event: 'REQUEST_STATUS_CHANGED', from: 'SENT', to: 'CLOSED' }),
+            ...left,
+          ],
+        });
+        answers[OPEN] =
+          when === 'after that' ? refused({ status: 'SENT', ...over, history: left }) : closed;
+        await pass(1_000);
+        await pass(2_000);
+        expect(text()).toContain(words.sending.done.sent);
+        // The page asks again until the email has left.
+        answers[OPEN] = closed;
+        await pass(2_000);
+        expect(text()).toContain('Closed');
+        expect(text()).not.toContain(words.sending.done.ended);
+      },
+    );
+
+    it('that comes to an open page takes over nothing from the first sending', async () => {
+      const first = { ...sending, version: 0 };
+      const ready = (more: object = {}) =>
+        one({ status: 'READY_TO_SEND', signedForm: SIGNED_FORM, sending: first, ...more });
+      const urgent = () =>
+        screen.getByRole<HTMLInputElement>('checkbox', { name: 'Mark it as urgent' });
+      answers[OPEN] = ready();
+      await open('/requests/one');
+      fireEvent.click(urgent());
+      answers[`POST practices/${PRACTICE}/requests/one/send`] = () => {
+        const pending = { by: 'Kim', address: sending.address, millisecondsLeft: 9_000 };
+        answers[OPEN] = ready({ sending: { ...first, version: 1, urgent: true, pending } });
+        return nothing();
+      };
+      await press('Send the Request');
+      answers[`POST practices/${PRACTICE}/requests/one/undo`] = () => {
+        answers[OPEN] = ready({ sending: { ...first, version: 2, urgent: true } });
+        return nothing();
+      };
+      await press('Undo');
+      expect(text()).toContain(words.sending.done.undone);
+      expect(urgent().checked).toBe(true);
+      // Somebody else sent it, and the Old Practice refused it.
+      answers[OPEN] = refused();
+      answers[`POST practices/${PRACTICE}/requests/one/send`] = problem(409, 'request-changed');
+      await press('Send the Request');
+      expect(text()).toContain(words.sending.helpAgain);
+      expect(urgent().checked).toBe(false);
+      expect(text()).not.toContain(words.sending.done.undone);
+      expect(text()).not.toContain(words.sending.done.undoneAgain);
+    });
+
+    it('that is there when the page loads after "Undo" says nothing about that one', async () => {
+      const pending = { by: 'Kim', address: sending.address, millisecondsLeft: 9_000 };
+      answers[OPEN] = one({
+        status: 'READY_TO_SEND',
+        signedForm: SIGNED_FORM,
+        sending: { ...sending, version: 1, pending },
+      });
+      await open('/requests/one');
+      // It was undone, sent by somebody else and refused before the page asked again.
+      answers[`POST practices/${PRACTICE}/requests/one/undo`] = () => {
+        answers[OPEN] = refused();
+        return nothing();
+      };
+      await press('Undo');
+      expect(text()).toContain(words.sending.helpAgain);
+      expect(text()).not.toContain(words.sending.done.undone);
+      expect(text()).not.toContain(words.sending.done.undoneAgain);
+    });
+
+    it('that needs a new signature leads to a new form, because nothing is corrected', async () => {
+      answers[OPEN] = refused({ sending: { ...sending, missing: ['NEW_SIGNATURE'] } });
+      await open('/requests/one');
+      expect(screen.queryByRole('link', { name: words.missing.toCorrected })).toBeNull();
+      expect(screen.getByRole('link', { name: said.new }).getAttribute('href')).toBe(
+        '/prepare/pack-of-one/another',
+      );
+    });
+
+    it('is in the History without what was written', async () => {
+      const change = {
+        ...{ event: 'REQUEST_STATUS_CHANGED', actor: 'VISITOR', name: undefined },
+        ...{ from: 'OPENED', to: 'REFUSED' },
+      };
+      answers[OPEN] = refused({
+        history: [
+          entry('2', { ...change, answer: 'INVENTED_LATER' }),
+          entry('1', { ...change, answer: 'CANNOT_SEND' }),
+        ],
+      });
+      await open('/requests/one');
+      expect(text()).toContain(
+        'The Old Practice answered "Can\'t send this". The status changed from "Opened" to "Refused".',
+      );
+      expect(text()).not.toContain('INVENTED');
     });
   });
 

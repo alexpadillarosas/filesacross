@@ -78,6 +78,7 @@ public class SignInHelper {
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
+            + " transfers.request_answer,"
             + " transfers.signed_form, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check, transfers.signed_recipient");
     asAdministrator("TRUNCATE core.history");
@@ -414,6 +415,16 @@ public class SignInHelper {
   /** The statement changes something that one work waits for, and counts from then on. */
   public <T> T whileItChanges(String sql, Callable<T> work) throws Exception {
     return whileLocked(sql, List.of(work), () -> {}, true).getFirst().get();
+  }
+
+  /** Shortens the time of a link. A trigger refuses that, so it happens behind its back. */
+  public static String endingLink() {
+    return """
+    SET session_replication_role = replica;
+    UPDATE core.access_grant SET expires_at = made_at + interval '1 second'
+      WHERE purpose = 'UPLOAD';
+    SET session_replication_role = DEFAULT\
+    """;
   }
 
   private <T> List<Future<T>> whileLocked(

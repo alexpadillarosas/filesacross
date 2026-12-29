@@ -3,7 +3,6 @@ package com.filesacross.transfers.requests;
 import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
-import com.filesacross.core.details.InboxRows;
 import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.Field;
 import com.filesacross.core.email.Letter;
@@ -15,6 +14,7 @@ import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
+import com.filesacross.core.identity.Identities;
 import com.filesacross.core.jobs.TimedWork;
 import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.practices.PracticeLock;
@@ -127,7 +127,7 @@ public class Deadlines implements TimedWork {
       question.setObject(6, warnedUntil(connection).atOffset(ZoneOffset.UTC));
       question.setObject(7, now.minus(NEXT_WARNING));
       // Without one there is nobody to tell, and the time goes on all the same.
-      question.setBoolean(8, InboxRows.addressInUse(connection).isPresent());
+      question.setBoolean(8, Identities.inboxForNotices(connection).isPresent());
       try (var answer = question.executeQuery()) {
         var due = new ArrayList<UUID>();
         while (answer.next()) {
@@ -182,7 +182,7 @@ public class Deadlines implements TimedWork {
     } else if (one.status() == Status.READY_TO_SEND
         && one.sendBy() != null
         && !one.sendBy().isAfter(warnedUntil(connection))
-        && InboxRows.addressInUse(connection).isPresent()
+        && Identities.inboxForNotices(connection).isPresent()
         && needsWarning(connection, request, one.warnedAt())) {
       warn(connection, request, one);
     }

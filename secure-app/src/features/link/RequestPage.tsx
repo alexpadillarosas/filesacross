@@ -1,10 +1,11 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SentRequest } from '../../api/sentRequest';
 import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
 import { Lines } from '../../shared/Lines';
 import { Notice } from '../../shared/Notice';
+import { AnswerPages, type Asking } from './AnswerPages';
 import { dayOf } from './day';
 import { FormText } from './FormText';
 import type { LinkStore, LinkView } from './store';
@@ -21,7 +22,14 @@ interface RequestProps {
  */
 export function RequestPage({ view, store }: RequestProps) {
   const { t } = useTranslation();
-  const { request, unreachable } = view;
+  const { request, unreachable, answered } = view;
+  /** What this visitor is about to answer. */
+  const [asking, setAsking] = useState<Asking>();
+  const isOver = typeof request === 'string' || request.answers.length === 0;
+  if (asking && (isOver || answered?.is === 'saved')) {
+    // Once an answer counts, or the page is read again, there is nothing to ask any more.
+    setAsking(undefined);
+  }
   const status = unreachable ? t('status.problem') : undefined;
   const close = (
     <TextButton
@@ -56,8 +64,37 @@ export function RequestPage({ view, store }: RequestProps) {
       </Page>
     );
   }
+  if (asking) {
+    return (
+      <AnswerPages
+        asking={asking}
+        request={request}
+        patient={patient.name}
+        view={view}
+        store={store}
+        status={status}
+        onAsk={(next) => {
+          store.askAnother();
+          setAsking(next);
+        }}
+      />
+    );
+  }
+  const counts = request.answer ? t(`link.answer.kind.${request.answer}`) : '';
+  const news =
+    answered?.is === 'saved' ||
+    answered?.is === 'already' ||
+    answered?.is === 'already-same' ||
+    answered?.is === 'changed'
+      ? t(`link.answer.${answered.is}`, { ...practice, answer: counts })
+      : undefined;
   return (
-    <Page title={t('link.request.title', { name: patient.name })} status={status}>
+    <Page
+      title={t('link.request.title', { name: patient.name })}
+      status={status}
+      startsAtNotice={news !== undefined}
+    >
+      <Notice takesFocus text={news} />
       {request.urgent && (
         <p className="rounded-xl bg-needbg px-4 py-3 font-semibold text-need">
           {t('link.request.urgent')}
@@ -90,6 +127,34 @@ export function RequestPage({ view, store }: RequestProps) {
       </Part>
       <Part title={t('link.request.sending')}>
         <p>{t('link.request.phone', practice)}</p>
+        {request.usbRefused && <p>{t('link.request.noUsb')}</p>}
+        {request.answer && (
+          <>
+            <p className="font-semibold">{t('link.answer.chosen', { answer: counts })}</p>
+            <p>{t(`link.answer.next.${request.answer}`, practice)}</p>
+            <p>{t('link.answer.stillWorks', practice)}</p>
+          </>
+        )}
+        {request.answers.includes('NEEDS_HELP') && (
+          <TextButton
+            label={t('link.answer.help')}
+            busy={view.busy}
+            onClick={() => {
+              store.askAnother();
+              setAsking('NEEDS_HELP');
+            }}
+          />
+        )}
+        {request.answers.length > 0 && (
+          <TextButton
+            label={t('link.answer.cannot')}
+            busy={view.busy}
+            onClick={() => {
+              store.askAnother();
+              setAsking('why');
+            }}
+          />
+        )}
       </Part>
       {close}
     </Page>

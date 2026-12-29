@@ -40,7 +40,9 @@ public class AccessFilter {
           Action.SEE_WHO_OPENED_REQUEST,
           Action.SHOW_SIGNING_CODE,
           Action.SEND_REQUEST,
+          Action.SEND_REQUEST_AGAIN,
           Action.UNDO_SENDING,
+          Action.RESUME_REQUEST,
           Action.UNLOCK_LINK);
 
   /**

@@ -101,6 +101,7 @@ public class UploadLinks {
    * @param subject what it is for
    * @param isOver whether its time is over, or another one took its place, or it isn't possible any
    *     more
+   * @param until when its time is or was over, with the time that the practice was suspended
    * @param madeAt nothing that happened before has to do with it
    * @param lockedAt null unless it is locked
    * @param unlockedAt when that was undone the last time, or null
@@ -110,6 +111,7 @@ public class UploadLinks {
       UUID id,
       UUID subject,
       boolean isOver,
+      Instant until,
       Instant madeAt,
       Instant lockedAt,
       Instant unlockedAt,
@@ -162,10 +164,11 @@ public class UploadLinks {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, subject_id, ended_at IS NOT NULL
-              OR core.end_with_stops(made_at, expires_at, moment) <= moment, made_at, locked_at,
-              unlocked_at, codes_sent
-            FROM core.access_grant, (SELECT ?::timestamptz AS moment) now WHERE purpose = 'UPLOAD' AND\s\
+            SELECT id, subject_id, ended_at IS NOT NULL OR real_end <= moment, real_end, made_at,
+              locked_at, unlocked_at, codes_sent
+            FROM core.access_grant, (SELECT ?::timestamptz AS moment) now,
+              core.end_with_stops(made_at, expires_at, moment) AS e (real_end)
+            WHERE purpose = 'UPLOAD' AND\s\
             """
                 + which
                 + (isHeld ? " FOR NO KEY UPDATE OF access_grant" : ""))) {
@@ -185,7 +188,8 @@ public class UploadLinks {
                     moment(answer.getObject(4, OffsetDateTime.class)),
                     moment(answer.getObject(5, OffsetDateTime.class)),
                     moment(answer.getObject(6, OffsetDateTime.class)),
-                    answer.getInt(7)))
+                    moment(answer.getObject(7, OffsetDateTime.class)),
+                    answer.getInt(8)))
             : Optional.empty();
       }
     }

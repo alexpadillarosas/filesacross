@@ -79,6 +79,16 @@ public class OpenedRequests {
       }
       return request.request(method, "/api/visitor/links/" + link + what);
     }
+
+    /** What the link of the email says. */
+    public Response reopen() {
+      return Sites.on(VISITOR_HOST)
+          .header("Origin", VISITOR_ORIGIN)
+          .cookies(cookies)
+          .contentType("application/json")
+          .body(Map.of("token", token, "reopen", true))
+          .post("/api/visitor/links/open");
+    }
   }
 
   private final SignInHelper helper;
@@ -161,7 +171,12 @@ public class OpenedRequests {
         "DELETE FROM transfers.request WHERE id = '%s'".formatted(practice.request()));
   }
 
-  private void sign(Practice practice, How how) {
+  /**
+   * Signs the pack of this practice at the tablet.
+   *
+   * @param practice also one of {@link Practice#withPack}
+   */
+  public void sign(Practice practice, How how) {
     var cookie = SignInHelper.VISITOR + "=" + practices.openForm(practice);
     var signature = new HashMap<String, Object>();
     switch (how) {

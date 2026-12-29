@@ -1,6 +1,8 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.access.Grants;
+import com.filesacross.core.access.LinkVisits;
 import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.Outbox;
@@ -63,6 +65,7 @@ public class RequestLifecycle {
   private final References references;
   private final Grants grants;
   private final UploadLinks links;
+  private final AccessCodes codes;
   private final Outbox outbox;
 
   public RequestLifecycle(
@@ -71,7 +74,9 @@ public class RequestLifecycle {
       References references,
       Grants grants,
       UploadLinks links,
+      AccessCodes codes,
       Outbox outbox) {
+    this.codes = codes;
     this.outbox = outbox;
     this.history = history;
     this.links = links;
@@ -154,7 +159,7 @@ public class RequestLifecycle {
   public void change(
       Connection connection, Actor actor, UUID request, Status to, ClosedReason reason)
       throws SQLException {
-    change(connection, actor, request, to, reason, null);
+    change(connection, actor, request, to, reason, null, null);
   }
 
   /**
@@ -164,7 +169,7 @@ public class RequestLifecycle {
    */
   void close(Connection connection, Actor actor, UUID request, StaffClosing why)
       throws SQLException {
-    change(connection, actor, request, Status.CLOSED, ClosedReason.CLOSED_BY_STAFF, why);
+    change(connection, actor, request, Status.CLOSED, ClosedReason.CLOSED_BY_STAFF, why, null);
     if (why.choice() == CloseChoice.NOT_BELIEVED) {
       var pack = RequestRows.packOf(connection, request).orElseThrow();
       // An older page doesn't say it, so nobody can record a check there.
@@ -178,13 +183,26 @@ public class RequestLifecycle {
     }
   }
 
+  /**
+   * An Old Practice answered something else than the Record. What it wrote isn't in the History,
+   * and nobody passes it on here.
+   */
+  void answer(Connection connection, UUID request, AnswerKind kind) throws SQLException {
+    change(connection, Actor.VISITOR, request, kind.status(), null, null, kind);
+  }
+
+  /**
+   * @param why what Staff said when they close it, or null
+   * @param answer of an Old Practice, or null
+   */
   private void change(
       Connection connection,
       Actor actor,
       UUID request,
       Status to,
       ClosedReason reason,
-      StaffClosing why)
+      StaffClosing why,
+      AnswerKind answer)
       throws SQLException {
     var pack =
         RequestRows.packOf(connection, request)
@@ -229,6 +247,7 @@ public class RequestLifecycle {
             UPDATE transfers.request SET status = ?, status_since = ?, closed_reason = ?,
               closed_choice = ?, closed_note = ?, sign_by = ?, send_by = ?, delete_at = ?,
               warned_at = CASE WHEN ? THEN NULL ELSE warned_at END, sent_to = coalesce(?, sent_to),
+              sent_urgent = CASE WHEN ? = 'SENT' THEN is_urgent ELSE sent_urgent END,
               sending_version = sending_version + (sending_at IS NOT NULL)::int, sending_at = NULL,
               sending_by = NULL, sending_to = NULL, sending_next = NULL, sending_tries = 0,
               not_sent = NULL
@@ -256,16 +275,21 @@ public class RequestLifecycle {
       // One that is opened again later is warned about again.
       change.setBoolean(9, to == Status.CLOSED);
       change.setString(10, address);
-      change.setObject(11, request);
+      change.setString(11, to.name());
+      change.setObject(12, request);
       change.executeUpdate();
     }
     if (before.status() == Status.READY_TO_SEND) {
       Outbox.remove(connection, Outbox.Subject.endingRequest(request));
     }
-    if (to.isFinished()) {
-      // Nobody can send files for it any more, and an email that hasn't left brings a dead link.
-      links.endFor(connection, request);
-      outbox.removeWaiting(connection, Outbox.Subject.request(request));
+    if (before.status() == Status.CANNOT_UPLOAD || before.status() == Status.REFUSED) {
+      // It goes on, so an email that still waits would call Staff to nothing.
+      for (var given : AnswerRows.of(connection, request)) {
+        outbox.removeWaiting(connection, Outbox.Subject.answer(given.id()));
+      }
+    }
+    if (to == Status.REFUSED || to.isFinished()) {
+      endLink(connection, request);
     }
     if (isReopened || wasWaiting && to.isFinished()) {
       // A form that is open names other Old Practices.
@@ -278,6 +302,9 @@ public class RequestLifecycle {
     if (why != null) {
       details.add(Detail.of(Detail.Name.CHOICE, why.choice()));
     }
+    if (answer != null) {
+      details.add(Detail.of(Detail.Name.CHOICE, answer));
+    }
     history.record(
         connection,
         HistoryEvent.REQUEST_STATUS_CHANGED,
@@ -288,6 +315,23 @@ public class RequestLifecycle {
       // Nothing is left to sign.
       grants.endFor(connection, pack, actor);
     }
+  }
+
+  /**
+   * Nobody can send files for it any more. So nothing opens it from now on: no code, also one that
+   * is on its way, no browser that has it open or is remembered, and no typed Reference. An email
+   * that hasn't left would bring a dead link. The next sending makes a new one.
+   */
+  private void endLink(Connection connection, UUID request) throws SQLException {
+    // Before it ends, because afterwards nobody finds it. Whoever makes another one holds the pack.
+    var current = links.current(connection, request);
+    if (current.isPresent()) {
+      var link = links.hold(connection, current.get().id()).orElseThrow();
+      codes.end(connection, AccessCodes.Purpose.OPEN_LINK, link.id());
+      LinkVisits.endAll(connection, link);
+    }
+    links.endFor(connection, request);
+    outbox.removeWaiting(connection, Outbox.Subject.request(request));
   }
 
   /** Where it goes. Everything that it needs is held, and is asked here for the last time. */

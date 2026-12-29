@@ -488,11 +488,14 @@ class StopRequestTest {
     assertThat(everything()).isEqualTo(before);
   }
 
-  /** Once it was sent, it takes more than this (FR-10), and nothing opens what is complete. */
+  /**
+   * Once it was sent, it takes more than this (FR-10), and nothing opens what is complete. How a
+   * refused one ends is in AnsweredRequestTest.
+   */
   @ParameterizedTest
   @EnumSource(
       value = Status.class,
-      names = {"WAITING_FOR_SIGNATURE", "READY_TO_SEND"},
+      names = {"WAITING_FOR_SIGNATURE", "READY_TO_SEND", "REFUSED"},
       mode = EnumSource.Mode.EXCLUDE)
   void whatWasSentIsNotEndedHere(Status status) {
     // The rows of the status table aren't what this is about.

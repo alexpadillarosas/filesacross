@@ -12,6 +12,7 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.Sites;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
+import com.filesacross.transfers.requests.AnswerKind;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -70,6 +71,12 @@ class OldPracticeSeesOnlyItselfTest {
         reference);
   }
 
+  /** What the others answer before, each with words that nobody else may see. */
+  private static final List<AnswerKind> ANSWERS =
+      List.of(AnswerKind.PHONE_FIRST, AnswerKind.CANNOT_SEND);
+
+  private static final String REASON = remember("Invented words of another clinic");
+
   @Inject SignInHelper helper;
   @Inject TwoPractices practices;
   @Inject OpenedRequests requests;
@@ -113,11 +120,20 @@ class OldPracticeSeesOnlyItselfTest {
     inOrder.add(OWN);
     var all = requests.open(practice, how, inOrder);
     var own = all.stream().filter(one -> one.asked().equals(OWN)).findFirst().orElseThrow();
+    for (var one : all) {
+      if (one != own) {
+        var kind = ANSWERS.get(all.indexOf(one));
+        one.post("/answer", Map.of("kind", kind, "reason", REASON, "press", UUID.randomUUID()))
+            .then()
+            .statusCode(200);
+      }
+    }
+    var press = UUID.randomUUID();
     var pdf = new byte[1][];
     var answers = new ArrayList<String>();
     for (var entry : callsWithALink()) {
       var what = entry.path().substring("/api/visitor/links/{link}".length());
-      var answer = own.call(entry.method(), what, body(own, entry));
+      var answer = own.call(entry.method(), what, body(own, entry, press));
       if (answer.contentType().equals("application/pdf")) {
         assertThat(answer.statusCode()).isEqualTo(200);
         pdf[0] = answer.asByteArray();
@@ -127,9 +143,14 @@ class OldPracticeSeesOnlyItselfTest {
     // The same for whatever takes the link itself.
     answers.add(withoutSecrets(opened(own), own));
     assertThat(pdf[0]).isNotNull();
+    // Both were really asked, and not only refused for what the call had in it.
+    assertThat(answers)
+        .anyMatch(answer -> answer.startsWith("POST /answer\n200\n"))
+        .anyMatch(answer -> answer.contains("{\"answered\":true}"));
     var everything = String.join("\n", answers) + everythingIn(pdf[0]);
     assertThat(everything).contains("Middle Street Clinic", OpenedRequests.PATIENT);
     assertThat(everything)
+        .doesNotContain(REASON)
         .doesNotContain(practice.signingPack().toString(), OWN.entry().toString(), own.request())
         // The appointment. Its year alone could be a part of any number in the PDF.
         .doesNotContain("3 February", "February 2027", "2027-02-03");
@@ -166,7 +187,7 @@ class OldPracticeSeesOnlyItselfTest {
     return calls;
   }
 
-  private static Map<String, Object> body(Opened own, EndpointRegistry.Entry entry) {
+  private static Map<String, Object> body(Opened own, EndpointRegistry.Entry entry, UUID press) {
     return entry.method().equals("GET")
         ? null
         : Map.of(
@@ -179,7 +200,11 @@ class OldPracticeSeesOnlyItselfTest {
             "code",
             "000000",
             "remember",
-            false);
+            false,
+            "kind",
+            AnswerKind.NEEDS_HELP,
+            "press",
+            press);
   }
 
   private static Response opened(Opened own) {

@@ -10,6 +10,13 @@ import {
   type LinkTime,
   type ShownLink,
 } from '../../api/links';
+import {
+  answerRequest,
+  wasAnswered,
+  type Answer,
+  type AnswerKind,
+  type AnswerResult,
+} from '../../api/answers';
 import { TooManyCalls } from '../../api/calls';
 import { downloadSignedForm, seeSentRequest, type SentRequest } from '../../api/sentRequest';
 import { DOING, moment, since, type Moment } from '../../shared/clock';
@@ -31,6 +38,8 @@ export type LinkPlace =
   | { at: 'left' }
   /** Somebody closed it, and the server didn't say so. */
   | { at: 'not-left' }
+  /** With an answer that ended the link. Nothing here says whom it is about. */
+  | { at: 'answered'; kind: AnswerKind; practice: SentRequest['practice'] }
   /** What the server says about the link, before a code or after it. */
   | { at: 'shown'; link: ShownLink; isTyping: boolean };
 
@@ -53,6 +62,17 @@ export interface LinkView {
   /** What became of asking for the form once more, while everything else stays on the page. */
   formAgain: 'coming' | RequestFailure | undefined;
   copy: Copy | undefined;
+  /** What became of answering. Each one is new, also with the same reason. */
+  answered: Answered | undefined;
+  /**
+   * Who has an answer that was kept although nothing is open here any more. Whatever is shown then
+   * says so, and nothing about the Patient.
+   */
+  kept: SentRequest['practice'] | undefined;
+}
+/** The first four are news on the page of the Request, and the rest in the question. */
+export interface Answered {
+  is: 'saved' | 'already' | 'already-same' | 'changed' | 'too-long' | 'not-sent' | 'too-busy';
 }
 export type RequestFailure = 'failed' | 'too-busy';
 /** What became of downloading the form. Each one is new, also with the same reason. */
@@ -87,7 +107,23 @@ const START: LinkView = {
   request: 'loading',
   formAgain: undefined,
   copy: undefined,
+  answered: undefined,
+  kept: undefined,
 };
+
+/** After these, nobody can send files with this link any more. The server ends it. */
+const ENDS_LINK: readonly AnswerKind[] = ['NOT_A_PATIENT', 'CANNOT_SEND'];
+
+/** The same Request, with what counts now and what can be answered now. */
+function answeredWith(
+  request: SentRequest,
+  counts: AnswerKind | undefined,
+  answers: AnswerKind[],
+): SentRequest {
+  const now = { ...request, answers };
+  delete now.answer;
+  return counts ? { ...now, answer: counts } : now;
+}
 
 const PAUSE = 15_000;
 /** While somebody waits for a code: whether it is still on its way. */
@@ -122,6 +158,8 @@ export function createLink() {
   let round = 0;
   /** The same for what was sent, which can take longer than the next question about the time. */
   let reading = 0;
+  /** How often somebody answered. What was asked before that doesn't know the answer. */
+  let answering = 0;
   /**
    * Whether the server said that the link is closed when it was asked for the Request, while it says
    * that it is open when it is asked for the link. Once more, and the page would ask for ever.
@@ -159,7 +197,7 @@ export function createLink() {
     dropRequest();
     times = undefined;
     isActive = false;
-    set({ ...START, place });
+    set({ ...START, place, kept: view.kept });
   }
 
   /** Whatever is on its way or was given to the browser. */
@@ -183,6 +221,7 @@ export function createLink() {
     link = shown.link;
     keepLink(shown.link);
     if (shown.visit) {
+      set({ kept: undefined });
       toldAt = asked;
       keepTime(shown.visit, asked);
     }
@@ -201,15 +240,31 @@ export function createLink() {
       return;
     }
     const mine = ++reading;
+    const before = answering;
     set(
       isForForm
         ? { formAgain: 'coming' }
-        : { request: 'loading', formAgain: undefined, copy: undefined },
+        : { request: 'loading', formAgain: undefined, copy: undefined, answered: undefined },
     );
     const answer = await seeSentRequest(link).catch((e: unknown) =>
       e instanceof TooManyCalls ? ('too-busy' as const) : ('failed' as const),
     );
     if (mine !== reading || isStopped) {
+      return;
+    }
+    if (before !== answering) {
+      // Somebody answered meanwhile. That says what can be answered now, and whether it is closed.
+      const { request } = view;
+      if (typeof request !== 'string') {
+        set(
+          typeof answer === 'string'
+            ? { formAgain: 'failed' }
+            : {
+                request: answeredWith(answer, request.answer, request.answers),
+                formAgain: answer.form ? undefined : 'failed',
+              },
+        );
+      }
       return;
     }
     if (answer === 'closed') {
@@ -234,6 +289,7 @@ export function createLink() {
       return;
     }
     const mine = reading;
+    const before = answering;
     giveBack?.();
     giveBack = undefined;
     set({ copy: { is: 'coming' } });
@@ -250,10 +306,15 @@ export function createLink() {
         set({ copy: { is: 'given' } });
         break;
       case 'closed':
-        closed();
-        break;
       case 'changed':
-        void read();
+        if (before !== answering) {
+          // Somebody answered meanwhile, and that says whether it is closed.
+          set({ copy: { is: 'not-saved' } });
+        } else if (answer.result === 'closed') {
+          closed();
+        } else {
+          void read();
+        }
         break;
       case 'limit':
         set({ copy: { is: 'limit', nextAt: answer.nextAt } });
@@ -273,6 +334,7 @@ export function createLink() {
     if (reopens) {
       wanted++;
       wasRefused = false;
+      set({ kept: undefined });
     }
     if (!navigator.cookieEnabled) {
       go({ at: 'no-cookies' });
@@ -511,15 +573,100 @@ export function createLink() {
    */
   function onHide() {
     dropRequest();
-    set({ request: 'loading', formAgain: undefined, copy: undefined });
+    set({ request: 'loading', formAgain: undefined, copy: undefined, answered: undefined });
   }
 
   /** The Back button can bring a whole page back as it was. What was closed there stays closed. */
   function onShow(event: PageTransitionEvent) {
-    const isClosed = ['timed-out', 'closed', 'left', 'not-left'].includes(view.place.at);
+    const isClosed = ['timed-out', 'closed', 'left', 'not-left', 'answered'].includes(
+      view.place.at,
+    );
     if (event.persisted && !isClosed) {
       void open(!isOpen());
     }
+  }
+
+  /**
+   * What the visitor says instead of sending the Record. The same answer can be sent again after one
+   * that was lost, and never counts twice.
+   */
+  async function answer(given: Answer) {
+    if (view.busy || !isOpen() || link === undefined || typeof view.request === 'string') {
+      return;
+    }
+    const { practice } = view.request;
+    const asked = link;
+    const mine = begin();
+    answering++;
+    set({ busy: true, answered: undefined });
+    const ends = ENDS_LINK.includes(given.kind);
+    let said: AnswerResult | { result: 'too-busy' | 'not-sent' | 'kept' } = await answerRequest(
+      asked,
+      given,
+    ).catch((e: unknown) => ({
+      result: e instanceof TooManyCalls ? ('too-busy' as const) : ('not-sent' as const),
+    }));
+    if (said.result === 'closed' || (said.result === 'not-sent' && (ends || mine !== round))) {
+      // It can have been kept all the same, although nothing is open any more that could say it.
+      const did = await wasAnswered(asked, given.press).catch(() => undefined);
+      if (did === undefined) {
+        said = { result: 'not-sent' };
+      } else if (did) {
+        said = { result: 'kept' };
+      }
+    }
+    // Its time can be over meanwhile. Whoever answered wants to know all the same that it counts.
+    const isStillHere = mine === round || (view.place.at === 'timed-out' && link === asked);
+    if (isStopped || !isStillHere) {
+      return;
+    }
+    const isKept = said.result === 'done' || said.result === 'kept';
+    if (isKept && ends) {
+      token = undefined;
+      link = undefined;
+      forgetLink();
+      go({ at: 'answered', kind: given.kind, practice });
+      return;
+    }
+    if (mine !== round) {
+      if (isKept) {
+        set({ kept: practice });
+      }
+      return;
+    }
+    set({ busy: false });
+    if (said.result === 'closed' || said.result === 'kept') {
+      if (isKept) {
+        set({ kept: practice });
+      }
+      closed();
+      return;
+    }
+    // As it is now. The browser can have put the page away meanwhile, and then nothing comes back.
+    const { request } = view;
+    if (typeof request !== 'string') {
+      switch (said.result) {
+        case 'done': {
+          set({
+            request: answeredWith(request, said.answer, said.answers),
+            answered: { is: 'saved' },
+          });
+          break;
+        }
+        case 'already':
+          set({
+            request: answeredWith(request, said.kind, []),
+            answered: { is: said.kind === given.kind ? 'already-same' : 'already' },
+          });
+          break;
+        case 'changed':
+          set({ request: { ...request, answers: [] }, answered: { is: 'changed' } });
+          break;
+        default:
+          set({ answered: { is: said.result } });
+      }
+    }
+    later();
   }
 
   /**
@@ -603,6 +750,13 @@ export function createLink() {
     },
     download: () => {
       void download();
+    },
+    answer: (given: Answer) => {
+      void answer(given);
+    },
+    /** Another question, or none: what became of the one before is no news any more. */
+    askAnother: () => {
+      set({ answered: undefined });
     },
     /** For a code that came before, or that a colleague asked for. */
     typeCode: () => {

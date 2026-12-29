@@ -117,7 +117,7 @@ final class PracticeTables {
    *
    * <ul>
    *   <li>FILE_CHANGED: about a file of a Request
-   *   <li>REQUEST, REQUEST_ENDS_SOON, UPLOAD_CODE: about a Request
+   *   <li>REQUEST, REQUEST_ENDS_SOON, REQUEST_ANSWERED, UPLOAD_CODE: about a Request
    *   <li>PASSWORD_CHANGED: only the person writes and gets it, so nothing here needs it
    *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED,
    *       PRACTICE_STILL_SUSPENDED: to the Super Admin, not of the practice
@@ -128,6 +128,7 @@ final class PracticeTables {
           "FILE_CHANGED",
           "REQUEST",
           "REQUEST_ENDS_SOON",
+          "REQUEST_ANSWERED",
           "UPLOAD_CODE",
           "PASSWORD_CHANGED",
           "SUPER_ADMIN_RESET",
@@ -141,7 +142,7 @@ final class PracticeTables {
    * Those that stay closed then. Each needs a reason:
    *
    * <ul>
-   *   <li>everything of transfers: Requests, Patients, forms, and who looked at what
+   *   <li>everything of transfers: Requests, Patients, forms, answers, and who looked at what
    *   <li>stored_file: signed forms and Records
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
@@ -162,6 +163,7 @@ final class PracticeTables {
           "transfers.directory_call",
           "transfers.patient_check",
           "transfers.request",
+          "transfers.request_answer",
           "transfers.request_opening",
           "transfers.signed_form",
           "transfers.signed_recipient",
@@ -200,6 +202,7 @@ final class PracticeTables {
    *   <li>directory_address.mark, link_visit.basis, remembered_browser.basis: made by chance for
    *       one confirmation of an address, whose row can go before what was opened with it
    *   <li>request_opening.page_id: made by the browser for one page
+   *   <li>request_answer.press: made by the browser for one answer
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
    *       signing_pack.form_id: made by the browser for one form
    * </ul>
@@ -230,7 +233,8 @@ final class PracticeTables {
           "transfers.directory_call.decided_by_platform",
           "transfers.directory_call.form_id",
           "transfers.signing_pack.form_id",
-          "transfers.request_opening.page_id");
+          "transfers.request_opening.page_id",
+          "transfers.request_answer.press");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

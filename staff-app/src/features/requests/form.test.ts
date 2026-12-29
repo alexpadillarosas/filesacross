@@ -5,6 +5,7 @@ import {
   conflicts,
   emptyForm,
   formAgain,
+  formForAnother,
   formOf,
   isAboutOthers,
   merge,
@@ -73,6 +74,16 @@ describe('the form of a Request', () => {
       ...[status('sent', 'SENT'), status('complete', 'COMPLETE'), status('closed', 'CLOSED')],
     ];
     expect(ids(formAgain({ ...PACK, state: 'SIGNED', requests }))).toEqual(['a']);
+  });
+
+  it('never begins again with one that refused', () => {
+    const [first] = PACK.requests;
+    const requests = first ? [{ ...first, status: 'REFUSED' as const }] : [];
+    expect(ids(formAgain({ ...PACK, state: 'SIGNED', requests }))).toEqual([]);
+    expect(formForAnother({ ...PACK, state: 'SIGNED', requests })).toEqual({
+      ...BEFORE,
+      oldPractices: [],
+    });
   });
 
   it('keeps what this person changed, and takes the rest from the server', () => {

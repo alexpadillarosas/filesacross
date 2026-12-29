@@ -357,6 +357,28 @@ class EmailWordsTest {
         .body("body", containsString("**Good day**"));
   }
 
+  /**
+   * A practice can switch the sentence about USB sticks off, so the Super Admin can't take its
+   * place out of the email, and words that need it to be there are refused.
+   */
+  @Test
+  void theEmailToAnOldPracticeKeepsThePlaceForUsbSticks() {
+    var body = shown("REQUEST").get("standardBody").toString();
+    preview("REQUEST", "Records", body)
+        .then()
+        .statusCode(200)
+        .body(
+            "body",
+            containsString(
+                "Please don't post a USB stick. For security reasons we can't use them. You"));
+    var without = preview("REQUEST", "Records", body.replace("{USB}", ""));
+    assertRefused(without, 422, "email-words-wrong");
+    assertThat(without.jsonPath().getString("wrong[0].problem")).isEqualTo("FIELD_MISSING");
+    assertThat(without.jsonPath().getString("wrong[0].what")).contains("USB");
+    // Both can be empty at once.
+    assertRefused(preview("REQUEST", "{URGENT}{USB}", body), 422, "email-words-wrong");
+  }
+
   @Test
   void aBodyThatSaysTooLittleOrTooMuchIsRefused() {
     for (var missing : List.of("template", "subject", "body", "seenVersion", "pressedBy")) {

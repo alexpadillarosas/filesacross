@@ -319,7 +319,8 @@ class AccessTest {
             .body("code", equalTo("practice-not-checked"));
       }
       practices.check(practice, "0255501199");
-      if (entry.work() == Work.SENDING && reachable.contains(entry.signIn())) {
+      if (Set.of(Work.SENDING, Work.SENDING_AGAIN).contains(entry.work())
+          && reachable.contains(entry.signIn())) {
         // It isn't enough that all checks counted once.
         call(endpoint, practices.sessionOf(practice, role, null))
             .then()
@@ -341,7 +342,7 @@ class AccessTest {
       practices.suspend(practice);
       token = practices.sessionOf(practice, role, null);
       if (reachable.contains(entry.signIn())
-          && Set.of(Work.NEW, Work.SENDING, Work.OPEN, Work.SHOWN_TO_VISITORS)
+          && Set.of(Work.NEW, Work.SENDING, Work.SENDING_AGAIN, Work.OPEN, Work.SHOWN_TO_VISITORS)
               .contains(entry.work())) {
         call(endpoint, token).then().statusCode(403).body("code", equalTo("practice-suspended"));
       } else {
@@ -443,13 +444,15 @@ class AccessTest {
       return;
     }
     var own = endpoint.path().replace("{link}", practice.link().toString());
-    assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(200);
+    // An answer without a body reaches the endpoint too, which then says that it is a bad request.
+    var reached = endpoint.path().endsWith("/answer") ? 400 : 200;
+    assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(reached);
     // Nor by the name of another cookie, also when that is the one of another link.
     assertNotSignedIn(callWith(endpoint, own, SignInHelper.VISITOR + "=" + token));
     assertNotSignedIn(
         callWith(endpoint, own, SignInHelper.LINK_VISIT + UUID.randomUUID() + "=1." + token));
     practices.switchOff(practice);
-    assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(200);
+    assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(reached);
     practices.suspend(practice);
     assertNotSignedIn(callWith(endpoint, own, cookie));
   }

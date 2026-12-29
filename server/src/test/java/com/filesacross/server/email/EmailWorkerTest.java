@@ -9,15 +9,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.Audience;
 import com.filesacross.core.email.EmailRefusedException;
 import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.email.EmailReports.Kind;
 import com.filesacross.core.email.EmailReports.Report;
 import com.filesacross.core.email.EmailSender;
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.core.email.Field;
 import com.filesacross.core.email.ModuleEmails;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.SendingAddress;
+import com.filesacross.core.email.Template;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.server.testing.AuthenticatorApp;
 import com.filesacross.server.testing.SentEmails;
@@ -31,6 +34,7 @@ import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,6 +46,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** What happens to an email in the outbox when something goes wrong, tried with an invitation. */
 @ServerTest
@@ -468,5 +473,88 @@ class EmailWorkerTest {
     assertThat(reports).isEmpty();
     assertThat(helper.asAdministrator("SELECT e::text FROM core.email e ORDER BY 1"))
         .isEqualTo(before);
+  }
+
+  /**
+   * The database has its own lists of the kinds, and a migration that adds one writes them all
+   * again. So each kind is stored here once, as it waits.
+   */
+  @ParameterizedTest
+  @EnumSource(Template.class)
+  void everyKindCanWait(Template template) {
+    var columns = new LinkedHashMap<String, String>();
+    columns.put("practice_id", "'%s'".formatted(practices.add().one().id()));
+    // A new kind must say here what it is about.
+    switch (template) {
+      case INVITATION -> columns.put("invitation_id", "gen_random_uuid()");
+      case REPLY_INBOX_CODE, UPLOAD_CODE -> columns.put("access_code_id", "gen_random_uuid()");
+      case PRACTICE_CHANGED -> columns.put("practice_identity_id", "gen_random_uuid()");
+      case FILE_CHANGED -> columns.put("file_id", "gen_random_uuid()");
+      case REQUEST_ENDS_SOON, REQUEST_ANSWERED, PRACTICE_STILL_SUSPENDED ->
+          columns.put("about_id", "gen_random_uuid()");
+      case REQUEST -> {
+        columns.put("about_id", "gen_random_uuid()");
+        columns.put("grant_id", "gen_random_uuid()");
+        columns.put("sender_name", "'Invented Practice'");
+        columns.put("reply_to", "'reply@clinic.example'");
+      }
+      case COLLEAGUE_RESET -> {
+        columns.put("person_id", "gen_random_uuid()");
+        columns.put("reader_id", "gen_random_uuid()");
+      }
+      case SIGN_IN_RESET, PASSWORD_CHANGED -> putAccount(columns);
+      case SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED -> {
+        putAccount(columns);
+        // Of the platform, and not of a practice.
+        columns.put("practice_id", "NULL");
+      }
+    }
+    if (!List.of(Audience.SUPER_ADMIN, Audience.REPLY_INBOX).contains(template.audience())) {
+      columns.put("recipient", "'reader@clinic.example'");
+    }
+    if (template.fields().contains(Field.LINK) || template.fields().contains(Field.CODE)) {
+      columns.put("closed_link", "'x'");
+    }
+    columns.put("subject", "'Invented'");
+    columns.put("body", "'Invented'");
+    columns.put("valid_until", "now()");
+    columns.put("due_at", "now()");
+    columns.put("id", "gen_random_uuid()");
+    columns.put("template", "'%s'".formatted(template));
+    // What it is about isn't there. Only the keys to other tables are left out by this.
+    helper.asAdministrator(
+        """
+        SET session_replication_role = replica;
+        INSERT INTO core.email (%s) VALUES (%s);
+        SET session_replication_role = DEFAULT\
+        """
+            .formatted(String.join(", ", columns.keySet()), String.join(", ", columns.values())));
+    assertThat(
+            helper.asAdministrator(
+                "SELECT state FROM core.email WHERE template = '%s' AND subject = 'Invented'"
+                    .formatted(template)))
+        .containsExactly("WAITING");
+  }
+
+  /** Their address is looked up when they are sent, so none is ever kept for them. */
+  @ParameterizedTest
+  @EnumSource(names = {"REQUEST_ENDS_SOON", "PRACTICE_STILL_SUSPENDED", "REQUEST_ANSWERED"})
+  void aNoticeIsStoredWithoutAnAddress(Template template) {
+    assertThatThrownBy(() ->
+            helper.asAdministrator(
+                """
+                INSERT INTO core.email (id, practice_id, template, about_id, recipient, subject,
+                  valid_until, due_at)
+                VALUES (gen_random_uuid(), '%s', '%s', gen_random_uuid(), 'reader@clinic.example',
+                  'Invented', now(), now())\
+                """
+                    .formatted(practices.add().one().id(), template)))
+        .hasMessageContaining("email_about_reader_check");
+  }
+
+  private static void putAccount(Map<String, String> columns) {
+    var person = "'%s'".formatted(UUID.randomUUID());
+    columns.put("person_id", person);
+    columns.put("reader_id", person);
   }
 }

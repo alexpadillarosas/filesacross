@@ -87,16 +87,25 @@ export const canCorrect = (pack: SigningPack): boolean => toCorrect(pack).length
 /**
  * For another one instead of what was signed or has ended. A corrected form is only for what it
  * corrects. When everything has ended, also with the Old Practices whose Requests were closed.
+ * Never with one that refused, so that nobody asks it again by mistake.
  */
 export const formAgain = (pack: SigningPack): RequestForm => ({
   ...formOf(pack),
   oldPractices: (canCorrect(pack)
     ? toCorrect(pack)
-    : pack.requests.filter(({ status }) => pack.state === 'ENDED' || status !== 'CLOSED')
+    : pack.requests.filter(
+        ({ status }) => status !== 'REFUSED' && (pack.state === 'ENDED' || status !== 'CLOSED'),
+      )
   )
     .map(({ oldPractice }) => oldPractice)
     // One can have been closed, and then chosen again.
     .filter(({ id }, place, all) => all.findIndex((one) => one.id === id) === place),
+});
+
+/** For another Old Practice, which nobody has chosen yet. */
+export const formForAnother = (pack: SigningPack): RequestForm => ({
+  ...formOf(pack),
+  oldPractices: [],
 });
 
 /** What the server would make of it: a number, date or name can be written in several ways. */

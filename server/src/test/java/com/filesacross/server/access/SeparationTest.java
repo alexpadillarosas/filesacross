@@ -167,13 +167,17 @@ class SeparationTest {
             other.openingPage().toString(),
             other.historyEntry().toString(),
             other.link().toString(),
-            other.stop().toString());
+            other.stop().toString(),
+            other.answer().toString(),
+            other.press().toString());
   }
 
   private static TwoPractices.Practice nowhere() {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),

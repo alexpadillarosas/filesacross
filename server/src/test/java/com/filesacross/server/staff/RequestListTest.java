@@ -80,7 +80,7 @@ class RequestListTest {
     admin = practices.person(both.one(), ADMIN);
     signInAgain();
     helper.asAdministrator(
-        "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signed_form,"
+        "TRUNCATE core.history, transfers.request_opening, transfers.request_answer, transfers.request, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check");
   }
@@ -1198,7 +1198,8 @@ class RequestListTest {
     try {
       work.run();
     } finally {
-      helper.asAdministrator("TRUNCATE core.history, transfers.request_opening, transfers.request");
+      helper.asAdministrator(
+          "TRUNCATE core.history, transfers.request_opening, transfers.request_answer, transfers.request");
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER USER");
       dropped.forEach(helper::asAdministrator);
     }

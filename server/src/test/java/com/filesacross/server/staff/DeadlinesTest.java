@@ -96,12 +96,7 @@ class DeadlinesTest {
   }
 
   private void confirmTheInbox() {
-    helper.asAdministrator(
-        """
-        UPDATE core.reply_inbox SET state = 'CONFIRMED', confirmed_at = saved_at, address = '%s'
-        WHERE practice_id = '%s'\
-        """
-            .formatted(INBOX, both.one().id()));
+    practices.checkInbox(both.one(), INBOX);
   }
 
   private interface Work {
@@ -358,7 +353,7 @@ class DeadlinesTest {
 
   /** The next one a day later, as long as none went out. */
   @ParameterizedTest
-  @ValueSource(strings = {"SUSPENDED", "NO_INBOX", "TOO_MANY_TRIES"})
+  @ValueSource(strings = {"SUSPENDED", "NEVER_CHECKED", "TOO_MANY_TRIES"})
   void aWarningThatNeverWentOutIsRepeated(String why) {
     zone("Australia/Sydney");
     confirmTheInbox();
@@ -368,13 +363,13 @@ class DeadlinesTest {
       assertThat(waitingEmails()).containsExactly("REQUEST_ENDS_SOON WAITING " + request);
       switch (why) {
         case "SUSPENDED" -> practices.suspend(both.one());
-        case "NO_INBOX" -> inboxIs("WAITING");
+        case "NEVER_CHECKED" -> helper.asAdministrator("DELETE FROM core.practice_check");
         default -> helper.asAdministrator("UPDATE core.email SET tries = 6");
       }
       emails.sendDue();
       assertThat(waitingEmails()).containsExactly("REQUEST_ENDS_SOON FAILED " + request);
       helper.asAdministrator("UPDATE core.practice SET status = 'ACTIVE'");
-      inboxIs("CONFIRMED");
+      practices.check(both.one(), "0255501199");
       runAt("2027-02-" + day + "T23:59:59Z");
       assertThat(waitingEmails()).containsExactly("REQUEST_ENDS_SOON FAILED " + request);
     }
@@ -392,13 +387,22 @@ class DeadlinesTest {
     assertThat(state()).isEqualTo("READY_TO_SEND");
   }
 
-  private void inboxIs(String state) {
+  /** G-16: whoever took over a sign-in and changed the inbox gets nothing until it is checked. */
+  @Test
+  void theWarningGoesToTheInboxThatWasCheckedLast() {
+    zone("Australia/Sydney");
+    confirmTheInbox();
+    signAt("2026-08-31T01:00:00Z");
     helper.asAdministrator(
         """
-        UPDATE core.reply_inbox SET state = '%1$s',
-          confirmed_at = CASE WHEN '%1$s' = 'CONFIRMED' THEN saved_at END WHERE practice_id = '%2$s'\
-        """
-            .formatted(state, both.one().id()));
+        UPDATE core.reply_inbox SET address = 'newer@clinic.example' WHERE state = 'CONFIRMED';
+        UPDATE core.practice SET identity_version = identity_version + 1\
+        """);
+    runAt("2027-02-21T00:00:00Z");
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(INBOX));
   }
 
   /** Closed before the 7 days began, so there is nothing to warn about. */
@@ -415,7 +419,7 @@ class DeadlinesTest {
 
   /** Nobody can be told, but the time goes on. A later address is told while there is time. */
   @Test
-  void withoutAConfirmedInboxNobodyIsWarned() {
+  void withoutACheckedInboxNobodyIsWarned() {
     zone("Australia/Sydney");
     signAt("2026-08-31T01:00:00Z");
     runAt("2027-02-21T00:00:00Z");
@@ -424,9 +428,8 @@ class DeadlinesTest {
     confirmTheInbox();
     runAt("2027-02-24T00:00:00Z");
     assertThat(waitingEmails()).hasSize(1);
-    // The address was taken away before the email went.
-    helper.asAdministrator("DELETE FROM core.access_code");
-    helper.asAdministrator("DELETE FROM core.reply_inbox");
+    // No address counts any more when the email goes.
+    helper.asAdministrator("DELETE FROM core.practice_check");
     emails.sendDue();
     assertThat(SentEmails.all()).isEmpty();
     runAt("2027-02-28T00:00:00Z");

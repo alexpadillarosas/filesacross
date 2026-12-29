@@ -84,11 +84,12 @@ public enum ProblemCode {
   SETTING_LIMIT(429, "setting-limit"),
   /** The words of an email. The answer names everything that must be corrected. */
   EMAIL_WORDS_WRONG(422, "email-words-wrong"),
+  /** Of an answer, or why a practice is stopped: longer than it can be. Nothing was kept. */
+  REASON_TOO_LONG(422, "reason-too-long"),
   /** The email has other words than the page showed. */
   EMAIL_WORDS_CHANGED(409, "email-words-changed"),
   /** Why a practice is stopped. Only the Super Admin reads it. */
   REASON_MISSING(422, "reason-missing"),
-  REASON_TOO_LONG(422, "reason-too-long"),
   /** Before a suspension ends, somebody must say that no sign-in is left to be reset. */
   RESETS_NOT_CONFIRMED(422, "resets-not-confirmed"),
   /** The practice was stopped again, or something else, since the page was loaded. */
@@ -147,6 +148,10 @@ public enum ProblemCode {
   REQUEST_NOT_READY(409, "request-not-ready"),
   /** An Upload Link that works no longer, or not now. Opening it again says why. */
   LINK_CHANGED(409, "link-changed"),
+  /** The link of the Old Practice is over, so letting it go on would help nobody. */
+  LINK_ENDED(409, "link-ended"),
+  /** There is an answer already, which counts. The answer says which. */
+  ALREADY_ANSWERED(409, "already-answered"),
   /** Every Request of it ended. */
   PACK_ENDED(409, "pack-ended"),
   /** The same form was sent before with other details, which were used. */

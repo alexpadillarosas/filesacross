@@ -44,17 +44,26 @@ export function SendRequest(props: SendRequestProps) {
   const { practice, email, request, onChanged, reload, onSessionChanged } = props;
   const { t } = useTranslation();
   const limitText = useLimitText('sending.limit');
+  /**
+   * Which sending the page is about: the first one, or the one after this answer. What was done for
+   * another one says nothing about it, also when the page stays open.
+   */
+  const about = `${request.status ?? ''} ${request.answers[0]?.id ?? ''}`;
   /** What this person chose for it. Until then, it is what somebody chose the last time. */
-  const [chosen, setChosen] = useState<boolean>();
+  const [choice, setChoice] = useState<{ about: string; urgent: boolean }>();
+  const chosen = choice?.about === about ? choice.urgent : undefined;
   const [busy, setBusy] = useState<'send' | 'undo'>();
   const [outcome, setOutcome] = useState<Outcome>();
   /** The version of the sending that this person undid. */
-  const [undone, setUndone] = useState<number>();
+  const [undid, setUndid] = useState<{ about: string; version: number }>();
+  const undone = undid?.about === about ? undid.version : undefined;
   /** Until the page shows it. */
   const [hasSent, setHasSent] = useState(false);
   const seconds = useLeaving(request, reload, onChanged);
   const { sending, sent } = request;
   const pending = sending?.pending;
+  /** The Old Practice refused it, so what it had before is over. */
+  const isAgain = request.status === 'REFUSED';
   /** The page doesn't know yet that it was undone. */
   const isUndone = pending !== undefined && sending?.version === undone;
   const [wasPending, setWasPending] = useState(false);
@@ -69,7 +78,7 @@ export function SendRequest(props: SendRequestProps) {
   }
   if (pending && !isUndone && undone !== undefined) {
     // Somebody sent it again since then.
-    setUndone(undefined);
+    setUndid(undefined);
   }
   const phase = isUndone
     ? 'undone'
@@ -77,7 +86,7 @@ export function SendRequest(props: SendRequestProps) {
       ? 'pending'
       : sending
         ? 'ready'
-        : sent
+        : sent && !(wasPending && hasEndedBefore(request))
           ? 'sent'
           : wasPending
             ? 'ended'
@@ -91,21 +100,23 @@ export function SendRequest(props: SendRequestProps) {
     const { version, address } = shown;
     setBusy(what);
     setOutcome(undefined);
-    setUndone(undefined);
+    setUndid(undefined);
     setHasSent(false);
     const answer = await (
       what === 'undo'
         ? undoSending(practice, request.id, email, version)
-        : sendRequest(practice, request.id, email, {
-            address: address ?? '',
-            urgent: chosen ?? shown.urgent,
-            version,
-          })
+        : sendRequest(
+            practice,
+            request.id,
+            email,
+            { address: address ?? '', urgent: chosen ?? shown.urgent, version },
+            isAgain,
+          )
     ).catch(() => ({ result: 'failed' }) as const);
     setBusy(undefined);
     if (answer.result === 'done') {
       if (what === 'undo') {
-        setUndone(version);
+        setUndid({ about, version });
       } else {
         setHasSent(true);
       }
@@ -129,14 +140,20 @@ export function SendRequest(props: SendRequestProps) {
   return (
     <section className="grid justify-items-start gap-3">
       <h2 ref={title} tabIndex={-1} className="text-lg font-bold">
-        {t(phase === 'ready' ? 'sending.title' : 'sending.sentTitle')}
+        {t(
+          phase !== 'ready'
+            ? 'sending.sentTitle'
+            : isAgain
+              ? 'sending.titleAgain'
+              : 'sending.title',
+        )}
       </h2>
       <News
         text={
           phase === 'pending'
             ? t('sending.pending')
             : sending && undone !== undefined
-              ? t('sending.done.undone')
+              ? t(isAgain ? 'sending.done.undoneAgain' : 'sending.done.undone')
               : phase === 'sent' && wasPending
                 ? t('sending.done.sent')
                 : phase === 'ended'
@@ -153,10 +170,12 @@ export function SendRequest(props: SendRequestProps) {
       )}
       {sending && phase === 'ready' && (
         <Ready
-          {...{ practice, email, request, sending }}
+          {...{ practice, email, request, sending, isAgain }}
           urgent={chosen ?? sending.urgent}
           busy={busy !== undefined || (hasSent && reload === 'loading')}
-          onUrgent={setChosen}
+          onUrgent={(urgent) => {
+            setChoice({ about, urgent });
+          }}
           onSend={() => void press('send', sending)}
         />
       )}
@@ -183,6 +202,16 @@ export function SendRequest(props: SendRequestProps) {
       {phase === 'sent' && <SentFacts request={request} />}
     </section>
   );
+}
+
+/**
+ * Whether it was closed before the sending that waited could leave. Where it went the time before
+ * is no answer to that, but the History is, which has the newest first.
+ */
+function hasEndedBefore({ status, history }: OpenedRequest) {
+  const pressed = history.findIndex(({ event }) => event === 'SENDING_STARTED');
+  const left = history.findIndex(({ to }) => to === 'SENT');
+  return status === 'CLOSED' && pressed !== -1 && (left === -1 || pressed < left);
 }
 
 /**
@@ -219,6 +248,7 @@ interface ReadyProps {
   email: string;
   request: OpenedRequest;
   sending: RequestSending;
+  isAgain: boolean;
   urgent: boolean;
   busy: boolean;
   onUrgent: (urgent: boolean) => void;
@@ -227,12 +257,14 @@ interface ReadyProps {
 
 /** To whom it goes, before anything goes. */
 function Ready(props: ReadyProps) {
-  const { practice, email, request, sending, urgent, busy, onUrgent, onSend } = props;
+  const { practice, email, request, sending, isAgain, urgent, busy, onUrgent, onSend } = props;
   const { t, i18n } = useTranslation();
   const dateText = useDateText();
   const { address, notSent, others } = sending;
   // The page can be older than that, and the line about it says more.
-  const isStopped = useNewRequestsStopped();
+  const isNewStopped = useNewRequestsStopped();
+  // One that was refused is open already, so it can still be sent again.
+  const isStopped = isNewStopped && !isAgain;
   const missing = isStopped
     ? sending.missing.filter((one) => one !== 'PRODUCT_OFF')
     : sending.missing;
@@ -248,7 +280,7 @@ function Ready(props: ReadyProps) {
         <Detail label={t('sending.to')}>{t('directory.place', { name, suburb, state })}</Detail>
         {address && <Detail label={t('sending.address')}>{address}</Detail>}
       </dl>
-      <NoNewRequests />
+      {isStopped && <NoNewRequests />}
       <MissingForOne practice={practice} email={email} request={request} reasons={missing} />
       {missing.length === 0 && address && !isStopped && (
         <form
@@ -280,7 +312,7 @@ function Ready(props: ReadyProps) {
               </ul>
             </div>
           )}
-          <p>{t('sending.help')}</p>
+          <p>{t(isAgain ? 'sending.helpAgain' : 'sending.help')}</p>
           <Tick
             label={t('sending.urgent')}
             help={t('sending.urgentHelp')}
@@ -289,7 +321,10 @@ function Ready(props: ReadyProps) {
             onChange={onUrgent}
           />
           <div className="justify-self-start">
-            <MainButton label={t(busy ? 'sending.busy' : 'sending.send')} busy={busy} />
+            <MainButton
+              label={t(busy ? 'sending.busy' : isAgain ? 'sending.sendAgain' : 'sending.send')}
+              busy={busy}
+            />
           </div>
         </form>
       )}

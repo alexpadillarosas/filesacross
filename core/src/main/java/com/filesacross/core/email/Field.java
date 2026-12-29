@@ -12,6 +12,8 @@ public enum Field {
   PHONE(Audience.OUTSIDER),
   /** Whether it is urgent, in words of ours, or empty. */
   URGENT(Audience.OUTSIDER),
+  /** That the practice takes no USB sticks, in words of ours, or empty when it does. */
+  USB(Audience.OUTSIDER),
   /** Who reset a sign-in, in words of ours. */
   RESET_BY(Audience.PEOPLE_OF_A_PRACTICE),
   /** Who can reset the sign-in of the reader, in words of ours. */
@@ -44,6 +46,11 @@ public enum Field {
   /** Whether it gives access to something. It never waits readable in the outbox. */
   boolean isSecret() {
     return this == LINK || this == UPLOAD_LINK || this == CODE;
+  }
+
+  /** Whether there is an email in which it says nothing. */
+  boolean canBeEmpty() {
+    return this == URGENT || this == USB;
   }
 
   public boolean isFor(Audience audience) {

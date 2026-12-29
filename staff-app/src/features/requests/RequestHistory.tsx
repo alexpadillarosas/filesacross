@@ -95,6 +95,10 @@ function useSentence() {
           : t('history.closed', { reason });
       }
       const names = { from: nameOf(from), to: nameOf(to) };
+      const answer = `answer.kind.${entry.answer ?? ''}`;
+      if (names.from && names.to && i18n.exists(answer)) {
+        return t('history.answered', { ...names, answer: t(answer as 'answer.kind.NEEDS_HELP') });
+      }
       return t(
         !names.to
           ? `history.event.${event}`

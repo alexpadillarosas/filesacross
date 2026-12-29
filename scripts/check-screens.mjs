@@ -35,22 +35,14 @@ export function titlesIn(texts, before = '') {
 }
 
 /**
- * A title can hold a name, such as "{{name}} is asking".
+ * A title can hold names, such as "{{name}} is asking".
  * @param {string} words
  * @param {string} heading
  */
 function fits(words, heading) {
-  const [first = '', ...parts] = words.split(/\{\{\w+\}\}/);
-  if (parts.length === 0) {
-    return heading === words;
-  }
-  const last = parts.join('');
-  return (
-    parts.length === 1 &&
-    heading.length > first.length + last.length &&
-    heading.startsWith(first) &&
-    heading.endsWith(last)
-  );
+  const parts = words.split(/\{\{\w+\}\}/);
+  const pattern = parts.map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('.+');
+  return new RegExp(`^${pattern}$`).test(heading);
 }
 
 /**

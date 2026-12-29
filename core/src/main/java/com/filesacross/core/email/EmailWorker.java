@@ -5,7 +5,6 @@ import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
-import com.filesacross.core.details.InboxRows;
 import com.filesacross.core.email.EmailReports.Report;
 import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.email.EmailSender.Sender;
@@ -15,6 +14,7 @@ import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.PracticeState;
+import com.filesacross.core.identity.Identities;
 import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.practices.PracticeStates;
 import com.filesacross.core.signin.SuperAdminAccount;
@@ -28,9 +28,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.jboss.logging.Logger;
 
@@ -66,6 +68,12 @@ public class EmailWorker {
 
   /** After an email couldn't even be looked at. Somebody can wait for it. */
   static final Duration AFTER_FAULT = Duration.ofMinutes(1);
+
+  /**
+   * Without a link, but still right after a suspension. Its own time runs on meanwhile, so it never
+   * leaves when it is no news any more.
+   */
+  private static final Set<Template> WAITS_FOR_PRACTICE = EnumSet.of(Template.REQUEST_ANSWERED);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
@@ -263,6 +271,10 @@ public class EmailWorker {
           fail(connection, due.id(), tries, template, email);
           return Optional.empty();
         }
+        if (WAITS_FOR_PRACTICE.contains(template) && isSuspended(practice, template)) {
+          postpone(connection, due.id(), now.plus(LOOK_AGAIN));
+          return Optional.empty();
+        }
         if (email != null) {
           var validity = validity(connection, template, practice, email, answer.getString(2));
           // Most of the time of a code would be over when it is looked at again.
@@ -295,7 +307,7 @@ public class EmailWorker {
                 practice,
                 template,
                 template.audience() == Audience.REPLY_INBOX
-                    ? InboxRows.addressInUse(connection).orElse(null)
+                    ? Identities.inboxForNotices(connection).orElse(null)
                     : answer.getString(2),
                 answer.getString(3),
                 answer.getString(4),

@@ -177,7 +177,15 @@ class SentRequestTest {
             equalTo(List.of(List.of(100, 200, 400, 100, 700, 300), List.of(800, 50))));
     assertThat(saidIn(answer))
         .containsExactlyInAnyOrder(
-            "reference", "urgent", "practice", "software", "patient", "formState", "form");
+            "reference",
+            "urgent",
+            "practice",
+            "software",
+            "patient",
+            "formState",
+            "form",
+            "answers",
+            "usbRefused");
     // Never what only the practice may know.
     assertThat(answer.asString()).doesNotContain("2027", "February");
     // Looking isn't recorded, only that the link was opened, which was before.
@@ -377,7 +385,8 @@ class SentRequestTest {
         .body("practice.phone", equalTo("(02) 5550 1199"));
     assertNothingOfThePatient(answer);
     assertThat(saidIn(answer))
-        .containsExactlyInAnyOrder("reference", "urgent", "practice", "formState");
+        .containsExactlyInAnyOrder(
+            "reference", "urgent", "practice", "formState", "answers", "usbRefused");
   }
 
   /** The names of everything that isn't left out. */

@@ -18,6 +18,7 @@ import java.util.UUID;
  * @param to the status afterwards, or null
  * @param reason why it was closed, or null
  * @param choice what Staff chose as the reason, or null
+ * @param answer what the Old Practice answered, or null. Never with its reason
  * @param problem what the Patient said is wrong with the form, or null
  * @param ended why the form was closed unsigned, or null
  * @param method how the form was signed, or null
@@ -40,6 +41,7 @@ public record RequestHistoryEntry(
     Status to,
     ClosedReason reason,
     CloseChoice choice,
+    AnswerKind answer,
     FormProblem problem,
     EndReason ended,
     SigningMethod method,
@@ -66,7 +68,13 @@ public record RequestHistoryEntry(
         Known.of(Status.class, entry.oldStatus()),
         Known.of(Status.class, entry.newStatus()),
         event == RequestEvent.REQUEST_STATUS_CHANGED ? Known.of(ClosedReason.class, reason) : null,
-        Known.of(CloseChoice.class, entry.choice()),
+        // A choice belongs to whoever made it: Staff who closed it, or an Old Practice.
+        Status.CLOSED.name().equals(entry.newStatus())
+            ? Known.of(CloseChoice.class, entry.choice())
+            : null,
+        Status.CLOSED.name().equals(entry.newStatus())
+            ? null
+            : Known.of(AnswerKind.class, entry.choice()),
         event == RequestEvent.SIGNING_RETURNED ? Known.of(FormProblem.class, reason) : null,
         event == RequestEvent.SIGNING_ENDED ? Known.of(EndReason.class, reason) : null,
         event == RequestEvent.SIGNING_FINISHED

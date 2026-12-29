@@ -35,9 +35,10 @@ import java.util.UUID;
 import org.jboss.logging.Logger;
 
 /**
- * Sends a Request to its Old Practice (FR-9). "Send" only writes down when it leaves, so that
- * anybody of the practice can undo it. When the seconds are over, {@link #runDue} believes nothing
- * from before: it asks every condition again, and sends in the same transaction, or says why not.
+ * Sends a Request to its Old Practice (FR-9), for the first time or again after it was refused.
+ * "Send" only writes down when it leaves, so that anybody of the practice can undo it. When the
+ * seconds are over, {@link #runDue} believes nothing from before: it asks every condition again,
+ * and sends in the same transaction, or says why not.
  *
  * <p>Locks are taken in the order practice, entry of the Directory, SigningPack, Request.
  */
@@ -87,12 +88,15 @@ public class Sendings {
    * It leaves in some seconds. Pressed twice, or again because the answer was lost, it is the same
    * sending.
    *
+   * @param action {@link Action#SEND_REQUEST} for the first time, or {@link
+   *     Action#SEND_REQUEST_AGAIN}. When the Request needs the other one, the page was an old one
    * @param address that the page showed
    * @param version as above, see {@link OpenedRequest.Sending}
    */
   public SendingResult send(
       PracticeScope scope,
       SignedIn who,
+      Action action,
       UUID request,
       String address,
       boolean isUrgent,
@@ -102,10 +106,10 @@ public class Sendings {
         scope,
         WHAT,
         connection -> {
-          PracticeLock.hold(connection, clock, who, Action.SEND_REQUEST);
+          PracticeLock.hold(connection, clock, who, action);
           var found = hold(connection, request);
           // The time of the session can have ended in the wait.
-          PracticeLock.check(connection, clock, who, Action.SEND_REQUEST);
+          PracticeLock.check(connection, clock, who, action);
           if (found.isEmpty()) {
             return new SendingResult.NotFound();
           }
@@ -116,10 +120,13 @@ public class Sendings {
           if (now.status().isFinished()) {
             return new SendingResult.Ended();
           }
-          if (now.status() != Status.READY_TO_SEND) {
+          if (!now.status().canBeSent()) {
             return now.status() == Status.SENT && now.isLike(now.sentTo(), address, isUrgent)
                 ? new SendingResult.Done()
                 : new SendingResult.Sent();
+          }
+          if (action != actionAt(now.status())) {
+            return new SendingResult.ChangedMeanwhile();
           }
           if (now.isPending() && now.isLike(now.to(), address, isUrgent)) {
             return new SendingResult.Done();
@@ -143,6 +150,16 @@ public class Sendings {
           lifecycle.startSending(connection, who.person(), request, at, address, isUrgent);
           return new SendingResult.Done();
         });
+  }
+
+  /**
+   * What sending it is for the gate. The first time is new work, which can be stopped without
+   * stopping what is open.
+   *
+   * @param status one that {@link Status#canBeSent}
+   */
+  static Action actionAt(Status status) {
+    return status == Status.REFUSED ? Action.SEND_REQUEST_AGAIN : Action.SEND_REQUEST;
   }
 
   private Optional<Instant> waitUntil(Connection connection, UUID request) throws SQLException {
@@ -172,7 +189,7 @@ public class Sendings {
             return new SendingResult.NotFound();
           }
           var now = found.get();
-          if (now.status() != Status.READY_TO_SEND) {
+          if (now.status() == null || !now.status().canBeSent()) {
             return now.status() != null && now.status().isFinished()
                 ? new SendingResult.Ended()
                 : new SendingResult.Sent();
@@ -310,7 +327,7 @@ public class Sendings {
     if (sender.isEmpty()) {
       return NotSent.SENDER_LEFT;
     }
-    var refused = NotSent.of(gate.decide(sender.get(), Action.SEND_REQUEST));
+    var refused = NotSent.of(gate.decide(sender.get(), actionAt(now.status())));
     if (refused != null) {
       return refused;
     }

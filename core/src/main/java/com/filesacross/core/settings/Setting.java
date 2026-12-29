@@ -1,7 +1,7 @@
 package com.filesacross.core.settings;
 
 /**
- * Every setting, declared once (AD-11). Each one is a number with a range, so none can switch a
+ * Every setting, declared once (AD-11). Each one is a number with a range, and none can switch a
  * protection off (Q-18). The screen is made from this list: {@link SettingGroup} and {@link
  * Running} don't compile without a new one, and neither does the staff app without its words.
  */
@@ -344,11 +344,20 @@ public enum Setting {
    * checked practice, and 2 only the Super Admin.
    */
   WHO_MAY_CONFIRM(
-      "shared-entry.who-may-confirm", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
+      "shared-entry.who-may-confirm", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * Whether a request asks for no USB sticks: 1 is yes, and 2 is no. It counts for the email and
+   * for the page behind its link. An email that was made keeps what it says.
+   */
+  NO_USB_STICKS(
+      "request.no-usb-sticks", Type.CHOICE, 1, 1, 2, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,
-    /** One of a few ways, each with a number. None is 0, and none means "off". */
+    /**
+     * One of a few ways, each with a number. None is 0. One of them can mean "off", but only for
+     * something that protects nothing, such as a sentence.
+     */
     CHOICE,
     SECONDS,
     MINUTES,

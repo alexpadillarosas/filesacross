@@ -16,6 +16,17 @@ public enum Status {
   COMPLETE,
   CLOSED;
 
+  /**
+   * Whether Staff can send it now. One that was refused goes again with a new link, after the same
+   * checks as the first time.
+   *
+   * <p>D-47, open: how long a refused one can be sent again. It has no end until the founder says
+   * otherwise, and then {@link Deadlines} closes it.
+   */
+  boolean canBeSent() {
+    return this == READY_TO_SEND || this == REFUSED;
+  }
+
   /** Whether nothing more is expected. */
   public boolean isFinished() {
     return this == COMPLETE || this == CLOSED;

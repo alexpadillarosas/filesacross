@@ -9,6 +9,7 @@ import {
   draftOf,
   emptyForm,
   formAgain,
+  formForAnother,
   formOf,
   toCorrect,
   type Draft,
@@ -33,6 +34,8 @@ interface PrepareProps {
   onSessionChanged: () => void;
 }
 
+type Way = 'prepare' | 'corrected' | 'another';
+
 /**
  * What the page before this one gives: never anything about a Patient, because the browser keeps it.
  */
@@ -46,10 +49,10 @@ export interface PrepareStart {
 }
 
 /**
- * A new one, or one that is there, or a corrected one in the place of one that is signed. What the page
- * before gave counts only once.
+ * A new one, or one that is there, or a corrected one in the place of one that is signed, or one for
+ * another Old Practice. What the page before gave counts only once.
  */
-export function Prepare({ isCorrecting, ...props }: PrepareProps & { isCorrecting: boolean }) {
+export function Prepare({ way, ...props }: PrepareProps & { way: Way }) {
   const { pack } = useParams();
   const location = useLocation();
   const { pathname } = location;
@@ -68,7 +71,7 @@ export function Prepare({ isCorrecting, ...props }: PrepareProps & { isCorrectin
       key={pathname}
       {...props}
       pack={pack}
-      isCorrecting={isCorrecting}
+      way={way}
       isPrepared={start?.isPrepared === true}
       old={start?.old ?? []}
     />
@@ -85,7 +88,7 @@ function NewRequests({ chosen, ...props }: PrepareProps & { chosen: OldPractice[
 type Found = Exclude<OpenResult<SigningPack>, { result: 'session-changed' }> | { result: 'failed' };
 
 interface SavedRequestsProps extends PrepareProps {
-  isCorrecting: boolean;
+  way: Way;
   isPrepared: boolean;
   old: OldRequest[];
 }
@@ -147,10 +150,16 @@ function SavedRequests(props: SavedRequestsProps & { pack: string }) {
 }
 
 function OneOfThem(props: SavedRequestsProps & { found: SigningPack }) {
-  const { found, isCorrecting, ...about } = props;
+  const { found, way, ...about } = props;
   // Until the signature, the form itself is corrected. What has ended is only shown.
-  const isNew = isCorrecting && canCorrect(found);
-  const [start] = useState(() => draftOf(isNew ? formAgain(found) : formOf(found)));
+  const isNew = way === 'corrected' && canCorrect(found);
+  const isForAnother = way === 'another';
+  const [start] = useState(() =>
+    draftOf((isForAnother ? formForAnother : isNew ? formAgain : formOf)(found)),
+  );
+  if (isForAnother) {
+    return <RequestSteps {...about} start={start} isForAnother />;
+  }
   return (
     <RequestSteps {...about} start={start} {...(isNew ? { corrects: found } : { saved: found })} />
   );
@@ -162,12 +171,15 @@ interface RequestStepsProps extends PrepareProps {
   /** What is signed, and wrong. */
   corrects?: SigningPack;
   isPrepared?: boolean;
+  /** With the details of a Patient whose Old Practice couldn't help. */
+  isForAnother?: boolean;
   old?: OldRequest[];
 }
 
 /** The form, or what was signed, and the look for an Old Practice. All that was typed stays here. */
 function RequestSteps(props: RequestStepsProps) {
   const { practice, email, status, onSessionChanged, start, saved, isPrepared = false } = props;
+  const { isForAnother = false } = props;
   const [corrects, setCorrects] = useState(props.corrects);
   /** Old ones that were closed, or are gone in another way. */
   const [gone, setGone] = useState<string[]>([]);
@@ -302,7 +314,17 @@ function RequestSteps(props: RequestStepsProps) {
     >
       {!base && <NoNewRequests />}
       {isOffered && (
-        <p>{t(base ? 'request.waitingHelp' : corrects ? 'correct.help' : 'request.help')}</p>
+        <p>
+          {t(
+            base
+              ? 'request.waitingHelp'
+              : corrects
+                ? 'correct.help'
+                : isForAnother
+                  ? 'request.anotherHelp'
+                  : 'request.help',
+          )}
+        </p>
       )}
       {toClose}
       {isOffered && (

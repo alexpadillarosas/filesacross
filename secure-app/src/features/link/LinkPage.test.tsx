@@ -54,6 +54,7 @@ const request = (more = {}) =>
     ...{ reference: '7KQ-4TX', urgent: false, practice: RED_GUM, software: 'Invented Records 7' },
     ...{ patient: PATIENT, helper: null, signer: null, formState: 'READY' },
     form: { oldPractice: 'Possum Rooms', lines: LINES, printable: true },
+    ...{ answers: ['NEEDS_HELP', 'PHONE_FIRST', 'NOT_A_PATIENT', 'CANNOT_SEND'], usbRefused: true },
     ...more,
   });
 const unreachable = () => Promise.reject(new TypeError('failed'));
@@ -1275,5 +1276,448 @@ describe('what was sent', () => {
       await pass(0);
       expect(saved).toEqual([]);
     });
+  });
+});
+
+describe('an answer instead of the records', () => {
+  const ANSWER = `POST links/${ONE}/answer`;
+  const ANSWERED = `POST links/${ONE}/answered`;
+  /** What was just given counts, as the server says it. */
+  const done = () => Response.json({ answer: given().at(-1)?.kind, answers: [] });
+  const ALL = ['NEEDS_HELP', 'PHONE_FIRST', 'NOT_A_PATIENT', 'CANNOT_SEND'];
+  const KEPT = 'Your answer was kept. Red Gum Clinic can see it.';
+  const did = (answered: boolean) => () => Response.json({ answered });
+  const closed = () => problem(401, 'not-signed-in');
+  const HELP = 'I need help uploading';
+  const CANNOT = "I can't send this";
+  const NOT_HERE = 'Not a patient here';
+  const YES_NOT_HERE = 'Yes, not a patient here';
+  const THANKS = 'Thank you. Red Gum Clinic can see your answer';
+  const reason = () =>
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Is there anything to add?' });
+  const write = (words: string) => fireEvent.change(reason(), { target: { value: words } });
+  const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+  const given = () => bodies(ANSWER) as { kind: string; reason: string; press: string }[];
+
+  beforeEach(async () => {
+    answers[OPEN] = () => open();
+    answers[ANSWER] = done;
+    await visit(`/upload#${TOKEN}`);
+  });
+  async function refuse() {
+    await press(CANNOT);
+    await press(NOT_HERE);
+  }
+
+  it.each([
+    [
+      ...(['NEEDS_HELP', HELP, 'Ask Red Gum Clinic for help?', 'Yes, I need help', true] as const),
+      'Red Gum Clinic can phone you and help you upload.',
+    ],
+    [
+      ...(['PHONE_FIRST', 'Please phone us first', 'Ask Red Gum Clinic to phone you?'] as const),
+      ...(['Yes, please phone us', true, 'Red Gum Clinic can phone your practice.'] as const),
+    ],
+    [
+      ...(['NOT_A_PATIENT', NOT_HERE] as const),
+      `Tell Red Gum Clinic that ${PATIENT.name} isn't your patient?`,
+      ...([YES_NOT_HERE, false, "You don't need to do anything else."] as const),
+    ],
+    [
+      ...(['CANNOT_SEND', "Can't send this"] as const),
+      "Tell Red Gum Clinic that you can't send these records?",
+      ...(["Yes, we can't send them", false, 'They may phone you.'] as const),
+    ],
+  ])('%s asks first, and says what is next', async (kind, name, title, yes, works, next) => {
+    if (kind !== 'NEEDS_HELP') {
+      await press(CANNOT);
+      expect(heading()).toBe("Why can't you send it?");
+      expect(has(HELP)).toBe(false);
+    }
+    await press(name);
+    expect(heading()).toBe(title);
+    expect(document.activeElement?.textContent).toBe(title);
+    expect(text()).toContain(
+      works
+        ? 'The link will still work afterwards.'
+        : "You won't be able to send files after this.",
+    );
+    expect(text()).toContain(
+      "You can leave this empty. Use 500 characters at most. Please don't write medical details. Only Red Gum Clinic sees this.",
+    );
+    expect(text()).not.toContain(next);
+    expect(given()).toEqual([]);
+    write('Invented words');
+    await press(yes);
+    const press1 = given()[0]?.press;
+    expect(press1).toMatch(/^[0-9a-f-]{36}$/);
+    expect(given()).toEqual([{ kind, reason: 'Invented words', press: press1 }]);
+    expect(text()).toContain(next);
+    if (works) {
+      expect(heading()).toBe(OPENED);
+      expect(document.activeElement?.textContent).toBe(
+        'Thank you. Red Gum Clinic can see your answer.',
+      );
+      expect(text()).toContain(`Your practice's answer: ${name}`);
+      expect(text()).toContain('This link still works');
+      expect(has(HELP)).toBe(false);
+      expect(has(CANNOT)).toBe(false);
+    } else {
+      expect(heading()).toBe(THANKS);
+      expect(text()).toContain("The link doesn't work any more.");
+      expect(text()).toContain(
+        'Was this a mistake? Please phone Red Gum Clinic on (02) 5550 1234.',
+      );
+      expect(text()).not.toContain(PATIENT.name);
+      expect(text()).not.toContain('7KQ-4TX');
+      expect(here()).toBe('/upload');
+    }
+    expect(text()).not.toContain('Invented words');
+  });
+
+  it('is not given when somebody goes back', async () => {
+    await refuse();
+    write('Typed for one answer');
+    await press('Go back');
+    await press("Can't send this");
+    // The words were for the other one.
+    expect(reason().value).toBe('');
+    await press('Go back');
+    await press('Go back');
+    expect(heading()).toBe(OPENED);
+    expect(given()).toEqual([]);
+  });
+
+  it('that counts already is there after the page is loaded again', async () => {
+    cleanup();
+    answers[RESUME] = () => open();
+    answers[REQUEST] = () => request({ answer: 'PHONE_FIRST', answers: [] });
+    await visit(`/upload#open=${ONE}`);
+    expect(text()).toContain("Your practice's answer: Please phone us first");
+    expect(text()).toContain('Red Gum Clinic can phone your practice.');
+    expect(has(HELP)).toBe(false);
+    expect(has(CANNOT)).toBe(false);
+  });
+
+  it('that was given before is shown instead, whoever gave it', async () => {
+    answers[ANSWER] = () => problem(409, 'already-answered', { kind: 'PHONE_FIRST' });
+    await press(HELP);
+    await press('Yes, I need help');
+    expect(text()).toContain(
+      'Your answer wasn\'t kept, because this request was answered before. The answer that counts: "Please phone us first".',
+    );
+    expect(text()).toContain("Your practice's answer: Please phone us first");
+    expect(has(CANNOT)).toBe(false);
+  });
+
+  it('that is the same one as before says that the new words were not kept', async () => {
+    answers[ANSWER] = () => problem(409, 'already-answered', { kind: 'NEEDS_HELP' });
+    await press(HELP);
+    write('Nobody will read this');
+    await press('Yes, I need help');
+    expect(text()).toContain(
+      'What you wrote now wasn\'t kept, because this request was answered with "I need help uploading" before.',
+    );
+    expect(text()).not.toContain('Thank you.');
+    expect(has(HELP)).toBe(false);
+  });
+
+  it('that was kept before the practice let them go on leaves the buttons', async () => {
+    answers[ANSWER] = unreachable;
+    await press(HELP);
+    await press('Yes, I need help');
+    answers[ANSWER] = () => Response.json({ answer: null, answers: ALL });
+    await press('Yes, I need help');
+    expect(heading()).toBe(OPENED);
+    expect(text()).toContain('Thank you. Red Gum Clinic can see your answer.');
+    expect(text()).not.toContain("Your practice's answer");
+    // Another question can be asked, and the news of the one before is over.
+    await press(CANNOT);
+    expect(heading()).toBe("Why can't you send it?");
+  });
+
+  it('that nobody can give now says whom to phone', async () => {
+    answers[ANSWER] = () => problem(409, 'request-changed');
+    await press(HELP);
+    await press('Yes, I need help');
+    expect(text()).toContain("because this request can't be answered at the moment.");
+    expect(has(HELP)).toBe(false);
+  });
+
+  it('with too many words keeps them, and says so at the field', async () => {
+    answers[ANSWER] = () => problem(422, 'reason-too-long');
+    await refuse();
+    write('Long');
+    await press(YES_NOT_HERE);
+    expect(reason().value).toBe('Long');
+    expect(document.activeElement).toBe(reason());
+    expect(text()).toContain('Use 500 characters at most.');
+    answers[ANSWER] = done;
+    write('Short');
+    await press(YES_NOT_HERE);
+    expect(given().at(-1)?.reason).toBe('Short');
+    expect(heading()).toBe(THANKS);
+  });
+
+  it('is kept when this address calls too often', async () => {
+    answers[ANSWER] = () => tooMany();
+    await press(HELP);
+    write('Kept');
+    await press('Yes, I need help');
+    expect(text()).toContain('too much traffic from your network');
+    expect(reason().value).toBe('Kept');
+    expect(reason().readOnly).toBe(false);
+  });
+
+  it('that was lost is sent again as the same one', async () => {
+    answers[ANSWER] = unreachable;
+    await press(HELP);
+    write('Kept');
+    await press('Yes, I need help');
+    expect(text()).toContain("We don't know whether your answer arrived.");
+    // Other words could be lost, because the first ones can have arrived.
+    expect(reason().readOnly).toBe(true);
+    answers[ANSWER] = done;
+    await press('Yes, I need help');
+    const [first, second] = given();
+    expect(second).toEqual(first);
+    expect(text()).toContain('Thank you.');
+  });
+
+  it('that was too long after a lost try can be changed', async () => {
+    answers[ANSWER] = unreachable;
+    await press(HELP);
+    write('Long');
+    await press('Yes, I need help');
+    expect(reason().readOnly).toBe(true);
+    answers[ANSWER] = () => problem(422, 'reason-too-long');
+    await press('Yes, I need help');
+    expect(reason().readOnly).toBe(false);
+    answers[ANSWER] = done;
+    write('Short');
+    await press('Yes, I need help');
+    expect(given().at(-1)?.reason).toBe('Short');
+    expect(text()).toContain('Thank you.');
+  });
+
+  /** The link still works after it, but the visit ended while the answer was on its way. */
+  it.each([
+    [{ state: 'WORKS' }, "Red Gum Clinic is asking for a patient's records"],
+    [{ state: 'LOCKED' }, 'This link is locked'],
+    [{ state: 'ON_HOLD' }, 'This request is on hold'],
+    [{ state: 'ENDED' }, "This link doesn't work any more"],
+  ])('that was kept is known when the visit ended: %o', async (more, title) => {
+    answers[ANSWER] = closed;
+    answers[ANSWERED] = did(true);
+    await press(HELP);
+    answers[OPEN] = () => shown(more);
+    await press('Yes, I need help');
+    expect(bodies(ANSWERED)).toEqual([{ press: given()[0]?.press }]);
+    expect(text()).toContain(KEPT);
+    expect(text()).not.toContain(PATIENT.name);
+    expect(text()).not.toContain('7KQ-4TX');
+    if (more.state === 'WORKS') {
+      expect(heading()).toBe('The request has closed');
+      await press('Open it again');
+      // Somebody wants it open now, so that is no news any more.
+      expect(text()).not.toContain(KEPT);
+    }
+    expect(heading()).toBe(title);
+  });
+
+  it.each([
+    ['its answer says so', done],
+    ['its answer was lost', unreachable],
+  ])('that was kept is known when the time ends meanwhile, and %s', async (_, answer) => {
+    answers[OPEN] = () => open({ visit: { secondsLeft: 10, secondsUntilWarning: 9 } });
+    cleanup();
+    await visit(`/upload#${TOKEN}`);
+    const wait = late();
+    answers[ANSWER] = () => wait.answer().then(answer);
+    answers[ANSWERED] = did(true);
+    await press(HELP);
+    await press('Yes, I need help');
+    await pass(11_000);
+    expect(heading()).toBe('The request has closed');
+    expect(text()).not.toContain(KEPT);
+    wait.give(new Response());
+    await pass(0);
+    expect(heading()).toBe('The request has closed');
+    expect(text()).toContain(KEPT);
+    expect(text()).not.toContain(PATIENT.name);
+  });
+
+  it('that is a refusal gets its thanks when the time ends meanwhile', async () => {
+    answers[OPEN] = () => open({ visit: { secondsLeft: 10, secondsUntilWarning: 9 } });
+    cleanup();
+    await visit(`/upload#${TOKEN}`);
+    const wait = late();
+    answers[ANSWER] = wait.answer;
+    await refuse();
+    await press(YES_NOT_HERE);
+    await pass(11_000);
+    expect(heading()).toBe('The request has closed');
+    wait.give(done());
+    await pass(0);
+    expect(heading()).toBe(THANKS);
+  });
+
+  it('changes nothing in what somebody opened meanwhile', async () => {
+    const wait = late();
+    answers[ANSWER] = wait.answer;
+    await refuse();
+    await press(YES_NOT_HERE);
+    answers[OPEN] = () => shown({ link: TWO, practice: HILL });
+    await paste(`#${OTHER}`);
+    expect(heading()).toContain('Hill Rooms is asking');
+    wait.give(done());
+    await pass(0);
+    expect(heading()).toContain('Hill Rooms is asking');
+    expect(here()).toBe(`/upload#open=${TWO}`);
+  });
+
+  it('that comes after the page was put away brings no patient back', async () => {
+    const wait = late();
+    answers[ANSWER] = wait.answer;
+    await press(HELP);
+    await press('Yes, I need help');
+    await goElsewhere();
+    wait.give(done());
+    await pass(0);
+    expect(document.body.innerHTML).not.toContain(PATIENT.name);
+    expect(document.body.innerHTML).not.toContain('7KQ-4TX');
+  });
+
+  describe('while the form is on its way', () => {
+    const noForm = () => request({ form: null, formState: 'NOT_NOW' });
+    beforeEach(async () => {
+      cleanup();
+      answers[REQUEST] = noForm;
+      await visit(`/upload#${TOKEN}`);
+    });
+
+    it('is not taken back by an older one', async () => {
+      const wait = late();
+      answers[REQUEST] = wait.answer;
+      await press('Try again');
+      await press(HELP);
+      await press('Yes, I need help');
+      wait.give(request());
+      await pass(0);
+      expect(text()).toContain("Your practice's answer: I need help uploading");
+      expect(has(HELP)).toBe(false);
+      // And the form is there.
+      expect(text()).toContain(LINES[0]?.text);
+    });
+
+    it.each(['the form', 'the copy'])('is not lost when %s finds the link closed', async (what) => {
+      const wait = late();
+      const slow = late();
+      if (what === 'the copy') {
+        cleanup();
+        answers[REQUEST] = () => request();
+        await visit(`/upload#${TOKEN}`);
+        answers[COPY] = wait.answer;
+        await press('Download signed form (PDF)');
+      } else {
+        answers[REQUEST] = wait.answer;
+        await press('Try again');
+      }
+      answers[ANSWER] = slow.answer;
+      await refuse();
+      await press(YES_NOT_HERE);
+      const before = asked.length;
+      // The refusal has ended the visit already, and this one hears of it first.
+      wait.give(closed());
+      await pass(0);
+      expect(asked).toHaveLength(before);
+      slow.give(done());
+      await pass(0);
+      expect(heading()).toBe(THANKS);
+    });
+  });
+
+  it.each([
+    ['its answer was lost', unreachable],
+    ['a repeat finds the link closed', closed],
+  ])('that ended the link is known when %s', async (_, answer) => {
+    answers[ANSWER] = answer;
+    answers[ANSWERED] = did(true);
+    await refuse();
+    await press(YES_NOT_HERE);
+    expect(bodies(ANSWERED)).toEqual([{ press: given()[0]?.press }]);
+    expect(heading()).toBe(THANKS);
+  });
+
+  it('is not said to count when it did not', async () => {
+    answers[ANSWER] = closed;
+    answers[ANSWERED] = did(false);
+    await refuse();
+    answers[OPEN] = () => shown({ state: 'ENDED' });
+    await press(YES_NOT_HERE);
+    expect(heading()).toBe("This link doesn't work any more");
+    expect(text()).not.toContain('Thank you');
+  });
+
+  it('can be tried again when nobody says whether it counts', async () => {
+    answers[ANSWER] = closed;
+    answers[ANSWERED] = unreachable;
+    await refuse();
+    await press(YES_NOT_HERE);
+    expect(text()).toContain("We don't know whether your answer arrived.");
+    answers[ANSWERED] = did(true);
+    await press(YES_NOT_HERE);
+    expect(heading()).toBe(THANKS);
+  });
+
+  it('asks nothing more afterwards, and stays with the Back button', async () => {
+    await refuse();
+    await press(YES_NOT_HERE);
+    const before = asked.length;
+    answers[LOOK] = closed;
+    await pass(60_000);
+    await comeBack();
+    expect(asked).toHaveLength(before);
+    expect(heading()).toBe(THANKS);
+  });
+
+  it('stays on the page while the link is asked about', async () => {
+    await press(HELP);
+    write('Kept');
+    await pass(16_000);
+    expect(bodies(LOOK).length).toBeGreaterThan(0);
+    expect(reason().value).toBe('Kept');
+    await press('Yes, I need help');
+    await pass(16_000);
+    expect(text()).toContain('Thank you.');
+  });
+
+  it('leaves none of its words when the page goes elsewhere', async () => {
+    await refuse();
+    write('Nothing of this');
+    await goElsewhere();
+    expect(document.body.innerHTML).not.toContain('Nothing of this');
+    await comeBack();
+    expect(heading()).toBe(OPENED);
+    await refuse();
+    expect(reason().value).toBe('');
+  });
+
+  it('is not offered for a form that changed', async () => {
+    cleanup();
+    answers[REQUEST] = () => request({ formState: 'CHANGED', patient: null, form: null });
+    await visit(`/upload#${TOKEN}`);
+    expect(has(HELP)).toBe(false);
+    expect(has(CANNOT)).toBe(false);
+  });
+
+  it('comes with the sentence about USB sticks only where the practice wants it', async () => {
+    const SENTENCE = "Please don't post a USB stick. For security reasons we can't use them.";
+    expect(text()).toContain(SENTENCE);
+    cleanup();
+    answers[REQUEST] = () => request({ usbRefused: false });
+    await visit(`/upload#${TOKEN}`);
+    expect(heading()).toBe(OPENED);
+    expect(text()).not.toContain('USB');
   });
 });

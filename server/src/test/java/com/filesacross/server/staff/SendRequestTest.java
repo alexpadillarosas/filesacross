@@ -837,6 +837,25 @@ class SendRequestTest {
     assertThat(everything()).isEqualTo(before);
   }
 
+  /** "Send again" is only for what an Old Practice refused, and not a way around the product. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void whatWasNeverSentIsNotSentAgain(boolean isOn) {
+    if (!isOn) {
+      practices.switchOff(both.one());
+    }
+    var before = everything();
+    var answer =
+        postIn(
+            session,
+            path(first, "send-again"),
+            Map.of("pressedBy", staff.email(), "address", address, "urgent", false, "version", 0));
+    assertRefused(answer, 409, "request-changed");
+    assertThat(everything()).isEqualTo(before);
+    afterTheSeconds();
+    assertThat(statusOf(first)).isEqualTo("READY_TO_SEND");
+  }
+
   /** Each press stays in the History, so there is a limit. "Undo" has none. */
   @Test
   void itCannotBeSentAndUndoneForEver() {
@@ -1128,7 +1147,7 @@ class SendRequestTest {
         SELECT 'REQUEST', 1, '{URGENT}Records wanted by {PRACTICE_NAME} ({REFERENCE})',
           E'Good day,\\n\\n{UPLOAD_LINK}\\n\\n'
           '**If you charge a fee, the patient pays it, not us.**\\n\\n'
-          'Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on '
+          '{USB}Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on '
           '{PHONE}. You can check that number on our website.', id, now()
         FROM core.person LIMIT 1\
         """);

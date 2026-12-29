@@ -17,6 +17,6 @@ public sealed interface StopResult {
   /** It ended before in another way, or for another reason. */
   record Ended() implements StopResult {}
 
-  /** It was sent, and that is another matter. */
+  /** It was sent, and the Old Practice hasn't refused it. That is another matter. */
   record Sent() implements StopResult {}
 }

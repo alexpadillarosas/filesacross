@@ -42,10 +42,12 @@ public class Requests {
   static final int MOST = 50;
 
   private final Transactions transactions;
+  private final RequestAnswers answers;
   private final Gate gate;
   private final Clock clock;
 
-  public Requests(Transactions transactions, Gate gate, Clock clock) {
+  public Requests(Transactions transactions, RequestAnswers answers, Gate gate, Clock clock) {
+    this.answers = answers;
     this.transactions = transactions;
     this.gate = gate;
     this.clock = clock;
@@ -107,8 +109,12 @@ public class Requests {
               RequestRows.days(found.since(), zone, LocalDate.ofInstant(clock.instant(), zone)),
               found.why(),
               RequestStops.canBeStopped(one.status()) ? stop(connection, pack) : null,
-              one.status() == Status.READY_TO_SEND ? sending(connection, who, pack, one) : null,
+              one.status() != null && one.status().canBeSent()
+                  ? sending(connection, who, pack, one)
+                  : null,
               sent(connection, request),
+              AnswerRows.of(connection, request),
+              answers.resumeOf(connection, request, one.status()),
               history);
         });
   }
@@ -121,7 +127,9 @@ public class Requests {
     // What the gate says is about the practice, and comes last, because it can take days.
     var refused =
         NotSent.of(
-            gate.decide(Sessions.callerNow(connection, who, clock.instant()), Action.SEND_REQUEST));
+            gate.decide(
+                Sessions.callerNow(connection, who, clock.instant()),
+                Sendings.actionAt(one.status())));
     if (refused != null) {
       missing.add(refused);
     }
@@ -140,7 +148,8 @@ public class Requests {
             answer.getInt(1),
             conditions.address(),
             missing,
-            answer.getBoolean(2),
+            answer.getBoolean(2)
+                && (one.status() == Status.READY_TO_SEND || answer.getObject(4) != null),
             pending(connection, answer),
             Known.of(NotSent.class, answer.getString(3)),
             others);
@@ -166,7 +175,7 @@ public class Requests {
   private OpenedRequest.Sent sent(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
-            "SELECT sent_to, is_urgent, "
+            "SELECT sent_to, coalesce(sent_urgent, is_urgent), "
                 + RequestRows.LOCKED_AT
                 + " FROM transfers.request r WHERE id = ? AND sent_to IS NOT NULL")) {
       question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));

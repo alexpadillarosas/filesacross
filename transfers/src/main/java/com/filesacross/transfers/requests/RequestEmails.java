@@ -13,6 +13,8 @@ import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
 import com.filesacross.transfers.directory.Addresses;
 import com.filesacross.transfers.directory.SendingAddress;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -36,6 +38,7 @@ public class RequestEmails implements ModuleEmails {
       Letter.Words.beside(RequestEmails.class, "request-email.en-AU.properties");
 
   private static final String URGENT = WORDS.line("urgent") + " ";
+  private static final String NO_USB = WORDS.line("no-usb") + " ";
 
   /** Of the name of a practice in UTF-8. With the rest, it still fits in one header of an email. */
   private static final int LONGEST_NAME = 100;
@@ -77,7 +80,11 @@ public class RequestEmails implements ModuleEmails {
                 connection,
                 Template.REQUEST,
                 values(
-                    practice.name(), practice.phone(), answer.getString(1), answer.getBoolean(2)),
+                    practice.name(),
+                    practice.phone(),
+                    answer.getString(1),
+                    answer.getBoolean(2),
+                    isUsbRefused(connection)),
                 WORDS),
             answer.getString(3),
             new Outbox.FromPractice(
@@ -87,8 +94,13 @@ public class RequestEmails implements ModuleEmails {
     }
   }
 
+  /** The one answer for the email and for the page behind its link (FR-18). */
+  static boolean isUsbRefused(Connection connection) throws SQLException {
+    return SettingValues.choice(connection, Setting.NO_USB_STICKS) == 1;
+  }
+
   static Map<Field, String> values(
-      String practice, String phone, String reference, boolean isUrgent) {
+      String practice, String phone, String reference, boolean isUrgent, boolean isUsbRefused) {
     return Map.of(
         Field.PRACTICE_NAME,
         practice,
@@ -97,7 +109,9 @@ public class RequestEmails implements ModuleEmails {
         Field.REFERENCE,
         reference,
         Field.URGENT,
-        isUrgent ? URGENT : "");
+        isUrgent ? URGENT : "",
+        Field.USB,
+        isUsbRefused ? NO_USB : "");
   }
 
   /**
@@ -127,8 +141,12 @@ public class RequestEmails implements ModuleEmails {
   }
 
   @Override
-  public String urgent() {
-    return URGENT;
+  public String wordsOf(Field field) {
+    return switch (field) {
+      case URGENT -> URGENT;
+      case USB -> NO_USB;
+      default -> "";
+    };
   }
 
   @Override

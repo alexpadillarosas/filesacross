@@ -129,11 +129,11 @@ public class EmailWords {
       case ROLE -> Letter.role(Role.STAFF);
       case PRACTICE_NAME -> "Example Practice";
       case PHONE -> "(02) 5550 1234";
-      case URGENT ->
+      case URGENT, USB ->
           modules.stream()
               .filter(module -> module.isFor(template))
               .findFirst()
-              .map(ModuleEmails::urgent)
+              .map(module -> module.wordsOf(field))
               .orElse("");
       case RESET_BY -> Letter.resetBy(Role.PRACTICE_ADMIN);
       case HELP -> Letter.help(Role.STAFF);

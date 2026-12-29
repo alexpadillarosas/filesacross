@@ -85,6 +85,9 @@ class SettingTest {
     assertThat(Setting.RESET_CALL.type()).isEqualTo(Setting.Type.MINUTES);
     assertRange(Setting.WHO_MAY_CONFIRM, 1, 1, 2);
     assertThat(Setting.WHO_MAY_CONFIRM.type()).isEqualTo(Setting.Type.CHOICE);
+    // 2 leaves out a sentence, which protects nothing.
+    assertRange(Setting.NO_USB_STICKS, 1, 1, 2);
+    assertThat(Setting.NO_USB_STICKS.type()).isEqualTo(Setting.Type.CHOICE);
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {
@@ -139,7 +142,8 @@ class SettingTest {
             Setting.SIGNING_CODE,
             Setting.REQUEST_TO_SIGN,
             Setting.TIME_TO_UNDO,
-            Setting.UPLOAD_LINK);
+            Setting.UPLOAD_LINK,
+            Setting.NO_USB_STICKS);
   }
 
   /** Written by hand, because a wrong kind would leave something open for too long. */

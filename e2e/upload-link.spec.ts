@@ -1,13 +1,13 @@
 /**
  * The Old Practice opens a Request from the link in the email (Story 3.4) or by typing its Reference
- * (Story 3.6), and sees it (Story 3.5).
+ * (Story 3.6), sees it (Story 3.5), and can answer that it doesn't send the records (Story 3.7).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
-import { expectHeading, inDatabase, secret, STAFF } from './steps';
+import { expectHeading, inDatabase, inEmailTo, secret, STAFF } from './steps';
 import {
   CODE,
   codeFor,
@@ -670,6 +670,136 @@ for (const mode of MODES) {
     }
     expect(seen[1]).toBe(seen[0]);
     expect(seen[2]).toBe(seen[0]);
+  });
+
+  /** HELP, REFUSE, REASON, RESUME and RESUME_REFUSED, with an answer that was lost on its way back. */
+  test(`the old practice answers, and Staff go on in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Answering ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Eve ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Oli ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, `Answering ${label}`);
+    inDatabase(
+      'INSERT INTO transfers.patient_check (pack_id, practice_id, state, kind, checked_by, checked_at)' +
+        ` SELECT '${sent.pack}', '${practice.id}', 'RECORDED', 'PHOTO_ID_IN_PERSON', id, now()` +
+        ` FROM core.person WHERE email = '${staff.email}'`,
+    );
+    const inbox = `inbox.${practice.id}@clinic.example`;
+    const words = secret(`Invented words of ${label}`);
+    const { name } = practice;
+    const visitor = await open(browser, mode);
+    const clinic = await open(browser, mode);
+    const { page } = visitor;
+    const { page: desk } = clinic;
+    let code = '';
+    const ofStaff = (title: string) => desk.getByRole('heading', { level: 2, name: title });
+
+    await test.step('they ask for help, and the link still works', async () => {
+      code = await enter(page, sent);
+      await expect(page.getByText(/^Please don't post a USB stick\./)).toBeVisible();
+      await button(page, 'I need help uploading').press('Enter');
+      await expectScreen(page, `Ask ${name} for help?`, mode);
+      await expectAccessibleOnPhone(page);
+      await field(page, 'Is there anything to add?').fill(words);
+      await button(page, 'Yes, I need help').press('Enter');
+      await expect(page.getByText(`Thank you. ${name} can see your answer.`)).toBeFocused();
+      await expectScreen(page, `The records of ${sent.patient}`, mode);
+      await page.reload();
+      await expect(page.getByText("Your practice's answer: I need help uploading")).toBeVisible();
+      await expect(button(page, "I can't send this")).toHaveCount(0);
+      await expectNowhere(page, words);
+    });
+
+    await test.step('the practice gets an email with the reference only', async () => {
+      const email = await inEmailTo(inbox, /^([^]+)$/);
+      expect(email).toContain(`\nSubject: There is an answer to request ${sent.reference}\n`);
+      for (const about of [sent.patient, words, 'Possum', 'help uploading']) {
+        expect(email).not.toContain(about);
+      }
+    });
+
+    await test.step('Staff read it and let them go on', async () => {
+      await signInAs(clinic.context, staff);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(ofStaff('Answer of the Old Practice')).toBeVisible();
+      await expect(desk.getByText(words, { exact: true })).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await button(desk, 'Resume').press('Enter');
+      await expect(desk.getByText(/^The Request is open again\./)).toBeFocused();
+      await desk.getByText('1 earlier answer').click();
+      await expect(desk.getByText(words, { exact: true })).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+    });
+
+    await test.step('each other answer asks first', async () => {
+      await page.reload();
+      await button(page, "I can't send this").press('Enter');
+      await expectScreen(page, "Why can't you send it?", mode);
+      await expectAccessibleOnPhone(page);
+      await button(page, 'Please phone us first').press('Enter');
+      await expectScreen(page, `Ask ${name} to phone you?`, mode);
+      await button(page, 'Go back').press('Enter');
+      await button(page, "Can't send this").press('Enter');
+      await expectScreen(page, `Tell ${name} that you can't send these records?`, mode);
+      await button(page, 'Go back').press('Enter');
+      await button(page, 'Not a patient here').press('Enter');
+      await expectScreen(page, `Tell ${name} that ${sent.patient} isn't your patient?`, mode);
+      await expectAccessibleOnPhone(page);
+    });
+
+    await test.step('a refusal counts, also when its answer is lost, and ends the link', async () => {
+      const answering = '**/api/visitor/links/*/answer';
+      await page.route(answering, async (route) => {
+        await route.fetch();
+        await route.abort('connectionreset');
+      });
+      await button(page, 'Yes, not a patient here').press('Enter');
+      await expectScreen(page, `Thank you. ${name} can see your answer`, mode);
+      await page.unroute(answering);
+      await expect(page).toHaveURL(`${VISITOR}/upload`);
+      await expectNowhere(page, sent.patient, sent.reference);
+      await expectAccessibleOnPhone(page);
+      await page.goto(sent.link);
+      await expectScreen(page, "This link doesn't work any more", mode);
+    });
+
+    await test.step('Staff send it again, with another link', async () => {
+      await desk.reload();
+      await expect(ofStaff('Send this Request again')).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await button(desk, 'Send the Request again').press('Enter');
+      await expect(button(desk, 'Undo')).toBeVisible();
+      await expect(desk.getByText('The Request is sent.')).toBeVisible({ timeout: 40_000 });
+      const link = await inEmailTo(sent.address, /^(https:\S+\/upload#\S+)$/m);
+      secret(link.split('#')[1] ?? '');
+      expect(link).not.toBe(sent.link);
+      await page.goto(link);
+      await expectHeading(page, `${name} is asking for a patient's records`);
+      await page.goto(sent.link);
+      await expect(page.getByRole('heading', { level: 1 })).not.toContainText('is asking');
+    });
+
+    await test.step('after another refusal, another old practice can be asked', async () => {
+      const link = await inEmailTo(sent.address, /^(https:\S+\/upload#\S+)$/m);
+      secret(link.split('#')[1] ?? '');
+      await enter(page, { ...sent, link }, code);
+      await button(page, "I can't send this").press('Enter');
+      await button(page, "Can't send this").press('Enter');
+      await button(page, "Yes, we can't send them").press('Enter');
+      await expectHeading(page, `Thank you. ${name} can see your answer`);
+      await desk.reload();
+      await desk.getByRole('link', { name: 'Ask another Old Practice' }).press('Enter');
+      await expectScreen(desk, 'Prepare a Request', mode);
+      await expect(field(desk, 'Full name')).toHaveValue(sent.patient);
+      await expect(desk.getByText('Possum', { exact: false })).toHaveCount(0);
+    });
+
+    expect([...visitor.mistakes, ...clinic.mistakes]).toEqual([]);
+    await visitor.context.close();
+    await clinic.context.close();
   });
 
   test(`a link that can't be opened says so in ${mode}`, async ({ browser }) => {

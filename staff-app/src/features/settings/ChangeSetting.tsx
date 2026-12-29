@@ -17,7 +17,7 @@ import { Tick } from '../../shared/Tick';
 import { useLimitText } from '../../shared/useLimitText';
 import { EarlierValues } from './EarlierValues';
 import { useSettingText } from './useSettingText';
-import { CHOICES, effectOf, isOwn, NOTES, numberIn } from './values';
+import { CHOICES, effectOf, isChoice, isOwn, NOTES, numberIn } from './values';
 
 export interface SettingRowProps {
   practice: string | undefined;
@@ -172,7 +172,7 @@ export function ChangeSetting(props: ChangeSettingProps) {
       }}
     >
       {!wantsStandard &&
-        (setting === 'WHO_MAY_CONFIRM' ? (
+        (isChoice(setting) ? (
           <Choice
             label={t(`limits.newValue.${unit}`)}
             none={t('limits.choose')}

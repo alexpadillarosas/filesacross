@@ -311,22 +311,11 @@ public class RequestLinks {
         Purpose.OPEN_LINK,
         link.id(),
         conditions.address(),
-        Map.of(Field.REFERENCE, reference(connection, link.subject())),
+        Map.of(Field.REFERENCE, RequestRows.referenceOf(connection, link.subject())),
         code);
     var now = links.hold(connection, link.id()).orElseThrow();
     var end = visits.endOf(connection, link.id(), browser.visit(link.id()), conditions.basis());
     return shown(connection, now, conditions, true, end.orElse(null), Issued.NOTHING);
-  }
-
-  private static String reference(Connection connection, UUID request) throws SQLException {
-    try (var question =
-        connection.prepareStatement("SELECT reference FROM transfers.request WHERE id = ?")) {
-      question.setObject(1, request);
-      try (var answer = question.executeQuery()) {
-        answer.next();
-        return answer.getString(1);
-      }
-    }
   }
 
   /**
@@ -557,7 +546,7 @@ public class RequestLinks {
    */
   private int byReference(Connection connection, Link link, boolean isSettled) throws SQLException {
     return tries.byReference(
-        connection, link, reference(connection, link.subject()), isSettled, null);
+        connection, link, RequestRows.referenceOf(connection, link.subject()), isSettled, null);
   }
 
   /**

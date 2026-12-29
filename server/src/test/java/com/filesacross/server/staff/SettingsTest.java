@@ -167,7 +167,7 @@ class SettingsTest {
     answer.then().statusCode(200);
     assertThat(answer.jsonPath().getList("settings.setting", String.class))
         .containsExactlyInAnyOrder(
-            "SIGNING_CODE", "REQUEST_TO_SIGN", "TIME_TO_UNDO", "UPLOAD_LINK");
+            "SIGNING_CODE", "REQUEST_TO_SIGN", "TIME_TO_UNDO", "UPLOAD_LINK", "NO_USB_STICKS");
     assertThat(shown(admin, own(), Setting.UPLOAD_LINK))
         .containsEntry("value", 90)
         .containsEntry("source", "PLATFORM")

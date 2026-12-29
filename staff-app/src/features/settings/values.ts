@@ -1,9 +1,14 @@
 import type { SettingName, SettingNow } from '../../api/settings';
 
 /** The ones that are chosen from a list, with their numbers. Each has its words. */
-export const CHOICES = { WHO_MAY_CONFIRM: [1, 2] } as const satisfies Partial<
-  Record<SettingName, readonly number[]>
->;
+export const CHOICES = {
+  WHO_MAY_CONFIRM: [1, 2],
+  NO_USB_STICKS: [1, 2],
+} as const satisfies Partial<Record<SettingName, readonly number[]>>;
+
+/** Whether it is one of those. */
+export const isChoice = (setting: SettingName): setting is keyof typeof CHOICES =>
+  setting in CHOICES;
 
 /** What a person sees before they change one of these. Nothing here follows a new value by itself. */
 export const NOTES = [
@@ -17,6 +22,7 @@ export const NOTES = [
   'REMEMBERED_BROWSER',
   'UNSIGNED_REQUEST_KEPT',
   'WHO_MAY_CONFIRM',
+  'NO_USB_STICKS',
 ] as const satisfies readonly SettingName[];
 
 /** With these, a longer time counts for a form as soon as somebody does something in it. */

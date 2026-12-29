@@ -1,6 +1,5 @@
 package com.filesacross.server.staff;
 
-import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -508,12 +507,7 @@ class OpenWorkTest {
   }
 
   private void confirmTheInbox() {
-    helper.asAdministrator(
-        """
-        UPDATE core.reply_inbox SET state = 'CONFIRMED', confirmed_at = saved_at, address = '%s'
-        WHERE practice_id = '%s'\
-        """
-            .formatted(remember("records.inbox@clinic.example"), both.one().id()));
+    practices.checkInbox(both.one(), "records.inbox@clinic.example");
   }
 
   /** It would name a day that isn't true any more. */

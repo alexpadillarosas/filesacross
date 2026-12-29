@@ -22,6 +22,10 @@ class RequestEmailTest {
   private static final String LINK =
       new Links("https://app.filesacross.com", "https://secure.filesacross.com").toUpload("token");
 
+  /** The words of the product requirements. */
+  private static final String USB =
+      "Please don't post a USB stick. For security reasons we can't use them.";
+
   /** Everything that a mail program could make a link of: "http://", "www." or "word.word". */
   private static final Pattern LINK_LIKE = Pattern.compile("\\S*(://|\\w\\.+\\w)\\S*");
 
@@ -30,7 +34,12 @@ class RequestEmailTest {
   }
 
   private static Letter letter(String practice, boolean isUrgent, EmailText text) {
-    var values = RequestEmails.values(practice, "0255501199", "7KQ-4TX", isUrgent);
+    return letter(practice, isUrgent, true, text);
+  }
+
+  private static Letter letter(
+      String practice, boolean isUrgent, boolean isUsbRefused, EmailText text) {
+    var values = RequestEmails.values(practice, "0255501199", "7KQ-4TX", isUrgent, isUsbRefused);
     return Wordings.example(Template.REQUEST, values, text);
   }
 
@@ -55,7 +64,8 @@ class RequestEmailTest {
 
             https://secure.filesacross.com/upload#token
 
-            You can upload the record there, so there is no USB to post. You don't need an account.
+            Please don't post a USB stick. For security reasons we can't use them. You can upload \
+            the record with this link. You don't need an account.
 
             **If you charge a fee, the patient pays it, not us.**
 
@@ -68,6 +78,19 @@ class RequestEmailTest {
             Thank you,
             Invented Harbour Practice\
             """);
+  }
+
+  /** USB_OFF: a practice that takes them has no word about them in it. */
+  @Test
+  void theSentenceAboutUsbSticksCanBeLeftOut() {
+    var standard = RequestEmails.WORDS.text(Template.REQUEST);
+    var with = letter("Invented Harbour Practice", false, true, standard).body();
+    var without = letter("Invented Harbour Practice", false, false, standard).body();
+    assertThat(without)
+        .isEqualTo(with.replace(USB + " ", ""))
+        .contains("\n\nYou can upload the record with this link. You don't need an account.\n\n")
+        .doesNotContainIgnoringCase("USB");
+    assertThat(new RequestEmails(null, null, null).wordsOf(Field.USB)).isEqualTo(USB + " ");
   }
 
   @Test
@@ -137,7 +160,12 @@ class RequestEmailTest {
   void noFieldSaysWhomItIsAbout() {
     assertThat(Template.REQUEST.fields())
         .containsExactlyInAnyOrder(
-            Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.URGENT, Field.UPLOAD_LINK);
+            Field.PRACTICE_NAME,
+            Field.PHONE,
+            Field.REFERENCE,
+            Field.URGENT,
+            Field.USB,
+            Field.UPLOAD_LINK);
   }
 
   /** A whole word at the end is worth less than most of the name. */

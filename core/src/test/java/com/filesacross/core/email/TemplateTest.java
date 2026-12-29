@@ -111,6 +111,9 @@ class TemplateTest {
                         + " that, nobody can send it or open it again, and a new request needs a"
                         + " new signature.")),
             Map.entry(
+                Template.REQUEST_ANSWERED,
+                List.of("There is an answer to the request with the reference {REFERENCE}.")),
+            Map.entry(
                 Template.SIGN_IN_RESET,
                 List.of(
                     "It works once, for {HOURS}.",
@@ -250,6 +253,7 @@ class TemplateTest {
             Field.PHONE,
             Field.REFERENCE,
             Field.URGENT,
+            Field.USB,
             Field.UPLOAD_LINK,
             Field.CODE,
             Field.MINUTES);
@@ -383,6 +387,28 @@ class TemplateTest {
         .contains("If nobody sends it before 28 February 2027, FilesAcross closes it on that day.");
   }
 
+  /** The answer itself, and what somebody wrote to it, are only on the screen (FR-18, G-16). */
+  @Test
+  void theEmailAboutAnAnswerReadsWell() {
+    var letter = of(Template.REQUEST_ANSWERED, Map.of(Field.REFERENCE, "7KQ-4TX"));
+
+    assertThat(Template.REQUEST_ANSWERED.fields()).containsExactly(Field.REFERENCE);
+    assertThat(Template.REQUEST_ANSWERED.audience()).isEqualTo(Audience.REPLY_INBOX);
+    assertThat(letter.subject()).isEqualTo("There is an answer to request 7KQ-4TX");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            There is an answer to the request with the reference 7KQ-4TX.
+
+            To read it and to choose what to do next, sign in to FilesAcross and look for this \
+            reference in the list of requests.
+
+            FilesAcross\
+            """);
+  }
+
   /** Of all the emails about a reset, only the one to the account holder has a link. */
   @Test
   void theEmailsAboutAResetReadWell() {
@@ -446,6 +472,7 @@ class TemplateTest {
         .isEqualTo(
             template == Template.REPLY_INBOX_CODE
                     || template == Template.REQUEST_ENDS_SOON
+                    || template == Template.REQUEST_ANSWERED
                     || template == Template.REQUEST
                     || template == Template.UPLOAD_CODE
                 ? Decision.PRACTICE_SUSPENDED

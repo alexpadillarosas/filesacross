@@ -16,8 +16,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Staff withdraw or close a Request that wasn't sent (FR-10). The others of the same signature go
- * on, but {@link CloseChoice#NOT_BELIEVED} ends the check of the Patient for all of them.
+ * Staff withdraw or close a Request that wasn't sent, or that was refused (FR-10). The others of
+ * the same signature go on, but {@link CloseChoice#NOT_BELIEVED} ends the check of the Patient for
+ * all of them.
  */
 @ApplicationScoped
 public class RequestStops {
@@ -131,9 +132,14 @@ public class RequestStops {
         });
   }
 
-  /** Until it was sent. What comes after that needs more (FR-10). */
+  /**
+   * Until it was sent, and once it was refused, because the Old Practice can do nothing with it
+   * then. What is between needs more (FR-10).
+   */
   static boolean canBeStopped(Status status) {
-    return status == Status.WAITING_FOR_SIGNATURE || status == Status.READY_TO_SEND;
+    return status == Status.WAITING_FOR_SIGNATURE
+        || status == Status.READY_TO_SEND
+        || status == Status.REFUSED;
   }
 
   /**

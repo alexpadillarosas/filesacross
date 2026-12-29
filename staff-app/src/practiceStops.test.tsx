@@ -204,16 +204,31 @@ describe('a practice without new Requests', () => {
     ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
     ...{ phone: '0255501234', listing: 'https://a.example/', emailState: 'CONFIRMED' },
   };
-  const signed = (missing: string[]) => () =>
-    Response.json({
-      ...{ id: 'one', reference: '7KQ-4TX', patient: 'Zoë Invented', status: 'READY_TO_SEND' },
-      ...{ since: '2026-12-20T13:30:00Z', days: 4, pack: PACK, packVersion: 1, missing: [] },
-      ...{ canCheckPatient: false, notBelieved: false, oldPractice: entry, moreHistory: false },
-      ...{ dateOfBirth: '1961-04-03', phone: '0491570006', someoneElseSigns: false, history: [] },
-      sending: {
-        ...{ version: 0, address: 'records@harbour.example', urgent: false, missing, others: [] },
-      },
-    });
+  const signed =
+    (missing: string[], more: object = {}) =>
+    () =>
+      Response.json({
+        ...{ id: 'one', reference: '7KQ-4TX', patient: 'Zoë Invented', status: 'READY_TO_SEND' },
+        ...{ since: '2026-12-20T13:30:00Z', days: 4, pack: PACK, packVersion: 1, missing: [] },
+        ...{ canCheckPatient: false, notBelieved: false, oldPractice: entry, moreHistory: false },
+        ...{ dateOfBirth: '1961-04-03', phone: '0491570006', someoneElseSigns: false, history: [] },
+        sending: {
+          ...{ version: 0, address: 'records@harbour.example', urgent: false, missing, others: [] },
+        },
+        answers: [],
+        ...more,
+      });
+  /** What it was sent with, and what the Old Practice answered to it (Story 3.7). */
+  const answered = (kind: string, more: object) => ({
+    sent: { address: 'records@harbour.example', urgent: false, emailState: 'DELIVERED' },
+    answers: [{ id: 'given', kind, at: '2026-12-23T01:02:03Z' }],
+    ...more,
+  });
+  const refused = answered('CANNOT_SEND', {
+    status: 'REFUSED',
+    stop: { others: 0, keptDays: 60 },
+  });
+  const ANOTHER = [words.answer.another, words.answer.new, words.request.correctedTitle];
 
   it.each(['/', '/requests', '/requests/finished'])(
     'reads why at %s, without a way to a new one',
@@ -289,6 +304,64 @@ describe('a practice without new Requests', () => {
       expect(links()).not.toContain(words.request.correctedTitle);
     },
   );
+
+  it('can still send a refused Request again, but ask nobody else', async () => {
+    const again = words.sending.sendAgain;
+    answers[OPEN] = signed([], refused);
+    answers['GET session'] = ofPractice({});
+    await open('/requests/one');
+    expect(button(again)).not.toBeNull();
+    expect(links()).toContain(words.answer.another);
+    expect(main()).toContain(words.answer.refusedHelp);
+
+    await change(true);
+    expect(main().split(LINE)).toHaveLength(2);
+    expect(main()).toContain(words.answer.refusedHelpStopped);
+    expect(main()).not.toContain(words.answer.anotherHelp);
+    expect(links()).not.toContain(words.answer.another);
+    answers[`POST ${P}/requests/one/send-again`] = problem(503, 'temporarily-unavailable');
+    await press(again);
+    expect(sent(`POST ${P}/requests/one/send-again`)).toHaveLength(1);
+  });
+
+  it('has no way to a new form for a refused Request that needs a new signature', async () => {
+    answers[OPEN] = signed(['NEW_SIGNATURE'], refused);
+    answers['GET session'] = ofPractice({});
+    await open('/requests/one');
+    expect(links()).toContain(words.answer.new);
+    await change(true);
+    for (const link of ANOTHER) {
+      expect(links()).not.toContain(link);
+    }
+    expect(main()).toContain(LINE);
+  });
+
+  it('can resume, but prepares no new one when the link is over', async () => {
+    const waiting = (link: string) =>
+      signed(
+        [],
+        answered('NEEDS_HELP', {
+          ...{ status: 'CANNOT_UPLOAD', sending: undefined },
+          resume: { until: '2027-02-22T01:02:03Z', link },
+        }),
+      );
+    answers[OPEN] = waiting('WORKS');
+    answers['GET session'] = ofPractice({ newRequestsStopped: true });
+    await open('/requests/one');
+    expect(button(words.answer.resume)).not.toBeNull();
+    expect(main()).not.toContain(LINE);
+    cleanup();
+
+    answers[OPEN] = waiting('ENDED');
+    await open('/requests/one');
+    expect(main()).toContain(words.answer.over);
+    expect(main()).not.toContain(words.answer.overNew);
+    expect(main()).toContain(LINE);
+    expect(links()).not.toContain(words.answer.new);
+    await change(false);
+    expect(main()).toContain(words.answer.overNew);
+    expect(links()).toContain(words.answer.new);
+  });
 });
 
 describe('the list of Requests after a suspension', () => {

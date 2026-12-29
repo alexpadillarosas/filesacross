@@ -1,15 +1,14 @@
 import { useTranslation } from 'react-i18next';
 import type { SettingNow } from '../../api/settings';
-import { CHOICES } from './values';
+import { CHOICES, isChoice } from './values';
 
 /** The words for values of settings. */
 export function useSettingText() {
   const { t, i18n } = useTranslation();
   const valueText = ({ setting, unit }: SettingNow, value: number): string => {
     if (unit === 'CHOICE') {
-      const choice =
-        setting === 'WHO_MAY_CONFIRM' ? CHOICES[setting].find((one) => one === value) : undefined;
-      return choice ? t(`limits.choice.WHO_MAY_CONFIRM.${choice}`) : String(value);
+      const choice = isChoice(setting) ? CHOICES[setting].find((one) => one === value) : undefined;
+      return isChoice(setting) && choice ? t(`limits.choice.${setting}.${choice}`) : String(value);
     }
     return value === 0 ? t('limits.none') : t(`limits.unit.${unit}`, { count: value });
   };

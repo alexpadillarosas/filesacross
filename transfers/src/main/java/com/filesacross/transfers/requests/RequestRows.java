@@ -213,6 +213,32 @@ final class RequestRows {
     }
   }
 
+  /**
+   * Null when only a later release knows it. Whoever wants it to stay so holds the pack.
+   *
+   * @param request one of this practice
+   */
+  static Status statusOf(Connection connection, UUID request) throws SQLException {
+    return Known.of(Status.class, textOf(connection, request, "status"));
+  }
+
+  /** For people, such as 7KQ-4TX. It never changes. */
+  static String referenceOf(Connection connection, UUID request) throws SQLException {
+    return textOf(connection, request, "reference");
+  }
+
+  private static String textOf(Connection connection, UUID request, String column)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT " + column + " FROM transfers.request WHERE id = ?")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getString(1);
+      }
+    }
+  }
+
   /** Null when Staff said nothing, or something that only a later release knows. */
   static StaffClosing closing(String choice, String note) {
     var known = Known.of(CloseChoice.class, choice);

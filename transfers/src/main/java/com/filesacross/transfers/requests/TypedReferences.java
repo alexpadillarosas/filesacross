@@ -313,8 +313,16 @@ public class TypedReferences {
   private Link currentOf(Connection connection, References.Found found) throws SQLException {
     return links
         .current(connection, found.request())
-        .orElseGet(
-            () -> new Link(UUID.randomUUID(), found.request(), true, Instant.EPOCH, null, null, 0));
+        .orElseGet(() ->
+            new Link(
+                UUID.randomUUID(),
+                found.request(),
+                true,
+                Instant.EPOCH,
+                Instant.EPOCH,
+                null,
+                null,
+                0));
   }
 
   private <T> T run(PracticeScope scope, Transactions.Work<T> work) {

@@ -42,6 +42,8 @@ public class TwoPractices {
    * @param historyEntry about the practice itself
    * @param link an Upload Link for that Request, which ended: see {@link #openLink}
    * @param stop a moment in which it could start no new Requests. It is over
+   * @param answer what an Old Practice answered to that Request, as if it had been sent
+   * @param press the one that gave this answer
    */
   public record Practice(
       UUID id,
@@ -64,7 +66,38 @@ public class TwoPractices {
       UUID openingPage,
       UUID historyEntry,
       UUID link,
-      UUID stop) {}
+      UUID stop,
+      UUID answer,
+      UUID press) {
+
+    /** The same practice with another pack, for which no form was open yet. */
+    public Practice withPack(UUID pack) {
+      return new Practice(
+          id,
+          name,
+          formId,
+          recoveryCodes,
+          invitation,
+          inviteForm,
+          replyInbox,
+          practiceAdmin,
+          directoryEntry,
+          entryForm,
+          directoryCall,
+          callForm,
+          pack,
+          packForm,
+          UUID.randomUUID(),
+          request,
+          opening,
+          openingPage,
+          historyEntry,
+          link,
+          stop,
+          answer,
+          press);
+    }
+  }
 
   /**
    * @param link the token of an open set-up link
@@ -93,6 +126,8 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -335,6 +370,18 @@ public class TwoPractices {
         practice.request(),
         practice.practiceAdmin(),
         practice.openingPage(),
+        now,
+        id);
+    run(
+        """
+        INSERT INTO transfers.request_answer (id, request_id, kind, reason, press, answered_at,
+          practice_id)
+        VALUES (?, ?, 'NEEDS_HELP', ?, ?, ?, ?)\
+        """,
+        practice.answer(),
+        practice.request(),
+        remember("Invented reason " + practice.answer()),
+        practice.press(),
         now,
         id);
     run(
@@ -641,25 +688,36 @@ public class TwoPractices {
 
   /** The practice has this phone number and a Reply Inbox, and all three checks of them count. */
   public void checkCompletely(Practice practice, String phone) {
+    checkCompletely(practice, phone, "checked@clinic.example");
+  }
+
+  /** As above. This Reply Inbox gets the emails about open work from then on. */
+  public void checkInbox(Practice practice, String address) {
+    checkCompletely(practice, "0255501199", remember(address));
+  }
+
+  private void checkCompletely(Practice practice, String phone, String inbox) {
     var checked = UUID.randomUUID();
     var now = clock.instant().atOffset(ZoneOffset.UTC);
     run("UPDATE core.practice SET phone = ? WHERE id = ?", remember(phone), practice.id());
     run(
         """
         INSERT INTO core.reply_inbox (id, address, state, saved_at, confirmed_at, practice_id)
-        VALUES (?, 'checked@clinic.example', 'CONFIRMED', ?, ?, ?)\
+        VALUES (?, ?, 'CONFIRMED', ?, ?, ?)\
         """,
         UUID.randomUUID(),
+        inbox,
         now,
         now,
         practice.id());
     run(
         """
         INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)
-        SELECT ?, identity_version, name, abn, phone, 'checked@clinic.example', id
+        SELECT ?, identity_version, name, abn, phone, ?, id
         FROM core.practice WHERE id = ?\
         """,
         checked,
+        inbox,
         practice.id());
     addChecks(practice, checked);
   }

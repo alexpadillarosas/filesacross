@@ -63,7 +63,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 class SuspensionTimesTest {
 
   private static final Duration TEN_DAYS = Duration.ofDays(10);
-  private static final String INBOX = remember("inbox.of.times@clinic.example");
 
   @Inject SignInHelper helper;
   @Inject TestClock clock;
@@ -276,15 +275,6 @@ class SuspensionTimesTest {
     move(practice, Status.READY_TO_SEND);
   }
 
-  private void confirmTheInbox() {
-    helper.asAdministrator(
-        """
-        UPDATE core.reply_inbox SET state = 'CONFIRMED', confirmed_at = saved_at, address = '%s'
-        WHERE practice_id = '%s' AND state = 'CONFIRMED'\
-        """
-            .formatted(INBOX, both.one().id()));
-  }
-
   private JsonPath list(String which) {
     var answer =
         postIn(
@@ -444,7 +434,6 @@ class SuspensionTimesTest {
   /** One warning at most, also when it was waiting when the practice was suspended. */
   @Test
   void eachRequestIsWarnedAboutOnce() {
-    confirmTheInbox();
     sign(both.one());
     clock.stopAt(
         Instant.parse(
@@ -469,7 +458,7 @@ class SuspensionTimesTest {
     }
     assertThat(SentEmails.all())
         .singleElement()
-        .satisfies(email -> assertThat(email.to()).isEqualTo(INBOX));
+        .satisfies(email -> assertThat(email.to()).isEqualTo("checked@clinic.example"));
   }
 
   /** The new time counts for what is open, with the days of the suspension on top. */
@@ -796,6 +785,191 @@ class SuspensionTimesTest {
         .statusCode(204);
   }
 
+  // ANSWERS
+
+  /** Sent, and open in the browser of the Old Practice. */
+  private Opened openedRequest() {
+    sign(both.one());
+    send();
+    emails.sendDue();
+    return opened(tokenInTheEmail());
+  }
+
+  private static Response answer(Opened opened, String kind, UUID press) {
+    return opened.post("/answer", Map.of("kind", kind, "press", press));
+  }
+
+  private static boolean wasAnswered(Opened opened, UUID press) {
+    var answer = opened.post("/answered", Map.of("press", press));
+    answer.then().statusCode(200).body("size()", equalTo(1));
+    return answer.jsonPath().getBoolean("answered");
+  }
+
+  private Response openPage() {
+    return postIn(
+        session,
+        path(both.one(), "requests/" + requestOf(both.one()) + "/open"),
+        Map.of("page", UUID.randomUUID(), "openedBy", staff.email()));
+  }
+
+  private JsonPath page() {
+    var answer = openPage();
+    answer.then().statusCode(200);
+    return answer.jsonPath();
+  }
+
+  private Response resume(String shown) {
+    return postIn(
+        session,
+        path(both.one(), "requests/" + requestOf(both.one()) + "/resume"),
+        Map.of("pressedBy", staff.email(), "answer", shown));
+  }
+
+  private Response sendAgain(int version) {
+    return postIn(
+        session,
+        path(both.one(), "requests/" + requestOf(both.one()) + "/send-again"),
+        Map.of(
+            "pressedBy", staff.email(), "address", address, "urgent", false, "version", version));
+  }
+
+  private int noticesSent() {
+    SentEmails.clear();
+    emails.sendDue();
+    return (int)
+        SentEmails.all().stream()
+            .filter(email -> email.subject().startsWith("There is an answer"))
+            .count();
+  }
+
+  /** One that is too old is removed. */
+  private String stateOfNotice() {
+    return one(
+        "SELECT coalesce(max(state), 'REMOVED') FROM core.email WHERE template = 'REQUEST_ANSWERED'");
+  }
+
+  /** It waits as long as it is news, which is 7 days, whether or not the worker looked at it. */
+  @ParameterizedTest
+  @CsvSource({"3, true, 1", "3, false, 1", "8, true, 0", "8, false, 0"})
+  void theNewsOfAnAnswerWaitsForTheEnd(int days, boolean isLookedAt, int expected) {
+    answer(openedRequest(), "NEEDS_HELP", UUID.randomUUID()).then().statusCode(200);
+    suspended();
+    for (var day = 0; day < days; day++) {
+      if (isLookedAt) {
+        assertThat(noticesSent()).isZero();
+        assertThat(stateOfNotice()).isEqualTo(day < 7 ? "WAITING" : "REMOVED");
+      }
+      clock.forward(Duration.ofDays(1));
+    }
+    if (isLookedAt) {
+      assertThat(noticesSent()).isZero();
+    }
+    end();
+    clock.forward(Duration.ofMinutes(15));
+    assertThat(noticesSent()).isEqualTo(expected);
+    assertThat(stateOfNotice()).isEqualTo(expected == 1 ? "SENT" : "REMOVED");
+    // The answer is there all the same.
+    assertThat(page().getList("answers.kind")).containsExactly("NEEDS_HELP");
+  }
+
+  /** Staff read it on the screen as soon as they could, so no email calls them to it. */
+  @Test
+  void theNewsOfAnAnswerDoesNotLeaveAfterResume() {
+    answer(openedRequest(), "PHONE_FIRST", UUID.randomUUID()).then().statusCode(200);
+    suspended();
+    assertThat(noticesSent()).isZero();
+    clock.forward(Duration.ofDays(1));
+    end();
+    resume(page().getString("answers[0].id")).then().statusCode(204);
+    clock.forward(Duration.ofMinutes(15));
+    assertThat(noticesSent()).isZero();
+  }
+
+  @Test
+  void whileItIsSuspendedNobodyAnswersResumesOrSendsAgain() {
+    var press = UUID.randomUUID();
+    var opened = openedRequest();
+    answer(opened, "NEEDS_HELP", press).then().statusCode(200);
+    var shown = page().getString("answers[0].id");
+    var patient = page().getString("patient");
+    suspended();
+    // With a new sign-in, because the suspension ended the one before.
+    session = practices.sessionOf(staff);
+    var refused = List.of(resume(shown), sendAgain(1), openPage());
+    for (var answer : refused) {
+      answer.then().statusCode(403).body("code", equalTo("practice-suspended"));
+      assertThat(answer.asString()).doesNotContain(patient, shown);
+    }
+    for (var kind : List.of("NEEDS_HELP", "CANNOT_SEND")) {
+      for (var one : List.of(press, UUID.randomUUID())) {
+        var answer = answer(opened, kind, one);
+        answer.then().statusCode(401).body("code", equalTo("not-signed-in"));
+        assertThat(answer.asString()).doesNotContain(patient, both.one().name());
+      }
+    }
+    // As before: yes for the page that sent it, and no for everybody else.
+    assertThat(wasAnswered(opened, press)).isTrue();
+    assertThat(wasAnswered(opened, UUID.randomUUID())).isFalse();
+    assertThat(one("SELECT count(*) FROM transfers.request_answer")).isEqualTo("1");
+    assertThat(stateOf(both.one())).isEqualTo("CANNOT_UPLOAD");
+  }
+
+  /** The end of the link that is shown, and that counts, has the days of the suspension. */
+  @ParameterizedTest
+  @CsvSource({"5, WORKS", "10, ENDED"})
+  void resumeCountsWithTheDaysOfTheSuspension(int daysAfter, String state) {
+    answer(openedRequest(), "NEEDS_HELP", UUID.randomUUID()).then().statusCode(200);
+    var stored = Instant.parse(page().getString("resume.until"));
+    suspendedFor(TEN_DAYS);
+    assertThat(page().getString("resume.until")).isEqualTo(stored.plus(TEN_DAYS).toString());
+    clock.stopAt(stored.plus(Duration.ofDays(daysAfter)));
+    session = practices.sessionOf(staff);
+    var page = page();
+    assertThat(page.getString("resume.link")).isEqualTo(state);
+    assertThat(page.getString("resume.until")).isEqualTo(stored.plus(TEN_DAYS).toString());
+    var answer = resume(page.getString("answers[0].id"));
+    if (state.equals("WORKS")) {
+      answer.then().statusCode(204);
+      assertThat(stateOf(both.one())).isEqualTo("OPENED");
+    } else {
+      answer.then().statusCode(409).body("code", equalTo("link-ended"));
+    }
+  }
+
+  @Test
+  void aSendingAgainStopsInItsLastSeconds() {
+    answer(openedRequest(), "CANNOT_SEND", UUID.randomUUID()).then().statusCode(200);
+    sendAgain(page().getInt("sending.version")).then().statusCode(204);
+    suspended();
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
+    end();
+    assertThat(stateOf(both.one())).isEqualTo("REFUSED");
+    assertThat(page().getString("sending.notSent")).isEqualTo("PRACTICE_SUSPENDED");
+    sendAgain(page().getInt("sending.version")).then().statusCode(204);
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
+    assertThat(stateOf(both.one())).isEqualTo("SENT");
+  }
+
+  /** What was sent is open work, and sending it again is no new Request. */
+  @Test
+  void withoutNewRequestsAnAnswerResumeAndSendingAgainGoOn() {
+    var opened = openedRequest();
+    newRequestsStopped();
+    answer(opened, "NEEDS_HELP", UUID.randomUUID()).then().statusCode(200);
+    clock.forward(Duration.ofSeconds(1));
+    assertThat(noticesSent()).isEqualTo(1);
+    resume(page().getString("answers[0].id")).then().statusCode(204);
+    answer(opened, "CANNOT_SEND", UUID.randomUUID()).then().statusCode(200);
+    var page = page();
+    assertThat(page.getList("sending.missing")).isEmpty();
+    sendAgain(page.getInt("sending.version")).then().statusCode(204);
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
+    assertThat(stateOf(both.one())).isEqualTo("SENT");
+  }
+
   // IN_THE_MIDDLE
 
   /** What somebody does at the moment of the suspension. */
@@ -808,7 +982,12 @@ class SuspensionTimesTest {
     TIME_IS_OVER(true, "SELECT count(*) FROM transfers.request WHERE closed_reason = 'NOT_SIGNED'"),
     SHOW_CODE(true, "SELECT count(*) FROM core.history WHERE type = 'SIGNING_CODE_SHOWN'"),
     INVITE(false, "SELECT count(*) FROM core.history WHERE type = 'INVITATION_SENT'"),
-    DOWNLOAD(true, "SELECT count(*) FROM core.history WHERE type = 'SIGNED_FORM_COPY_SAVED'");
+    DOWNLOAD(true, "SELECT count(*) FROM core.history WHERE type = 'SIGNED_FORM_COPY_SAVED'"),
+    ASK_FOR_HELP(true, "SELECT count(*) FROM transfers.request_answer"),
+    REFUSE(true, "SELECT count(*) FROM transfers.request_answer"),
+    RESUME(true, "SELECT count(*) FROM transfers.request WHERE status = 'OPENED'"),
+    SEND_AGAIN(true, "SELECT count(*) FROM transfers.request WHERE sending_at IS NOT NULL"),
+    LEAVES_AGAIN(true, "SELECT count(*) FROM transfers.request WHERE status = 'SENT'");
 
     /** Whether it holds the practice only once. Otherwise the suspension can come between. */
     private final boolean isInOneStep;
@@ -917,6 +1096,30 @@ class SuspensionTimesTest {
         var opened = opened(tokenInTheEmail());
         yield () -> opened.post("/signed-form", null).statusCode();
       }
+      case ASK_FOR_HELP, REFUSE -> {
+        var opened = openedRequest();
+        yield () ->
+            answer(opened, what == Doing.REFUSE ? "CANNOT_SEND" : "NEEDS_HELP", UUID.randomUUID())
+                .statusCode();
+      }
+      case RESUME -> {
+        answer(openedRequest(), "NEEDS_HELP", UUID.randomUUID()).then().statusCode(200);
+        var shown = page().getString("answers[0].id");
+        yield () -> resume(shown).statusCode();
+      }
+      case SEND_AGAIN, LEAVES_AGAIN -> {
+        answer(openedRequest(), "CANNOT_SEND", UUID.randomUUID()).then().statusCode(200);
+        var version = page().getInt("sending.version");
+        if (what == Doing.SEND_AGAIN) {
+          yield () -> sendAgain(version).statusCode();
+        }
+        sendAgain(version).then().statusCode(204);
+        clock.forward(Duration.ofSeconds(10));
+        yield () -> {
+          sendings.runDue();
+          return 204;
+        };
+      }
     };
   }
 
@@ -931,7 +1134,7 @@ class SuspensionTimesTest {
     assertThat(answers.get(suspensionFirst ? 0 : 1).get()).isEqualTo(200);
     var status = (int) answers.get(suspensionFirst ? 1 : 0).get();
     var happened = one(what.effect).equals("1");
-    if (what != Doing.LEAVES && what != Doing.TIME_IS_OVER) {
+    if (!List.of(Doing.LEAVES, Doing.LEAVES_AGAIN, Doing.TIME_IS_OVER).contains(what)) {
       // As a whole or not at all, and the answer says which. Without it, the session is over.
       assertThat(status).isIn(happened ? List.of(200, 204) : List.of(401, 403));
     }

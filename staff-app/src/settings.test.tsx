@@ -164,9 +164,9 @@ describe('the settings for the Super Admin', () => {
     expect(screen.getByRole('heading', { name: words.limits.name.INVITATION })).toBeTruthy();
   });
 
-  /** Q-18. Only numbers and one list can be changed, and never whether something protects. */
+  /** Q-18. Only numbers and two lists can be changed, and never whether something protects. */
   it('have no switch for a protection', async () => {
-    const isChoice = (name: string) => name === 'WHO_MAY_CONFIRM';
+    const isChoice = (name: string) => ['WHO_MAY_CONFIRM', 'NO_USB_STICKS'].includes(name);
     const opensWork = ['REQUEST_TO_SIGN', 'REQUEST_TO_SEND'];
     const all = namesOf('Setting').map((name) =>
       setting(name, {
@@ -190,7 +190,7 @@ describe('the settings for the Super Admin', () => {
       .map((tick) => tick.labels?.[0]?.textContent ?? '')
       .filter((label) => !label.startsWith('Use the standard value: '));
     expect(ticks).toEqual(opensWork.map(() => words.limits.openWork));
-    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    expect(screen.getAllByRole('combobox')).toHaveLength(2);
   });
 
   it.each(NOTES)('warn before %s is changed', async (name) => {
@@ -531,6 +531,23 @@ describe('the settings for the Super Admin', () => {
 
     expect(screen.getByText("This one can't be changed.")).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Change:/ })).toBeNull();
+  });
+
+  it('switch a sentence on and off by its words', async () => {
+    gives(
+      setting('NO_USB_STICKS', {
+        ...{ unit: 'CHOICE', running: 'NOTHING', value: 1, standard: 1, lowest: 1, highest: 2 },
+      }),
+    );
+    await open('/settings');
+    expect(screen.getByText('On')).toBeTruthy();
+    expect(document.body.textContent).toContain(words.limits.about.NO_USB_STICKS);
+    await press(`Change: ${words.limits.name.NO_USB_STICKS}`);
+    expect(document.body.textContent).toContain(words.limits.note.NO_USB_STICKS);
+    type('New choice', '2');
+    answers['POST settings'] = () => new Promise(() => undefined);
+    await press('Save this value');
+    expect(bodyOf('POST settings')).toMatchObject({ value: 2 });
   });
 
   it('offer who may confirm by its words', async () => {

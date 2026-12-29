@@ -66,7 +66,8 @@ public enum Running {
           SHARED_ENTRIES_PER_DAY,
           SHARED_ENTRY_CALLS_PER_DAY,
           UNFINISHED_FILES,
-          WHO_MAY_CONFIRM ->
+          WHO_MAY_CONFIRM,
+          NO_USB_STICKS ->
           NOTHING;
     };
   }

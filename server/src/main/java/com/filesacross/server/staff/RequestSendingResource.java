@@ -23,8 +23,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * Sends a Request to its Old Practice after some seconds, in which anybody of the practice can undo
- * it. What became of it, the page of the Request says.
+ * Sends a Request to its Old Practice, also again, after some seconds, in which anybody of the
+ * practice can undo it. What became of it, the page of the Request says.
  */
 @Path("/api/staff/practices/{practice}/requests/{request}")
 @Extension(name = "x-smallrye-profile-staff", value = "")
@@ -125,6 +125,86 @@ public class RequestSendingResource {
         sendings.send(
             caller.scope(),
             caller.signedIn(),
+            Action.SEND_REQUEST,
+            request,
+            ProblemException.unlessPresent(asked.address()),
+            ProblemException.unlessPresent(asked.urgent()),
+            ProblemException.unlessPresent(asked.version())));
+  }
+
+  /**
+   * One that the Old Practice refused, with a new link. It goes the same way as the first time, and
+   * everything that it needs is asked again.
+   */
+  @POST
+  @Path("send-again")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEND_REQUEST_AGAIN, signIn = SignIn.PERSON_OF_PRACTICE)
+  @APIResponse(
+      responseCode = "204",
+      description = "It leaves in some seconds, or has left like this")
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, practice-suspended, or practice-not-checked",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for something of another practice, and for the Super Admin",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, request-not-ready, request-sent, or request-ended. Nothing was changed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "429",
+      description = "sending-limit. Nothing was changed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = RequestLimitProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response sendRequestAgain(
+      @PathParam("practice") UUID practice,
+      @PathParam("request") UUID request,
+      RequestToSend question) {
+    var asked = ProblemException.unlessPresent(question);
+    onlyBy(practice, asked.pressedBy());
+    return answer(
+        sendings.send(
+            caller.scope(),
+            caller.signedIn(),
+            Action.SEND_REQUEST_AGAIN,
             request,
             ProblemException.unlessPresent(asked.address()),
             ProblemException.unlessPresent(asked.urgent()),

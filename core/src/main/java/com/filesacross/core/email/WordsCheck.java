@@ -66,8 +66,8 @@ final class WordsCheck {
   }
 
   private void part(EmailPart part, String text, int longest, Map<Field, Integer> fields) {
-    // This field can be empty.
-    if (withoutUrgent(text).isBlank()) {
+    // What is left when every field that can be empty is.
+    if (withAndWithout(text).getLast().isBlank()) {
       add(WordsProblem.EMPTY, part, null);
       return;
     }
@@ -95,7 +95,7 @@ final class WordsCheck {
               .replaceAll(found -> Matcher.quoteReplacement(withoutAddress(found.group())));
     }
     // What stands beside a field that is empty comes together.
-    for (var one : List.of(typed, withoutUrgent(typed))) {
+    for (var one : withAndWithout(typed)) {
       addresses(part, one);
       if (one.contains("=?")) {
         add(WordsProblem.ENCODED_WORD, part, null);
@@ -109,8 +109,15 @@ final class WordsCheck {
     }
   }
 
-  private static String withoutUrgent(String text) {
-    return text.replace("{" + Field.URGENT + "}", "");
+  /** As it is, and with each choice of the fields that can be empty. The last one has none. */
+  private static List<String> withAndWithout(String text) {
+    var all = new ArrayList<>(List.of(text));
+    for (var field : Field.values()) {
+      if (field.canBeEmpty()) {
+        all.addAll(all.stream().map(one -> one.replace("{" + field + "}", "")).toList());
+      }
+    }
+    return all;
   }
 
   /** The sentence, wherever its lines end. */

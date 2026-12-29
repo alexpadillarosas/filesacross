@@ -10,6 +10,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 
+import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.access.Grants;
 import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.PracticeScope;
@@ -74,6 +75,7 @@ class RequestsTest {
   @Inject RequestLifecycle lifecycle;
   @Inject Grants grants;
   @Inject UploadLinks links;
+  @Inject AccessCodes codes;
   @Inject Outbox outbox;
 
   private Both both;
@@ -98,7 +100,7 @@ class RequestsTest {
     hill = entry("Invented Hill Clinic", "0370109876");
     valley = entry("Valley Rooms", "0755502222");
     helper.asAdministrator(
-        "TRUNCATE core.history, transfers.request_opening, transfers.request, transfers.signed_form,"
+        "TRUNCATE core.history, transfers.request_opening, transfers.request_answer, transfers.request, transfers.signed_form,"
             + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check, transfers.signed_recipient");
     practices.confirmAddress(both.one(), UUID.fromString(harbour));
@@ -954,6 +956,7 @@ class RequestsTest {
             },
             grants,
             links,
+            codes,
             outbox);
     var other = both.other();
     var pack = UUID.randomUUID();

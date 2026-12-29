@@ -204,6 +204,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/links/{link}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Request */
+        post: operations["answerRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/links/{link}/answered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Was Request Answered */
+        post: operations["wasRequestAnswered"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/links/{link}/code": {
         parameters: {
             query?: never;
@@ -361,6 +395,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        AnswerKind: "NEEDS_HELP" | "PHONE_FIRST" | "NOT_A_PATIENT" | "CANNOT_SEND";
+        AnswerProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            kind?: components["schemas"]["AnswerKind"];
+        };
+        AnswerToRequest: {
+            kind: components["schemas"]["AnswerKind"];
+            reason?: string;
+            press: components["schemas"]["UUID"];
+        };
         AskingPractice: {
             name: string;
             phone: string;
@@ -408,6 +456,10 @@ export interface components {
          * @example 2022-03-10T16:15:50Z
          */
         Instant: string;
+        KeptAnswer: {
+            answer?: components["schemas"]["AnswerKind"];
+            answers: components["schemas"]["AnswerKind"][];
+        };
         LeaveFormRequest: {
             form?: components["schemas"]["UUID"];
         };
@@ -439,6 +491,9 @@ export interface components {
             reference: string;
             urgent: boolean;
             practice: components["schemas"]["AskingPractice"];
+            answer?: components["schemas"]["AnswerKind"];
+            answers: components["schemas"]["AnswerKind"][];
+            usbRefused: boolean;
             formState: components["schemas"]["FormState"];
             software?: string;
             patient?: components["schemas"]["SentPatient"];
@@ -594,6 +649,12 @@ export interface components {
         };
         /** Format: uuid */
         UUID: string;
+        WasAnswered: {
+            answered: boolean;
+        };
+        WasAnsweredRequest: {
+            press: components["schemas"]["UUID"];
+        };
         WasSigned: {
             signed: boolean;
         };
@@ -1456,6 +1517,157 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    answerRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerToRequest"];
+            };
+        };
+        responses: {
+            /** @description It was kept, now or since before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeptAnswer"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in, when the link isn't open in this browser any more, whatever the reason. After an answer that ends the link, a repeat gets this, too */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description already-answered, when there is an answer already, also the same one when this one has a reason, or request-changed, when nobody can answer now. Nothing was kept */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AnswerProblem"];
+                };
+            };
+            /** @description reason-too-long. Nothing was kept */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was kept */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    wasRequestAnswered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WasAnsweredRequest"];
+            };
+        };
+        responses: {
+            /** @description True when this press was kept. False for everything else, also for a link that doesn't exist */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WasAnswered"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
             503: {
                 headers: {
                     [name: string]: unknown;

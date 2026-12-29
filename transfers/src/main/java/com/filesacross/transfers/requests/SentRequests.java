@@ -315,6 +315,9 @@ public class SentRequests {
         facts.isUrgent(),
         held.practice().name(),
         held.practice().phone(),
+        AnswerRows.current(connection, held.request()).orElse(null),
+        AnswerKind.possibleAt(RequestRows.statusOf(connection, held.request())),
+        RequestEmails.isUsbRefused(connection),
         isShown && facts.who() != null
             ? new SentRequest.Shown(software(connection), facts.patient(), facts.who(), form)
             : null);

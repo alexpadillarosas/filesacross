@@ -804,7 +804,9 @@ class TeamTest {
     CLOSE_REQUEST,
     SEND_REQUEST,
     UNDO_SENDING,
-    UNLOCK_LINK
+    UNLOCK_LINK,
+    SEND_REQUEST_AGAIN,
+    RESUME_REQUEST
   }
 
   /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
@@ -905,7 +907,7 @@ class TeamTest {
           "UPDATE transfers.directory_call SET called_by = '%s' WHERE id = '%s'"
               .formatted(staff.id(), both.one().directoryCall()));
     }
-    if (what == Waiting.SEND_REQUEST) {
+    if (what == Waiting.SEND_REQUEST || what == Waiting.SEND_REQUEST_AGAIN) {
       practices.checkCompletely(both.one(), "0255501199");
     }
     if (what == Waiting.UNLOCK_LINK) {
@@ -1087,6 +1089,24 @@ class TeamTest {
                   session,
                   own + "/requests/%s/unlock".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "lockedAt", clock.instant().toString()));
+          case SEND_REQUEST_AGAIN ->
+              postIn(
+                  session,
+                  own + "/requests/%s/send-again".formatted(both.one().request()),
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "address",
+                      "records@listing.example",
+                      "urgent",
+                      false,
+                      "version",
+                      0));
+          case RESUME_REQUEST ->
+              postIn(
+                  session,
+                  own + "/requests/%s/resume".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "answer", both.one().answer()));
         };
   }
 
@@ -1150,7 +1170,9 @@ class TeamTest {
         "CLOSE_REQUEST",
         "SEND_REQUEST",
         "UNDO_SENDING",
-        "UNLOCK_LINK"
+        "UNLOCK_LINK",
+        "SEND_REQUEST_AGAIN",
+        "RESUME_REQUEST"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");

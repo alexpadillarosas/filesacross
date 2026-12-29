@@ -36,8 +36,11 @@ public interface ModuleEmails {
     return Letter.OURS;
   }
 
-  /** What {@link Field#URGENT} says in an urgent email, or nothing when no kind has that field. */
-  default String urgent() {
+  /**
+   * What a field that can be empty says when it isn't, or nothing when no kind of this module has
+   * it.
+   */
+  default String wordsOf(Field field) {
     return "";
   }
 

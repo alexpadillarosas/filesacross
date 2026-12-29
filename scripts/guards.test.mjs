@@ -332,11 +332,14 @@ describe('the titles of the screens', () => {
     }
   });
 
-  it('can hold a name', () => {
+  it('can hold names', () => {
     const folder = mkdtempSync(join(tmpdir(), 'filesacross-screens-'));
-    const titles = titlesIn({ ask: { title: '{{name}} is asking' } });
-    /** @param {string} heading */
-    const missingWith = (heading) => {
+    /**
+     * @param {string} heading
+     * @param {string} [title]
+     */
+    const missingWith = (heading, title = '{{name}} is asking') => {
+      const titles = titlesIn({ ask: { title } });
       for (const browser of ['chromium', 'firefox', 'webkit']) {
         for (const mode of ['light', 'dark']) {
           writeFileSync(join(folder, `${browser} ${mode}.txt`), `${heading}\n`);
@@ -348,6 +351,10 @@ describe('the titles of the screens', () => {
       expect(missingWith('Harbour Clinic is asking')).toBe(0);
       expect(missingWith(' is asking')).toBe(6);
       expect(missingWith('Harbour Clinic is asking again')).toBe(6);
+      const two = 'Tell {{name}} about {{patient}}?';
+      expect(missingWith('Tell Harbour Clinic about Zo?', two)).toBe(0);
+      expect(missingWith('Tell Harbour Clinic about ?', two)).toBe(6);
+      expect(missingWith('Tell Harbour Clinic?', two)).toBe(6);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

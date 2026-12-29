@@ -8,7 +8,10 @@ public enum Audience {
   ACCOUNT_HOLDER,
   /** Whoever runs the platform. The address is looked up when the email is sent. */
   SUPER_ADMIN,
-  /** The confirmed Reply Inbox of a practice. As above, it is looked up when the email is sent. */
+  /**
+   * The Reply Inbox of a practice as it was checked last, and never a newer one that nobody has
+   * checked. As above, it is looked up when the email is sent.
+   */
   REPLY_INBOX,
   /**
    * Another business, which is no customer of ours and to which a practice writes through us. It

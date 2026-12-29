@@ -196,7 +196,8 @@ class WordsCheckTest {
         new Letter.Words(lines),
         EmailText.cleaned(
             subject,
-            more.contains("{UPLOAD_LINK}") || more.contains("Go to") ? more : body + more));
+            "{USB}Hello,\n\n"
+                + (more.contains("{UPLOAD_LINK}") || more.contains("Go to") ? more : body + more)));
   }
 
   private static final String REQUEST_SUBJECT = "{URGENT} Records";
@@ -238,6 +239,9 @@ class WordsCheckTest {
       value = {
         "={URGENT}?|ENCODED_WORD",
         "**{URGENT}**|STARS",
+        "={USB}?|ENCODED_WORD",
+        "={URGENT}{USB}?|ENCODED_WORD",
+        "**{USB}**|STARS",
         "**a** b|STARS",
         "***a***|STARS",
         "*{URGENT}*a|STARS"
@@ -252,6 +256,8 @@ class WordsCheckTest {
     assertThat(wrongRequest("{URGENT}", "More"))
         .containsExactly(new WrongWords(WordsProblem.EMPTY, EmailPart.SUBJECT, null));
     assertThat(wrongRequest("{URGENT} {URGENT}", "More"))
+        .containsExactly(new WrongWords(WordsProblem.EMPTY, EmailPart.SUBJECT, null));
+    assertThat(wrongRequest("{URGENT}{USB}", "More"))
         .containsExactly(new WrongWords(WordsProblem.EMPTY, EmailPart.SUBJECT, null));
   }
 

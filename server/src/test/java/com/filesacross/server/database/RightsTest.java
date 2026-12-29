@@ -202,6 +202,9 @@ class RightsTest {
         "UPDATE transfers.request_opening SET opened_at = now()",
         "UPDATE transfers.request_opening SET opened_by = gen_random_uuid()",
         "DELETE FROM transfers.request_opening",
+        "UPDATE transfers.request_answer SET reason = NULL",
+        "UPDATE transfers.request_answer SET kind = 'NEEDS_HELP'",
+        "DELETE FROM transfers.request_answer",
         "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
@@ -353,6 +356,7 @@ class RightsTest {
             "transfers.directory_entry INSERT SELECT",
             "transfers.patient_check INSERT SELECT",
             "transfers.request INSERT SELECT",
+            "transfers.request_answer INSERT SELECT",
             "transfers.request_opening INSERT SELECT",
             "transfers.signed_form INSERT SELECT",
             "transfers.signed_recipient INSERT SELECT",
@@ -402,7 +406,7 @@ class RightsTest {
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request closed_choice closed_note closed_reason delete_at is_urgent not_sent"
                 + " send_by sending_at sending_by sending_next sending_to sending_tries sending_version"
-                + " sent_to sign_by status status_since warned_at",
+                + " sent_to sent_urgent sign_by status status_since warned_at",
             "transfers.signer_check checked_at checked_by seen version",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
@@ -801,6 +805,13 @@ class RightsTest {
         "INSERT INTO core.email (id, practice_id, template, about_id, state, message_id,"
             + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'FILE_CHANGED',"
             + " gen_random_uuid(), 'SENT', 'a', now(), now())",
+        // The same for an email about an answer.
+        "INSERT INTO core.email (id, practice_id, template, subject, body, valid_until, due_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'REQUEST_ANSWERED', 'a', 'b', now(),"
+            + " now())",
+        "INSERT INTO core.email (id, practice_id, template, about_id, recipient, subject, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'REQUEST_ANSWERED', gen_random_uuid(), 'a@b.example', 'a', 'b', now(), now())",
         // Nobody adds an entry without a practice.
         "INSERT INTO transfers.directory_addition (entry_id, added_by, added_at, form_id)"
             + " VALUES (gen_random_uuid(), gen_random_uuid(), now(), gen_random_uuid())"
@@ -923,7 +934,11 @@ class RightsTest {
         "request | sending_version = -1 | request_sending_version_check",
         "request | sending_at = now() | request_sending_only_ready_check",
         "request | not_sent = 'ADDRESS' | request_sending_only_ready_check",
-        "request | sent_to = 'Not one' | request_sent_to_check"
+        "request | sent_to = 'Not one' | request_sent_to_check",
+        "request_answer | kind = 'OTHER' | request_answer_kind_check",
+        "request_answer | reason = '' | request_answer_reason_check",
+        "request_answer | reason = ' A' | request_answer_reason_check",
+        "request_answer | reason = repeat('a', 501) | request_answer_reason_check"
       })
   void theTablesOfRequestsRefuseWhatMakesNoSense(String table, String change, String rule) {
     practices.add();

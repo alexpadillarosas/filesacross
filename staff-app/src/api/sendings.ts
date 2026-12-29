@@ -40,20 +40,27 @@ async function resultOf(
   return known ? { result: known } : refusalOf(error, practice, pressedBy, signal);
 }
 
-/** Exactly as the page showed it. Rejects when the server didn't decide: it may leave all the same. */
+/**
+ * Exactly as the page showed it, also once more after the Old Practice refused it. Rejects when the
+ * server didn't decide: it may leave all the same.
+ */
 export async function sendRequest(
   practice: string,
   request: string,
   /** Of whoever pressed. */
   pressedBy: string,
   shown: { address: string; urgent: boolean; version: number },
+  isAgain: boolean,
 ): Promise<SendingResult> {
   const signal = AbortSignal.timeout(20_000);
-  const answer = await api.POST('/api/staff/practices/{practice}/requests/{request}/send', {
+  const asked = {
     params: { path: { practice, request } },
     body: { pressedBy, ...shown },
     signal,
-  });
+  };
+  const answer = await (isAgain
+    ? api.POST('/api/staff/practices/{practice}/requests/{request}/send-again', asked)
+    : api.POST('/api/staff/practices/{practice}/requests/{request}/send', asked));
   return resultOf(answer, practice, pressedBy, signal);
 }
 
@@ -100,6 +107,38 @@ export async function unlockLink(
   }
   if (error?.code === 'request-changed' || error?.code === 'temporarily-unavailable') {
     return error.code;
+  }
+  const { result } = await refusalOf(error, practice, pressedBy, signal);
+  if (result === 'limit') {
+    throw new Error('No useful answer');
+  }
+  return result;
+}
+
+export type ResumeResult = UnlockResult | 'link-ended' | 'request-ended';
+
+/** The Old Practice can go on with the link that it has. Rejects when the server didn't decide. */
+export async function resumeRequest(
+  practice: string,
+  request: string,
+  pressedBy: string,
+  /** The newest answer that the page showed, so that none is passed over unread. */
+  answer: string,
+): Promise<ResumeResult> {
+  const signal = AbortSignal.timeout(20_000);
+  const { response, error } = await api.POST(
+    '/api/staff/practices/{practice}/requests/{request}/resume',
+    { params: { path: { practice, request } }, body: { pressedBy, answer }, signal },
+  );
+  if (response.status === 204) {
+    return 'done';
+  }
+  switch (error?.code) {
+    case 'request-changed':
+    case 'link-ended':
+    case 'request-ended':
+    case 'temporarily-unavailable':
+      return error.code;
   }
   const { result } = await refusalOf(error, practice, pressedBy, signal);
   if (result === 'limit') {

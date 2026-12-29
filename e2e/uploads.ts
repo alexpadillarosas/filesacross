@@ -93,17 +93,25 @@ export async function newSent(
   };
 }
 
-/** From the link in the email up to the Request. */
-export async function enter(page: Page, sent: Sent) {
+/**
+ * From the link in the email up to the Request.
+ *
+ * @param before the code of an earlier email to the same address
+ */
+export async function enter(page: Page, sent: Sent, before?: string) {
   await page.goto(sent.link);
   await button(page, 'Send me a code').press('Enter');
   await expectHeading(page, TYPING);
-  await type(page, await codeFor(sent));
+  const code = await codeFor(sent, before);
+  await type(page, code);
   await expectHeading(page, OPENED);
+  return code;
 }
 
-export async function codeFor({ address }: Sent): Promise<string> {
-  const code = secret(await inEmailTo(address, /^Your code is (\d{3} \d{3})$/m));
+export async function codeFor({ address }: Sent, before = 'none'): Promise<string> {
+  const known = `${before.slice(0, 3)} ${before.slice(3)}`;
+  const pattern = new RegExp(`^Your code is (?!${known})(\\d{3} \\d{3})$`, 'm');
+  const code = secret(await inEmailTo(address, pattern));
   return secret(code.replace(' ', ''));
 }
 

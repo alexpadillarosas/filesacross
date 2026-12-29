@@ -2,6 +2,44 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
+      "AnswerKind" : {
+        "type" : "string",
+        "enum" : [ "NEEDS_HELP", "PHONE_FIRST", "NOT_A_PATIENT", "CANNOT_SEND" ]
+      },
+      "AnswerProblem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/AnswerKind"
+          }
+        }
+      },
+      "AnswerToRequest" : {
+        "required" : [ "kind", "press" ],
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "$ref" : "#/components/schemas/AnswerKind"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "press" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
       "AskingPractice" : {
         "required" : [ "name", "phone" ],
         "type" : "object",
@@ -126,6 +164,21 @@
         "format" : "date-time",
         "examples" : [ "2022-03-10T16:15:50Z" ]
       },
+      "KeptAnswer" : {
+        "required" : [ "answers" ],
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "$ref" : "#/components/schemas/AnswerKind"
+          },
+          "answers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AnswerKind"
+            }
+          }
+        }
+      },
       "LeaveFormRequest" : {
         "type" : "object",
         "properties" : {
@@ -193,7 +246,7 @@
         }
       },
       "LinkedRequest" : {
-        "required" : [ "reference", "urgent", "practice", "formState" ],
+        "required" : [ "reference", "urgent", "practice", "answers", "usbRefused", "formState" ],
         "type" : "object",
         "properties" : {
           "reference" : {
@@ -204,6 +257,18 @@
           },
           "practice" : {
             "$ref" : "#/components/schemas/AskingPractice"
+          },
+          "answer" : {
+            "$ref" : "#/components/schemas/AnswerKind"
+          },
+          "answers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AnswerKind"
+            }
+          },
+          "usbRefused" : {
+            "type" : "boolean"
           },
           "formState" : {
             "$ref" : "#/components/schemas/FormState"
@@ -662,6 +727,24 @@
         "type" : "string",
         "format" : "uuid",
         "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+      },
+      "WasAnswered" : {
+        "required" : [ "answered" ],
+        "type" : "object",
+        "properties" : {
+          "answered" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "WasAnsweredRequest" : {
+        "required" : [ "press" ],
+        "type" : "object",
+        "properties" : {
+          "press" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }
       },
       "WasSigned" : {
         "required" : [ "signed" ],
@@ -1705,6 +1788,194 @@
         "summary" : "Keep Link Open",
         "tags" : [ "Link Resource" ],
         "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/links/{link}/answer" : {
+      "post" : {
+        "operationId" : "answerRequest",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AnswerToRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It was kept, now or since before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/KeptAnswer"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when the link isn't open in this browser any more, whatever the reason. After an answer that ends the link, a repeat gets this, too",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for what is no ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "already-answered, when there is an answer already, also the same one when this one has a reason, or request-changed, when nobody can answer now. Nothing was kept",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AnswerProblem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "reason-too-long. Nothing was kept",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was kept",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Answer Request",
+        "tags" : [ "Answer Resource" ],
+        "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/links/{link}/answered" : {
+      "post" : {
+        "operationId" : "wasRequestAnswered",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WasAnsweredRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "True when this press was kept. False for everything else, also for a link that doesn't exist",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WasAnswered"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for what is no ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Was Request Answered",
+        "tags" : [ "Answer Resource" ],
+        "x-sign-in" : "NONE",
         "x-roles" : [ ]
       }
     },

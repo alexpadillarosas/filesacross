@@ -1,17 +1,29 @@
 package com.filesacross.transfers.requests;
 
+import java.util.List;
+
 /**
  * What an Old Practice sees of a Request that it has open. It never says or hints that the Patient
  * asks others, too: nothing here counts anything, and no ID of the signature is in it.
  *
  * @param practiceName who asks for the Record
  * @param practicePhone as people write it
+ * @param answer what somebody answered and still counts, or null. Never with the reason
+ * @param possible what can be answered now
+ * @param isUsbRefused whether the practice asks for no USB sticks
  * @param shown null when what is stored isn't what was signed, when we can't read it, or when
  *     nothing says who signed. Then nothing shows that the Patient agreed, so nobody hears who it
  *     is
  */
 public record SentRequest(
-    String reference, boolean isUrgent, String practiceName, String practicePhone, Shown shown) {
+    String reference,
+    boolean isUrgent,
+    String practiceName,
+    String practicePhone,
+    AnswerKind answer,
+    List<AnswerKind> possible,
+    boolean isUsbRefused,
+    Shown shown) {
 
   /**
    * @param software the program of the practice that asks, as it wrote that itself, or null
