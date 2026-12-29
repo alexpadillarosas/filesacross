@@ -71,6 +71,11 @@ public final class LinkCookies implements RequestLinks.Browser {
         : new Kept(0, null);
   }
 
+  /** Whether it holds nothing for any link. */
+  public boolean isEmpty() {
+    return kept.values().stream().allMatch(Map::isEmpty);
+  }
+
   @Override
   public String visit(UUID link) {
     return tokenOf(Kind.VISIT, link);

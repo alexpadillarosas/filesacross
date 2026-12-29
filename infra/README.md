@@ -457,7 +457,7 @@ Requests to old practices are sent from Story 3.3 on. Before the first real one:
 - **Story 3.10 must be done.** Only it can confirm the same address again after an email came back. Until then, nobody can send to that address any more, also when only the mailbox was full.
 - **Story 3.9 must be done.** Until then, a request whose email came back can only be handled by phone, because no other address can take its place.
 - SPF, DKIM and DMARC must pass, as in [step 9](#9-emails), and the page behind the link must exist (Story 3.4).
-- **The page for typing the reference must be able to answer.** The email names the website, where an old practice can type the reference. That page only sends people on to `secure.filesacross.com`, which must answer them (Story 3.4 or later).
+- **The page for typing the reference must be able to answer.** The email names the website, where an old practice can type the reference. That page only sends people on to `secure.filesacross.com`, which must open the request then (Story 3.6).
 - **The server needs the package `fontconfig`** from Story 3.5 on. Without it, an old practice sees the request and the signed form, but can't download the form as a PDF. The server log then says "The fonts of the PDFs can't be used" at each start, and has another error at each try. A server that is set up now has it. On an older one, `rpm -q fontconfig` says whether it is there, and `sudo dnf install fontconfig` adds it. The fonts themselves are in the release (Noto, under the SIL Open Font License 1.1).
 
 ### Security updates

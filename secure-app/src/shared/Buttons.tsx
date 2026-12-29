@@ -25,7 +25,14 @@ export const MainButton = (props: ButtonProps) => (
   <Plain {...props} look="w-full rounded-xl bg-act px-4 py-3 font-bold text-on hover:bg-act2" />
 );
 
+const TEXT = 'justify-self-start rounded py-1 text-left text-act underline';
+
 /** For what is less important than the main button. */
-export const TextButton = (props: ButtonProps) => (
-  <Plain {...props} look="justify-self-start rounded py-1 text-left text-act underline" />
+export const TextButton = (props: ButtonProps) => <Plain {...props} look={TEXT} />;
+
+/** The same for another page of this app. */
+export const TextLink = ({ label, to }: { label: string; to: string }) => (
+  <a href={to} className={TEXT}>
+    {label}
+  </a>
 );

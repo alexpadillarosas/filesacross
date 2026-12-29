@@ -1,10 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { FormVisit } from './features/form/FormVisit';
 import { createVisit } from './features/form/visit';
-import { partOf } from './features/link/address';
+import { keepLink, partOf } from './features/link/address';
 import { LinkPage } from './features/link/LinkPage';
 import { ReferencePage } from './features/link/ReferencePage';
-import { StatusPage } from './features/status/StatusPage';
+import { SystemStatus } from './features/status/SystemStatus';
 
 /**
  * What the address is for. A link that Old Practices get and a form that somebody signs know nothing
@@ -25,23 +25,33 @@ export function App() {
       window.removeEventListener('hashchange', onAddress);
     };
   }, []);
+  /** A Request that was opened with its Reference is the same from then on as one from a link. */
+  const showLink = (link: string) => {
+    keepLink(link);
+    setPart('link');
+  };
   switch (part) {
     case 'link':
       return <LinkPage />;
     case 'reference':
-      return <ReferencePage key={times} />;
+      return <ReferencePage key={times} onOpened={showLink} />;
     case 'form':
-      return <SignerPage />;
+      return <SignerPage onOpened={showLink} />;
   }
 }
 
-/** One page without addresses of its own, so that the browser's history holds nothing about a form. */
-function SignerPage() {
+/**
+ * One page without addresses of its own, so that the browser's history holds nothing about a form.
+ * Without a form, it is for Old Practices that typed only the address of this page.
+ */
+function SignerPage({ onOpened }: { onOpened: (link: string) => void }) {
   const [store] = useState(createVisit);
   const visit = useSyncExternalStore(store.subscribe, store.now);
   useEffect(() => store.start(), [store]);
   return visit.place.at === 'nowhere' ? (
-    <StatusPage />
+    <ReferencePage onOpened={onOpened}>
+      <SystemStatus />
+    </ReferencePage>
   ) : (
     <FormVisit visit={visit} place={visit.place} store={store} />
   );

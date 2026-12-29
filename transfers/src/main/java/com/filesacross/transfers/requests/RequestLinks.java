@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.access.AccessCodes.Hashed;
 import com.filesacross.core.access.AccessCodes.NewCode;
@@ -380,7 +381,18 @@ public class RequestLinks {
           var counted = begun[0].counted();
           var right = codes.rightOne(begun[0].codes(), digits.orElseThrow());
           return right.isPresent()
-              ? openWith(scope.get(), grant, token, right.get(), counted, isRemembered, browser)
+              ? openWith(
+                  scope.get(),
+                  grant,
+                  right.get(),
+                  isRemembered,
+                  browser,
+                  counted.compareBy(),
+                  (connection, answer) -> {
+                    if (!(answer instanceof LinkAnswer.Unknown)) {
+                      LinkTries.takeBack(connection, counted.id());
+                    }
+                  })
               : withToken(
                   scope.get(),
                   grant,
@@ -409,7 +421,7 @@ public class RequestLinks {
     if (!isACode) {
       return Begun.ended(new LinkAnswer.NotACode());
     }
-    return switch (tries.count(connection, link, visitor)) {
+    return switch (tries.count(connection, link, byReference(connection, link, false), visitor)) {
       case Counted.Yes counted ->
           new Begun(
               null,
@@ -418,8 +430,9 @@ public class RequestLinks {
               codes.usedUp(connection, link.id()));
       case Counted.Blocked(var until) -> Begun.ended(new LinkAnswer.Blocked(until));
       case Counted.TooMany() -> {
-        // Something failed after the last one, before it could lock the link.
-        visits.afterWrong(connection, link, Integer.MAX_VALUE);
+        // Something failed after the last one, before it could lock the link. Or codes with the
+        // Reference are still being compared, and then ReferenceWork judges them.
+        visits.afterWrong(connection, link, Integer.MAX_VALUE, byReference(connection, link, true));
         yield Begun.ended(new LinkAnswer.Changed());
       }
     };
@@ -434,7 +447,7 @@ public class RequestLinks {
           ? new LinkAnswer.CodeTooOld()
           : new LinkAnswer.Changed();
     }
-    if (visits.afterWrong(connection, link, counted.number())
+    if (visits.afterWrong(connection, link, counted.number(), byReference(connection, link, true))
         || !conditions(connection, link).works()) {
       return new LinkAnswer.Changed();
     }
@@ -444,65 +457,186 @@ public class RequestLinks {
     return isTooOld ? new LinkAnswer.CodeTooOld() : new LinkAnswer.WrongCode(counted.left());
   }
 
-  private LinkAnswer openWith(
+  /** What becomes of the tries, in the transaction that opens the link or doesn't. */
+  interface Afterwards {
+    void run(Connection connection, LinkAnswer answer) throws SQLException;
+  }
+
+  /**
+   * After the right code, however the visitor came to it.
+   *
+   * @param grant that the code belongs to
+   * @param compareBy from then on it counts as a wrong one, so it opens nothing
+   */
+  LinkAnswer openWith(
       PracticeScope scope,
       UUID grant,
-      String token,
       Hashed code,
-      Counted.Yes counted,
       boolean isRemembered,
-      Browser browser) {
+      Browser browser,
+      Instant compareBy,
+      Afterwards afterwards) {
     return run(
         scope,
         connection -> {
-          PracticeLock.hold(connection);
-          var request = links.find(connection, grant).map(Link::subject);
-          if (request.isPresent()) {
-            var entry = RequestRows.entryOf(connection, request.get());
-            var pack = RequestRows.packOf(connection, request.get());
-            if (entry.isPresent() && pack.isPresent()) {
-              Addresses.hold(connection, entry.get());
-              // Whoever changes a Request holds its pack, so its status stays as it is found here.
-              PackRows.hold(connection, pack.get());
-            }
-          }
-          var found = links.hold(connection, token);
-          if (found.isEmpty()) {
-            return new LinkAnswer.Unknown();
-          }
-          var link = found.get();
-          LinkTries.takeBack(connection, counted.id());
-          var conditions = conditions(connection, link);
-          if (!conditions.works()) {
-            return new LinkAnswer.Changed();
-          }
-          if (!codes.use(connection, code)) {
-            // Somebody else used it since it was compared, or this browser did when pressed twice.
-            return new LinkAnswer.CodeTooOld();
-          }
-          if (isSent(connection, link.subject())) {
-            lifecycle.change(connection, Actor.VISITOR, link.subject(), Status.OPENED, null);
-          }
-          history.record(connection, HistoryEvent.LINK_OPENED, Actor.VISITOR, link.subject());
-          var basis = conditions.basis();
-          var visit = visits.start(connection, link, basis);
-          var remembered =
-              isRemembered
-                  ? visits.remember(connection, link, basis, browser.remembered(grant))
-                  : Optional.<Started>empty();
-          return shown(
-              connection,
-              link,
-              conditions,
-              visit.end(),
-              new Issued(
-                  visit.token(),
-                  remembered.map(Started::token).orElse(null),
-                  remembered
-                      .map(started -> Duration.between(clock.instant(), started.end()))
-                      .orElse(null)));
+          var answer = openWith(connection, grant, code, isRemembered, browser, compareBy);
+          afterwards.run(connection, answer);
+          return answer;
         });
   }
+
+  private LinkAnswer openWith(
+      Connection connection,
+      UUID grant,
+      Hashed code,
+      boolean isRemembered,
+      Browser browser,
+      Instant compareBy)
+      throws SQLException {
+    PracticeLock.hold(connection);
+    var request = links.find(connection, grant).map(Link::subject);
+    if (request.isPresent()) {
+      var entry = RequestRows.entryOf(connection, request.get());
+      var pack = RequestRows.packOf(connection, request.get());
+      if (entry.isPresent() && pack.isPresent()) {
+        Addresses.hold(connection, entry.get());
+        // Whoever changes a Request holds its pack, so its status stays as it is found here.
+        PackRows.hold(connection, pack.get());
+      }
+    }
+    var found = links.hold(connection, grant);
+    if (found.isEmpty()) {
+      return new LinkAnswer.Unknown();
+    }
+    // Whoever locks the link holds it too, so nobody has counted this one as a wrong one yet.
+    if (!clock.instant().isBefore(compareBy)) {
+      throw new TemporarilyUnavailableException("Opening the link took too long");
+    }
+    var link = found.get();
+    var conditions = conditions(connection, link);
+    if (!conditions.works()) {
+      return new LinkAnswer.Changed();
+    }
+    if (!codes.use(connection, code)) {
+      // Somebody else used it since it was compared, or this browser did when pressed twice.
+      return new LinkAnswer.CodeTooOld();
+    }
+    if (isSent(connection, link.subject())) {
+      lifecycle.change(connection, Actor.VISITOR, link.subject(), Status.OPENED, null);
+    }
+    history.record(connection, HistoryEvent.LINK_OPENED, Actor.VISITOR, link.subject());
+    var basis = conditions.basis();
+    var visit = visits.start(connection, link, basis);
+    var remembered =
+        isRemembered
+            ? visits.remember(connection, link, basis, browser.remembered(grant))
+            : Optional.<Started>empty();
+    return shown(
+        connection,
+        link,
+        conditions,
+        visit.end(),
+        new Issued(
+            visit.token(),
+            remembered.map(Started::token).orElse(null),
+            remembered
+                .map(started -> Duration.between(clock.instant(), started.end()))
+                .orElse(null)));
+  }
+
+  // Typed References. TypedReferences answers the visitor, and ReferenceWork does the rest later.
+
+  /**
+   * How many codes that were typed with the Reference count for the lock of the link.
+   *
+   * <p>D-77, open: both ways count together, so twenty wrong codes lock the link, wherever they
+   * were typed (FR-14, AD-12). To count them apart, this gives 0, and only {@link TypedReferences}
+   * goes on asking {@link LinkTries#byReference}.
+   *
+   * @param isSettled see there. For whoever doesn't know whether another one is right
+   */
+  private int byReference(Connection connection, Link link, boolean isSettled) throws SQLException {
+    return tries.byReference(
+        connection, link, reference(connection, link.subject()), isSettled, null);
+  }
+
+  /**
+   * Wrong codes were typed with the Reference. When there were too many, that locks the link.
+   *
+   * @return false when it must be judged again later
+   */
+  boolean judgeByReference(Connection connection, UUID request) throws SQLException {
+    var held = holdCurrent(connection, request);
+    if (held.isEmpty() || !conditions(connection, held.get()).works()) {
+      return true;
+    }
+    var link = held.get();
+    return visits.judge(
+        connection,
+        link,
+        byReference(connection, link, true),
+        byReference(connection, link, false));
+  }
+
+  /** The one that works now, or would if it weren't locked. */
+  private Optional<Link> holdCurrent(Connection connection, UUID request) throws SQLException {
+    while (true) {
+      var current = links.current(connection, request).map(Link::id);
+      if (current.isEmpty()) {
+        return Optional.empty();
+      }
+      var held = links.hold(connection, current.get());
+      // Another one can have taken its place during the wait. Nobody ends it while it is held.
+      if (links.current(connection, request).map(Link::id).equals(current)) {
+        return held;
+      }
+    }
+  }
+
+  /** Asked while the link is held. */
+  interface Claim {
+    /** False when the code was sent already. */
+    boolean take(Connection connection) throws SQLException;
+  }
+
+  /**
+   * Sends a code because somebody typed the Reference, unless the link doesn't work now, there were
+   * enough codes, or so many wrong ones that this one would open nothing. Nobody hears which it
+   * was.
+   *
+   * @param code null when none is prepared yet
+   * @return whether it needs one. Nothing has changed then, and nothing was claimed
+   */
+  boolean sendByReference(Connection connection, UUID request, NewCode code, Claim claim)
+      throws SQLException {
+    var link = holdCurrent(connection, request);
+    if (code != null && !claim.take(connection)) {
+      return false;
+    }
+    if (link.isPresent()
+        && !tries.areTooMany(connection, link.get(), byReference(connection, link.get(), false))
+        && sendCode(connection, link.get(), link.get().codesSent(), NOBODY, code) == null) {
+      return true;
+    }
+    if (code == null) {
+      claim.take(connection);
+    }
+    return false;
+  }
+
+  /** For a job. It has no browser. */
+  private static final Browser NOBODY =
+      new Browser() {
+        @Override
+        public String visit(UUID link) {
+          return null;
+        }
+
+        @Override
+        public String remembered(UUID link) {
+          return null;
+        }
+      };
 
   private static boolean isSent(Connection connection, UUID request) throws SQLException {
     try (var question =

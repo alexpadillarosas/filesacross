@@ -358,6 +358,7 @@ class GateTest {
           entry(Action.SIGN, CONFIRMED_SIGNER),
           entry(Action.SEE_WHETHER_SIGNED, ANYONE),
           entry(Action.USE_LINK, ANYONE),
+          entry(Action.USE_REFERENCE, ANYONE),
           entry(Action.OPEN_LINK, LINK_HOLDER),
           entry(Action.GO_ON_WITH_LINK, LINK_HOLDER),
           entry(Action.SEE_WHAT_WAS_SENT, LINK_HOLDER),

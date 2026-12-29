@@ -3,6 +3,7 @@ package com.filesacross.server.email;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.core.log.ErrorSummary;
+import com.filesacross.transfers.requests.ReferenceWork;
 import com.filesacross.transfers.requests.Sendings;
 import io.quarkus.runtime.LaunchMode;
 import io.quarkus.runtime.ShutdownEvent;
@@ -10,6 +11,7 @@ import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -18,26 +20,34 @@ import org.jboss.logging.Logger;
 /**
  * Runs the work that nobody waits for, one after the other in one thread. What is due stands in the
  * database, so nothing is lost when the server stops.
+ *
+ * <p>Typed References have a thread of their own, because somebody waits for that code, and many
+ * emails can keep the other one for a minute.
  */
 @ApplicationScoped
 public class Schedule {
 
   private static final Logger LOG = Logger.getLogger(Schedule.class);
 
-  /** Time for the email that is being sent. */
+  /** Time for what is under way, in both threads together. */
   private static final Duration LONGEST_STOP = Duration.ofSeconds(25);
 
   private final ScheduledExecutorService thread =
       Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("work").factory());
 
+  private final ScheduledExecutorService referenceThread =
+      Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("references").factory());
+
   private final Sendings sendings;
   private final EmailWorker emails;
   private final CleanUp cleanUp;
+  private final ReferenceWork references;
 
-  Schedule(Sendings sendings, EmailWorker emails, CleanUp cleanUp) {
+  Schedule(Sendings sendings, EmailWorker emails, CleanUp cleanUp, ReferenceWork references) {
     this.sendings = sendings;
     this.emails = emails;
     this.cleanUp = cleanUp;
+    this.references = references;
   }
 
   /** Tests call the work themselves, at the moment that they choose. */
@@ -48,10 +58,21 @@ public class Schedule {
       repeat("Sending emails", emails::sendDue, Duration.ofSeconds(5));
       repeat("Reading reports about emails", emails::readReports, Duration.ofMinutes(1));
       repeat("Cleaning up", cleanUp::runDue, Duration.ofMinutes(1));
+      repeatBeside("Looking at References", references::runDue, Duration.ofSeconds(2));
     }
   }
 
   void repeat(String name, Runnable work, Duration pause) {
+    repeat(thread, name, work, pause);
+  }
+
+  /** In the other thread. */
+  void repeatBeside(String name, Runnable work, Duration pause) {
+    repeat(referenceThread, name, work, pause);
+  }
+
+  private static void repeat(
+      ScheduledExecutorService thread, String name, Runnable work, Duration pause) {
     thread.scheduleWithFixedDelay(
         () -> {
           try {
@@ -69,9 +90,15 @@ public class Schedule {
   void stop(@Observes ShutdownEvent event) throws InterruptedException {
     sendings.stop();
     emails.stop();
+    references.stop();
     thread.shutdown();
-    if (!thread.awaitTermination(LONGEST_STOP.toSeconds(), TimeUnit.SECONDS)) {
-      thread.shutdownNow();
+    referenceThread.shutdown();
+    // Both have been told already, so they end at the same time, and this waits for the later one.
+    var end = System.nanoTime() + LONGEST_STOP.toNanos();
+    for (var one : List.of(thread, referenceThread)) {
+      if (!one.awaitTermination(end - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+        one.shutdownNow();
+      }
     }
   }
 }

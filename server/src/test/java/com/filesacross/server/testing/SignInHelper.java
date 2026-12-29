@@ -72,7 +72,7 @@ public class SignInHelper {
             + " core.setting_for_open_work, core.email_wording, core.practice_help,"
             + " core.practice_setting, core.practice_setting_for_open_work, core.access_grant,"
             + " core.visitor_session, core.link_visit, core.remembered_browser, core.link_try,"
-            + " core.network_try,"
+            + " core.network_try, core.reference_try,"
             + " core.passkey, core.passkey_challenge, core.stored_file,"
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"
@@ -382,6 +382,12 @@ public class SignInHelper {
   /** Does something else while one work waits for what the statement locks. Gives its result. */
   public <T> T whileOneWaits(String sql, Callable<T> work, Runnable then) throws Exception {
     return whileLocked(sql, List.of(work), then, false).getFirst().get();
+  }
+
+  /** Does something else while all works wait for what the statement locks. Gives their results. */
+  public <T> List<Future<T>> whileAllWait(String sql, List<Callable<T>> works, Runnable then)
+      throws Exception {
+    return whileLocked(sql, works, then, false);
   }
 
   /** Does everything while another transaction holds what the statement locks. */

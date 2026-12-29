@@ -179,7 +179,9 @@ test('a visitor gets the mode of the own device, and no choice', async ({ page }
   expect(await backgroundOf(page)).toBe(LAVENDER.dark);
   await page.emulateMedia({ colorScheme: 'light' });
   await expectColour(page, 'light');
-  for (const role of ['radio', 'button', 'link', 'combobox', 'checkbox', 'switch'] as const) {
+  for (const role of ['radio', 'link', 'combobox', 'checkbox', 'switch'] as const) {
     await expect(page.getByRole(role)).toHaveCount(0);
   }
+  // Only those for a Reference.
+  await expect(page.getByRole('button')).toHaveText(['Send me a code', 'I already have a code']);
 });

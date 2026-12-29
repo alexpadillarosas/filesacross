@@ -244,7 +244,7 @@ describe('a page without a code', () => {
     'at %s shows no form, and ends the one that was open',
     async (address) => {
       await open(address);
-      expect(heading()).toBe('FilesAcross');
+      expect(heading()).toBe('Received a request for records?');
       expect(screen.getByRole('status').textContent).toBe('The system is running');
       expect(bodies(LEAVE)).toEqual([{}]);
       expect(times(OPEN)).toBe(0);
@@ -375,7 +375,7 @@ describe('two codes, one soon after the other', () => {
     await comeBack();
     arrived[0]?.(opened());
     await pass(0);
-    expect(heading()).toBe('FilesAcross');
+    expect(heading()).toBe('Received a request for records?');
     expect(bodies(LEAVE).at(-1)).toEqual({ form: FORM });
   });
 });
@@ -1795,7 +1795,7 @@ describe('whoever comes next', () => {
   it('sees nothing in a page that the Back button brings back', async () => {
     await read();
     await comeBack();
-    expect(heading()).toBe('FilesAcross');
+    expect(heading()).toBe('Received a request for records?');
     // Its own one, because another page can have a newer one by now.
     expect(bodies(LEAVE)).toEqual([{ form: FORM }]);
     expect(document.body.innerHTML).not.toContain('Zoë');

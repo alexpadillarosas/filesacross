@@ -245,13 +245,19 @@ for (const mode of MODES) {
 
   test(`the first pages in ${mode}`, async ({ browser }) => {
     const { context, page, mistakes } = await open(browser, mode);
-    for (const { address, heading, running } of APPS) {
+    for (const { name, address, heading, running } of APPS) {
       await page.goto(address);
       await expect(page.getByRole('status')).toHaveText(running);
       await expectScreen(page, heading, mode);
       await page.route('**/api/**', (route) => route.abort('connectionrefused'));
       await expect(page.getByRole('status')).toHaveText(PROBLEM, { timeout: 10_000 });
       await expectAccessible(page);
+      if (name === 'staff-app') {
+        // Until it knows whether somebody is signed in, it shows only its name.
+        await page.reload();
+        await expect(page.getByRole('status')).toHaveText(PROBLEM, { timeout: 10_000 });
+        await expectScreen(page, 'FilesAcross', mode);
+      }
       await page.unroute('**/api/**');
     }
     expect(mistakes).toEqual([]);

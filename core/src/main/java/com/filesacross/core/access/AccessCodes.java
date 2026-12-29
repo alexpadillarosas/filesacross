@@ -115,6 +115,11 @@ public class AccessCodes {
   /** What is stored of a code. */
   public record Hashed(Purpose purpose, UUID id, byte[] hash, int keyVersion) {}
 
+  private static final int MOST_OPEN = Setting.EMAILED_CODES_PER_HOUR.highest();
+
+  /** Takes the place of a code that isn't there. No digits have this hash. */
+  private static final Hashed NONE = new Hashed(Purpose.OPEN_LINK, new UUID(0, 0), new byte[32], 0);
+
   private final Outbox outbox;
   private final LinkKeys keys;
   private final Clock clock;
@@ -416,6 +421,30 @@ public class AccessCodes {
                 .filter(hash -> MessageDigest.isEqual(hash, code.hash()))
                 .isPresent())
         .findFirst();
+  }
+
+  /**
+   * The same for a typed Reference, always with the same work: so many codes are compared as can be
+   * open at all, whether there are any or not, and also after the right one. More can't be open,
+   * because a code lasts less than an hour, and so many are sent in one.
+   */
+  public Optional<Hashed> rightOneByReference(List<Hashed> codes, String digits) {
+    Hashed right = null;
+    for (var place = 0; place < Math.max(MOST_OPEN, codes.size()); place++) {
+      var code = place < codes.size() ? codes.get(place) : NONE;
+      if (MessageDigest.isEqual(hashOf(code, digits), code.hash()) && right == null) {
+        right = code;
+      }
+    }
+    return Optional.ofNullable(right);
+  }
+
+  /** Not private, so that a test can count these. */
+  protected byte[] hashOf(Hashed code, String digits) {
+    return keys.hashOfCode(code.purpose().name(), code.id(), digits, code.keyVersion())
+        // The key of this code is gone, so it can't be the right one.
+        .or(() -> keys.hashOfCode(code.purpose().name(), code.id(), digits, keys.current()))
+        .orElseThrow();
   }
 
   /**

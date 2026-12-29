@@ -102,6 +102,7 @@ public final class EndpointRegistry {
           "problem",
           "recoveryCode",
           "recordedBy",
+          "reference",
           "registerName",
           "remember",
           "reopen",
@@ -479,6 +480,14 @@ public final class EndpointRegistry {
           link("POST", "/signed-form", SignIn.LINK_VISITOR, 401),
           // It answers the same, whatever the browser had open.
           link("POST", "/leave", SignIn.NONE, 204),
+          // A Reference is no ID, and that nobody hears whose it is, is in ReferenceTest. The body
+          // misses it. A press only counts, and nothing else has its ID.
+          entry(
+              "POST",
+              "/api/visitor/references/ask",
+              SignIn.NONE,
+              new Names(List.of(new Id("press", Practice::openForm)), 400)),
+          entry("POST", "/api/visitor/references/enter", SignIn.NONE, NOTHING),
           entry("GET", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
           entry("POST", "/api/staff/passkeys", SignIn.SUPER_ADMIN, NOTHING),
           entry("POST", "/api/staff/passkeys/new", SignIn.SUPER_ADMIN, NOTHING),

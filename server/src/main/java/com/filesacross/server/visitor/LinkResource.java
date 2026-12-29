@@ -369,7 +369,7 @@ public class LinkResource {
             cookies.links(),
             new LinkVisitor(lasting, VisitorAddress.of(http)));
     return answer instanceof LinkAnswer.Shown shown
-        ? withIssued(Response.ok(body(shown)), shown, cookies).build()
+        ? withIssued(Response.ok(body(shown)), shown, cookies, clock.instant()).build()
         : answer(answer, cookies);
   }
 
@@ -471,7 +471,9 @@ public class LinkResource {
   private Response answer(LinkAnswer answer, Cookies cookies) {
     return switch (answer) {
       case LinkAnswer.Shown shown ->
-          cookies.withLasting(withIssued(Response.ok(body(shown)), shown, cookies)).build();
+          cookies
+              .withLasting(withIssued(Response.ok(body(shown)), shown, cookies, clock.instant()))
+              .build();
       case LinkAnswer.Unknown() -> throw new ProblemException(ProblemCode.LINK_REFUSED);
       case LinkAnswer.Changed() -> throw new ProblemException(ProblemCode.LINK_CHANGED);
       case LinkAnswer.NotACode() -> throw new ProblemException(ProblemCode.NOT_A_CODE);
@@ -482,15 +484,15 @@ public class LinkResource {
     };
   }
 
-  private Response.ResponseBuilder withIssued(
-      Response.ResponseBuilder answer, LinkAnswer.Shown shown, Cookies cookies) {
-    for (var cookie : cookies.links().keeping(shown.link(), shown.issued(), clock.instant())) {
+  static Response.ResponseBuilder withIssued(
+      Response.ResponseBuilder answer, LinkAnswer.Shown shown, Cookies cookies, Instant now) {
+    for (var cookie : cookies.links().keeping(shown.link(), shown.issued(), now)) {
       answer.header(HttpHeaders.SET_COOKIE, cookie);
     }
     return answer;
   }
 
-  private static ShownLinkAnswer body(LinkAnswer.Shown shown) {
+  static ShownLinkAnswer body(LinkAnswer.Shown shown) {
     return new ShownLinkAnswer(
         shown.link(),
         shown.state(),
@@ -508,7 +510,7 @@ public class LinkResource {
     return problemOf(problem, triesLeft, nextAt).build();
   }
 
-  private static Response.ResponseBuilder problemOf(
+  static Response.ResponseBuilder problemOf(
       ProblemCode problem, Integer triesLeft, Instant nextAt) {
     return Response.status(problem.status())
         .type(Problem.MEDIA_TYPE)
@@ -521,7 +523,7 @@ public class LinkResource {
    *
    * @param lasting only tells it from others when wrong codes are counted. Null when it has none
    */
-  private record Cookies(LinkCookies links, String lasting) {
+  record Cookies(LinkCookies links, String lasting) {
 
     Cookies(HttpHeaders headers) {
       this(

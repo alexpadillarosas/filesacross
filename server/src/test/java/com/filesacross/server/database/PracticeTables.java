@@ -23,6 +23,8 @@ final class PracticeTables {
    *   <li>sign_in_try: counts by hashes of what was typed, also for people who don't exist
    *   <li>network_try: counts by a keyed hash of an address over all practices, and says nothing
    *       about any of them
+   *   <li>reference_try: what visitors typed, also for Requests that don't exist, and nothing in it
+   *       says which
    *   <li>directory_entry: the list of Old Practices that every practice sees (AD-14). Who added
    *       one is in directory_addition, which belongs to a practice
    *   <li>directory_address: their confirmed addresses, as above. Who confirmed one is in
@@ -36,6 +38,7 @@ final class PracticeTables {
           "core.email_wording",
           "core.sign_in_try",
           "core.network_try",
+          "core.reference_try",
           "transfers.directory_entry",
           "transfers.directory_address");
 

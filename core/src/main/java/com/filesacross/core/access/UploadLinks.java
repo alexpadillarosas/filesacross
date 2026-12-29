@@ -99,12 +99,19 @@ public class UploadLinks {
    * @param subject what it is for
    * @param isOver whether its time is over, or another one took its place, or it isn't possible any
    *     more
+   * @param madeAt nothing that happened before has to do with it
    * @param lockedAt null unless it is locked
    * @param unlockedAt when that was undone the last time, or null
    * @param codesSent so many, ever
    */
   public record Link(
-      UUID id, UUID subject, boolean isOver, Instant lockedAt, Instant unlockedAt, int codesSent) {}
+      UUID id,
+      UUID subject,
+      boolean isOver,
+      Instant madeAt,
+      Instant lockedAt,
+      Instant unlockedAt,
+      int codesSent) {}
 
   /** Of which practice a link is, whatever became of it. */
   public static Optional<PracticeScope> scopeOf(Transactions transactions, String token) {
@@ -153,8 +160,8 @@ public class UploadLinks {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, subject_id, ended_at IS NOT NULL OR expires_at <= ?, locked_at, unlocked_at,
-              codes_sent
+            SELECT id, subject_id, ended_at IS NOT NULL OR expires_at <= ?, made_at, locked_at,
+              unlocked_at, codes_sent
             FROM core.access_grant WHERE purpose = 'UPLOAD' AND\s\
             """
                 + which
@@ -174,7 +181,8 @@ public class UploadLinks {
                     answer.getBoolean(3),
                     moment(answer.getObject(4, OffsetDateTime.class)),
                     moment(answer.getObject(5, OffsetDateTime.class)),
-                    answer.getInt(6)))
+                    moment(answer.getObject(6, OffsetDateTime.class)),
+                    answer.getInt(7)))
             : Optional.empty();
       }
     }

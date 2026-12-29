@@ -20,7 +20,8 @@ import { button, expectScreen, field, link, MODES, open, type Mode } from './scr
 import { expectHeading, inDatabase, secret, STAFF } from './steps';
 
 const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
-const NEUTRAL = 'FilesAcross';
+/** What anybody finds at that address, whether a form was open or not. */
+const NEUTRAL = 'Received a request for records?';
 const BIRTH = 'First, the date of birth';
 const FORM = 'Please read this form';
 const SIGNATURE = 'Your signature';
@@ -497,7 +498,7 @@ for (const mode of MODES) {
         await expect(body).toContainText(fact);
       }
       await expect(body).not.toContainText(/February|2027/);
-      expect(await page.title()).toBe(NEUTRAL);
+      expect(await page.title()).toBe('FilesAcross');
       await expectReadableWhenNarrow(page);
       await expect(staff.getByText(/somebody is reading it/)).toBeVisible();
       const stored = await page.evaluate(() => localStorage.length + sessionStorage.length);

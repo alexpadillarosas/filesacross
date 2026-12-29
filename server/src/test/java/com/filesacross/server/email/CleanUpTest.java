@@ -82,6 +82,9 @@ class CleanUpTest {
     helper.asAdministrator(
         "INSERT INTO core.network_try VALUES (gen_random_uuid(), sha256('network'), '%s')"
             .formatted(clock.instant()));
+    helper.asAdministrator(
+        "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'CODE', 'CCC-CCC',"
+            + " sha256('browser'), sha256('network'), '%1$s', '%1$s')".formatted(clock.instant()));
     // Twice the longest block: the first try of a block still counts at its end.
     clock.forward(Duration.ofHours(8).minusSeconds(1));
     cleanUp.runDue();
@@ -97,8 +100,13 @@ class CleanUpTest {
     }
     assertThat(helper.asAdministrator("SELECT count(*) FROM core.network_try"))
         .containsExactly("0");
+    // Those with a Reference count for the lock of a link too, so for a day.
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.reference_try"))
+        .containsExactly("1");
     clock.forward(Duration.ofHours(1));
     cleanUp.runDue();
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.reference_try"))
+        .containsExactly("0");
     for (var table : List.of("remembered_browser", "link_try")) {
       assertThat(rowsOf(table)).as(table).containsExactly("0", "0");
     }

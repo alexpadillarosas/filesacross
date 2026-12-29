@@ -1,4 +1,7 @@
-/** The Old Practice opens a Request from the link in the email (Story 3.4), and sees it (Story 3.5). */
+/**
+ * The Old Practice opens a Request from the link in the email (Story 3.4) or by typing its Reference
+ * (Story 3.6), and sees it (Story 3.5).
+ */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -18,6 +21,8 @@ import { expectHeading, inDatabase, inEmailTo, secret, STAFF } from './steps';
 
 const VISITOR = setting('FILESACROSS_VISITOR_ORIGIN');
 const CODE = '6-digit code';
+/** The page for a Reference. */
+const ASKING = 'Received a request for records?';
 const TYPING = "Check your practice's inbox";
 const OPENED = /^The records of /;
 const DOWNLOAD = 'Download signed form (PDF)';
@@ -494,7 +499,7 @@ for (const mode of MODES) {
 
     await test.step('nothing comes back with the Back button once it ended', async () => {
       await page.goto(`${VISITOR}/#reference=7KQ-4TX`);
-      await expectHeading(page, 'Please use the link in the email');
+      await expectHeading(page, ASKING);
       await expectNowhere(page, ...facts);
       await page.goto('about:blank');
       inDatabase(
@@ -610,16 +615,172 @@ for (const mode of MODES) {
     expect(seen[1]).toBe(seen[0]);
   });
 
+  /** REAL, INVENTED, TYPED, NOT_ONE, WRONG_CODE, RIGHT and NO_CODE of Story 3.6. */
+  test(`a Request is opened with its Reference in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Typing ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Gus ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Kit ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, `Typed ${label}`);
+    const { context, page, mistakes } = await open(browser, mode);
+    const facts = [practice.name, PHONE, sent.patient, sent.address, sent.grant, sent.request];
+    const asked: { path: string; body: string }[] = [];
+    page.on('request', (request) => {
+      asked.push({ path: request.url(), body: request.postData() ?? '' });
+    });
+    const small = sent.reference.replace('-', ' ').toLowerCase();
+
+    await test.step('the website fills in the box, and nothing is sent', async () => {
+      await page.goto(`${VISITOR}/#reference=${encodeURIComponent(small)}`);
+      await expectScreen(page, ASKING, mode);
+      await expect(page).toHaveURL(`${VISITOR}/`);
+      await expect(field(page, 'Reference')).toHaveValue(small);
+      await expectAccessibleOnPhone(page);
+      expect(asked.filter(({ path }) => path.includes('/references/'))).toEqual([]);
+      // Neither the address nor the history has it, and loading the page again empties the box.
+      await page.goto('about:blank');
+      await page.goBack();
+      await expectHeading(page, ASKING);
+      expect(await page.evaluate(() => window.location.href)).toBe(`${VISITOR}/`);
+      await page.reload();
+      await expect(field(page, 'Reference')).toHaveValue('');
+    });
+
+    await test.step('what is no Reference is refused without a call', async () => {
+      await field(page, 'Reference').fill('0KQ-4TX');
+      await field(page, 'Reference').press('Enter');
+      await expect(page.getByText(/^This isn't a reference\./)).toBeVisible();
+      await expectScreen(page, ASKING, mode);
+      await expectAccessibleOnPhone(page);
+      expect(asked.filter(({ path }) => path.includes('/references/'))).toEqual([]);
+    });
+
+    await test.step('an invented one and a real one look the same', async () => {
+      const seen: string[] = [];
+      for (const typed of [newReference(), small]) {
+        inDatabase('DELETE FROM core.network_try');
+        await field(page, 'Reference').fill(typed);
+        await button(page, 'Send me a code').press('Enter');
+        await expectScreen(page, TYPING, mode);
+        const written = typed.replace(' ', '-').toUpperCase();
+        await expect(page.getByText(`If ${written} is right`, { exact: false })).toBeVisible();
+        await expectAccessibleOnPhone(page);
+        await type(page, '000000');
+        await expect(page.getByText(/^That code isn't right, .* 4 tries left\.$/)).toBeVisible();
+        await expect(field(page, CODE)).toBeFocused();
+        await expectScreen(page, TYPING, mode);
+        await expectNowhere(page, ...facts);
+        seen.push((await page.locator('body').ariaSnapshot()).replaceAll(written, 'REFERENCE'));
+        if (typed !== small) {
+          await button(page, 'Change the reference').press('Enter');
+          await expectHeading(page, ASKING);
+        }
+      }
+      expect(seen[1]).toBe(seen[0]);
+    });
+
+    await test.step('the code opens the same page as the link', async () => {
+      await page.getByRole('checkbox', { name: 'Remember this computer' }).press('Space');
+      await type(page, await codeFor(sent));
+      await expectScreen(page, `The records of ${sent.patient}`, mode);
+      await expect(page).toHaveURL(ADDRESS);
+      await expect(page.getByText(PHONE, { exact: false }).first()).toBeVisible();
+      await expect(page.getByText(practice.name, { exact: false }).first()).toBeVisible();
+      await expect(button(page, DOWNLOAD)).toBeVisible();
+      const byReference = await page.locator('body').ariaSnapshot();
+      await page.goto(sent.link);
+      await expectHeading(page, OPENED);
+      await expect(button(page, DOWNLOAD)).toBeVisible();
+      expect(await page.locator('body').ariaSnapshot()).toBe(byReference);
+      await page.reload();
+      await expectHeading(page, OPENED);
+      await button(page, 'Close the request').press('Enter');
+      await expectScreen(page, "You've closed the request", mode);
+      await expectAccessibleOnPhone(page);
+      await page.getByRole('link', { name: 'Type the reference' }).press('Enter');
+      await expectHeading(page, ASKING);
+      await expect(page).toHaveURL(`${VISITOR}/`);
+      await expect(field(page, 'Reference')).toHaveValue('');
+    });
+
+    await test.step('a browser that is remembered needs no other code', async () => {
+      await page.goto(VISITOR);
+      await field(page, 'Reference').fill(sent.reference);
+      await field(page, 'Reference').press('Enter');
+      await expectHeading(page, OPENED);
+      await expect(page).toHaveURL(ADDRESS);
+    });
+
+    const written = [sent.reference, small, encodeURIComponent(small), small.replace(' ', '')];
+    expect(
+      asked.filter(({ path }) =>
+        written.some((one) => path.toUpperCase().includes(one.toUpperCase())),
+      ),
+    ).toEqual([]);
+    expect(asked.some(({ body }) => body.includes(sent.reference))).toBe(true);
+    const kept = await page.evaluate(
+      () => JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + document.cookie,
+    );
+    expect(kept).toBe('{}{}');
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+
+  /** NOT_OPEN of Story 3.6. */
+  test(`a closed and a locked Request look like an invented one in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Silent ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Bea ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Ugo ${label}`, 'STAFF');
+    const closed = await newSent(browser, practice.id, staff, `Shut ${label}`);
+    const locked = await newSent(browser, practice.id, staff, `Stuck ${label}`);
+    inDatabase(
+      `UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '${closed.request}';` +
+        ` UPDATE core.access_grant SET locked_at = now() WHERE id = '${locked.grant}'`,
+    );
+    const seen: string[] = [];
+    for (const reference of [newReference(), closed.reference, locked.reference]) {
+      inDatabase('DELETE FROM core.network_try');
+      const { context, page, mistakes } = await open(browser, mode);
+      const all: unknown[] = [];
+      const look = async () => {
+        all.push(
+          await page.locator('body').ariaSnapshot(),
+          await page.evaluate(() => document.body.innerHTML),
+          (await context.cookies()).map(({ name, domain, path, httpOnly, secure, sameSite }) => [
+            ...[name, domain, path, httpOnly, secure, sameSite],
+          ]),
+        );
+      };
+      await page.goto(VISITOR);
+      await field(page, 'Reference').fill(reference);
+      await button(page, 'Send me a code').press('Enter');
+      await expectHeading(page, TYPING);
+      await look();
+      await type(page, '000000');
+      await expect(page.getByText(/^That code isn't right, .* 4 tries left\.$/)).toBeVisible();
+      await look();
+      await button(page, 'Send another code').press('Enter');
+      await expect(page.getByText("we've sent another code", { exact: false })).toBeVisible();
+      await look();
+      await expectNowhere(page, practice.name, PHONE, closed.patient, locked.patient);
+      seen.push(JSON.stringify(all).replaceAll(reference, 'REFERENCE'));
+      expect(mistakes).toEqual([]);
+      await context.close();
+    }
+    expect(seen[1]).toBe(seen[0]);
+    expect(seen[2]).toBe(seen[0]);
+  });
+
   test(`a link that can't be opened says so in ${mode}`, async ({ browser }) => {
     const { context, page, mistakes } = await open(browser, mode);
     await page.goto(`${VISITOR}/upload#invented-link`);
     await expectScreen(page, "This link doesn't work", mode);
     await expect(page).toHaveURL(`${VISITOR}/upload`);
-    await page.goto(`${VISITOR}/#reference=7KQ-4TX`);
-    await expectScreen(page, 'Please use the link in the email', mode);
-    await expect(page).toHaveURL(`${VISITOR}/`);
-    await expectNowhere(page, '7KQ');
-
     await page.route('**/api/visitor/links**', (route) => route.abort('connectionreset'));
     await page.goto(`${VISITOR}/upload#invented-link`);
     await expect(button(page, 'Try again')).toBeVisible();

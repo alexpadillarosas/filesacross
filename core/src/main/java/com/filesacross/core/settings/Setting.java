@@ -132,16 +132,23 @@ public enum Setting {
       30,
       ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START),
-  /** For one purpose in one practice, whatever the addresses are. */
+  /**
+   * For one purpose in one practice, whatever the addresses are. For a Request, whether they were
+   * asked for with its link or its Reference. A visitor can press as often for one Reference.
+   */
   EMAILED_CODES_PER_HOUR(
       "emailed-code.per-hour", Type.COUNT, 3, 1, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
    * Of a Reply Inbox. Afterwards the code is dead, and only another one helps. For a link, by one
-   * browser or from one network: afterwards that visitor is blocked, and nobody else.
+   * browser or from one network: afterwards that visitor is blocked, and nobody else. The same for
+   * a typed Reference.
    */
   WRONG_EMAILED_CODE_TRIES(
       "emailed-code.wrong-tries", Type.COUNT, 5, 3, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
-  /** From one network, whatever the links are. Afterwards that visitor is blocked, as above. */
+  /**
+   * From one network, whatever the links are. Afterwards that visitor is blocked, as above. What
+   * anybody does with a typed Reference counts too, also asking for a code.
+   */
   WRONG_LINK_CODES_BY_NETWORK(
       "link-code.wrong-tries-by-network",
       Type.COUNT,
@@ -153,7 +160,10 @@ public enum Setting {
   /** How long such a visitor stays blocked. The clock starts with the last wrong try. */
   LINK_CODE_BLOCK(
       "link-code.block", Type.MINUTES, 60, 30, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
-  /** For one link within 24 hours, by anybody. Afterwards it is locked until Staff unlock it. */
+  /**
+   * For one link within 24 hours, by anybody, also with the Reference. Afterwards it is locked
+   * until Staff unlock it.
+   */
   WRONG_LINK_CODES_UNTIL_LOCK(
       "link-code.wrong-tries-until-lock",
       Type.COUNT,

@@ -773,6 +773,7 @@ class PracticeTablesTest {
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_due_sendings(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.find_request(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.list_directory_calls(boolean,uuid,integer)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.was_added_by(uuid,uuid) -> boolean");
@@ -865,7 +866,7 @@ class PracticeTablesTest {
             "transfers.directory_addition SELECT added_by entry_id",
             "transfers.directory_address SELECT entry_id",
             "transfers.directory_call SELECT called_at entry_id id practice_id state",
-            "transfers.request SELECT delete_at id practice_id sending_next status");
+            "transfers.request SELECT delete_at id practice_id reference sending_next status");
     assertThat(
             helper.asAdministrator(
                 """

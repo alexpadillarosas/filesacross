@@ -260,7 +260,7 @@
     },
     "lost": {
       "title": "Please open the link again",
-      "text": "The request isn't open in this browser now. To go on, open the link in the email again."
+      "text": "The request isn't open in this browser now. To go on, open the link in the email again, or type the reference."
     },
     "timedOut": {
       "title": "The request has closed",
@@ -272,7 +272,7 @@
     },
     "left": {
       "title": "You've closed the request",
-      "text": "To come back to it, open the link in the email again."
+      "text": "To come back to it, open the link in the email again, or type the reference."
     },
     "notLeft": {
       "title": "The request may still be open",
@@ -285,8 +285,28 @@
     }
   },
   "reference": {
-    "title": "Please use the link in the email",
-    "text": "You can't open a request with its reference here yet. Please open the link in the request email, or phone the number in that email."
+    "title": "Received a request for records?",
+    "text": "Type the reference from the email. We'll send a code to your practice's inbox.",
+    "label": "Reference",
+    "help": "A reference has 6 letters and numbers. It is in the email subject.",
+    "busy": "Please wait",
+    "go": "Type the reference",
+    "not-a-reference": "This isn't a reference. It has 6 letters and numbers, such as 7KQ-4TX, and never a 0 or a 1. Please check the email subject.",
+    "limit": "That's as many codes as you can ask for with this reference for now. You can ask for another one at {{time}}. If you have a code already, it may still work.",
+    "blocked": "Too many tries. You can try again at {{time}}, or phone the practice that contacted you.",
+    "not-sent": "We couldn't reach the system, so we don't know whether that worked. Please try again.",
+    "back": "Try again",
+    "noCookies": "The request needs them to stay open. Please allow cookies for this page, and then try again.",
+    "code": {
+      "title": "Check your practice's inbox",
+      "asked": "If {{reference}} is right, we've sent a 6-digit code. It works for a short time.",
+      "notAsked": "Type the 6-digit code from the newest email about {{reference}}. A code works for a short time.",
+      "askedAgain": "If the reference is right, we've sent another code.",
+      "change": "Change the reference",
+      "wrong_one": "That code isn't right, or doesn't work any more. Check the reference and the newest email. {{count}} try left.",
+      "wrong_other": "That code isn't right, or doesn't work any more. Check the reference and the newest email. {{count}} tries left.",
+      "nothing": "Nothing arrived? Check the reference, look in junk mail, or phone the practice that contacted you. We send only a few codes an hour for one request."
+    }
   },
   "end": {
     "bad-code": {

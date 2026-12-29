@@ -64,6 +64,8 @@ public enum ProblemCode {
   CODE_TOO_OLD(422, "code-too-old"),
   /** It doesn't have six digits, so it was no try. */
   NOT_A_CODE(422, "not-a-code"),
+  /** Whatever it is, no Request can have it as its Reference, so it was no try. */
+  NOT_A_REFERENCE(422, "not-a-reference"),
   /** The browser keeps nothing that the server gives it, so nothing can be open in it. */
   COOKIES_NEEDED(422, "cookies-needed"),
   /** The last email to this address found no mailbox, or was marked as spam. */

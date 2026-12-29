@@ -133,6 +133,11 @@ public enum Action implements Gate.Rule {
    * it. What it opens is asked about once it is found.
    */
   USE_LINK(Who.ANYONE),
+  /**
+   * With a typed Reference instead of a link, and the code. Until that is right, nobody hears
+   * whether there is such a Request.
+   */
+  USE_REFERENCE(Who.ANYONE),
   /** Whatever a link opens. Asked with every use of it, also before a code is sent. */
   OPEN_LINK(Who.LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** After the right code, or in a browser that was remembered then. */

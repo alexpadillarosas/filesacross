@@ -1,9 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ShownLink } from '../../api/links';
 import { Page } from '../../layout/Page';
-import { MainButton, TextButton } from '../../shared/Buttons';
+import { MainButton, TextButton, TextLink } from '../../shared/Buttons';
 import { Warning } from '../../shared/Warning';
+import { TYPE_REFERENCE } from './address';
 import { EnterCode } from './EnterCode';
 import { RequestPage } from './RequestPage';
 import { SendingProblem } from './SendingProblem';
@@ -32,11 +33,19 @@ export function LinkPage() {
     case 'unknown':
       return <Words title={t('link.unknown.title')} text={t('link.unknown.text')} />;
     case 'lost':
-      return <Words title={t('link.lost.title')} text={t('link.lost.text')} />;
+      return (
+        <Words title={t('link.lost.title')} text={t('link.lost.text')}>
+          <TextLink label={t('reference.go')} to={TYPE_REFERENCE} />
+        </Words>
+      );
     case 'no-cookies':
       return <Words title={t('link.noCookies.title')} text={t('link.noCookies.text')} />;
     case 'left':
-      return <Words title={t('link.left.title')} text={t('link.left.text')} />;
+      return (
+        <Words title={t('link.left.title')} text={t('link.left.text')}>
+          <TextLink label={t('reference.go')} to={TYPE_REFERENCE} />
+        </Words>
+      );
     case 'not-left':
       return (
         <Page title={t('link.notLeft.title')}>
@@ -63,10 +72,11 @@ export function LinkPage() {
   }
 }
 
-function Words({ title, text }: { title: string; text: string }) {
+function Words({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
     <Page title={title}>
       <p>{text}</p>
+      {children}
     </Page>
   );
 }

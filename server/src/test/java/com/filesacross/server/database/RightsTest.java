@@ -133,6 +133,8 @@ class RightsTest {
         "UPDATE core.remembered_browser SET grant_id = gen_random_uuid()",
         "UPDATE core.link_try SET made_at = now()",
         "UPDATE core.network_try SET made_at = now()",
+        "UPDATE core.reference_try SET made_at = now()",
+        "UPDATE core.reference_try SET reference = 'AAA-AAA'",
         "UPDATE core.link_visit SET started_at = now()",
         "UPDATE core.remembered_browser SET made_at = now()",
         "UPDATE core.access_code SET made_at = now()",
@@ -323,6 +325,7 @@ class RightsTest {
             "core.practice_setting DELETE INSERT SELECT",
             "core.practice_setting_for_open_work DELETE INSERT SELECT",
             "core.recovery_code DELETE INSERT SELECT",
+            "core.reference_try DELETE INSERT SELECT",
             "core.remembered_browser DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
             "core.reply_inbox DELETE INSERT SELECT",
@@ -371,6 +374,7 @@ class RightsTest {
             "core.practice_help ends_at looked_at",
             "core.practice_setting value",
             "core.recovery_code saved_at used_at",
+            "core.reference_try done_at due_at",
             "core.remembered_browser ends_at",
             "core.remembered_computer ends_at token_hash",
             "core.reply_inbox codes_sent confirmed_at state",
@@ -748,6 +752,15 @@ class RightsTest {
             + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'),"
             + " '192.0.2.1', now())",
         "INSERT INTO core.network_try VALUES (gen_random_uuid(), '192.0.2.1', now())",
+        "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'CODE', 'CCC-CCC',"
+            + " sha256('a'), '192.0.2.1', now(), now())",
+        "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'CODE', 'CCC-CCC', 'plain',"
+            + " sha256('a'), now(), now())",
+        "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'OTHER', 'CCC-CCC',"
+            + " sha256('a'), sha256('a'), now(), now())",
+        // Whatever else somebody typed there, such as a name, is never stored.
+        "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'ASK', 'invented', sha256('a'),"
+            + " sha256('a'), now(), now())",
         "INSERT INTO core.job (practice_id, type, due_at) VALUES (gen_random_uuid(), 'OTHER', now())",
         // A visitor may do only what the closed list says, with a secret that isn't readable.
         "INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,"

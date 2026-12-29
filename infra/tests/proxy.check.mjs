@@ -22,6 +22,7 @@ const VISITOR = 'secure.localhost';
 const TOKEN = 'invented-token-5f2c';
 /** As long as the code that a phone scans. */
 const CODE = 'Inv3nted-c0de_ZqWxYvUtSrPnMkLjHgFdBcA98765x';
+const REFERENCE = '7KQ-4TX';
 /** Of an open form. It names nobody, but the log needs no ID either. */
 const FORM_ID = '0190c1a0-0000-7000-8000-00000000000f';
 const PROXY = `filesacross-proxy-check-${process.pid}`;
@@ -309,6 +310,15 @@ describe('the logs', () => {
     for (const path of ['', '/active', '/date-of-birth', '/return', '/sign']) {
       await get(VISITOR, `/api/visitor/forms/${FORM_ID}${path}`, { headers });
     }
+    // The website sends people on with a Reference, which the page takes and sends in a body.
+    await get(VISITOR, `/#reference=${REFERENCE}`, { headers });
+    for (const path of ['ask', 'enter']) {
+      const { status } = await get(VISITOR, `/api/visitor/references/${path}`, {
+        ...sending,
+        send: JSON.stringify({ reference: REFERENCE, code: CODE }),
+      });
+      assert.equal(status, 200);
+    }
     docker('stop', '--time', '1', SERVER);
     const down = await get(VISITOR, `/api/visitor/links/${TOKEN}`, { headers });
     assert.equal(down.status, 502);
@@ -319,11 +329,12 @@ describe('the logs', () => {
     const log = stdout + stderr;
     assert.doesNotMatch(log, new RegExp(TOKEN));
     assert.doesNotMatch(log, new RegExp(FORM_ID));
+    assert.doesNotMatch(log, new RegExp(REFERENCE));
     // Not even a part of the code, or that there was one.
     for (let start = 0; start + 8 <= CODE.length; start++) {
       assert.ok(!log.includes(CODE.slice(start, start + 8)), 'a part of the code is in the log');
     }
-    assert.doesNotMatch(log, /#|form=/);
+    assert.doesNotMatch(log, /#|form=|reference=/);
     // Both were really written down.
     assert.match(log, /"method":"POST"[^}]*"uri":"\/api\/visitor\/-"/);
     // Only the network of a visitor is kept, and never its port.

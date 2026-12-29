@@ -42,6 +42,21 @@
           }
         }
       },
+      "EnterReferenceCodeRequest" : {
+        "required" : [ "reference", "code", "remember" ],
+        "type" : "object",
+        "properties" : {
+          "reference" : {
+            "type" : "string"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "remember" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "FormDetail" : {
         "required" : [ "label", "value" ],
         "type" : "object",
@@ -272,6 +287,31 @@
           },
           "code" : {
             "type" : "string"
+          }
+        }
+      },
+      "ReferenceCode" : {
+        "required" : [ "rememberDays" ],
+        "type" : "object",
+        "properties" : {
+          "rememberDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "link" : {
+            "$ref" : "#/components/schemas/ShownLink"
+          }
+        }
+      },
+      "ReferenceCodeRequest" : {
+        "required" : [ "reference", "press" ],
+        "type" : "object",
+        "properties" : {
+          "reference" : {
+            "type" : "string"
+          },
+          "press" : {
+            "$ref" : "#/components/schemas/UUID"
           }
         }
       },
@@ -2123,6 +2163,148 @@
         "summary" : "Download Signed Form",
         "tags" : [ "Sent Request Resource" ],
         "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/references/ask" : {
+      "post" : {
+        "operationId" : "askWithReference",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReferenceCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "If the Reference is right, a code is on its way. The same for one that doesn't exist or can't be opened",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReferenceCode"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request, also when the ID of the press belongs to something else",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "not-a-reference, for what can't be one. It isn't counted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LinkProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "code-limit or too-many-tries, which count only what this visitor did and say nothing about the Reference. Or too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LinkProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Ask With Reference",
+        "tags" : [ "Reference Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/references/enter" : {
+      "post" : {
+        "operationId" : "enterReferenceCode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EnterReferenceCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is open in this browser",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShownLink"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "not-a-reference, not-a-code or cookies-needed, which aren't counted, or wrong-code, also for a code that was used or can't open anything any more. After cookies-needed, the page tries once more with the cookie that came with it",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LinkProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-tries, which counts only what this visitor did and says nothing about the Reference. Or too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LinkProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. The try can be counted all the same",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Enter Reference Code",
+        "tags" : [ "Reference Resource" ],
+        "x-sign-in" : "NONE",
         "x-roles" : [ ]
       }
     },

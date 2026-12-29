@@ -253,6 +253,9 @@ describe('a page that is loaded again', () => {
     answers[RESUME] = () => problem(403, 'link-refused');
     await visit(`/upload#open=${ONE}`);
     expect(heading()).toBe('Please open the link again');
+    expect(screen.getByRole('link', { name: 'Type the reference' }).getAttribute('href')).toBe(
+      '/#reference=',
+    );
     // The same link, in the same window.
     await paste(`#${TOKEN}`);
     expect(heading()).toContain('is asking');
@@ -553,7 +556,7 @@ describe('an open request', () => {
   it('gives way to a reference, which is never taken for a token', async () => {
     await opened();
     await paste('#reference=7KQ-4TX');
-    expect(heading()).toBe('Please use the link in the email');
+    expect(heading()).toBe('Received a request for records?');
     expect(here()).toBe('/');
     expect(bodies(OPEN)).toHaveLength(1);
   });
@@ -618,6 +621,9 @@ describe('an open request', () => {
     await press('Close the request');
     expect(bodies(LEAVE)).toHaveLength(1);
     expect(heading()).toBe("You've closed the request");
+    expect(screen.getByRole('link', { name: 'Type the reference' }).getAttribute('href')).toBe(
+      '/#reference=',
+    );
     // Loading the page again opens nothing.
     expect(here()).toBe('/upload');
     await pass(60_000);
@@ -1269,35 +1275,5 @@ describe('what was sent', () => {
       await pass(0);
       expect(saved).toEqual([]);
     });
-  });
-});
-
-/** From the box on the website (Story 6.7), until Story 3.6. */
-describe('a reference', () => {
-  it.each(['/#reference=7KQ-4TX', '/#reference=%E0%A4%A', '/upload#reference=%3Cb%3E'])(
-    'at %s is removed, and neither shown nor sent',
-    async (address) => {
-      const entries = window.history.length;
-      await visit(address);
-      expect(here()).toBe('/');
-      expect(window.history.length).toBe(entries);
-      expect(heading()).toBe('Please use the link in the email');
-      expect(text()).not.toMatch(/7KQ|%|</);
-      expect(asked).toEqual([]);
-    },
-  );
-
-  it('is removed also when it is typed into the same window again', async () => {
-    await visit('/#reference=7KQ-4TX');
-    await paste('#reference=ABC-123');
-    expect(here()).toBe('/');
-    expect(text()).not.toContain('ABC');
-  });
-
-  it('gives way to a form', async () => {
-    await visit('/#reference=7KQ-4TX');
-    answers['POST forms/open'] = () => problem(403, 'link-refused');
-    await paste('#form=invented-code');
-    expect(heading()).toBe("This code doesn't work");
   });
 });

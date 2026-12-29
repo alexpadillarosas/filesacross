@@ -306,6 +306,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/references/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask With Reference */
+        post: operations["askWithReference"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/references/enter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enter Reference Code */
+        post: operations["enterReferenceCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/status": {
         parameters: {
             query?: never;
@@ -338,6 +372,11 @@ export interface components {
         };
         EnterLinkCodeRequest: {
             token: string;
+            code: string;
+            remember: boolean;
+        };
+        EnterReferenceCodeRequest: {
+            reference: string;
             code: string;
             remember: boolean;
         };
@@ -433,6 +472,15 @@ export interface components {
             /** Format: int32 */
             status: number;
             code: string;
+        };
+        ReferenceCode: {
+            /** Format: int32 */
+            rememberDays: number;
+            link?: components["schemas"]["ShownLink"];
+        };
+        ReferenceCodeRequest: {
+            reference: string;
+            press: components["schemas"]["UUID"];
         };
         ResumeLinkRequest: {
             reopen: boolean;
@@ -1784,6 +1832,126 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when the store doesn't answer, the PDF can't be made or it takes too long. No download was recorded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    askWithReference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description If the Reference is right, a code is on its way. The same for one that doesn't exist or can't be opened */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceCode"];
+                };
+            };
+            /** @description bad-request, also when the ID of the press belongs to something else */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-a-reference, for what can't be one. It isn't counted */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LinkProblem"];
+                };
+            };
+            /** @description code-limit or too-many-tries, which count only what this visitor did and say nothing about the Reference. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LinkProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    enterReferenceCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnterReferenceCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description It is open in this browser */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShownLink"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-a-reference, not-a-code or cookies-needed, which aren't counted, or wrong-code, also for a code that was used or can't open anything any more. After cookies-needed, the page tries once more with the cookie that came with it */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LinkProblem"];
+                };
+            };
+            /** @description too-many-tries, which counts only what this visitor did and says nothing about the Reference. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LinkProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. The try can be counted all the same */
             503: {
                 headers: {
                     [name: string]: unknown;

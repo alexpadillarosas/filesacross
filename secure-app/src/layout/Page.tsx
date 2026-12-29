@@ -5,13 +5,16 @@ interface PageProps {
   title: string;
   /** What everybody must know at once. Its place is always there, so screen readers notice it. */
   status?: string | undefined;
+  /** Not when something else on the page is the place for that. */
+  hasStatus?: boolean;
   /** Whether a notice on it is the news, and takes the focus instead of the title. */
   startsAtNotice?: boolean;
   children?: ReactNode;
 }
 
 /** One card under the product name. The title of the window never changes, because the browser keeps it. */
-export function Page({ title, status, startsAtNotice = false, children }: PageProps) {
+export function Page(props: PageProps) {
+  const { title, status, hasStatus = true, startsAtNotice = false, children } = props;
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   // Another screen: the keyboard and a screen reader go on at its beginning.
@@ -29,12 +32,16 @@ export function Page({ title, status, startsAtNotice = false, children }: PagePr
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
           {title}
         </h1>
-        <p
-          role="status"
-          className={status ? 'rounded-xl bg-needbg px-4 py-3 font-semibold text-need' : 'sr-only'}
-        >
-          {status}
-        </p>
+        {hasStatus && (
+          <p
+            role="status"
+            className={
+              status ? 'rounded-xl bg-needbg px-4 py-3 font-semibold text-need' : 'sr-only'
+            }
+          >
+            {status}
+          </p>
+        )}
         {children}
       </section>
     </main>

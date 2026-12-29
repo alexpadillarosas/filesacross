@@ -24,7 +24,7 @@ export const APPS = [
   {
     name: 'secure-app',
     address: setting('FILESACROSS_VISITOR_ORIGIN'),
-    heading: 'FilesAcross',
+    heading: 'Received a request for records?',
     running: 'The system is running',
     complaints: [],
   },

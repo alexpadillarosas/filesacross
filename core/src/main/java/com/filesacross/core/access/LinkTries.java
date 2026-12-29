@@ -13,9 +13,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * Codes that visitors type for an Upload Link (AD-12). Each is written down as a wrong one, and
@@ -33,6 +36,10 @@ import java.util.UUID;
  * networks, so it ends the blocks by network, but not those by browser and not the count for the
  * lock.
  *
+ * <p>Codes that were typed with the Reference of a Request are in {@link ReferenceTries}. For the
+ * lock, whoever knows the Reference says how many there were. All of them refuse the next one, but
+ * only those that were surely compared lock the link.
+ *
  * <p>Whoever calls this holds the link. The row that all practices share is taken last.
  */
 @ApplicationScoped
@@ -45,8 +52,14 @@ public class LinkTries {
    * The first try of a block can be nearly as long before the last one as the block lasts after it.
    * Later, a try from a network says nothing any more.
    */
-  private static final Duration TWO_LONGEST_BLOCKS =
+  static final Duration TWO_LONGEST_BLOCKS =
       Duration.ofMinutes(2L * Setting.LINK_CODE_BLOCK.highest());
+
+  /**
+   * After it, no code opens anything any more, also when it was right. So whatever is still written
+   * down then was a wrong one. Whoever opens a link asks for this while the link is held.
+   */
+  public static final Duration LONGEST_COMPARISON = Duration.ofSeconds(30);
 
   private final LinkKeys keys;
   private final Clock clock;
@@ -65,8 +78,10 @@ public class LinkTries {
      * @param number how many by anybody there are with it
      * @param left how many the visitor still has when it is wrong
      * @param until when they can go on when it is wrong and none is left
+     * @param compareBy when it opens nothing any more, see {@link #LONGEST_COMPARISON}
      */
-    record Yes(UUID id, int number, int left, Instant until) implements Counted {}
+    record Yes(UUID id, int number, int left, Instant until, Instant compareBy)
+        implements Counted {}
 
     /** The visitor must wait until then. It wasn't counted. */
     record Blocked(Instant until) implements Counted {}
@@ -75,10 +90,14 @@ public class LinkTries {
     record TooMany() implements Counted {}
   }
 
-  public Counted count(Connection connection, UploadLinks.Link link, LinkVisitor visitor)
+  /**
+   * @param byReference how many others were typed with the Reference, see {@link #byReference}
+   */
+  public Counted count(
+      Connection connection, UploadLinks.Link link, int byReference, LinkVisitor visitor)
       throws SQLException {
     var now = clock.instant();
-    var before = wrong(connection, link);
+    var before = wrong(connection, link, false) + byReference;
     if (before >= limit(connection)) {
       return new Counted.TooMany();
     }
@@ -88,22 +107,14 @@ public class LinkTries {
     var browser = visitor.browserHash();
     var network = keys.hashOfNetwork(visitor.address());
     holdNetwork(connection, network);
-    var limits =
-        new Limit[] {
-          forLink(connection, "browser_hash", link, browser, most, block, now),
-          forLink(connection, "network_hash", link, network, most, block, now),
-          everywhere(connection, network, mostOfNetwork, block, now)
-        };
-    Instant until = null;
-    var left = Integer.MAX_VALUE;
-    for (var limit : limits) {
-      if (limit.blockedUntil() != null && (until == null || limit.blockedUntil().isAfter(until))) {
-        until = limit.blockedUntil();
-      }
-      left = Math.min(left, limit.left());
-    }
-    if (until != null) {
-      return new Counted.Blocked(until);
+    var limit =
+        strictest(
+            List.of(
+                forLink(connection, "browser_hash", link, browser, most, block, now),
+                forLink(connection, "network_hash", link, network, most, block, now),
+                everywhere(connection, network, mostOfNetwork, block, now)));
+    if (limit.blockedUntil() != null) {
+      return new Counted.Blocked(limit.blockedUntil());
     }
     var id = Ids.next(now);
     try (var change =
@@ -119,6 +130,13 @@ public class LinkTries {
       change.setObject(5, now.atOffset(ZoneOffset.UTC));
       change.executeUpdate();
     }
+    addForNetwork(connection, id, network, now);
+    return new Counted.Yes(
+        id, before + 1, limit.left() - 1, now.plus(block), now.plus(LONGEST_COMPARISON));
+  }
+
+  static void addForNetwork(Connection connection, UUID id, byte[] network, Instant now)
+      throws SQLException {
     try (var change =
         connection.prepareStatement(
             "INSERT INTO core.network_try (id, network_hash, made_at) VALUES (?, ?, ?)")) {
@@ -127,14 +145,24 @@ public class LinkTries {
       change.setObject(3, now.atOffset(ZoneOffset.UTC));
       change.executeUpdate();
     }
-    return new Counted.Yes(id, before + 1, left - 1, now.plus(block));
   }
 
   /**
    * @param blockedUntil or null
    * @param left more tries at this moment
    */
-  private record Limit(Instant blockedUntil, int left) {}
+  record Limit(Instant blockedUntil, int left) {}
+
+  /** The latest end of a block, and the fewest tries. */
+  static Limit strictest(List<Limit> limits) {
+    return new Limit(
+        limits.stream()
+            .map(Limit::blockedUntil)
+            .filter(Objects::nonNull)
+            .max(Comparator.naturalOrder())
+            .orElse(null),
+        limits.stream().mapToInt(Limit::left).min().orElseThrow());
+  }
 
   /**
    * Every link to the same thing counts, so another link is no way round the limit. When Staff
@@ -169,7 +197,7 @@ public class LinkTries {
     }
   }
 
-  private static Limit everywhere(
+  static Limit everywhere(
       Connection connection, byte[] network, int most, Duration block, Instant now)
       throws SQLException {
     try (var question =
@@ -189,7 +217,7 @@ public class LinkTries {
    *
    * @param question gives the newest tries, never more than that
    */
-  private static Limit limit(PreparedStatement question, int most, Duration block, Instant now)
+  static Limit limit(PreparedStatement question, int most, Duration block, Instant now)
       throws SQLException {
     try (var answer = question.executeQuery()) {
       Instant last = null;
@@ -212,22 +240,69 @@ public class LinkTries {
     return SettingValues.count(connection, Setting.WRONG_LINK_CODES_UNTIL_LOCK);
   }
 
-  /** How many by anybody count for this link: those within a day, since Staff unlocked it. */
-  int wrong(Connection connection, UploadLinks.Link link) throws SQLException {
-    var from = clock.instant().minus(DAY);
-    if (link.unlockedAt() != null && link.unlockedAt().isAfter(from)) {
-      from = link.unlockedAt();
-    }
+  /**
+   * How many by anybody count for this link: those within a day, since Staff unlocked it.
+   *
+   * @param isSettled only those that were surely compared by now, so that none of them is right
+   */
+  int wrong(Connection connection, UploadLinks.Link link, boolean isSettled) throws SQLException {
     try (var question =
         connection.prepareStatement(
-            "SELECT count(*) FROM core.link_try WHERE grant_id = ? AND made_at > ?")) {
+            """
+            SELECT count(*) FROM core.link_try WHERE grant_id = ? AND made_at > ? AND made_at <= ?\
+            """)) {
       question.setObject(1, link.id());
-      question.setObject(2, from.atOffset(ZoneOffset.UTC));
+      question.setObject(2, countedFrom(link).atOffset(ZoneOffset.UTC));
+      question.setObject(3, countedUntil(isSettled).atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
         answer.next();
         return answer.getInt(1);
       }
     }
+  }
+
+  /**
+   * What was typed for the link before it, with the same Reference, says nothing about this one.
+   */
+  private Instant countedFrom(UploadLinks.Link link) {
+    return Stream.of(clock.instant().minus(DAY), link.madeAt(), link.unlockedAt())
+        .filter(Objects::nonNull)
+        .max(Comparator.naturalOrder())
+        .orElseThrow();
+  }
+
+  private Instant countedUntil(boolean isSettled) {
+    var now = clock.instant();
+    return isSettled ? now.minus(LONGEST_COMPARISON) : now;
+  }
+
+  /**
+   * How many codes count for this link that anybody typed with its Reference: as above, those
+   * within a day, since it was made or Staff unlocked it.
+   *
+   * @param isSettled as above
+   * @param except not this one, or null
+   */
+  public int byReference(
+      Connection connection,
+      UploadLinks.Link link,
+      String reference,
+      boolean isSettled,
+      UUID except)
+      throws SQLException {
+    return ReferenceTries.codes(
+        connection, reference, countedFrom(link), countedUntil(isSettled), except);
+  }
+
+  /**
+   * Whether anybody typed so many wrong ones that no code may open the link, also when nothing has
+   * locked it yet.
+   *
+   * @param byReference as above
+   */
+  public boolean areTooMany(Connection connection, UploadLinks.Link link, int byReference)
+      throws SQLException {
+    return wrong(connection, link, false) + byReference >= limit(connection);
   }
 
   /** It was right, so it doesn't count. */
@@ -244,24 +319,30 @@ public class LinkTries {
   }
 
   /** Until the transaction ends, so that tries from one network are judged one by one. */
-  private static void holdNetwork(Connection connection, byte[] network) throws SQLException {
+  static void holdNetwork(Connection connection, byte[] network) throws SQLException {
+    holdText(connection, "filesacross network " + HexFormat.of().formatHex(network));
+  }
+
+  static void holdText(Connection connection, String what) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
-      question.setString(1, "filesacross network " + HexFormat.of().formatHex(network));
+      question.setString(1, what);
       question.execute();
     }
   }
 
   /** Those of this practice that no limit counts any more, and those that all practices share. */
   static void deleteOld(Connection connection, Instant now) throws SQLException {
+    // The one that all share comes last, as everywhere, so that nobody waits for each other.
     delete(connection, "DELETE FROM core.link_try WHERE made_at <= ?", now.minus(DAY));
+    ReferenceTries.deleteOld(connection, now);
     delete(
         connection,
         "DELETE FROM core.network_try WHERE made_at <= ?",
         now.minus(TWO_LONGEST_BLOCKS));
   }
 
-  private static void delete(Connection connection, String sql, Instant until) throws SQLException {
+  static void delete(Connection connection, String sql, Instant until) throws SQLException {
     try (var change = connection.prepareStatement(sql)) {
       change.setObject(1, until.atOffset(ZoneOffset.UTC));
       change.executeUpdate();

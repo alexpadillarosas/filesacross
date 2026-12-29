@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../i18n';
-import { StatusPage } from './StatusPage';
+import { SystemStatus } from './SystemStatus';
 
 const running = () => Response.json({ status: 'running' });
 const problem = () =>
@@ -19,7 +19,7 @@ const server = vi.hoisted(() => {
 const shown = () => screen.getByRole('status').textContent;
 const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
 
-describe('the status page', () => {
+describe('the status of the system', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -30,18 +30,17 @@ describe('the status page', () => {
     vi.useRealTimers();
   });
 
-  it('shows the product name, and "checking" until there is an answer', async () => {
+  it('says "checking" until there is an answer', async () => {
     server.mockReturnValue(new Promise(() => undefined));
-    render(<StatusPage />);
+    render(<SystemStatus />);
     await pass(1000);
 
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('FilesAcross');
     expect(shown()).toBe('Checking the system');
   });
 
   it('says that the system is running only when the server says so', async () => {
     server.mockImplementation(() => Promise.resolve(running()));
-    render(<StatusPage />);
+    render(<SystemStatus />);
     await pass(0);
 
     expect(shown()).toBe('The system is running');
@@ -57,7 +56,7 @@ describe('the status page', () => {
     ['the status is unknown', () => Promise.resolve(Response.json({ status: 'stopping' }))],
   ])('says that there is a problem when %s', async (_, answer) => {
     server.mockImplementation(answer);
-    render(<StatusPage />);
+    render(<SystemStatus />);
     await pass(0);
 
     expect(shown()).toMatch(/^There is a problem/);
@@ -65,7 +64,7 @@ describe('the status page', () => {
 
   it('notices a problem and its end by itself', async () => {
     server.mockImplementation(() => Promise.resolve(running()));
-    render(<StatusPage />);
+    render(<SystemStatus />);
     await pass(0);
     server.mockImplementation(() => Promise.resolve(problem()));
     await pass(3000);
@@ -78,7 +77,7 @@ describe('the status page', () => {
 
   it('stops asking once it is closed', async () => {
     server.mockImplementation(() => Promise.resolve(running()));
-    const { unmount } = render(<StatusPage />);
+    const { unmount } = render(<SystemStatus />);
     await pass(0);
     unmount();
     await pass(60_000);

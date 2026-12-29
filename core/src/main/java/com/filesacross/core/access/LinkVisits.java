@@ -292,14 +292,35 @@ public class LinkVisits {
    *
    * @param number of the try. Another one that isn't compared yet may be right, so a try counts
    *     only with those before it. As many as the limit or more when it wasn't even counted
+   * @param byReference how many others were typed with the Reference and surely compared, see
+   *     {@link LinkTries#byReference}
    * @return whether it is locked now
    */
-  public boolean afterWrong(Connection connection, Link link, int number) throws SQLException {
-    if (link.lockedAt() != null) {
-      return true;
-    }
+  public boolean afterWrong(Connection connection, Link link, int number, int byReference)
+      throws SQLException {
+    return link.lockedAt() != null
+        || isLockedAfter(
+            connection, link, number, tries.wrong(connection, link, false) + byReference);
+  }
+
+  /**
+   * The same some time after codes were typed with the Reference. Only what was surely compared
+   * counts here, whichever way it was typed.
+   *
+   * @param settled how many with the Reference were surely compared
+   * @param all how many with the Reference there are
+   * @return false when it must be judged again, because those that may still be right decide it
+   */
+  public boolean judge(Connection connection, Link link, int settled, int all) throws SQLException {
+    return link.lockedAt() != null
+        || isLockedAfter(
+            connection, link, Integer.MAX_VALUE, tries.wrong(connection, link, true) + settled)
+        || !tries.areTooMany(connection, link, all);
+  }
+
+  private boolean isLockedAfter(Connection connection, Link link, int number, int wrong)
+      throws SQLException {
     var limit = LinkTries.limit(connection);
-    var wrong = tries.wrong(connection, link);
     if (number < limit || wrong < limit) {
       var half = (limit + 1) / 2;
       if (wrong >= half && !happenedToday(connection, link, HistoryEvent.LINK_WRONG_CODES, 1)) {

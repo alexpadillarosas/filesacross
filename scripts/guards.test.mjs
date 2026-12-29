@@ -30,7 +30,7 @@ async function broken(text, path) {
 
 describe('words and colours in a screen', () => {
   // An existing file, because the type-aware rules only read files of the project.
-  const filePath = 'secure-app/src/features/status/StatusPage.tsx';
+  const filePath = 'secure-app/src/features/status/SystemStatus.tsx';
 
   /** @param {string} part */
   async function restricted(part) {
