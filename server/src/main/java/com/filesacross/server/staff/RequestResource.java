@@ -10,6 +10,7 @@ import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
+import com.filesacross.server.staff.RequestNoteResource.NoteAnswer;
 import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
 import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
 import com.filesacross.server.web.Problem;
@@ -139,6 +140,7 @@ public class RequestResource {
    * @param emailState what is known of the newest email, only as long as it is sent
    * @param locked whether its link was locked after too many wrong codes
    * @param onHold whether its link waits for a decision about the Old Practice
+   * @param hasNotes whether somebody of the practice wrote one that is still there
    */
   @Schema(
       name = "ListedRequest",
@@ -151,7 +153,8 @@ public class RequestResource {
         "days",
         "aboutToLeave",
         "locked",
-        "onHold"
+        "onHold",
+        "hasNotes"
       })
   public record ListedRequestAnswer(
       UUID id,
@@ -166,7 +169,8 @@ public class RequestResource {
       boolean aboutToLeave,
       EmailState emailState,
       boolean locked,
-      boolean onHold) {
+      boolean onHold,
+      boolean hasNotes) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -183,7 +187,8 @@ public class RequestResource {
           one.isAboutToLeave(),
           one.email(),
           one.isLocked(),
-          one.isOnHold());
+          one.isOnHold(),
+          one.hasNotes());
     }
   }
 
@@ -599,6 +604,8 @@ public class RequestResource {
    * @param signedForm left out when nobody signed it here
    * @param history the newest first
    * @param moreHistory whether there are entries before these
+   * @param notes of the people of the practice, the newest first
+   * @param moreNotes whether there are some before these
    */
   @Schema(
       name = "OpenedRequest",
@@ -620,7 +627,9 @@ public class RequestResource {
         "sentOthers",
         "answers",
         "history",
-        "moreHistory"
+        "moreHistory",
+        "notes",
+        "moreNotes"
       })
   public record OpenedRequestAnswer(
       UUID id,
@@ -655,7 +664,9 @@ public class RequestResource {
       Set<MissingForSending> missing,
       SignedFormAnswer signedForm,
       List<HistoryEntryAnswer> history,
-      boolean moreHistory) {
+      boolean moreHistory,
+      List<NoteAnswer> notes,
+      boolean moreNotes) {
 
     static OpenedRequestAnswer of(OpenedRequest opened) {
       var request = opened.request();
@@ -698,7 +709,9 @@ public class RequestResource {
           opened.pack().missing(),
           SignedFormAnswer.of(opened.pack()),
           opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
-          opened.history().hasMore());
+          opened.history().hasMore(),
+          opened.notes().notes().stream().map(NoteAnswer::of).toList(),
+          opened.notes().hasMore());
     }
   }
 

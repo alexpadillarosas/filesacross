@@ -41,7 +41,8 @@ public enum RequestEvent {
   LINK_CODE_CAME_BACK,
   LINK_CODE_MARKED_AS_SPAM,
   SIGNED_FORM_COPY_SAVED,
-  SIGNED_FORM_NOT_READABLE;
+  SIGNED_FORM_NOT_READABLE,
+  NOTE_DELETED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -78,7 +79,8 @@ public enum RequestEvent {
           LINK_CODE_CAME_BACK,
           LINK_CODE_MARKED_AS_SPAM,
           SIGNED_FORM_COPY_SAVED,
-          SIGNED_FORM_NOT_READABLE ->
+          SIGNED_FORM_NOT_READABLE,
+          NOTE_DELETED ->
           false;
     };
   }

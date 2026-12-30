@@ -1,6 +1,6 @@
 import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HELP_MESSAGE, Helping } from './helping';
+import { HELP_BAR, Helping } from './helping';
 
 interface PageProps {
   title: string;
@@ -28,8 +28,9 @@ export function Page(props: PageProps) {
   // In the same moment as it appears (here and in the shared parts), because a late change would take
   // the focus away from somebody who has already pressed Tab.
   useLayoutEffect(() => {
-    // Somebody who reads that leaving failed goes on there, also when the page has loaded meanwhile.
-    if (document.activeElement?.id !== HELP_MESSAGE) {
+    // The bar is there before the page has loaded. Whoever is at its button or its message by then
+    // stays there. Otherwise the key for "Leave" would go to the heading, and nothing would happen.
+    if (!document.activeElement?.closest(`#${HELP_BAR}`)) {
       heading.current?.focus();
     }
   }, [title, step]);

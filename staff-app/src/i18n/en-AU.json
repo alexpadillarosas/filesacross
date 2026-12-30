@@ -1046,7 +1046,8 @@
       "PASSKEY_CHALLENGE": "Time to use a passkey",
       "WHO_MAY_CONFIRM": "Who confirms the address of an Old Practice",
       "NO_USB_STICKS": "Ask Old Practices not to post a USB stick",
-      "OPEN_LIST_REFRESH": "How often the Map and the list look for changes"
+      "OPEN_LIST_REFRESH": "How often the Map and the list look for changes",
+      "NOTES_PER_DAY": "How many notes one Request can get within 24 hours"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1099,7 +1100,8 @@
       "PASSKEY_CHALLENGE": "It starts when the page asks for the passkey.",
       "WHO_MAY_CONFIRM": "Requests go only to a confirmed address. A practice calls the Old Practice, and records the address that it was given.",
       "NO_USB_STICKS": "When it is on, the email with the Request and its page say: \"Please don't post a USB stick. For security reasons we can't use them.\"",
-      "OPEN_LIST_REFRESH": "While somebody has the open Requests on the screen, the page asks the server this often whether anything changed. A shorter time is more work for the server."
+      "OPEN_LIST_REFRESH": "While somebody has the open Requests on the screen, the page asks the server this often whether anything changed. A shorter time is more work for the server.",
+      "NOTES_PER_DAY": "Notes that were deleted count too. Far more than anybody needs, so that no program can fill the page."
     }
   },
   "emailWords": {
@@ -1646,6 +1648,7 @@
     "aboutToLeave": "About to be sent",
     "linkLocked": "The link is locked",
     "onHold": "On hold",
+    "hasNotes": "Has notes",
     "hideNames": "Hide names",
     "old": "This may be out of date, because the server doesn't answer. This page keeps trying by itself.",
     "oldPaused": "This may be out of date, because the server doesn't answer. Check again in a moment.",
@@ -1915,7 +1918,8 @@
       "LINK_CODE_CAME_BACK": "An email with a code for the Request came back.",
       "LINK_CODE_MARKED_AS_SPAM": "An email with a code for the Request was marked as spam.",
       "SIGNED_FORM_COPY_SAVED": "The PDF of the signed form was given to the old practice.",
-      "SIGNED_FORM_NOT_READABLE": "The old practice couldn't see the signed form, because FilesAcross can't read it."
+      "SIGNED_FORM_NOT_READABLE": "The old practice couldn't see the signed form, because FilesAcross can't read it.",
+      "NOTE_DELETED": "A note was deleted."
     },
     "signed": {
       "PATIENT": {
@@ -2229,5 +2233,49 @@
     },
     "changed_one": "{{count}} Request has changed.",
     "changed_other": "{{count}} Requests have changed."
+  },
+  "note": {
+    "title": "Notes",
+    "help": "Only people of your practice can read these notes. Nobody can change a note, and only a Practice Admin can delete one. A note can have {{most}} characters at most.",
+    "none": "There is no note yet.",
+    "box": "New note",
+    "warning": "Don't write medical details. The patient may have a right to ask for these notes.",
+    "save": "Save the note",
+    "busy": "Please wait",
+    "by": "{{name}}, {{moment}}",
+    "more": "Show earlier notes",
+    "delete": "Delete the note by {{name}}, {{moment}}",
+    "ask": "Delete this note for good?",
+    "askHelp": "Nobody can bring it back. The History of this Request says that a note was deleted, when and by whom, but not what it said.",
+    "deleteNow": "Delete this note",
+    "keep": "Keep it",
+    "done": {
+      "add": "The note is saved.",
+      "delete": "The note is deleted."
+    },
+    "wrong": {
+      "MISSING": "Write something first. This note is empty.",
+      "TOO_LONG": "This is too long. Use {{most}} characters at most."
+    },
+    "limit": "The note isn't saved, because this Request got too many notes within 24 hours. You can save it at {{time}} on {{date}}. Until then, keep a copy of what you wrote.",
+    "refused": {
+      "add": {
+        "failed": "We can't say whether the note is saved, because the server didn't answer. What you wrote is still here.",
+        "session-changed": "The note isn't saved, because you were signed out or your account changed meanwhile. What you wrote is still here. Please try again.",
+        "temporarily-unavailable": "The note isn't saved, because it took too long. What you wrote is still here. Please try again.",
+        "note-deleted": "This note was saved before, and a Practice Admin deleted it. If you still want it, save it again as a new note.",
+        "not-found": "The note isn't saved, because this Request wasn't found in your practice. What you wrote is still here.",
+        "practice-suspended": "The note isn't saved, because your practice is suspended. What you wrote is still here."
+      },
+      "delete": {
+        "failed": "We can't say whether the note is deleted, because the server didn't answer. If it is still here, please try again.",
+        "temporarily-unavailable": "The note isn't deleted, because it took too long. Please try again.",
+        "not-found": "This note wasn't found in your practice.",
+        "practice-suspended": "The note isn't deleted, because your practice is suspended."
+      }
+    },
+    "unclear": "An earlier try may have worked. Look at the notes below before you change the text or save it again. The same text is never saved twice.",
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again"
   }
 }

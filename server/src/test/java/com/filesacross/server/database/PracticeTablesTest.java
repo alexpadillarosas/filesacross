@@ -490,7 +490,8 @@ class PracticeTablesTest {
         SELECT gen_random_uuid(), type, now(), 'JOB', '{}', '%s'
         FROM unnest(ARRAY['REQUEST_STATUS_CHANGED', 'SIGNING_ENDED', 'LINK_OPENED', 'SIGNED_IN',
           'SETTING_APPLIED', 'ROLE_CHANGED', 'SOMETHING_LATER', 'SIGNED_FORM_COPY_SAVED',
-          'SIGNED_FORM_NOT_READABLE', 'ENDED_EMAIL_NOT_DELIVERED']) type\
+          'SIGNED_FORM_NOT_READABLE', 'ENDED_EMAIL_NOT_DELIVERED',
+          'NOTE_DELETED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -820,6 +821,8 @@ class PracticeTablesTest {
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",
             "transfers.check_address_problem()",
+            "transfers.check_note()",
+            "transfers.check_note_deletion()",
             "transfers.check_signed_recipient()",
             "transfers.check_status()",
             "transfers.keep_ended_call()",

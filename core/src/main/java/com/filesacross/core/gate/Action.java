@@ -181,6 +181,10 @@ public enum Action implements Gate.Rule {
   UNDO_SENDING(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** After an answer that left the link as it was. The other business can go on with it. */
   RESUME_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** Only for the people of the practice, whatever the status of the Request is. */
+  ADD_NOTE(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** For good. Nobody changes a note. */
+  DELETE_NOTE(Who.PRACTICE_ADMIN, Work.OPEN),
   /** By the platform to somebody of a practice, whatever its condition. */
   EMAIL_INVITATION(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */

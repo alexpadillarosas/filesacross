@@ -189,7 +189,8 @@ public class Requests {
               sent(connection, request),
               AnswerRows.of(connection, request),
               answers.resumeOf(connection, request, one.status()),
-              history);
+              history,
+              Notes.newest(connection, request));
         });
   }
 
@@ -302,6 +303,34 @@ public class Requests {
   public OpenResult<HistoryPart> openHistory(
       PracticeScope scope, SignedIn who, UUID request, UUID page, UUID before) {
     return openOne(scope, who, request, page, before, (_, _, history) -> history);
+  }
+
+  /**
+   * Older notes, and nothing else. They count as opening the Request, too.
+   *
+   * @param page the one that shows them
+   * @param before the note after which to go on, also when it was deleted meanwhile
+   */
+  public OpenResult<NotesPart> openNotes(
+      PracticeScope scope, SignedIn who, UUID request, UUID page, UUID before) {
+    return show(
+        scope,
+        who,
+        Action.SEE_REQUEST,
+        connection -> {
+          if (RequestRows.hold(connection, request).isEmpty()) {
+            return new OpenResult.NotFound<>();
+          }
+          var at = NoteRows.addedAt(connection, request, before);
+          if (at.isEmpty()) {
+            return new OpenResult.NoSuchPlace<>();
+          }
+          var wait = OpeningRows.record(connection, clock, who, List.of(request), page);
+          return wait.isPresent()
+              ? new OpenResult.Limit<>(wait.get())
+              : new OpenResult.Opened<>(
+                  NoteRows.part(connection, request, before, at.get(), Notes.MOST));
+        });
   }
 
   /** What is shown of one. */

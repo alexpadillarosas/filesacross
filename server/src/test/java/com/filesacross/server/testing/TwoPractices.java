@@ -44,6 +44,8 @@ public class TwoPractices {
    * @param stop a moment in which it could start no new Requests. It is over
    * @param answer what an Old Practice answered to that Request, as if it had been sent
    * @param press the one that gave this answer
+   * @param note on that Request, by the Practice Admin. There was another one, which was deleted
+   * @param notePress the one that saved it
    */
   public record Practice(
       UUID id,
@@ -68,7 +70,9 @@ public class TwoPractices {
       UUID link,
       UUID stop,
       UUID answer,
-      UUID press) {
+      UUID press,
+      UUID note,
+      UUID notePress) {
 
     /** The same practice with another pack, for which no form was open yet. */
     public Practice withPack(UUID pack) {
@@ -95,7 +99,9 @@ public class TwoPractices {
           link,
           stop,
           answer,
-          press);
+          press,
+          note,
+          notePress);
     }
   }
 
@@ -126,6 +132,8 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -384,6 +392,7 @@ public class TwoPractices {
         practice.press(),
         now,
         id);
+    addNotes(practice);
     run(
         """
         INSERT INTO core.outside_entry (id, practice_id, kind, subject_id, happened_at)
@@ -464,6 +473,35 @@ public class TwoPractices {
     openForm(practice);
     addLink(practice);
     return practice;
+  }
+
+  /** One that is there, and one that was deleted. */
+  private void addNotes(Practice practice) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    var deleted = UUID.randomUUID();
+    for (var note : List.of(practice.note(), deleted)) {
+      run(
+          """
+          INSERT INTO transfers.request_note (id, request_id, text, author, press, added_at,
+            practice_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?)\
+          """,
+          note,
+          practice.request(),
+          remember("Invented note " + note),
+          practice.practiceAdmin(),
+          note.equals(deleted) ? UUID.randomUUID() : practice.notePress(),
+          now,
+          practice.id());
+    }
+    run(
+        """
+        INSERT INTO transfers.request_note_deletion (id, request_id, press, added_at, deleted_by,
+          deleted_at, practice_id)
+        SELECT id, request_id, press, added_at, author, added_at, practice_id
+        FROM transfers.request_note WHERE id = ?\
+        """,
+        deleted);
   }
 
   /** With a code, a visit, a browser that is remembered, and a wrong try. */

@@ -79,6 +79,8 @@ class SuspendedActionsTest {
           CLOSE_REQUEST,
           SEND_REQUEST_AGAIN,
           RESUME_REQUEST,
+          ADD_NOTE,
+          DELETE_NOTE,
           UNDO_SENDING,
           EMAIL_REQUEST,
           EMAIL_REQUEST_ENDED,

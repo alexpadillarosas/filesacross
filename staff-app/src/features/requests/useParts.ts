@@ -48,6 +48,23 @@ export function together<Row extends { id: string }>(before: Row[], more: Row[])
 }
 
 /**
+ * The newest part of a list came again, and earlier ones are there already. They stay. What is newer
+ * than the end of the new part and not in it is gone.
+ */
+export function withNewest<Row extends { id: string }, Next>(
+  before: Part<Row, Next>,
+  newest: Part<Row, Next>,
+): Part<Row, Next> {
+  const last = newest.rows.at(-1);
+  const place = before.rows.findIndex((row) => row.id === last?.id);
+  const earlier = place < 0 ? [] : before.rows.slice(place + 1);
+  // When all is new, nobody knows what is between them, so it goes on from there.
+  return newest.next === undefined || earlier.length === 0
+    ? newest
+    : { ...newest, rows: [...newest.rows, ...earlier], next: before.next };
+}
+
+/**
  * A long list that the server gives in parts.
  *
  * @param load always the same function for the same list
@@ -93,8 +110,13 @@ export function useParts<Row extends { id: string }, Next>(
       }
       setProblem(undefined);
       if (before) {
+        // The newest ones can have come again meanwhile.
+        setPart((is = before) =>
+          is.next === before.next
+            ? { rows: together(is.rows, answer.rows), next: answer.next, now: is.now }
+            : is,
+        );
         const rows = together(before.rows, answer.rows);
-        setPart({ rows, next: answer.next, now: before.now });
         // When all of them were there already, the last one, because the button can be gone.
         setFocus({ id: (rows[before.rows.length] ?? rows.at(-1))?.id });
       } else {
@@ -150,6 +172,11 @@ export function useParts<Row extends { id: string }, Next>(
       void ask(closed.current.signal, part, true);
     }
   };
+
+  /** The newest part came again in another answer. */
+  const renew = useCallback((newest: Part<Row, Next>) => {
+    setPart((is) => (is ? withNewest(is, newest) : newest));
+  }, []);
 
   /** Nothing of the practice stays on the screen. */
   const clear = useCallback((why: Refused | 'session-changed') => {
@@ -209,6 +236,7 @@ export function useParts<Row extends { id: string }, Next>(
   return {
     now: part?.now ?? undefined,
     refresh,
+    renew,
     clear,
     rows: part?.rows,
     hasMore: Boolean(part?.next),

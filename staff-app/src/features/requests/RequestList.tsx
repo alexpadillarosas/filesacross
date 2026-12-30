@@ -213,6 +213,7 @@ function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => voi
           {request.aboutToLeave && <span className="block">{t('requests.aboutToLeave')}</span>}
           {request.locked && <span className="block text-need">{t('requests.linkLocked')}</span>}
           {request.onHold && <span className="block text-need">{t('requests.onHold')}</span>}
+          {request.hasNotes && <span className="block">{t('requests.hasNotes')}</span>}
           {i18n.exists(problem) && (
             <span className="block text-need">
               {t(problem as 'requests.emailProblem.RETURNED')}

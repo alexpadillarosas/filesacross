@@ -16,7 +16,8 @@ export function useLimitText(
     | 'signing.limit'
     | 'signedForm.limit'
     | 'patientCheck.limit'
-    | 'sending.limit',
+    | 'sending.limit'
+    | 'note.limit',
 ) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);

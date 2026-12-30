@@ -420,6 +420,46 @@ class WithdrawSentRequestTest {
                     .formatted(practice.id())));
   }
 
+  /** They stay with the Request, and the end changes nothing about who may do what with them. */
+  @ParameterizedTest
+  @ValueSource(strings = {"withdraw", "close"})
+  void theNotesStayAndMoreCanFollow(String kind) {
+    var before = noteOn(opened, "Before the end");
+    end(opened, kind, "OPENED", "NOT_NEEDED").then().statusCode(204);
+    clock.forward(Duration.ofMinutes(1));
+    var after = noteOn(opened, "After the end");
+    assertThat(page(opened).getList("notes.id")).containsExactly(after, before);
+    assertThat(page(other).getList("notes")).isEmpty();
+
+    var admin = practices.person(practice, "PRACTICE_ADMIN");
+    postIn(
+            practices.sessionOf(admin),
+            path(opened, "notes/" + before + "/delete"),
+            Map.of("pressedBy", admin.email()))
+        .then()
+        .statusCode(204);
+    assertThat(page(opened).getList("notes.text")).containsExactly("After the end");
+    assertThat(outside())
+        .containsExactly(
+            "1 %s %s"
+                .formatted(
+                    kind.equals("withdraw") ? "REQUEST_WITHDRAWN" : "REQUEST_CLOSED",
+                    opened.request()),
+            "2 NOTE_DELETED " + before);
+  }
+
+  /** Gives its ID. */
+  private String noteOn(Opened request, String text) {
+    var press = UUID.randomUUID();
+    postIn(
+            session,
+            path(request, "notes"),
+            Map.of("pressedBy", staff.email(), "text", text, "press", press))
+        .then()
+        .statusCode(204);
+    return one("SELECT id FROM transfers.request_note WHERE press = '%s'".formatted(press));
+  }
+
   /** Its time is over, so nothing of the link is current. It ends all the same. */
   @Test
   void oneWithALinkThatIsOverEndsToo() {

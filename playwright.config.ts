@@ -41,6 +41,7 @@ export default defineConfig({
         'map.spec.ts',
         'form.spec.ts',
         'upload-link.spec.ts',
+        'notes.spec.ts',
       ],
       outputDir: 'test-results/running',
     },
@@ -58,6 +59,7 @@ export default defineConfig({
           'form.spec.ts',
           'upload-link.spec.ts',
           'paletteCopy.spec.ts',
+          'notes.spec.ts',
         ],
         outputDir: `test-results/${name}`,
         use: OTHERS[name],
@@ -69,6 +71,7 @@ export default defineConfig({
         testMatch: 'super-admin.spec.ts',
         outputDir: `test-results/${name}-afterwards`,
         use: OTHERS[name],
+        ...(name === 'webkit' && { workers: 3 }),
       },
     ]),
     // Ends every other way in of the only Super Admin, so it runs alone and late.

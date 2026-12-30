@@ -61,6 +61,8 @@ public enum ProblemCode {
   PATIENT_CHECK_WRONG(422, "patient-check-wrong"),
   /** No reason for closing a Request was chosen, or something is wrong with the own words. */
   CLOSING_WRONG(422, "closing-wrong"),
+  /** Nothing is in the note, or too much. The answer says which. */
+  NOTE_WRONG(422, "note-wrong"),
   CODE_TOO_OLD(422, "code-too-old"),
   /** It doesn't have six digits, so it was no try. */
   NOT_A_CODE(422, "not-a-code"),
@@ -150,6 +152,8 @@ public enum ProblemCode {
   REQUEST_NOT_READY(409, "request-not-ready"),
   /** An Upload Link that works no longer, or not now. Opening it again says why. */
   LINK_CHANGED(409, "link-changed"),
+  /** This press saved the note before, and a Practice Admin deleted it since then. */
+  NOTE_DELETED(409, "note-deleted"),
   /** The link of the Old Practice is over, so letting it go on would help nobody. */
   LINK_ENDED(409, "link-ended"),
   /** There is an answer already, which counts. The answer says which. */
@@ -209,6 +213,8 @@ public enum ProblemCode {
    * The copy of this form was downloaded too often for now. The answer says when it is possible.
    */
   COPY_LIMIT(429, "copy-limit"),
+  /** No more notes on this Request for now. The answer says when the next one can be added. */
+  NOTE_LIMIT(429, "note-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

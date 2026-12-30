@@ -20,6 +20,7 @@ import java.util.UUID;
  *     null
  * @param isLocked whether its link was locked after too many wrong codes
  * @param isOnHold whether its link waits for a decision about the Old Practice. Never whose
+ * @param hasNotes whether somebody of the practice wrote one that is still there
  */
 public record ListedRequest(
     UUID id,
@@ -34,4 +35,5 @@ public record ListedRequest(
     boolean isAboutToLeave,
     EmailState email,
     boolean isLocked,
-    boolean isOnHold) {}
+    boolean isOnHold,
+    boolean hasNotes) {}

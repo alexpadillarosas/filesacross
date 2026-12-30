@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Browser } from '@playwright/test';
 import { expectAccessible } from './apps';
 import {
   checkCompletely,
@@ -11,7 +11,16 @@ import {
   signInAs,
 } from './people';
 import { helpPractices } from './helping';
-import { button, expectEverySetting, expectScreen, field, link, MODES, open } from './screens';
+import {
+  button,
+  expectEverySetting,
+  expectScreen,
+  field,
+  link,
+  MODES,
+  open,
+  type Mode,
+} from './screens';
 import { expectHeading, secret, STAFF, SUPER_ADMIN } from './steps';
 import { stopPractices } from './stopping';
 
@@ -28,16 +37,24 @@ const passkey = (name: string) => ({
   ...{ addedAt: '2026-12-24T01:00:00Z', ofThisSession: false },
 });
 
+const labelOf = ({ name }: { name: string }, mode: Mode) => `${name.replace(/ .*/, '')} ${mode}`;
+
+async function openAsSuperAdmin(browser: Browser, mode: Mode) {
+  const opened = await open(browser, mode);
+  await signInAs(opened.context, { email: SUPER_ADMIN });
+  return opened;
+}
+
 /**
  * The screens of the Super Admin in the browsers that aren't Chrome. They run after sign-in.spec.ts,
- * which makes the only Super Admin and ends every session of that account.
+ * which makes the only Super Admin and ends every session of that account. Several tests, because one
+ * with all of it took longer than its limit in WebKit.
  */
 for (const mode of MODES) {
-  test(`every screen of the Super Admin in ${mode}`, async ({ browser }, { project }) => {
+  test(`the Super Admin's practices and settings in ${mode}`, async ({ browser }, { project }) => {
     test.setTimeout(480_000);
-    const label = `${project.name.replace(/ .*/, '')} ${mode}`;
-    const { context, page, mistakes } = await open(browser, mode);
-    await signInAs(context, { email: SUPER_ADMIN });
+    const label = labelOf(project, mode);
+    const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
     await page.goto(STAFF);
     await expectScreen(page, 'Home', mode);
     await link(page, 'Practices').press('Enter');
@@ -117,10 +134,29 @@ for (const mode of MODES) {
       'If you charge a fee, the patient pays it, not us.',
     );
     await expectAccessible(page);
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
 
-    await helpPractices(browser, page, mode, label);
-    await stopPractices(browser, page, mode, label);
+  test(`the Super Admin helps practices in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(480_000);
+    const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
+    await helpPractices(browser, page, mode, labelOf(project, mode));
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
 
+  test(`the Super Admin stops practices in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(480_000);
+    const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
+    await stopPractices(browser, page, mode, labelOf(project, mode));
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+
+  test(`how the Super Admin signs in, in ${mode}`, async ({ browser }) => {
+    test.setTimeout(480_000);
+    const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
     // Neither browser has a device for passkeys here, so the list is an invented one, and only the
     // screens and their words are checked. e2e/passkeys.spec.ts uses real ones in Chrome.
     await context.route('**/api/staff/passkeys', (route) =>

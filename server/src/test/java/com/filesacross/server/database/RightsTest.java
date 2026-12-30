@@ -214,6 +214,12 @@ class RightsTest {
         "ALTER TABLE core.outside_entry DISABLE TRIGGER number_outside_entry",
         "INSERT INTO core.outside_counter VALUES (true, gen_random_uuid(), 1)",
         "DELETE FROM core.outside_counter",
+        "UPDATE transfers.request_note SET text = 'A'",
+        "UPDATE transfers.request_note SET author = gen_random_uuid()",
+        "ALTER TABLE transfers.request_note DISABLE TRIGGER check_note",
+        "UPDATE transfers.request_note_deletion SET deleted_by = gen_random_uuid()",
+        "DELETE FROM transfers.request_note_deletion",
+        "ALTER TABLE transfers.request_note_deletion DISABLE TRIGGER check_note_deletion",
         "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
@@ -367,6 +373,8 @@ class RightsTest {
             "transfers.patient_check INSERT SELECT",
             "transfers.request INSERT SELECT",
             "transfers.request_answer INSERT SELECT",
+            "transfers.request_note DELETE INSERT SELECT",
+            "transfers.request_note_deletion INSERT SELECT",
             "transfers.request_opening INSERT SELECT",
             "transfers.signed_form INSERT SELECT",
             "transfers.signed_recipient INSERT SELECT",

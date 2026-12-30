@@ -424,7 +424,7 @@ class SignedFormsTest {
     assertThat(path.getAttribute("d")).isEqualTo("M100 200L400 100L700 300M800 50l0 0");
     // What only the practice knows.
     assertThat(page.getDocumentElement().getTextContent())
-        .doesNotContain("QQQ-QQQ", "3 February", "2027");
+        .doesNotContain("QQQ-QQQ", "3 February", "2027", "Invented note", both.one().note() + "");
   }
 
   /** In the time of the practice, which isn't the one of the server or of Sydney. */

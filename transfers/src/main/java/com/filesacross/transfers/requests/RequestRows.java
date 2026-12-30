@@ -60,7 +60,8 @@ final class RequestRows {
         r.status_since, p.appointment_date, r.created_at, r.sending_at IS NOT NULL,
         CASE WHEN r.status = 'SENT' THEN coalesce((SELECT %s FROM core.email e
           WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED') END,
-        (%s) IS NOT NULL, %s
+        (%s) IS NOT NULL, %s,
+        EXISTS (SELECT FROM transfers.request_note n WHERE n.request_id = r.id)
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
       """
           .formatted(EmailState.SQL, LOCKED_AT, ON_HOLD);
@@ -202,6 +203,7 @@ final class RequestRows {
         var email = Known.of(EmailState.class, answer.getString(11));
         var isLocked = answer.getBoolean(12);
         var isOnHold = answer.getBoolean(13);
+        var hasNotes = answer.getBoolean(14);
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
@@ -225,7 +227,8 @@ final class RequestRows {
                         isAboutToLeave,
                         email,
                         isLocked,
-                        isOnHold)));
+                        isOnHold,
+                        hasNotes)));
       }
     }
     return rows;

@@ -15,12 +15,14 @@ interface TextAreaProps {
   startsWithFocus: boolean;
   /** While what stands in it is being sent. It keeps the focus. */
   readOnly: boolean;
+  /** Each line has the direction of its language. */
+  dir?: 'auto';
 }
 
 /** For a few sentences, or a whole text. */
 export function TextArea(props: TextAreaProps) {
   const { label, help, value, onChange, problem, startsWithFocus, readOnly } = props;
-  const { rows = 3, problemTakesFocus = true } = props;
+  const { rows = 3, problemTakesFocus = true, dir } = props;
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -40,6 +42,7 @@ export function TextArea(props: TextAreaProps) {
         ref={field}
         id={id}
         rows={rows}
+        dir={dir}
         autoComplete="off"
         readOnly={readOnly}
         value={value}

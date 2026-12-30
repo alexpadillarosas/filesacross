@@ -5,6 +5,7 @@ import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from 
 import { withPatientCheck, withSignerCheck } from './features/requests/checks';
 import { AnswerPart } from './features/requests/AnswerPart';
 import { LinkLock } from './features/requests/LinkLock';
+import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
@@ -273,6 +274,15 @@ function Opened(props: OneRequestProps & { request: string }) {
             practice={practice}
             email={email}
             request={found.shown}
+            onChanged={onChanged}
+            reload={reload}
+            onSessionChanged={onSessionChanged}
+          />
+          <NotesPart
+            practice={practice}
+            page={page}
+            request={found.shown}
+            isPracticeAdmin={isPracticeAdmin}
             onChanged={onChanged}
             reload={reload}
             onSessionChanged={onSessionChanged}

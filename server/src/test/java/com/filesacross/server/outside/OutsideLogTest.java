@@ -18,6 +18,8 @@ import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import jakarta.inject.Inject;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +30,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -142,11 +147,33 @@ class OutsideLogTest {
     assertThat(written()).isEqualTo(expected);
     var line = helper.asAdministrator("SELECT line_id FROM core.outside_counter").getFirst();
     assertThat(OutsideFiles.all().getFirst()).startsWith("1 " + line + " 1 ");
-    assertThat(OutsideFiles.names().getLast()).startsWith("000000000004-");
+    assertThat(OutsideFiles.names().getLast()).startsWith("%012d-".formatted(Kind.values().length));
     assertThat(waiting()).isEqualTo("0");
     // Nothing is due, so nothing is written again.
     workWith(down()).runDue();
     assertThat(said).isEmpty();
+  }
+
+  /**
+   * The database and the program on the server each have a list of their own. A kind that one of
+   * them doesn't know would wait for ever.
+   */
+  @Test
+  void everyListHasTheSameKinds() throws Exception {
+    var kinds = Stream.of(Kind.values()).map(Enum::name).toList();
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT (regexp_matches(pg_get_constraintdef(oid), '''([A-Z_]+)''::text', 'g'))[1]
+                FROM pg_constraint WHERE conname = 'outside_entry_kind_check'\
+                """))
+        .containsExactlyInAnyOrderElementsOf(kinds);
+    var program = Files.readString(Path.of("../infra/server/bin/log-one"));
+    var list = program.lines().filter(line -> line.startsWith("about=")).toList();
+    assertThat(list).hasSize(1);
+    assertThat(Pattern.compile("[A-Z_]{2,}").matcher(list.getFirst()).results())
+        .extracting(MatchResult::group)
+        .containsExactlyInAnyOrderElementsOf(kinds);
   }
 
   /** The numbers go on without a gap, so whoever reads the log sees when one is missing. */

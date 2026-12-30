@@ -68,7 +68,8 @@ public enum Running {
           UNFINISHED_FILES,
           WHO_MAY_CONFIRM,
           NO_USB_STICKS,
-          OPEN_LIST_REFRESH ->
+          OPEN_LIST_REFRESH,
+          NOTES_PER_DAY ->
           NOTHING;
     };
   }

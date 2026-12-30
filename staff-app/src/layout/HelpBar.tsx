@@ -1,7 +1,7 @@
 import { Button } from 'primereact/button';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HELP_MESSAGE } from './helping';
+import { HELP_BAR } from './helping';
 
 interface HelpBarProps {
   /** Of the practice. */
@@ -62,6 +62,7 @@ export function HelpBar({ name, isOver, leaving, onLeave, onLeft }: HelpBarProps
   return (
     <section
       ref={bar}
+      id={HELP_BAR}
       aria-label={t('help.bar')}
       className={`sticky top-0 z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-b-4 border-need bg-needbg px-4 py-2 text-need print:static [@media(max-height:16rem)]:static ${isOver || failed ? 'max-sm:static' : ''}`}
     >
@@ -85,13 +86,7 @@ export function HelpBar({ name, isOver, leaving, onLeave, onLeft }: HelpBarProps
         aria-disabled={busy}
         onClick={isOver ? onLeft : busy ? undefined : onLeave}
       />
-      <p
-        ref={message}
-        id={HELP_MESSAGE}
-        role="alert"
-        tabIndex={-1}
-        className="basis-full text-center empty:hidden"
-      >
+      <p ref={message} role="alert" tabIndex={-1} className="basis-full text-center empty:hidden">
         {isOver ? t('help.kept') : failed ? t('help.leaveFailed') : ''}
       </p>
     </section>

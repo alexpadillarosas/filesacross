@@ -117,7 +117,15 @@ public class OpenedRequests {
    * @return each one, open in a browser of its own, in the same order
    */
   public List<Opened> open(Practice practice, How how, List<Asked> asked) {
+    return open(practice, how, asked, () -> {});
+  }
+
+  /**
+   * @param beforeSigning what Staff do while the form waits for its signature
+   */
+  public List<Opened> open(Practice practice, How how, List<Asked> asked, Runnable beforeSigning) {
     prepare(practice, how, asked);
+    beforeSigning.run();
     sign(practice, how);
     var requests = new ArrayList<Opened>();
     for (var one : asked) {

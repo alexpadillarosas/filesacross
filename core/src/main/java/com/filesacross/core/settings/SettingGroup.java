@@ -50,7 +50,8 @@ public enum SettingGroup {
           REQUEST_TO_SEND,
           REQUEST_WARNING,
           UNSIGNED_REQUEST_KEPT,
-          OPEN_LIST_REFRESH ->
+          OPEN_LIST_REFRESH,
+          NOTES_PER_DAY ->
           REQUESTS;
       case TIME_TO_UNDO, SENDINGS_PER_DAY, UPLOAD_LINK, NO_USB_STICKS -> SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,

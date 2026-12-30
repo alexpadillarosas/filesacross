@@ -7,11 +7,13 @@ interface TextButtonProps {
   busy?: boolean;
   /** When it takes the place of what had the focus. */
   startsWithFocus?: boolean;
+  /** The ID of what tells it from others with nearly the same words. */
+  describedBy?: string;
 }
 
 /** For what is less important than the main button. */
 export function TextButton(props: TextButtonProps) {
-  const { label, onClick, busy = false, startsWithFocus = false } = props;
+  const { label, onClick, busy = false, startsWithFocus = false, describedBy } = props;
   const id = useId();
   useLayoutEffect(() => {
     if (startsWithFocus) {
@@ -26,6 +28,7 @@ export function TextButton(props: TextButtonProps) {
       label={label}
       className="cursor-pointer justify-self-start rounded py-1 text-left text-act underline aria-disabled:cursor-progress"
       aria-disabled={busy}
+      aria-describedby={describedBy}
       onClick={busy ? undefined : onClick}
     />
   );

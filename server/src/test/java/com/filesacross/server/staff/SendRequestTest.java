@@ -964,7 +964,10 @@ class SendRequestTest {
             "2027",
             "14 March",
             "Invented Person",
-            staff.email());
+            staff.email(),
+            // It was there before the Request was sent.
+            "Invented note",
+            both.one().note().toString());
     helper.asAdministrator(
         """
         ALTER TABLE transfers.signing_pack DISABLE TRIGGER keep_signed;
@@ -973,7 +976,7 @@ class SendRequestTest {
           patient_phone = '0455509876', appointment_date = '2027-03-14';
         ALTER TABLE transfers.signing_pack ENABLE TRIGGER keep_signed\
         """);
-    assertThat(open(first).prettify()).contains("Quillfeather", "2027-03-14");
+    assertThat(open(first).prettify()).contains("Quillfeather", "2027-03-14", "Invented note");
     sent(first, address);
     emails.sendDue();
     // Every email that another business ever gets. A new one must be tried too, as the code for a

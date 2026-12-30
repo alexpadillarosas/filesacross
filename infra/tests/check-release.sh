@@ -932,6 +932,9 @@ END
   local stopped="1 $line 10 $one ADDRESS_STOPPED $form $form $line 2026-12-24T01:00:00Z"
   check "an address that was stopped, with its mark" test "$(echo "add $stopped" | log_one)" = ok
   check "as it came" test "$(box cat "/run/invented/changes/$line/$(printf %012d 10)-$one")" = "$stopped"
+  local deleted="1 $line 12 $one NOTE_DELETED $about"
+  check "a note that was deleted, without a mark" test "$(echo "add $deleted" | log_one)" = ok
+  check "as it came too" test "$(box cat "/run/invented/changes/$line/$(printf %012d 12)-$one")" = "$deleted"
   while IFS= read -r question; do
     check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
   done <<END
@@ -953,12 +956,14 @@ add 1 $line 10 $one Invented $about
 add 1 $line 10 $one INVENTED $about
 add 1 $line 10 $one ADDRESS_STOPPED $about
 add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one NOTE_DELETED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one NOTE_DELETED $about Invented note
 add 1 $line 10 $one REQUEST_WITHDRAWN $about Invented Patient
 add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
 add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
 END
-  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 2
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 3
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
   check "a store that refuses is a failure" test \
     "$(echo "add 1 $line 11 $one REQUEST_WITHDRAWN $about" | log_one)" = failed

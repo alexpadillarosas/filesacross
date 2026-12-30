@@ -855,11 +855,94 @@ class SigningFormsTest {
     // What only the practice knows. The fingerprint can have any digits.
     assertThat(answer.asString().replace(answer.jsonPath().getString("says.fingerprint"), ""))
         .doesNotContainIgnoringCase("appointment")
-        .doesNotContain("2027", "QQQ-QQQ", second);
+        .doesNotContain("2027", "QQQ-QQQ", second, "Invented note", both.one().note().toString());
     look(visitor).then().body("says", equalTo(answer.jsonPath().getMap("says")));
     assertThat(stage()).isEqualTo("READING");
     assertThat(helper.history())
         .containsExactly("SIGNING_CODE_SHOWN PERSON", "SIGNING_OPENED VISITOR");
+  }
+
+  /**
+   * OTHERS of Story 5.5: no step of the signer shows a note of the practice, or that there is one.
+   */
+  @Test
+  void theSignerNeverLearnsOfANote() {
+    var with = everyAnswerOfTheSigner(true);
+    assertThat(with)
+        .hasSize(11)
+        .allSatisfy(answer -> assertThat(answer).doesNotContain("Invented note"));
+    assertThat(everyAnswerOfTheSigner(false)).isEqualTo(with);
+  }
+
+  /** From an empty system each time. What is random in them is left out. */
+  private List<String> everyAnswerOfTheSigner(boolean withNotes) {
+    var note = startAgain(withNotes);
+    var helped = Map.of("helper", "Hal Helper");
+    var answers = new ArrayList<Response>();
+    answers.add(scan(null, showCode()));
+    var visitor = visitorIn(answers.getFirst());
+    answers.add(look(visitor));
+    answers.add(stay(visitor));
+    answers.add(giveDate(visitor, WRONG));
+    answers.add(giveDate(visitor, RIGHT));
+    answers.add(look(visitor));
+    answers.add(visit(visitor, form + "/who", helped));
+    answers.add(giveBack(visitor, 1, "NAME"));
+
+    // Another one signs. Nobody can after it was given back.
+    var before = List.copyOf(answers);
+    var other = startAgain(withNotes);
+    visitor = read();
+    answers.add(visit(visitor, form + "/who", helped));
+    var fingerprint = answers.getLast().jsonPath().getString("says.fingerprint");
+    answers.add(
+        visit(
+            visitor,
+            form + "/sign",
+            Map.of(
+                "helper",
+                "Hal Helper",
+                "fingerprint",
+                fingerprint,
+                "confirmed",
+                true,
+                "method",
+                "TYPED",
+                "typedName",
+                NAME,
+                "ticked",
+                true)));
+    answers.getLast().then().statusCode(204);
+    answers.add(look(visitor));
+    assertThat(before).allSatisfy(answer -> assertThat(answer.asString()).doesNotContain(note));
+    assertThat(answers).allSatisfy(answer -> assertThat(answer.asString()).doesNotContain(other));
+    return answers.stream().map(SigningFormsTest::withoutWhatIsRandom).toList();
+  }
+
+  /** Gives the ID of the note, which is there or not. */
+  private String startAgain(boolean withNotes) {
+    aPackForTwoOldPractices();
+    practices.nothingIsSigned();
+    if (!withNotes) {
+      helper.asAdministrator("TRUNCATE transfers.request_note, transfers.request_note_deletion");
+    }
+    assertThat(helper.asAdministrator("SELECT id FROM transfers.request_note"))
+        .hasSize(withNotes ? 2 : 0);
+    return both.one().note().toString();
+  }
+
+  private static String withoutWhatIsRandom(Response answer) {
+    var headers =
+        answer.getHeaders().asList().stream()
+            .filter(one -> !one.getName().equalsIgnoreCase("date"))
+            .map(Object::toString)
+            .sorted()
+            .toList();
+    return (answer.statusCode() + "\n" + headers + "\n" + answer.asString())
+        .replaceAll("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "ID")
+        .replaceAll("\"fingerprint\":\"[^\"]+\"", "FINGERPRINT")
+        .replaceAll("\"basis\":\"[0-9a-f]{64}\"", "BASIS")
+        .replaceAll(SignInHelper.VISITOR + "=[^;]+", "COOKIE");
   }
 
   /** The first answer was lost on its way, so the tablet asks again. */

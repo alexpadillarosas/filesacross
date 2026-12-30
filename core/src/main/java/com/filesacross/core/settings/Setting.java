@@ -355,7 +355,10 @@ public enum Setting {
    * How often a page that shows what is open asks whether anything changed. Not in a hidden tab.
    */
   OPEN_LIST_REFRESH(
-      "open-list.refresh", Type.SECONDS, 15, 5, 60, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
+      "open-list.refresh", Type.SECONDS, 15, 5, 60, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** On one Request within 24 hours. One that was deleted still counts. */
+  NOTES_PER_DAY(
+      "request.notes-per-day", Type.COUNT, 50, 5, 500, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

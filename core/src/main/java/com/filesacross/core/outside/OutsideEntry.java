@@ -35,7 +35,9 @@ public record OutsideEntry(
      * A business in the shared list. Its email address isn't used any more. The mark is the one of
      * the confirmation of that address, so a later address of the same business isn't meant.
      */
-    ADDRESS_STOPPED
+    ADDRESS_STOPPED,
+    /** A note on a Request, by its own ID. Its text must not come back. */
+    NOTE_DELETED
   }
 
   /** Of the text below. Whoever reads the log refuses one that it doesn't know. */

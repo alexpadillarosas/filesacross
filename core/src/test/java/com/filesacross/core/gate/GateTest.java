@@ -352,6 +352,8 @@ class GateTest {
           entry(Action.SEND_REQUEST_AGAIN, PERSON_OF_PRACTICE),
           entry(Action.UNDO_SENDING, PERSON_OF_PRACTICE),
           entry(Action.RESUME_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.ADD_NOTE, PERSON_OF_PRACTICE),
+          entry(Action.DELETE_NOTE, PRACTICE_ADMIN),
           entry(Action.EMAIL_REQUEST, WORKER),
           entry(Action.LOCK_SENT_FILES, WORKER),
           entry(Action.CHECK_PRIVATE_PERSON, PERSON_OF_PRACTICE),
@@ -657,7 +659,8 @@ class GateTest {
             Action.WITHDRAW_REQUEST,
             Action.CLOSE_REQUEST,
             Action.CHECK_PRIVATE_PERSON,
-            Action.CHECK_SIGNER)) {
+            Action.CHECK_SIGNER,
+            Action.ADD_NOTE)) {
       assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);
       assertThat(gate.decide(switchedOff, action))
@@ -666,6 +669,7 @@ class GateTest {
     var admin =
         new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(true, TRANSFERS));
     assertThat(gate.decide(admin, Action.SEE_WHO_OPENED_REQUEST)).isEqualTo(PRACTICE_SUSPENDED);
+    assertThat(gate.decide(admin, Action.DELETE_NOTE)).isEqualTo(PRACTICE_SUSPENDED);
   }
 
   /**

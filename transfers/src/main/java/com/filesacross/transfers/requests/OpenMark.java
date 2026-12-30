@@ -48,7 +48,9 @@ public record OpenMark(String value, Duration askAgain) {
               one.isAboutToLeave(),
               one.email(),
               one.isLocked(),
-              one.isOnHold());
+              one.isOnHold(),
+              // The Map doesn't show it, so it loads once more than it has to.
+              one.hasNotes());
       hash.update(shown.toString().getBytes(StandardCharsets.UTF_8));
     }
     return new OpenMark(

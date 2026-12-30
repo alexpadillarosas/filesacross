@@ -145,7 +145,8 @@ final class PracticeTables {
    * Those that stay closed then. Each needs a reason:
    *
    * <ul>
-   *   <li>everything of transfers: Requests, Patients, forms, answers, and who looked at what
+   *   <li>everything of transfers: Requests, Patients, forms, answers, notes, and who looked at
+   *       what
    *   <li>stored_file: signed forms and Records
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
@@ -170,6 +171,8 @@ final class PracticeTables {
           "transfers.request",
           "transfers.request_answer",
           "transfers.request_opening",
+          "transfers.request_note",
+          "transfers.request_note_deletion",
           "transfers.signed_form",
           "transfers.signed_recipient",
           "transfers.signer",
@@ -211,6 +214,7 @@ final class PracticeTables {
    *       opened with it, or before the entry about it is written
    *   <li>request_opening.page_id: made by the browser for one page
    *   <li>request_answer.press: made by the browser for one answer
+   *   <li>request_note.press, request_note_deletion.press: made by the browser for one note
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
    *       signing_pack.form_id: made by the browser for one form
    * </ul>
@@ -246,7 +250,9 @@ final class PracticeTables {
           "transfers.directory_call.form_id",
           "transfers.signing_pack.form_id",
           "transfers.request_opening.page_id",
-          "transfers.request_answer.press");
+          "transfers.request_answer.press",
+          "transfers.request_note.press",
+          "transfers.request_note_deletion.press");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

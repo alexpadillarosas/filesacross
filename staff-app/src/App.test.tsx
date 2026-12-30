@@ -6847,6 +6847,8 @@ describe('the Requests', () => {
     someoneElseSigns: true,
     history: [entry('newest', { event: 'SIGNING_PACK_PREPARED' })],
     moreHistory: false,
+    notes: [],
+    moreNotes: false,
   };
   /** What the question about its end says. */
   const stoppable = (others: number, keptDays = 30, more: object = {}) => ({
@@ -6878,6 +6880,9 @@ describe('the Requests', () => {
       });
   const text = () => document.body.textContent;
   const rows = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+  /** Every page of a Request has one for a note. */
+  const otherBoxes = () =>
+    screen.queryAllByRole('textbox').filter((one) => one !== screen.queryByLabelText('New note'));
   const bodies = (what: string) =>
     asked.filter((found) => found.what === what).map((found) => found.body as { page: string });
   /** React asks twice in tests, and the same page then gives the same ID. */
@@ -7437,7 +7442,7 @@ describe('the Requests', () => {
       expect(screen.getByRole('heading', { name: 'Who helped the patient' })).toBeTruthy();
       expect(text()).toContain('Bo Invented');
       expect(missing()).toBe(false);
-      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(otherBoxes()).toEqual([]);
     });
 
     it.each([
@@ -7473,7 +7478,7 @@ describe('the Requests', () => {
       expect(text().replace(/\s/g, ' ')).toContain(
         `${SEEN}24 December 2026, 12:30 am, Kim Invented`,
       );
-      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(otherBoxes()).toEqual([]);
       expect(pages().size).toBe(1);
 
       await press('Correct the check');
@@ -7545,7 +7550,7 @@ describe('the Requests', () => {
       await open('/requests/one');
       expect(text()).toContain('Ada Invented');
       expect(missing()).toBe(false);
-      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(otherBoxes()).toEqual([]);
       expect(screen.queryByRole('button', { name: /check/ })).toBeNull();
     });
 
@@ -7569,7 +7574,7 @@ describe('the Requests', () => {
       await press('Correct the check');
       fireEvent.change(field(), { target: { value: 'Something else' } });
       await press('Close without changing it');
-      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(otherBoxes()).toEqual([]);
       expect(document.activeElement?.textContent).toBe('Correct the check');
       expect(times(CHECK)).toBe(0);
       await press('Correct the check');
@@ -7814,7 +7819,7 @@ describe('the Requests', () => {
       pick(HOW, way);
       pick(question, answer);
       // There is no place for a number, a copy or free words.
-      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(otherBoxes()).toEqual([]);
       expect(document.querySelector('input[type="file"]')).toBeNull();
       answers[RECORD] = () => {
         answers[OPEN] = signed({ patientCheck: check(1, sent) });

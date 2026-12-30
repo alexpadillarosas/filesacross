@@ -61,8 +61,8 @@ class OpenRequestsTest {
     session = practices.sessionOf(staff);
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.request, transfers.signed_form, transfers.signed_recipient,"
-            + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.request_note, transfers.request_note_deletion, transfers.request, transfers.signed_form,"
+            + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check");
     number = 0;
   }
@@ -349,6 +349,16 @@ class OpenRequestsTest {
         new Changed(
             "state",
             "UPDATE transfers.directory_entry SET state = CASE state WHEN 'TAS' THEN 'WA' ELSE 'TAS' END WHERE id = (SELECT entry_id FROM transfers.request WHERE id = '%s')"),
+        new Changed(
+            "first note",
+            """
+            INSERT INTO transfers.request_note (id, request_id, text, author, press, added_at,
+              practice_id)
+            SELECT gen_random_uuid(), r.id, 'Invented', prepared_by, gen_random_uuid(), now(),
+              r.practice_id
+            FROM transfers.request r JOIN transfers.signing_pack p ON p.id = pack_id
+            WHERE r.id = '%s'\
+            """),
         new Changed(
             "suburb",
             "UPDATE transfers.directory_entry SET suburb = 'Elsewhere' WHERE id = (SELECT entry_id FROM transfers.request WHERE id = '%s')"));

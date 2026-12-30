@@ -806,7 +806,10 @@ class TeamTest {
     UNDO_SENDING,
     UNLOCK_LINK,
     SEND_REQUEST_AGAIN,
-    RESUME_REQUEST
+    RESUME_REQUEST,
+    ADD_NOTE,
+    // Staff may not do this one.
+    DELETE_NOTE
   }
 
   /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
@@ -816,6 +819,7 @@ class TeamTest {
     WHETHER_CHANGED,
     OPEN,
     HISTORY,
+    EARLIER_NOTES,
     FORM,
     VIEWED_BY,
     FORM_PROGRESS,
@@ -837,6 +841,10 @@ class TeamTest {
           case HISTORY -> {
             page.put("before", UUID.randomUUID());
             yield postIn(session, request + "/history", page);
+          }
+          case EARLIER_NOTES -> {
+            page.put("before", both.one().note());
+            yield postIn(session, request + "/notes/earlier", page);
           }
           case FORM ->
               postIn(
@@ -1119,6 +1127,24 @@ class TeamTest {
                   session,
                   own + "/requests/%s/resume".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "answer", both.one().answer()));
+          case ADD_NOTE ->
+              postIn(
+                  session,
+                  own + "/requests/%s/notes".formatted(both.one().request()),
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "text",
+                      "Another note",
+                      "press",
+                      UUID.randomUUID()));
+          case DELETE_NOTE ->
+              postIn(
+                  session,
+                  own
+                      + "/requests/%s/notes/%s/delete"
+                          .formatted(both.one().request(), both.one().note()),
+                  Map.of("pressedBy", admin.email()));
         };
   }
 
@@ -1184,7 +1210,8 @@ class TeamTest {
         "UNDO_SENDING",
         "UNLOCK_LINK",
         "SEND_REQUEST_AGAIN",
-        "RESUME_REQUEST"
+        "RESUME_REQUEST",
+        "ADD_NOTE"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");
@@ -1246,6 +1273,10 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.signing_pack t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_opening t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_note t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id)
+                FROM transfers.request_note_deletion t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.outside_entry t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.signer_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.patient_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_grant t)

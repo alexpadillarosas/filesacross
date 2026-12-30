@@ -449,6 +449,23 @@ public final class EndpointRegistry {
               "requests/{request}/resume",
               new Id("request", Practice::request),
               new Id("answer", Practice::answer)),
+          // And of these three in NotesTest.
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/notes",
+              new Id("request", Practice::request),
+              new Id("press", Practice::notePress)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/notes/earlier",
+              new Id("request", Practice::request),
+              new Id("page", Practice::openingPage),
+              new Id("before", Practice::note)),
+          onlyForItsPracticeAdmin(
+              "POST",
+              "requests/{request}/notes/{note}/delete",
+              new Id("request", Practice::request),
+              new Id("note", Practice::note)),
           // And of this one in LinkTest.
           openWorkOfPractice(
               "POST", "requests/{request}/unlock", new Id("request", Practice::request)),

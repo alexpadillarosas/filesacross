@@ -15,6 +15,7 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.core.outside.OutsideWork;
 import com.filesacross.core.settings.Setting;
+import com.filesacross.server.testing.OutsideFiles;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.StoredFiles;
@@ -191,27 +192,8 @@ class DisposalTest {
             .formatted(request, pack));
   }
 
-  /** Each column of each table that holds the text. Both are found in the database itself. */
   private List<String> placesOf(String text) {
-    var places = new ArrayList<String>();
-    for (var column :
-        helper.asAdministrator(
-            """
-            SELECT format('%I.%I %I', nspname, relname, attname) FROM pg_attribute a
-              JOIN pg_class c ON c.oid = attrelid JOIN pg_namespace n ON n.oid = relnamespace
-            WHERE relkind IN ('r', 'p', 'm') AND attnum > 0 AND NOT attisdropped
-              AND nspname !~ '^pg_' AND nspname <> 'information_schema' ORDER BY 1\
-            """)) {
-      var parts = column.split(" ");
-      if (helper
-          .asAdministrator(
-              "SELECT EXISTS (SELECT FROM %s WHERE strpos(lower(%s::text), lower('%s')) > 0)"
-                  .formatted(parts[0], parts[1], text))
-          .equals(List.of("t"))) {
-        places.add(parts[0] + "." + parts[1]);
-      }
-    }
-    return places;
+    return helper.placesOf(text);
   }
 
   /** The rows of all tables of a practice, except what the clean-up and signing in leave. */
@@ -257,6 +239,12 @@ class DisposalTest {
         """
             .formatted(
                 both.one().practiceAdmin(), pack, EARLIER_NAME, NAME, both.one().id(), request));
+    var deletedNote =
+        helper
+            .asAdministrator(
+                "SELECT id FROM transfers.request_note_deletion WHERE request_id = '%s'"
+                    .formatted(request))
+            .getFirst();
     closeWithWords();
     var secrets =
         List.of(
@@ -271,7 +259,9 @@ class DisposalTest {
             request,
             pack,
             both.one().openForm().toString(),
-            both.one().opening().toString());
+            both.one().opening().toString(),
+            "Invented note " + both.one().note(),
+            deletedNote);
     for (var secret : secrets) {
       assertThat(placesOf(secret)).as("before: " + secret).isNotEmpty();
     }
@@ -453,6 +443,56 @@ class DisposalTest {
 
     assertThat(left()).isEmpty();
     assertThat(helper.asAdministrator(entries)).isEmpty();
+  }
+
+  /** DELETE: a Practice Admin deleted a note of it before, which the History says. */
+  @Test
+  void aRequestWithADeletedNoteGoesToo() {
+    deleteTheNote();
+    var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
+    assertThat(helper.asAdministrator(entries)).contains("NOTE_DELETED");
+    closeWithWords();
+    after(30);
+    assertThat(dispose()).isTrue();
+
+    assertThat(left()).isEmpty();
+    assertThat(helper.asAdministrator(entries)).isEmpty();
+    assertThat(placesOf(both.one().note().toString())).isEmpty();
+  }
+
+  private void deleteTheNote() {
+    var admin = practices.person(both.one(), "PRACTICE_ADMIN");
+    postIn(
+            practices.sessionOf(admin),
+            "/api/staff/practices/%s/requests/%s/notes/%s/delete"
+                .formatted(both.one().id(), request, both.one().note()),
+            Map.of("pressedBy", admin.email()))
+        .then()
+        .statusCode(204);
+  }
+
+  /**
+   * The log outside the database can't be reached for a month. Nothing is lost, and nothing waits.
+   */
+  @Test
+  void aRequestWhoseEntriesStillWaitGoesToo() {
+    deleteTheNote();
+    closeWithWords();
+    var waiting = "SELECT subject_id FROM core.outside_entry WHERE kind = 'NOTE_DELETED'";
+    assertThat(helper.asAdministrator(waiting)).containsExactly(both.one().note().toString());
+    clock.stopAt(SignInHelper.START.plus(Duration.ofDays(30)));
+    assertThat(dispose()).isTrue();
+
+    assertThat(left()).isEmpty();
+    assertThat(placesOf(both.one().note().toString()))
+        .containsExactly("core.outside_entry.subject_id");
+    outside.runDue();
+    assertThat(placesOf(both.one().note().toString())).isEmpty();
+    assertThat(OutsideFiles.all())
+        .filteredOn(entry -> entry.contains(" NOTE_DELETED "))
+        .singleElement()
+        .asString()
+        .contains(both.one().note().toString());
   }
 
   /** DELETE: also what was withdrawn, and what nobody signed in time. */
@@ -1115,6 +1155,9 @@ class DisposalTest {
         "DELETE FROM core.stored_file",
         "DELETE FROM transfers.signed_form",
         "DELETE FROM transfers.request_opening",
+        "SELECT text FROM transfers.request_note",
+        "DELETE FROM transfers.request_note",
+        "DELETE FROM transfers.request_note_deletion",
         "SET ROLE filesacross_lookup",
         "SET ROLE filesacross_migrator",
         "CREATE TEMPORARY TABLE a (id int)",

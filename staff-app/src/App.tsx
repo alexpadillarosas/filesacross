@@ -25,6 +25,7 @@ import { NewPracticeForm } from './features/practices/NewPracticeForm';
 import { PracticeList } from './features/practices/PracticeList';
 import { ChangeList } from './features/practice-changes/ChangeList';
 import { VisitList } from './features/practice-help/VisitList';
+import { forgetNotes, keepNotesOnlyOf } from './features/requests/keptNote';
 import { forgetPlace } from './features/requests/keptPlace';
 import { ChangePassword } from './features/security/ChangePassword';
 import { FirstCodes } from './features/security/FirstCodes';
@@ -132,6 +133,12 @@ function Start({ screen }: { screen: ScreenName }) {
   }, [isAtRequest]);
   const isAtList =
     !isSignedOut && (screen === 'map' || screen === 'requests' || screen === 'finished');
+  const { email, practice } = found;
+  useEffect(() => {
+    if (email) {
+      keepNotesOnlyOf(practice, email);
+    }
+  }, [practice, email]);
   const isPlaceKept = isAtRequest || isAtList;
   useEffect(() => {
     if (!isPlaceKept) {
@@ -190,7 +197,11 @@ interface ScreenProps {
 function Screen({ screen, found, onLeft }: ScreenProps) {
   const { t, i18n } = useTranslation();
   const { session, isPracticeAdmin, practice, problem, endsAt } = found;
-  const { askNow, signedOut, changeTimeZone, mode, palette } = found;
+  const { askNow, changeTimeZone, mode, palette } = found;
+  const signedOut = () => {
+    forgetNotes();
+    found.signedOut();
+  };
   const { help } = found.help;
   // Acting in a practice, the Super Admin has the pages of its Practice Admin about settings and
   // accounts, and no other. "practice" stays empty then, because it opens those about Requests.

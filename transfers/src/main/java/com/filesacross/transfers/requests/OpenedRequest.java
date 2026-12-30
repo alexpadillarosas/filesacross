@@ -24,6 +24,7 @@ import java.util.List;
  * @param answers what the Old Practice answered, the newest first
  * @param resume what to know before letting the Old Practice go on, or null when nothing stops it
  * @param history the first part
+ * @param notes the first part
  */
 public record OpenedRequest(
     SigningPack.Request request,
@@ -39,7 +40,8 @@ public record OpenedRequest(
     Sent sent,
     List<GivenAnswer> answers,
     Resume resume,
-    HistoryPart history) {
+    HistoryPart history,
+    NotesPart notes) {
 
   /**
    * @param others how many other Requests of the same signature go on

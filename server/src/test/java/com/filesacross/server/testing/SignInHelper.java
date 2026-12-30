@@ -79,6 +79,7 @@ public class SignInHelper {
             + " transfers.directory_address, transfers.directory_call,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
             + " transfers.request_answer,"
+            + " transfers.request_note, transfers.request_note_deletion,"
             + " transfers.signed_form, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check, transfers.signed_recipient");
     asAdministrator("TRUNCATE core.history");
@@ -503,6 +504,28 @@ public class SignInHelper {
     if (administrator != null) {
       administrator.close();
     }
+  }
+
+  /** Each column of each table that holds the text. Both are found in the database itself. */
+  public List<String> placesOf(String text) {
+    var places = new ArrayList<String>();
+    for (var column :
+        asAdministrator(
+            """
+            SELECT format('%I.%I %I', nspname, relname, attname) FROM pg_attribute a
+              JOIN pg_class c ON c.oid = attrelid JOIN pg_namespace n ON n.oid = relnamespace
+            WHERE relkind IN ('r', 'p', 'm') AND attnum > 0 AND NOT attisdropped
+              AND nspname !~ '^pg_' AND nspname <> 'information_schema' ORDER BY 1\
+            """)) {
+      var parts = column.split(" ");
+      if (asAdministrator(
+              "SELECT EXISTS (SELECT FROM %s WHERE strpos(lower(%s::text), lower('%s')) > 0)"
+                  .formatted(parts[0], parts[1], text))
+          .equals(List.of("t"))) {
+        places.add(parts[0] + "." + parts[1]);
+      }
+    }
+    return places;
   }
 
   /** Runs one statement with the role that sees every row, and gives the first column. */

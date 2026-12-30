@@ -238,6 +238,11 @@ public enum HistoryEvent {
    * the Request. Recorded once for each.
    */
   SIGNED_FORM_NOT_READABLE,
+  /**
+   * By a Practice Admin. Its subject is the Request, and nothing says which note it was or what it
+   * said. That one was added isn't recorded, because the note says it itself.
+   */
+  NOTE_DELETED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

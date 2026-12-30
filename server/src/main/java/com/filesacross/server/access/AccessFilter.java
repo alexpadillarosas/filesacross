@@ -43,6 +43,8 @@ public class AccessFilter {
           Action.SEND_REQUEST_AGAIN,
           Action.UNDO_SENDING,
           Action.RESUME_REQUEST,
+          Action.ADD_NOTE,
+          Action.DELETE_NOTE,
           Action.UNLOCK_LINK);
 
   /**

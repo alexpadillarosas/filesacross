@@ -280,6 +280,19 @@ describe('acting in a practice', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
 
+  it('leaves the keyboard at "Leave" when the page has loaded meanwhile', async () => {
+    let answer: (session: Response) => void = () => undefined;
+    await open('/practices');
+    answers['GET session'] = () => new Promise<Response>((resolve) => (answer = resolve));
+    await press(`Act in this clinic: ${NAME}`);
+    const leave = screen.getByRole('button', { name: 'Leave' });
+    leave.focus();
+    answer(helping()());
+    await pass(0);
+    expect(heading()).toBe('Home');
+    expect(document.activeElement).toBe(leave);
+  });
+
   it('leaves the keyboard at that message when another page takes the place of this one', async () => {
     let load: (response: Response) => void = () => undefined;
     answers['GET session'] = () => new Promise<Response>((resolve) => (load = resolve));
