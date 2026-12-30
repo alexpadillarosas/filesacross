@@ -119,6 +119,24 @@ public enum HistoryEvent {
   SHARED_ENTRY_NOT_LISTED,
   /** The address of a call wasn't used, because of another call. */
   SHARED_ENTRY_CALL_OVERTAKEN,
+  /**
+   * Somebody was given another address on the phone and wants to replace the one of the entry. As
+   * above, only the History of this practice has this and the next ones, and no address is in it.
+   */
+  SHARED_ENTRY_CHANGE_PROPOSED,
+  /** A second person approved it, and the Super Admin must approve it too. */
+  SHARED_ENTRY_CHANGE_SECONDED,
+  /** With the last approval that it needed, so the entry has another address now. */
+  SHARED_ENTRY_CHANGE_APPROVED,
+  SHARED_ENTRY_CHANGE_REJECTED,
+  /** By whoever proposed it. */
+  SHARED_ENTRY_CHANGE_TAKEN_BACK,
+  /** Nobody decided in time. */
+  SHARED_ENTRY_CHANGE_TIMED_OUT,
+  /** The practice was suspended, and others waited for it. */
+  SHARED_ENTRY_CHANGE_CANCELLED,
+  /** By the Super Admin. The approval was wrong, so the entry has its earlier address again. */
+  SHARED_ENTRY_CHANGE_REVERSED,
   /** What one signature is for, with its Requests. Its subject is the pack, as in the next one. */
   SIGNING_PACK_PREPARED,
   /** Which parts changed is a detail. What they say isn't in the History. */
@@ -206,6 +224,16 @@ public enum HistoryEvent {
    * delivered. So only a call can tell it.
    */
   ENDED_EMAIL_NOT_DELIVERED,
+  /**
+   * Somebody wants to replace the address that it was sent to. By whichever practice, which nobody
+   * may learn from this: so it is by the server, and says the same in every practice. The moment is
+   * when the server noticed. Its subject is the Request, as in the two below.
+   */
+  ADDRESS_ON_HOLD,
+  /** The address stays, so everything goes on. */
+  ADDRESS_HOLD_ENDED,
+  /** The address was replaced, so nothing works any more that was sent to it. */
+  ADDRESS_REPLACED,
   /**
    * By the other business, with its link and the code from the email. Its subject is the Request,
    * as in the eight below.

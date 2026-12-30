@@ -49,7 +49,10 @@ import io.restassured.response.Response;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.net.InetAddress;
+import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -59,7 +62,9 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,6 +100,7 @@ class LinkTest {
   @Inject @Any Instance<ModuleEmails> modules;
   @Inject Gate gate;
   @Inject CleanUp cleanUp;
+  @Inject DataSource dataSource;
 
   private Both both;
   private Person staff;
@@ -637,7 +643,10 @@ class LinkTest {
   private static final String ANOTHER_ADDRESS = "ANOTHER ADDRESS";
   private static final String SAME_ADDRESS = "SAME ADDRESS";
 
-  /** Either SQL, or the confirmed address of the first Request goes and there is one again. */
+  /**
+   * Either SQL, or the confirmed address of the first Request is replaced, and then perhaps that is
+   * reversed.
+   */
   private void happens(String what) {
     if (!what.equals(ANOTHER_ADDRESS) && !what.equals(SAME_ADDRESS)) {
       // The end of a link never moves, and a trigger refuses it. So the time that was sent is
@@ -650,12 +659,10 @@ class LinkTest {
       return;
     }
     var entry = both.one().directoryEntry();
-    helper.asAdministrator(
-        "DELETE FROM transfers.directory_address WHERE entry_id = '%s'".formatted(entry));
-    practices.confirmAddress(
-        both.one(),
-        entry,
-        what.equals(SAME_ADDRESS) ? first.address() : "another." + first.address());
+    practices.replaceAddress(both.one(), entry, "another." + first.address());
+    if (what.equals(SAME_ADDRESS)) {
+      practices.reverseAddress(entry);
+    }
   }
 
   /** The address was replaced, or the practice suspended, before the email left. */
@@ -680,6 +687,90 @@ class LinkTest {
     clock.forward(Duration.ofMinutes(16));
     emails.sendDue();
     assertThat(SentEmails.all()).isEmpty();
+  }
+
+  /**
+   * The address is replaced in the middle of the press, before each question about it in turn. The
+   * code goes to the one that the link went to, or to nobody.
+   */
+  @Test
+  void aCodeNeverGoesToTheAddressThatTookItsPlace() {
+    var browser =
+        new RequestLinks.Browser() {
+          @Override
+          public String visit(UUID link) {
+            return null;
+          }
+
+          @Override
+          public String remembered(UUID link) {
+            return null;
+          }
+        };
+    var questions = 0;
+    for (var at = 1; at == 1 || at <= questions; at++) {
+      var asked = new AtomicInteger();
+      var turn = at;
+      var service =
+          beforeEachQuestion(() -> {
+            if (asked.incrementAndGet() == turn) {
+              happens(ANOTHER_ADDRESS);
+            }
+          });
+      var link = UUID.fromString(first.link());
+      var answer = service.sendCode(link, first.token(), 0, browser);
+      questions = Math.max(questions, asked.get());
+      assertThat(answer).isInstanceOf(LinkAnswer.Changed.class);
+      assertThat(count("core.email WHERE template = 'UPLOAD_CODE'")).isEqualTo("0");
+      helper.asAdministrator(
+          """
+          SET LOCAL session_replication_role = replica; DELETE FROM transfers.address_change;
+          UPDATE transfers.directory_address a SET address = r.sent_to, mark = r.sent_mark
+          FROM transfers.request r WHERE r.id = '%s' AND a.entry_id = r.entry_id\
+          """
+              .formatted(first.request()));
+    }
+    assertThat(questions).isPositive();
+  }
+
+  /** The same service, where something happens before each question about a confirmed address. */
+  private RequestLinks beforeEachQuestion(Runnable happens) {
+    var watched =
+        (DataSource)
+            Proxy.newProxyInstance(
+                DataSource.class.getClassLoader(),
+                new Class<?>[] {DataSource.class},
+                (_, method, arguments) -> {
+                  var result = method.invoke(dataSource, arguments);
+                  return result instanceof Connection real ? watching(real, happens) : result;
+                });
+    return new RequestLinks(
+        new Transactions(watched),
+        uploadLinks,
+        visits,
+        tries,
+        codes,
+        lifecycle,
+        history,
+        gate,
+        clock);
+  }
+
+  private static Object watching(Connection real, Runnable happens) {
+    return Proxy.newProxyInstance(
+        Connection.class.getClassLoader(),
+        new Class<?>[] {Connection.class},
+        (_, method, arguments) -> {
+          if (method.getName().equals("prepareStatement")
+              && ((String) arguments[0]).contains("transfers.directory_address")) {
+            happens.run();
+          }
+          try {
+            return method.invoke(real, arguments);
+          } catch (InvocationTargetException e) {
+            throw e.getCause();
+          }
+        });
   }
 
   /** D-66. The request email decides about an address, and this one only says what happened. */
@@ -1264,7 +1355,11 @@ class LinkTest {
                     connection,
                     UUID.fromString(sent.request()),
                     staff.id(),
-                    clock.instant().plus(Duration.ofDays(30))));
+                    clock.instant().plus(Duration.ofDays(30)),
+                    UUID.fromString(
+                        one(
+                            "SELECT sent_mark FROM transfers.request WHERE id = '%s'"
+                                .formatted(sent.request())))));
     var version =
         Integer.parseInt(
             one("SELECT key_version FROM core.access_grant WHERE id = '%s'".formatted(grant)));
@@ -1516,7 +1611,8 @@ class LinkTest {
         "UPDATE core.access_grant SET expires_at = '2026-12-24T01:00:30Z' WHERE purpose = 'UPLOAD'",
         "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED' WHERE purpose = 'UPLOAD'",
         "DELETE FROM transfers.directory_address",
-        ANOTHER_ADDRESS
+        ANOTHER_ADDRESS,
+        SAME_ADDRESS
       })
   void aLockThatNobodyCanUndoIsNotShown(String what) {
     tryWrongly(first, 20);
@@ -1744,12 +1840,10 @@ class LinkTest {
     var answer = new AtomicReference<LinkAnswer>();
     helper.whileItChanges(
         // As everything that changes an address does it: see Addresses.hold.
-        """
-        SELECT pg_advisory_xact_lock(
-          hashtextextended('filesacross directory entry %1$s', 0));
-        DELETE FROM transfers.directory_address WHERE entry_id = '%1$s'\
-        """
-            .formatted(both.one().directoryEntry()),
+        "SELECT pg_advisory_xact_lock(hashtextextended('filesacross directory entry %s', 0));"
+                .formatted(both.one().directoryEntry())
+            + practices.replacementOf(
+                both.one(), both.one().directoryEntry(), "another@old.example"),
         () -> {
           answer.set(enter(links(), code, "one", 1));
           return null;
@@ -1825,6 +1919,7 @@ class LinkTest {
       value = {
         "DELETE FROM transfers.directory_address | ENDED | true",
         ANOTHER_ADDRESS + " | ENDED | true",
+        SAME_ADDRESS + " | ENDED | true",
         "UPDATE core.access_grant SET expires_at = '2026-12-24T01:00:30Z' WHERE purpose = 'UPLOAD' | ENDED | true",
         "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED' WHERE purpose = 'UPLOAD' | ENDED | true",
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF' | STOPPED | true",
@@ -1866,15 +1961,14 @@ class LinkTest {
 
   /** Somebody else may read that mailbox since then, and nobody used the link in between. */
   @Test
-  void theSameAddressConfirmedAgainNeedsAnotherCode() {
+  void theSameAddressAfterAReversalNeedsAnotherSending() {
     var browser = new Browser();
     browser.enter(first, browser.code(first), true).then().statusCode(200);
     happens(SAME_ADDRESS);
     assertRefused(browser.look(first), 401, "not-signed-in");
     assertRefused(browser.stay(first), 401, "not-signed-in");
-    browser.open(first).then().body("state", equalTo("WORKS")).body("visit", nullValue());
-    browser.isIn(first);
-    browser.look(first).then().statusCode(200);
+    browser.open(first).then().body("state", equalTo("ENDED")).body("visit", nullValue());
+    assertThat(count("core.link_visit") + count("core.remembered_browser")).isEqualTo("00");
   }
 
   /** What the link is good for, and whether Staff can do something about its lock. */

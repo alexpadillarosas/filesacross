@@ -199,13 +199,18 @@ final class CallRows {
     return shown;
   }
 
-  /** Nothing when the practice can record another one now, or else the moment when it can. */
+  /**
+   * Nothing when the practice can record another one now, or else the moment when it can. A
+   * proposal to replace an address is a call, too.
+   */
   static Optional<Instant> waitUntil(Connection connection, Instant now) throws SQLException {
     var limit = SettingValues.count(connection, Setting.SHARED_ENTRY_CALLS_PER_DAY);
     try (var question =
         connection.prepareStatement(
             """
-            SELECT called_at FROM transfers.directory_call WHERE called_at > ?
+            SELECT called_at FROM (
+              SELECT called_at FROM transfers.directory_call
+              UNION ALL SELECT proposed_at FROM transfers.address_change) c WHERE called_at > ?
             ORDER BY called_at DESC OFFSET ? LIMIT 1\
             """)) {
       question.setObject(1, now.minus(DAY).atOffset(ZoneOffset.UTC));

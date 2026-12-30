@@ -273,12 +273,23 @@ public class LinkVisits {
   /**
    * Whatever is open with this link ends, and no browser is remembered for it any more. Nothing
    * brings it back when the link works again.
+   *
+   * <p>A suspension ends the same rows without holding the link, and so does {@link
+   * AccessCodes#end}. So everybody takes them in one order: visits, browsers, codes, each by its
+   * ID. Otherwise two could wait for each other.
    */
   public static void endAll(Connection connection, Link link) throws SQLException {
     for (var sql :
         List.of(
-            "DELETE FROM core.link_visit WHERE grant_id = ?",
-            "DELETE FROM core.remembered_browser WHERE grant_id = ?")) {
+            """
+            WITH held AS (SELECT id FROM core.link_visit WHERE grant_id = ? ORDER BY id FOR UPDATE)
+            DELETE FROM core.link_visit v USING held WHERE v.id = held.id\
+            """,
+            """
+            WITH held AS (
+              SELECT id FROM core.remembered_browser WHERE grant_id = ? ORDER BY id FOR UPDATE)
+            DELETE FROM core.remembered_browser b USING held WHERE b.id = held.id\
+            """)) {
       try (var change = connection.prepareStatement(sql)) {
         change.setObject(1, link.id());
         change.executeUpdate();
@@ -360,12 +371,22 @@ public class LinkVisits {
     }
   }
 
-  /** What has ended, and tries that no limit counts any more. */
+  /**
+   * What has ended, and tries that no limit counts any more. What somebody holds at this moment
+   * goes the next time, so nobody waits.
+   */
   public static void deleteOld(Connection connection, Instant now) throws SQLException {
     for (var sql :
         List.of(
-            "DELETE FROM core.link_visit WHERE ends_at <= ?",
-            "DELETE FROM core.remembered_browser WHERE ends_at <= ?")) {
+            """
+            WITH held AS (SELECT id FROM core.link_visit WHERE ends_at <= ? FOR UPDATE SKIP LOCKED)
+            DELETE FROM core.link_visit v USING held WHERE v.id = held.id\
+            """,
+            """
+            WITH held AS (
+              SELECT id FROM core.remembered_browser WHERE ends_at <= ? FOR UPDATE SKIP LOCKED)
+            DELETE FROM core.remembered_browser b USING held WHERE b.id = held.id\
+            """)) {
       try (var change = connection.prepareStatement(sql)) {
         change.setObject(1, now.atOffset(ZoneOffset.UTC));
         change.executeUpdate();

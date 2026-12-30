@@ -93,7 +93,8 @@ class RequestEmailTest {
         .isEqualTo(with.replace(USB + " ", ""))
         .contains("\n\nYou can upload the record with this link. You don't need an account.\n\n")
         .doesNotContainIgnoringCase("USB");
-    assertThat(new RequestEmails(null, null, null, null).wordsOf(Field.USB)).isEqualTo(USB + " ");
+    assertThat(new RequestEmails(null, null, null, null, null).wordsOf(Field.USB))
+        .isEqualTo(USB + " ");
   }
 
   @Test

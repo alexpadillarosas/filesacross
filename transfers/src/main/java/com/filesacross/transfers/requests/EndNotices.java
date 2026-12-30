@@ -118,10 +118,7 @@ public class EndNotices implements ModuleEmails {
       case NOTHING -> Telling.NOBODY;
       case UNKNOWN -> Telling.PHONE_UNSURE;
       case ONLY_EARLIER -> Telling.PHONE_EARLIER;
-      case PERHAPS, NEWEST ->
-          isStillUsed(connection, request, sentTo(connection, request))
-              ? Telling.EMAIL
-              : Telling.PHONE;
+      case PERHAPS, NEWEST -> isStillUsed(connection, request) ? Telling.EMAIL : Telling.PHONE;
     };
   }
 
@@ -192,11 +189,14 @@ public class EndNotices implements ModuleEmails {
     }
   }
 
-  /** The entry isn't held: here it would come after the SigningPack, and this is asked again. */
-  private static boolean isStillUsed(Connection connection, UUID request, String address)
-      throws SQLException {
+  /**
+   * Whether the address that it went to is still the right one. The entry isn't held: here it would
+   * come after the SigningPack, and this is asked again.
+   */
+  private static boolean isStillUsed(Connection connection, UUID request) throws SQLException {
     var entry = RequestRows.entryOf(connection, request);
-    return entry.isPresent() && Addresses.isStillUsed(connection, entry.get(), address);
+    return entry.isPresent()
+        && Addresses.isStillUsed(connection, entry.get(), RequestRows.markOf(connection, request));
   }
 
   @Override
@@ -215,8 +215,7 @@ public class EndNotices implements ModuleEmails {
     return switch (reachOf(connection, email.subject())) {
       case NOTHING, UNKNOWN, ONLY_EARLIER -> Validity.NO;
       case PERHAPS -> Validity.WAIT;
-      case NEWEST ->
-          isStillUsed(connection, email.subject(), recipient) ? Validity.YES : Validity.NO;
+      case NEWEST -> isStillUsed(connection, email.subject()) ? Validity.YES : Validity.NO;
     };
   }
 

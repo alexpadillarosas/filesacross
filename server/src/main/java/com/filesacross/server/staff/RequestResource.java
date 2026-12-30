@@ -16,6 +16,7 @@ import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.AddressNews;
 import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.CloseChoice;
 import com.filesacross.transfers.requests.ClosedReason;
@@ -524,17 +525,24 @@ public class RequestResource {
    * @param emailState what is known of the newest email
    * @param lockedAt when its link was locked after too many wrong codes, to send back when somebody
    *     unlocks it. Left out unless it is locked
+   * @param addressNews whether somebody wants to replace the address, or it was replaced. Never who
+   *     wanted that. Left out when it is still right
    */
   @Schema(
       name = "SentRequest",
       requiredProperties = {"address", "urgent", "emailState"})
   public record SentAnswer(
-      String address, boolean urgent, EmailState emailState, Instant lockedAt) {
+      String address,
+      boolean urgent,
+      EmailState emailState,
+      Instant lockedAt,
+      AddressNews addressNews) {
 
     static SentAnswer of(OpenedRequest.Sent sent) {
       return sent == null
           ? null
-          : new SentAnswer(sent.address(), sent.isUrgent(), sent.email(), sent.lockedAt());
+          : new SentAnswer(
+              sent.address(), sent.isUrgent(), sent.email(), sent.lockedAt(), sent.news());
     }
   }
 

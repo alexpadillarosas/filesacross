@@ -291,7 +291,7 @@ public class LinkTries {
       UUID except)
       throws SQLException {
     return ReferenceTries.codes(
-        connection, reference, countedFrom(link), countedUntil(isSettled), except);
+        connection, reference, link.basis(), countedFrom(link), countedUntil(isSettled), except);
   }
 
   /**

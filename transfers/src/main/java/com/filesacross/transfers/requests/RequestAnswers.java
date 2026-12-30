@@ -227,7 +227,7 @@ public class RequestAnswers {
     var link = links.current(connection, request);
     return link.isEmpty()
         ? LinkState.ENDED
-        : LinkConditions.of(connection, gate, link.get()).state();
+        : LinkConditions.of(connection, gate, link.get(), clock.instant()).state();
   }
 
   /**

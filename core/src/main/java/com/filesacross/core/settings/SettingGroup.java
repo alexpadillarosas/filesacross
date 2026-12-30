@@ -61,7 +61,12 @@ public enum SettingGroup {
           LINK_WARNING,
           REMEMBERED_BROWSER ->
           LINKS;
-      case SHARED_ENTRIES_PER_DAY, SHARED_ENTRY_CALLS_PER_DAY, UNFINISHED_FILES, WHO_MAY_CONFIRM ->
+      case SHARED_ENTRIES_PER_DAY,
+          SHARED_ENTRY_CALLS_PER_DAY,
+          UNFINISHED_FILES,
+          WHO_MAY_CONFIRM,
+          CHANGE_REMINDER,
+          CHANGE_TIME_OUT ->
           OLD_PRACTICES;
     };
   }

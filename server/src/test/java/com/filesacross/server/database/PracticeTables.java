@@ -30,6 +30,10 @@ final class PracticeTables {
    *       one is in directory_addition, which belongs to a practice
    *   <li>directory_address: their confirmed addresses, as above. Who confirmed one is in
    *       directory_call, which belongs to a practice
+   *   <li>past_hold: how long an address was held up, without a word about whose proposal that was.
+   *       The application has no right to it
+   *   <li>stopped_mailbox: which addresses sent emails back before they were replaced, as in
+   *       directory_address. The application only reads it
    * </ul>
    */
   static final Set<String> SHARED =
@@ -42,7 +46,9 @@ final class PracticeTables {
           "core.reference_try",
           "core.outside_counter",
           "transfers.directory_entry",
-          "transfers.directory_address");
+          "transfers.directory_address",
+          "transfers.past_hold",
+          "transfers.stopped_mailbox");
 
   /**
    * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says
@@ -123,6 +129,8 @@ final class PracticeTables {
    *   <li>PASSWORD_CHANGED: only the person writes and gets it, so nothing here needs it
    *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED,
    *       PRACTICE_STILL_SUSPENDED: to the Super Admin, not of the practice
+   *   <li>CHANGE_WAITS, CHANGE_WAITS_FOR_SUPER_ADMIN, ADDRESS_REPLACED: about a proposal, which
+   *       nobody may see through a second door
    * </ul>
    */
   static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
@@ -139,14 +147,17 @@ final class PracticeTables {
           "PASSKEY_REMOVED",
           "PASSKEYS_COMPLETE",
           "PASSKEY_COPIED",
-          "PRACTICE_STILL_SUSPENDED");
+          "PRACTICE_STILL_SUSPENDED",
+          "CHANGE_WAITS",
+          "CHANGE_WAITS_FOR_SUPER_ADMIN",
+          "ADDRESS_REPLACED");
 
   /**
    * Those that stay closed then. Each needs a reason:
    *
    * <ul>
    *   <li>everything of transfers: Requests, Patients, forms, answers, notes, and who looked at
-   *       what
+   *       what. One person could otherwise propose another address and approve it
    *   <li>stored_file: signed forms and Records
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
@@ -165,6 +176,7 @@ final class PracticeTables {
           "core.practice_help",
           "core.practice_stop",
           "core.outside_entry",
+          "transfers.address_change",
           "transfers.directory_addition",
           "transfers.directory_call",
           "transfers.patient_check",
@@ -216,7 +228,11 @@ final class PracticeTables {
    *   <li>request_answer.press: made by the browser for one answer
    *   <li>request_note.press, request_note_deletion.press: made by the browser for one note
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
-   *       signing_pack.form_id: made by the browser for one form
+   *       signing_pack.form_id, address_change.form_id: made by the browser for one form
+   *   <li>access_grant.basis, request.sent_mark, address_change.old_mark, address_change.new_mark:
+   *       as directory_address.mark, and they stay when that is another one
+   *   <li>address_change.second_by_platform, address_change.platform_by,
+   *       address_change.reversed_by: the Super Admin, as above
    * </ul>
    */
   static final Set<String> WITHOUT_LINK =
@@ -244,6 +260,16 @@ final class PracticeTables {
           "core.remembered_browser.basis",
           "core.reset_call.called_by",
           "core.invitation.form_id",
+          "core.access_grant.basis",
+          "transfers.request.sent_mark",
+          "transfers.past_hold.mark",
+          "transfers.address_change.form_id",
+          "transfers.address_change.old_mark",
+          "transfers.address_change.new_mark",
+          "transfers.address_change.restored_mark",
+          "transfers.address_change.second_by_platform",
+          "transfers.address_change.platform_by",
+          "transfers.address_change.reversed_by",
           "transfers.directory_addition.form_id",
           "transfers.directory_address.mark",
           "transfers.directory_call.decided_by_platform",

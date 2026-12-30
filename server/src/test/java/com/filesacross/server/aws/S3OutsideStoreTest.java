@@ -128,7 +128,7 @@ class S3OutsideStoreTest {
             kind,
             ENTRY.practice(),
             ENTRY.subject(),
-            kind == OutsideEntry.Kind.ADDRESS_STOPPED ? UUID.randomUUID() : null,
+            kind.name().startsWith("ADDRESS_") ? UUID.randomUUID() : null,
             ENTRY.at());
     var aws = Files.createDirectories(stores.resolve("bin")).resolve("aws");
     Files.writeString(

@@ -10,6 +10,8 @@ import { Suspended } from './features/home/Suspended';
 import { belongs, isReset, type Person, type Place } from './api/people';
 import { ModeChoice } from './features/appearance/ModeChoice';
 import { PaletteChoice } from './features/appearance/PaletteChoice';
+import { ChangesOfPractices } from './features/address-changes/ChangesOfPractices';
+import { WaitingChanges } from './features/address-changes/WaitingChanges';
 import { CallsOfPractices } from './features/old-practice-calls/CallsOfPractices';
 import { WaitingCalls } from './features/old-practice-calls/WaitingCalls';
 import { InvitationForm } from './features/people/InvitationForm';
@@ -506,6 +508,7 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
       if (screen === 'calls' && isSuperAdmin && found.email) {
         return (
           <Page key="calls" title={t('call.title')} {...status}>
+            <ChangesOfPractices email={found.email} onSessionChanged={checkAgain} />
             <CallsOfPractices email={found.email} onSessionChanged={checkAgain} />
             <Link to="/" className={LINK}>
               {t('security.toHome')}
@@ -708,6 +711,13 @@ function OldPractices({ practice, email, status, onSessionChanged }: OldPractice
       }}
       onSessionChanged={onSessionChanged}
     >
+      <WaitingChanges
+        practice={practice}
+        onChoose={(entry) => {
+          setChosen({ entry, isNew: false });
+        }}
+        onSessionChanged={onSessionChanged}
+      />
       <WaitingCalls
         practice={practice}
         onChoose={(entry) => {

@@ -83,6 +83,20 @@ export function newWaitingCall(practice: Practice, caller: Person, entry: string
   );
 }
 
+/** Somebody wants to replace the address of the Old Practice that this Request went to. */
+export function newAddressChange(practice: Practice, by: Person, request: string, address: string) {
+  inDatabase(
+    'INSERT INTO transfers.address_change (id, practice_id, entry_id, form_id, phone, listing,' +
+      ' old_address, new_address, old_mark, proposed_by, proposed_at, remind_at, decide_by, state)' +
+      ` SELECT gen_random_uuid(), '${practice.id}', e.id, gen_random_uuid(), e.phone, e.listing,` +
+      ` a.address, '${secret(address)}', a.mark, p.id, now(), now() + interval '1 day',` +
+      " now() + interval '7 days', 'PENDING' FROM transfers.request r" +
+      ' JOIN transfers.directory_entry e ON e.id = r.entry_id' +
+      ' JOIN transfers.directory_address a ON a.entry_id = e.id, core.person p' +
+      ` WHERE r.id = '${request}' AND p.email = '${by.email}'`,
+  );
+}
+
 /** A random text as the server makes them, and its hash in SQL. The server never logs it. */
 function newToken() {
   const token = secret(randomBytes(32).toString('base64url'));
@@ -123,8 +137,9 @@ export function newUploadLink(practice: string, request: string, sender: string)
   const grant = randomUUID();
   inDatabase(
     'INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by, made_at,' +
-      ` expires_at, practice_id) SELECT '${grant}', 'UPLOAD', '${request}', ${hash}, 1, id, now(),` +
-      ` now() + interval '1 day', '${practice}' FROM core.person WHERE email = '${sender}'`,
+      ` expires_at, practice_id, basis) SELECT '${grant}', 'UPLOAD', '${request}', ${hash}, 1, p.id, now(),` +
+      ` now() + interval '1 day', '${practice}', r.sent_mark FROM core.person p, transfers.request r` +
+      ` WHERE p.email = '${sender}' AND r.id = '${request}'`,
   );
   return { grant, token };
 }

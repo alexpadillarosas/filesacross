@@ -15,6 +15,7 @@ public enum NotSent {
   SECOND_PERSON,
   POSSIBLE_DUPLICATE,
   ADDRESS_STOPPED,
+  CHANGE_PROPOSED,
   /** The Old Practice has another confirmed address than the one that the person saw. */
   ADDRESS_CHANGED,
   PRACTICE_SUSPENDED,

@@ -77,6 +77,7 @@ public class SignInHelper {
             + " core.passkey, core.passkey_challenge, core.stored_file, core.outside_entry,"
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"
+            + " transfers.address_change, transfers.past_hold, transfers.stopped_mailbox,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
             + " transfers.request_answer,"
             + " transfers.request_note, transfers.request_note_deletion,"

@@ -21,6 +21,7 @@ import com.filesacross.transfers.requests.RequestLinks.Browser;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -66,6 +67,7 @@ public class TypedReferences {
   private final LinkVisits visits;
   private final AccessCodes codes;
   private final RequestLinks requests;
+  private final Clock clock;
 
   public TypedReferences(
       Transactions transactions,
@@ -74,7 +76,8 @@ public class TypedReferences {
       UploadLinks links,
       LinkVisits visits,
       AccessCodes codes,
-      RequestLinks requests) {
+      RequestLinks requests,
+      Clock clock) {
     this.transactions = transactions;
     this.tries = tries;
     this.linkTries = linkTries;
@@ -82,6 +85,7 @@ public class TypedReferences {
     this.visits = visits;
     this.codes = codes;
     this.requests = requests;
+    this.clock = clock;
   }
 
   /** What is left to do outside the places for one Reference. */
@@ -192,7 +196,8 @@ public class TypedReferences {
 
   /**
    * @param grant that the codes belong to
-   * @param isShut whether there were so many wrong ones that no code opens it
+   * @param isShut whether no code opens it now: there were too many wrong ones, or it is on hold.
+   *     Then the right one isn't used up either, and works again when the hold is over
    */
   private record Expected(UUID grant, List<Hashed> codes, boolean isShut) {}
 
@@ -257,14 +262,17 @@ public class TypedReferences {
             found.scope(),
             connection -> {
               var link = currentOf(connection, found);
-              return new Expected(
-                  link.id(),
-                  codes.open(connection, link.id()),
-                  // The lock itself comes later, from the job. D-77: see RequestLinks.byReference.
+              var open = codes.open(connection, link.id());
+              // The lock itself comes later, from the job. D-77: see RequestLinks.byReference.
+              var areTooMany =
                   linkTries.areTooMany(
                       connection,
                       link,
-                      linkTries.byReference(connection, link, reference, false, counted)));
+                      linkTries.byReference(connection, link, reference, false, counted));
+              // Asked for every Reference and before the comparison, so that the right code takes
+              // the same way as a wrong one during a hold.
+              var isOnHold = RequestRows.isOnHold(connection, found.request(), clock.instant());
+              return new Expected(link.id(), open, areTooMany || isOnHold);
             });
     var right = codes.rightOneByReference(expected.codes(), digits);
     return expected.isShut()
@@ -322,7 +330,8 @@ public class TypedReferences {
                 Instant.EPOCH,
                 null,
                 null,
-                0));
+                0,
+                null));
   }
 
   private <T> T run(PracticeScope scope, Transactions.Work<T> work) {

@@ -45,6 +45,9 @@ public class Outbox {
       REQUEST(Template.REQUEST, "about_id"),
       ENDED_REQUEST(Template.REQUEST_ENDED, "about_id"),
       SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
+      WAITING_CHANGE(Template.CHANGE_WAITS, "about_id"),
+      CHANGE_FOR_SUPER_ADMIN(Template.CHANGE_WAITS_FOR_SUPER_ADMIN, "about_id"),
+      REPLACED_ADDRESS(Template.ADDRESS_REPLACED, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
 
       private final Template template;
@@ -102,6 +105,21 @@ public class Outbox {
     /** One time that a practice was suspended. */
     public static Subject suspension(UUID id) {
       return new Subject(Kind.SUSPENSION, id);
+    }
+
+    /** A proposal to replace an address, which a person of the practice can decide. */
+    public static Subject waitingChange(UUID id) {
+      return new Subject(Kind.WAITING_CHANGE, id);
+    }
+
+    /** The same for the Super Admin. */
+    public static Subject changeForSuperAdmin(UUID id) {
+      return new Subject(Kind.CHANGE_FOR_SUPER_ADMIN, id);
+    }
+
+    /** The address that such a proposal replaced. */
+    public static Subject replacedAddress(UUID id) {
+      return new Subject(Kind.REPLACED_ADDRESS, id);
     }
 
     /** A stored file that isn't what it was. */
@@ -271,6 +289,36 @@ public class Outbox {
         validUntil,
         now,
         from);
+  }
+
+  /**
+   * To another business, from us and not from a practice, so it names none. It has no link and no
+   * code.
+   *
+   * @param validUntil after it, the email isn't sent any more
+   */
+  public void addFromUs(
+      Connection connection, Subject subject, Letter letter, String recipient, Instant validUntil)
+      throws SQLException {
+    var template = letter.template();
+    if (template.audience() != Audience.OUTSIDER
+        || template.isFromPractice()
+        || template.secret() != null) {
+      throw new IllegalArgumentException(template + " is sent in another way");
+    }
+    var now = clock.instant();
+    insert(
+        connection,
+        Ids.next(now),
+        subject.kind().column,
+        subject.id(),
+        null,
+        letter,
+        recipient,
+        null,
+        validUntil,
+        now,
+        null);
   }
 
   private static void insert(

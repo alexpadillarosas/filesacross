@@ -15,7 +15,7 @@ import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useMomentText } from '../../shared/useMomentText';
 import { CallQuestion } from './CallQuestion';
-import { ListingLink } from './ListingLink';
+import { ListingLink } from '../../shared/ListingLink';
 import { resultOf } from './resultOf';
 
 /** These are about the practice that called, not about whoever is signed in. */

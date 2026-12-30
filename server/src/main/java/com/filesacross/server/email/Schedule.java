@@ -4,6 +4,7 @@ import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.outside.OutsideWork;
+import com.filesacross.transfers.requests.ChangeWork;
 import com.filesacross.transfers.requests.ReferenceWork;
 import com.filesacross.transfers.requests.Sendings;
 import io.quarkus.runtime.LaunchMode;
@@ -46,6 +47,7 @@ public class Schedule {
   private final Sendings sendings;
   private final EmailWorker emails;
   private final CleanUp cleanUp;
+  private final ChangeWork changes;
   private final ReferenceWork references;
   private final OutsideWork outside;
 
@@ -53,9 +55,11 @@ public class Schedule {
       Sendings sendings,
       EmailWorker emails,
       CleanUp cleanUp,
+      ChangeWork changes,
       ReferenceWork references,
       OutsideWork outside) {
     this.outside = outside;
+    this.changes = changes;
     this.sendings = sendings;
     this.emails = emails;
     this.cleanUp = cleanUp;
@@ -69,6 +73,7 @@ public class Schedule {
       repeat("Sending Requests", sendings::runDue, Duration.ofSeconds(5));
       repeat("Sending emails", emails::sendDue, Duration.ofSeconds(5));
       repeat("Reading reports about emails", emails::readReports, Duration.ofMinutes(1));
+      repeat("Looking at changed addresses", changes::runDue, Duration.ofMinutes(1));
       repeat("Cleaning up", cleanUp::runDue, Duration.ofMinutes(1));
       repeatBeside("Looking at References", references::runDue, Duration.ofSeconds(2));
       repeatOutside(
@@ -109,6 +114,7 @@ public class Schedule {
   void stop(@Observes ShutdownEvent event) throws InterruptedException {
     sendings.stop();
     emails.stop();
+    changes.stop();
     references.stop();
     outside.stop();
     thread.shutdown();

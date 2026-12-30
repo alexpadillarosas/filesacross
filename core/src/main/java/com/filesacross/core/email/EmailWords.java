@@ -128,6 +128,7 @@ public class EmailWords {
     return switch (field) {
       case ROLE -> Letter.role(Role.STAFF);
       case PRACTICE_NAME -> "Example Practice";
+      case BUSINESS_NAME -> "Example Business";
       case PHONE -> "(02) 5550 1234";
       case URGENT, USB ->
           modules.stream()

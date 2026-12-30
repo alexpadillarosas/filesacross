@@ -89,6 +89,11 @@ class SettingTest {
     assertThat(Setting.RESET_CALL.type()).isEqualTo(Setting.Type.MINUTES);
     assertRange(Setting.WHO_MAY_CONFIRM, 1, 1, 2);
     assertThat(Setting.WHO_MAY_CONFIRM.type()).isEqualTo(Setting.Type.CHOICE);
+    // The end begins later than the reminder does, so that one of it always fits.
+    assertRange(Setting.CHANGE_REMINDER, 1, 1, 7);
+    assertRange(Setting.CHANGE_TIME_OUT, 3, 2, 14);
+    assertThat(Setting.CHANGE_REMINDER.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.CHANGE_TIME_OUT.type()).isEqualTo(Setting.Type.DAYS);
     // 2 leaves out a sentence, which protects nothing.
     assertRange(Setting.NO_USB_STICKS, 1, 1, 2);
     assertThat(Setting.NO_USB_STICKS.type()).isEqualTo(Setting.Type.CHOICE);

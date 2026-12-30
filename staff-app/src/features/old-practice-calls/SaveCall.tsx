@@ -13,7 +13,7 @@ import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
-import { ListingLink } from './ListingLink';
+import { ListingLink } from '../../shared/ListingLink';
 
 interface SaveCallProps {
   practice: string;

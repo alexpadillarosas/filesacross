@@ -71,7 +71,13 @@ class WordsCheckTest {
   @EnumSource(
       value = Template.class,
       mode = EnumSource.Mode.EXCLUDE,
-      names = {"REQUEST", "REQUEST_ENDED"})
+      names = {
+        "REQUEST",
+        "REQUEST_ENDED",
+        "CHANGE_WAITS",
+        "CHANGE_WAITS_FOR_SUPER_ADMIN",
+        "ADDRESS_REPLACED"
+      })
   void noFieldOfOtherReadersCanBeInAnyEmail(Template template) {
     var text = Letter.OURS.text(template);
     for (var field : Field.values()) {
@@ -318,7 +324,13 @@ class WordsCheckTest {
   @EnumSource(
       value = Template.class,
       mode = EnumSource.Mode.EXCLUDE,
-      names = {"REQUEST", "REQUEST_ENDED"})
+      names = {
+        "REQUEST",
+        "REQUEST_ENDED",
+        "CHANGE_WAITS",
+        "CHANGE_WAITS_FOR_SUPER_ADMIN",
+        "ADDRESS_REPLACED"
+      })
   void everyFixedSentenceMustStay(Template template) {
     var text = Letter.OURS.text(template);
     for (var sentence : Letter.OURS.sentences(template)) {

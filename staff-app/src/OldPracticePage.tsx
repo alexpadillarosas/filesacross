@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import type { CheckedChange } from './api/addressChanges';
 import type { OldPractice } from './api/directory';
 import {
   seeOldPractice,
@@ -10,6 +11,8 @@ import {
   type OldPracticeOverview,
   type WrongCall,
 } from './api/oldPracticeCalls';
+import { ChangeOfEntry } from './features/address-changes/ChangeOfEntry';
+import { SaveChange } from './features/address-changes/SaveChange';
 import { ChosenOldPractice } from './features/directory/ChosenOldPractice';
 import { CallForm } from './features/old-practice-calls/CallForm';
 import { resultOf } from './features/old-practice-calls/resultOf';
@@ -29,7 +32,10 @@ interface Draft {
   typed: Typed;
 }
 
-type OpenStep = { what: 'call'; wrong?: WrongCall[] } | { what: 'save'; checked: CheckedCall };
+type OpenStep =
+  | { what: 'call'; wrong?: WrongCall[]; replaces?: string }
+  | { what: 'save'; checked: CheckedCall }
+  | { what: 'saveChange'; checked: CheckedChange };
 
 const newDraft = (typed: Typed = { called: false, listing: '', email: '' }): Draft => ({
   form: crypto.randomUUID(),
@@ -47,7 +53,10 @@ interface OldPracticePageProps {
   onSessionChanged: () => void;
 }
 
-/** One Old Practice, and the call that confirms its email address, in two steps. */
+/**
+ * One Old Practice, and the call that confirms its email address or gives another one, in two
+ * steps.
+ */
 export function OldPracticePage(props: OldPracticePageProps) {
   const { entry, isNew, practice, email, status, onBack, onSessionChanged } = props;
   const { t } = useTranslation();
@@ -103,19 +112,39 @@ export function OldPracticePage(props: OldPracticePageProps) {
     const how = result === 'WAITING' && now.onlyFilesAcross ? 'WAITING_FOR_FILES_ACROSS' : result;
     show(how ? { status: t(`call.done.${how}`) } : {});
   };
+  const showChange = (now: OldPracticeOverview) => {
+    setOverview(now);
+    show(now.change ? { status: t(`change.done.${now.change.state}`) } : {});
+  };
+  const outdated = (text: string) => {
+    show({ status: text, statusKind: 'problem' });
+    reload();
+  };
+  /** What was typed can be sent again, but only after another call. */
+  const used = (text: string) => {
+    setDraft(newDraft({ ...draft.typed, called: false }));
+    outdated(text);
+  };
 
   if (open?.what === 'call' && overview) {
     const wrong = open.wrong && { status: t('call.toCorrect'), statusKind: 'problem' as const };
     return (
-      <Page key="call" title={t('call.formTitle')} {...(status.status ? status : wrong)}>
+      <Page
+        key="call"
+        title={t(open.replaces === undefined ? 'call.formTitle' : 'change.formTitle')}
+        {...(status.status ? status : wrong)}
+      >
         <CallForm
           practice={practice}
           overview={overview}
+          replaces={open.replaces}
           start={draft.typed}
           startsWrong={open.wrong}
           onChecked={(typed, checked) => {
             setDraft({ ...draft, typed });
-            setOpen({ what: 'save', checked });
+            setOpen(
+              'oldEmail' in checked ? { what: 'saveChange', checked } : { what: 'save', checked },
+            );
           }}
           onBack={(typed) => {
             setDraft({ ...draft, typed });
@@ -146,10 +175,38 @@ export function OldPracticePage(props: OldPracticePageProps) {
             setOpen({ what: 'call', wrong });
           }}
           onUsed={() => {
-            // What was typed can be sent again, but only after another call.
-            setDraft(newDraft({ ...draft.typed, called: false }));
-            show({ status: t('call.refused.form-used'), statusKind: 'problem' });
-            reload();
+            used(t('call.refused.form-used'));
+          }}
+          onSessionChanged={onSessionChanged}
+        />
+      </Page>
+    );
+  }
+  if (open?.what === 'saveChange' && overview) {
+    const replaces = open.checked.oldEmail;
+    return (
+      <Page key="saveChange" title={t('change.saveTitle')} {...status}>
+        <SaveChange
+          practice={practice}
+          overview={overview}
+          form={draft.form}
+          typedBy={email}
+          checked={open.checked}
+          onProposed={(now) => {
+            setDraft(newDraft());
+            showChange(now);
+          }}
+          onCorrect={() => {
+            setOpen({ what: 'call', replaces });
+          }}
+          onWrong={(wrong) => {
+            setOpen({ what: 'call', wrong, replaces });
+          }}
+          onUsed={() => {
+            used(t('change.refused.form-used'));
+          }}
+          onOutdated={() => {
+            outdated(t('change.refused.address-changed'));
           }}
           onSessionChanged={onSessionChanged}
         />
@@ -183,11 +240,27 @@ export function OldPracticePage(props: OldPracticePageProps) {
           }}
           onDecided={showNow}
           onOutdated={(why) => {
-            show({ status: t(`call.refused.${why}`), statusKind: 'problem' });
-            reload();
+            outdated(t(`call.refused.${why}`));
+          }}
+          onStartChange={() => {
+            setOpen({ what: 'call', replaces: now.email ?? '' });
           }}
           onSessionChanged={onSessionChanged}
-        />
+        >
+          {overview.change && (
+            <ChangeOfEntry
+              practice={practice}
+              email={email}
+              change={overview.change}
+              onlyFilesAcross={overview.onlyFilesAcross}
+              onDecided={showChange}
+              onOutdated={(why) => {
+                outdated(t(`change.refused.${why}`));
+              }}
+              onSessionChanged={onSessionChanged}
+            />
+          )}
+        </WhatIsKnown>
       )}
       {!isStopped && (
         <Link to="/prepare" state={start} className={LINK}>

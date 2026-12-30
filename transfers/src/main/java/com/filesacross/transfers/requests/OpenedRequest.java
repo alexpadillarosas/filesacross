@@ -90,6 +90,8 @@ public record OpenedRequest(
    *     that was undone or stopped
    * @param email what is known of the newest email about it
    * @param lockedAt when its link was locked after too many wrong codes, or null
+   * @param news what became of the address, or null when it is still right
    */
-  public record Sent(String address, boolean isUrgent, EmailState email, Instant lockedAt) {}
+  public record Sent(
+      String address, boolean isUrgent, EmailState email, Instant lockedAt, AddressNews news) {}
 }

@@ -1242,18 +1242,18 @@ class SuspensionTimesTest {
         SELECT gen_random_uuid(), 'Invented Big', 'Dubbo', 'NSW', '04' || lpad(n::text, 8, '0'),
           'https://listing.example/big', false FROM generate_series(1, 5000) n;
         INSERT INTO transfers.request (id, practice_id, pack_id, entry_id, reference, status,
-          status_since, created_at, sent_to)
+          status_since, created_at, sent_to, sent_mark)
         SELECT gen_random_uuid(), r.practice_id, r.pack_id, (SELECT e.id
             FROM transfers.directory_entry e WHERE e.phone = '04' || lpad(n::text, 8, '0')),
           'QQQ-' || substr(a, n / 625 + 1, 1) || substr(a, n / 25 %% 25 + 1, 1)
             || substr(a, n %% 25 + 1, 1),
-          'SENT', r.status_since, r.created_at, 'a@old.example'
+          'SENT', r.status_since, r.created_at, 'a@old.example', gen_random_uuid()
         FROM transfers.request r, generate_series(1, 5000) n, (VALUES ('%1$s')) letters (a)
         WHERE r.practice_id = '%2$s';
         INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, key_version,
-          made_by, made_at, expires_at)
+          made_by, made_at, expires_at, basis)
         SELECT r.id, r.practice_id, 'UPLOAD', r.id, sha256(r.id::text::bytea), 1, '%3$s', '%4$s',
-          '%4$s'::timestamptz + interval '60 days'
+          '%4$s'::timestamptz + interval '60 days', r.sent_mark
         FROM transfers.request r WHERE r.status = 'SENT';
         INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, made_by,
           made_at, expires_at)

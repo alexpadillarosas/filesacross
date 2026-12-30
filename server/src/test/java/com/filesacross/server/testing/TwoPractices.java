@@ -33,6 +33,9 @@ public class TwoPractices {
    * @param directoryCall to that entry, by the Practice Admin, who added it too. So it waits for a
    *     second person
    * @param callForm the form that recorded it
+   * @param addressChange a proposal to replace the address of that entry, by the Practice Admin. It
+   *     ended long ago, so it holds nothing up
+   * @param changeForm the form that proposed it
    * @param signingPack one that waits for its signature, with one Request to the directoryEntry.
    *     There is a signed form for it all the same: see {@link #nothingIsSigned}
    * @param packForm the form that prepared it
@@ -60,6 +63,8 @@ public class TwoPractices {
       UUID entryForm,
       UUID directoryCall,
       UUID callForm,
+      UUID addressChange,
+      UUID changeForm,
       UUID signingPack,
       UUID packForm,
       UUID openForm,
@@ -89,6 +94,8 @@ public class TwoPractices {
           entryForm,
           directoryCall,
           callForm,
+          addressChange,
+          changeForm,
           pack,
           packForm,
           UUID.randomUUID(),
@@ -132,6 +139,8 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -471,6 +480,7 @@ public class TwoPractices {
             .formatted(practice.signingPack(), practice.directoryEntry(), id));
     checkPatient(practice, practice.signingPack());
     openForm(practice);
+    addChange(practice);
     addLink(practice);
     return practice;
   }
@@ -502,6 +512,101 @@ public class TwoPractices {
         FROM transfers.request_note WHERE id = ?\
         """,
         deleted);
+  }
+
+  /** The database takes only one that nobody has decided, for an address that is there. */
+  private void addChange(Practice practice) {
+    var then = clock.instant().minus(Duration.ofDays(400)).toString();
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        INSERT INTO transfers.address_change (id, entry_id, form_id, phone, listing, old_address,
+          new_address, old_mark, proposed_by, proposed_at, remind_at, decide_by, state, ended_at,
+          practice_id)
+        VALUES ('%1$s', '%2$s', '%3$s', '0255501001', 'https://listing.example/called', '%4$s',
+          '%5$s', gen_random_uuid(), '%6$s', '%7$s', '%7$s'::timestamptz + interval '1 day',
+          '%7$s'::timestamptz + interval '3 days', 'TIMED_OUT',
+          '%7$s'::timestamptz + interval '3 days', '%8$s')\
+        """
+            .formatted(
+                practice.addressChange(),
+                practice.directoryEntry(),
+                practice.changeForm(),
+                remember("before." + practice.addressChange() + "@old.example"),
+                remember("after." + practice.addressChange() + "@old.example"),
+                practice.practiceAdmin(),
+                then,
+                practice.id()));
+  }
+
+  /** Somebody of this practice wants to replace the address, so it is on hold from now on. */
+  public void proposeAddress(Practice practice, UUID entry, String address) {
+    helper.asAdministrator(proposalOf(practice, entry, address));
+  }
+
+  private String proposalOf(Practice practice, UUID entry, String address) {
+    return """
+    INSERT INTO transfers.address_change (id, entry_id, form_id, phone, listing, old_address,
+        new_address, old_mark, proposed_by, proposed_at, remind_at, decide_by, state, practice_id)
+      SELECT gen_random_uuid(), entry_id, gen_random_uuid(), '0255501001',
+        'https://listing.example/called', address, '%s', mark, '%s', '%4$s',
+        '%4$s'::timestamptz + interval '1 day', '%4$s'::timestamptz + interval '3 days', 'PENDING',
+        '%5$s' FROM transfers.directory_address WHERE entry_id = '%3$s'\
+    """
+        .formatted(
+            remember(address), practice.practiceAdmin(), entry, clock.instant(), practice.id());
+  }
+
+  /** What was proposed ends without an effect. */
+  public void takeBackAddress(UUID entry) {
+    helper.asAdministrator(
+        """
+        UPDATE transfers.address_change SET state = 'TAKEN_BACK', ended_at = '%s'
+        WHERE entry_id = '%s' AND state = 'PENDING'\
+        """
+            .formatted(clock.instant(), entry));
+  }
+
+  /**
+   * The entry gets another address, with the proof that the database wants, and without the emails
+   * of the real way. Nothing that went to the one before works any more.
+   */
+  public void replaceAddress(Practice practice, UUID entry, String address) {
+    helper.asAdministrator(replacementOf(practice, entry, address));
+  }
+
+  /** The same, for a transaction that somebody else begins. */
+  public String replacementOf(Practice practice, UUID entry, String address) {
+    return proposalOf(practice, entry, address)
+        + """
+        ;
+        UPDATE transfers.address_change SET state = 'APPROVED', second_by_platform = gen_random_uuid(),
+            second_at = '%3$s', ended_at = '%3$s'
+          WHERE entry_id = '%1$s' AND state = 'PENDING';
+        UPDATE transfers.directory_address SET address = '%2$s', problem = NULL
+          WHERE entry_id = '%1$s';
+        UPDATE transfers.address_change SET new_mark = (
+              SELECT mark FROM transfers.directory_address WHERE entry_id = '%1$s')
+          WHERE entry_id = '%1$s' AND state = 'APPROVED' AND new_mark IS NULL\
+        """
+            .formatted(entry, address, clock.instant());
+  }
+
+  /** The last change of {@link #replaceAddress} was wrong. The mark is a third one. */
+  public void reverseAddress(UUID entry) {
+    helper.asAdministrator(
+        """
+        UPDATE transfers.address_change c SET reversed_by = gen_random_uuid(), reversed_at = '%2$s'
+          FROM transfers.directory_address a
+          WHERE a.entry_id = '%1$s' AND c.new_mark = a.mark;
+        UPDATE transfers.directory_address a SET address = c.old_address, problem = (
+              SELECT problem FROM transfers.stopped_mailbox WHERE address = c.old_address)
+          FROM transfers.address_change c WHERE a.entry_id = '%1$s' AND c.new_mark = a.mark;
+        UPDATE transfers.address_change c SET restored_mark = a.mark
+          FROM transfers.directory_address a WHERE a.entry_id = '%1$s' AND c.entry_id = a.entry_id
+            AND c.reversed_at IS NOT NULL AND c.restored_mark IS NULL\
+        """
+            .formatted(entry, clock.instant()));
   }
 
   /** With a code, a visit, a browser that is remembered, and a wrong try. */
@@ -580,15 +685,22 @@ public class TwoPractices {
   public String openLink(Practice practice) {
     var token = remember("invented" + UUID.randomUUID().toString().substring(1));
     var now = clock.instant().atOffset(ZoneOffset.UTC);
-    helper.asAdministrator(
-        "DELETE FROM transfers.directory_address WHERE entry_id = '%s'"
-            .formatted(practice.directoryEntry()));
-    var address = confirmAddress(practice, practice.directoryEntry());
+    // One that is there stays, because a new one would end the links that went to it.
+    var address =
+        helper
+            .asAdministrator(
+                "SELECT address FROM transfers.directory_address WHERE entry_id = '%s'"
+                    .formatted(practice.directoryEntry()))
+            .stream()
+            .findFirst()
+            .orElseGet(() -> confirmAddress(practice, practice.directoryEntry()));
     // It can be open already, and the database allows no other steps.
     for (var change :
         List.of(
             "SET status = 'READY_TO_SEND' WHERE status = 'WAITING_FOR_SIGNATURE' AND",
-            "SET sent_to = '%s' WHERE".formatted(address),
+            ("SET sent_to = '%s', sent_mark = (SELECT mark FROM transfers.directory_address a"
+                    + " WHERE a.entry_id = request.entry_id) WHERE")
+                .formatted(address),
             "SET status = 'SENT' WHERE status = 'READY_TO_SEND' AND")) {
       helper.asAdministrator(
           "UPDATE transfers.request %s id = '%s'".formatted(change, practice.request()));
@@ -597,7 +709,9 @@ public class TwoPractices {
         "DELETE FROM core.access_grant WHERE id = '%s'".formatted(practice.link()));
     addLink(practice);
     run(
-        "UPDATE core.access_grant SET ended_at = NULL, end_reason = NULL WHERE id = ?",
+        "UPDATE core.access_grant SET ended_at = NULL, end_reason = NULL, basis = ("
+            + "SELECT mark FROM transfers.directory_address WHERE entry_id = ?) WHERE id = ?",
+        practice.directoryEntry(),
         practice.link());
     run(
         """

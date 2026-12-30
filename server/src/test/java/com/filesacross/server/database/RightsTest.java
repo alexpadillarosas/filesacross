@@ -176,7 +176,16 @@ class RightsTest {
         "DELETE FROM transfers.directory_entry",
         "UPDATE transfers.directory_addition SET added_by = gen_random_uuid()",
         "DELETE FROM transfers.directory_addition",
-        "UPDATE transfers.directory_address SET address = 'a@b.example'",
+        "UPDATE transfers.directory_address SET mark = gen_random_uuid()",
+        "UPDATE transfers.address_change SET new_address = 'a@b.example'",
+        "UPDATE transfers.address_change SET old_mark = gen_random_uuid()",
+        "UPDATE transfers.address_change SET proposed_by = gen_random_uuid()",
+        "UPDATE transfers.address_change SET decide_by = now()",
+        "DELETE FROM transfers.address_change",
+        "SELECT * FROM transfers.past_hold",
+        "SELECT transfers.practice_of_pending_change(gen_random_uuid())",
+        "INSERT INTO transfers.stopped_mailbox VALUES ('a@b.example', 'RETURNED')",
+        "DELETE FROM transfers.stopped_mailbox",
         "DELETE FROM transfers.directory_address",
         "UPDATE transfers.directory_call SET address = 'a@b.example'",
         "UPDATE transfers.directory_call SET called_by = gen_random_uuid()",
@@ -195,6 +204,8 @@ class RightsTest {
         "UPDATE core.email SET about_id = gen_random_uuid()",
         "SELECT * FROM transfers.find_due_deletions(now())",
         "ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_call",
+        "ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_problem",
+        "ALTER TABLE transfers.address_change DISABLE TRIGGER check_address_change",
         "ALTER TABLE transfers.directory_call DISABLE TRIGGER keep_ended_call",
         "ALTER TABLE transfers.request DISABLE TRIGGER note_status",
         "SET ROLE filesacross_disposal",
@@ -366,6 +377,7 @@ class RightsTest {
             "core.sign_in_try DELETE INSERT SELECT UPDATE",
             "core.stored_file DELETE INSERT SELECT",
             "core.visitor_session DELETE INSERT SELECT",
+            "transfers.address_change INSERT SELECT",
             "transfers.directory_addition INSERT SELECT",
             "transfers.directory_address INSERT SELECT",
             "transfers.directory_call INSERT SELECT",
@@ -380,7 +392,8 @@ class RightsTest {
             "transfers.signed_recipient INSERT SELECT",
             "transfers.signer INSERT SELECT",
             "transfers.signer_check INSERT SELECT",
-            "transfers.signing_pack INSERT SELECT");
+            "transfers.signing_pack INSERT SELECT",
+            "transfers.stopped_mailbox SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
         .containsExactly(
@@ -419,12 +432,14 @@ class RightsTest {
             "core.sign_in_try key_hash last_at locked_until scope started_at wrong",
             "core.stored_file changed_at delete_at locked_until looked_at state",
             "core.visitor_session ends_at",
-            "transfers.directory_address problem",
+            "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
+                + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
+            "transfers.directory_address address problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.patient_check checked_at checked_by kind known_before state version",
-            "transfers.request closed_choice closed_note closed_reason delete_at is_urgent not_sent"
+            "transfers.request address_noted closed_choice closed_note closed_reason delete_at is_urgent not_sent"
                 + " send_by sending_at sending_by sending_next sending_to sending_tries sending_version"
-                + " sent_to sent_urgent sign_by status status_since warned_at",
+                + " sent_mark sent_to sent_urgent sign_by status status_since warned_at",
             "transfers.signer_check checked_at checked_by seen version",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
@@ -581,9 +596,9 @@ class RightsTest {
     helper.asAdministrator(
         """
         INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at, expires_at,
-          key_version, practice_id)
+          key_version, practice_id, basis)
         SELECT gen_random_uuid(), 'UPLOAD', gen_random_uuid(), sha256('invented'), made_by, made_at,
-          made_at + interval '60 days', 1, practice_id
+          made_at + interval '60 days', 1, practice_id, gen_random_uuid()
         FROM core.access_grant WHERE practice_id = '%s' LIMIT 1\
         """
             .formatted(practice.id()));
@@ -852,6 +867,9 @@ class RightsTest {
         "SET LOCAL session_replication_role = replica; INSERT INTO core.outside_entry (id,"
             + " practice_id, kind, subject_id, happened_at) VALUES (gen_random_uuid(),"
             + " gen_random_uuid(), 'ADDRESS_STOPPED', gen_random_uuid(), now())",
+        "SET LOCAL session_replication_role = replica; INSERT INTO core.outside_entry (id,"
+            + " practice_id, kind, subject_id, happened_at) VALUES (gen_random_uuid(),"
+            + " gen_random_uuid(), 'ADDRESS_REPLACED', gen_random_uuid(), now())",
         "SET LOCAL session_replication_role = replica; INSERT INTO core.outside_entry (id,"
             + " practice_id, kind, subject_id, mark, happened_at) VALUES (gen_random_uuid(),"
             + " gen_random_uuid(), 'REQUEST_CLOSED', gen_random_uuid(), gen_random_uuid(), now())",

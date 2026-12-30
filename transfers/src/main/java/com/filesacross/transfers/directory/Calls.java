@@ -105,7 +105,7 @@ public class Calls {
   }
 
   /** A choice of the Super Admin. Calls that wait because of it still wait when it changes back. */
-  private static boolean onlySuperAdminConfirms(Connection connection) throws SQLException {
+  static boolean onlySuperAdminConfirms(Connection connection) throws SQLException {
     return SettingValues.choice(connection, Setting.WHO_MAY_CONFIRM) == ONLY_SUPER_ADMIN;
   }
 
@@ -182,7 +182,7 @@ public class Calls {
       record(connection, HistoryEvent.SHARED_ENTRY_CALL_OVERTAKEN, who, wanted);
     }
     var state = CallState.OVERTAKEN;
-    if (!(Addresses.of(connection, wanted) instanceof SendingAddress.Confirmed)) {
+    if (Addresses.markOf(connection, wanted) == null) {
       state = needsSecond ? CallState.WAITING : confirm(connection, wanted, call);
     }
     var id = Ids.next(now);
@@ -294,7 +294,7 @@ public class Calls {
   }
 
   /** The checks of the practice can have ended since the call, whoever decides about it. */
-  private void onlyWhenPracticeMayConfirm(Connection connection) throws SQLException {
+  void onlyWhenPracticeMayConfirm(Connection connection) throws SQLException {
     var decision =
         gate.decide(
             new Caller.Worker(PracticeStates.current(connection)), Action.CONFIRM_SHARED_ENTRY);
@@ -314,7 +314,7 @@ public class Calls {
    * Why no call can confirm this address for this entry, or nothing. Only what it says after {@link
    * Addresses#hold} and {@link Addresses#holdMailbox} counts.
    */
-  private static Optional<CallResult> refusal(Connection connection, UUID entry, String email)
+  private Optional<CallResult> refusal(Connection connection, UUID entry, String email)
       throws SQLException {
     var ofEntry = refusal(connection, entry);
     return ofEntry.isEmpty() && Addresses.isStopped(connection, email)
@@ -322,13 +322,15 @@ public class Calls {
         : ofEntry;
   }
 
-  private static Optional<CallResult> refusal(Connection connection, UUID entry)
-      throws SQLException {
-    return switch (Addresses.of(connection, entry)) {
+  private Optional<CallResult> refusal(Connection connection, UUID entry) throws SQLException {
+    return switch (Addresses.of(connection, entry, clock.instant())) {
       case SendingAddress.None.POSSIBLE_DUPLICATE -> Optional.of(new CallResult.Doubtful());
       case SendingAddress.None.RETURNED, SendingAddress.None.COMPLAINT ->
           Optional.of(new CallResult.AddressStopped());
-      case SendingAddress.None.NOT_CONFIRMED, SendingAddress.None.WAITS_FOR_SECOND_PERSON ->
+      // An address that somebody wants to replace is still the one of the entry.
+      case SendingAddress.None.NOT_CONFIRMED,
+          SendingAddress.None.WAITS_FOR_SECOND_PERSON,
+          SendingAddress.None.CHANGE_PROPOSED ->
           Optional.empty();
       case SendingAddress.Confirmed _ -> Optional.empty();
     };
@@ -352,31 +354,37 @@ public class Calls {
   }
 
   /** What became of exactly this call, whatever the practice did besides. */
-  private static CallResult done(Connection connection, UUID call, UUID person)
-      throws SQLException {
+  private CallResult done(Connection connection, UUID call, UUID person) throws SQLException {
     var row = CallRows.withId(connection, call).orElseThrow();
     var shown = CallRows.shown(connection, List.of(row), Optional.of(person)).getFirst();
     return new CallResult.Done(overview(connection, shown.entry(), person, shown), shown);
   }
 
-  private static OldPractice overview(Connection connection, DirectoryEntry entry, UUID person)
+  OldPractice overview(Connection connection, DirectoryEntry entry, UUID person)
       throws SQLException {
     var last = CallRows.lastFor(connection, entry.id());
     var shown = CallRows.shown(connection, last.stream().toList(), Optional.of(person));
     return overview(connection, entry, person, shown.isEmpty() ? null : shown.getFirst());
   }
 
-  private static OldPractice overview(
+  private OldPractice overview(
       Connection connection, DirectoryEntry entry, UUID person, RecordedCall call)
       throws SQLException {
+    var now = clock.instant();
+    var isOnlySuperAdmin = onlySuperAdminConfirms(connection);
+    var change = ChangeRows.lastFor(connection, entry.id()).stream().toList();
     return new OldPractice(
         entry,
-        Addresses.of(connection, entry.id()),
+        Addresses.of(connection, entry.id(), now),
+        Addresses.isOnHold(connection, entry.id(), now),
         PracticeStates.current(connection).missingChecks(),
         Additions.typedEmail(connection, entry.id()).orElse(null),
         Additions.isBy(connection, entry.id(), person),
-        onlySuperAdminConfirms(connection),
-        call);
+        isOnlySuperAdmin,
+        call,
+        ChangeRows.shown(connection, change, person, now, isOnlySuperAdmin).stream()
+            .findFirst()
+            .orElse(null));
   }
 
   /**

@@ -33,8 +33,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** The rules of AD-9, for every email that exists now or later. */
 class TemplateTest {
 
-  /** The module that sends them has their words, and RequestEmailTest has the same tests. */
-  private static final String OF_A_MODULE = "REQUEST|REQUEST_ENDED";
+  /**
+   * The module that sends them has their words, and RequestEmailTest and ChangeEmailTest have the
+   * same tests.
+   */
+  private static final String OF_A_MODULE =
+      "REQUEST|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -260,6 +264,7 @@ class TemplateTest {
         .containsExactlyInAnyOrder(
             Field.PRACTICE_NAME,
             Field.PHONE,
+            Field.BUSINESS_NAME,
             Field.REFERENCE,
             Field.URGENT,
             Field.USB,
@@ -268,7 +273,11 @@ class TemplateTest {
             Field.MINUTES);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
-        .containsExactly(Template.REQUEST, Template.REQUEST_ENDED, Template.UPLOAD_CODE);
+        .containsExactlyInAnyOrder(
+            Template.REQUEST,
+            Template.REQUEST_ENDED,
+            Template.UPLOAD_CODE,
+            Template.ADDRESS_REPLACED);
   }
 
   /** It goes to another business, so it says nothing about who asks or about any patient. */

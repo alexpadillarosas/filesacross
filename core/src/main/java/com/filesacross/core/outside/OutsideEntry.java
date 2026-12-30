@@ -37,7 +37,18 @@ public record OutsideEntry(
      */
     ADDRESS_STOPPED,
     /** A note on a Request, by its own ID. Its text must not come back. */
-    NOTE_DELETED
+    NOTE_DELETED,
+    /**
+     * As above, but the business has another address since. The mark is the one of the address that
+     * was replaced. A backup from before knows only that one. The log can't say the new one, so
+     * whoever restores the backup stops the old one until somebody phones the business.
+     */
+    ADDRESS_REPLACED,
+    /**
+     * The same after a replacement that was wrong. The mark is the one of the wrong address. Here
+     * too, the address in a backup is stopped until somebody phones.
+     */
+    ADDRESS_REVERSED
   }
 
   /** Of the text below. Whoever reads the log refuses one that it doesn't know. */

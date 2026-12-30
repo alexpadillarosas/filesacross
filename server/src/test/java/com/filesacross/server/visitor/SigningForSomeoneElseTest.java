@@ -790,7 +790,7 @@ class SigningForSomeoneElseTest {
 
   private void endAs(Status end) {
     helper.asAdministrator(
-        "UPDATE transfers.request SET status = '%s', closed_reason = %s, sent_to = 'a@old.example' WHERE id = '%s'"
+        "UPDATE transfers.request SET status = '%s', closed_reason = %s, sent_to = 'a@old.example', sent_mark = gen_random_uuid() WHERE id = '%s'"
             .formatted(end, end == Status.CLOSED ? "'CLOSED_BY_STAFF'" : "NULL", request));
   }
 

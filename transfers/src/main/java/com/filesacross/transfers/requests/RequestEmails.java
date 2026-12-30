@@ -23,6 +23,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -55,9 +56,12 @@ public class RequestEmails implements ModuleEmails {
   private final UploadLinks links;
   private final History history;
   private final OutsideLog log;
+  private final Clock clock;
 
-  public RequestEmails(Outbox outbox, UploadLinks links, History history, OutsideLog log) {
+  public RequestEmails(
+      Outbox outbox, UploadLinks links, History history, OutsideLog log, Clock clock) {
     this.log = log;
+    this.clock = clock;
     this.outbox = outbox;
     this.links = links;
     this.history = history;
@@ -160,25 +164,37 @@ public class RequestEmails implements ModuleEmails {
 
   /**
    * Only as long as the Request is as it was when it was sent: another address, another link or
-   * another status ends this email. While nobody knows whether the Old Practice is there twice, it
-   * waits.
+   * another status ends this email. While nobody knows whether the Old Practice is there twice, or
+   * somebody wants to replace its address, it waits.
    */
   @Override
   public Validity validity(Connection connection, Sent email, String recipient)
       throws SQLException {
     try (var question =
         connection.prepareStatement(
-            "SELECT entry_id FROM transfers.request WHERE id = ? AND status = 'SENT' AND sent_to = ?")) {
+            """
+            SELECT entry_id, sent_mark FROM transfers.request
+            WHERE id = ? AND status = 'SENT' AND sent_to = ?\
+            """)) {
       question.setObject(1, email.subject());
       question.setString(2, recipient);
       try (var answer = question.executeQuery()) {
         if (!answer.next() || !links.isLive(connection, email.grant(), email.subject())) {
           return Validity.NO;
         }
-        return switch (Addresses.of(connection, answer.getObject(1, UUID.class))) {
-          case SendingAddress.Confirmed(var now) when now.equals(recipient) -> Validity.YES;
-          case SendingAddress.None.POSSIBLE_DUPLICATE -> Validity.WAIT;
-          default -> Validity.NO;
+        var current = Addresses.now(connection, answer.getObject(1, UUID.class), clock.instant());
+        if (!answer.getObject(2, UUID.class).equals(current.mark())) {
+          return Validity.NO;
+        }
+        return switch (current.address()) {
+          case SendingAddress.Confirmed _ -> Validity.YES;
+          case SendingAddress.None.POSSIBLE_DUPLICATE, SendingAddress.None.CHANGE_PROPOSED ->
+              Validity.WAIT;
+          case SendingAddress.None.NOT_CONFIRMED,
+              SendingAddress.None.WAITS_FOR_SECOND_PERSON,
+              SendingAddress.None.RETURNED,
+              SendingAddress.None.COMPLAINT ->
+              Validity.NO;
         };
       }
     }

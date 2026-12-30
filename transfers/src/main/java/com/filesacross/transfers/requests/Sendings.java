@@ -316,7 +316,8 @@ public class Sendings {
     lifecycle.change(connection, Actor.JOB, request, Status.SENT, null);
     var until =
         TimeZones.after(connection, moment, SettingValues.period(connection, Setting.UPLOAD_LINK));
-    var grant = links.make(connection, request, now.by(), until);
+    var grant =
+        links.make(connection, request, now.by(), until, RequestRows.markOf(connection, request));
     emails.add(connection, request, grant, until);
   }
 

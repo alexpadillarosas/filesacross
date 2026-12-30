@@ -113,7 +113,7 @@ public class OpenedRequests {
   /**
    * @param practice of {@link TwoPractices#add}, with nothing signed
    * @param how who signs
-   * @param asked all that this one signature is for
+   * @param asked all that this one signature is for. Another practice can have asked them before
    * @return each one, open in a browser of its own, in the same order
    */
   public List<Opened> open(Practice practice, How how, List<Asked> asked) {
@@ -156,7 +156,8 @@ public class OpenedRequests {
           """
           INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing,
             needs_approval)
-          VALUES ('%s', '%s', '%s', 'NSW', '%s', 'https://listing.example/%s', false);
+          VALUES ('%s', '%s', '%s', 'NSW', '%s', 'https://listing.example/%s', false)
+          ON CONFLICT DO NOTHING;
           INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
             created_at, practice_id)
           SELECT gen_random_uuid(), pack_id, '%s', '%s', status, status_since, created_at,
@@ -239,11 +240,19 @@ public class OpenedRequests {
 
   private Opened send(Practice practice, Asked asked) {
     var staff = practices.person(practice, "STAFF");
-    var address = practices.confirmAddress(practice, asked.entry());
+    var address =
+        helper
+            .asAdministrator(
+                "SELECT address FROM transfers.directory_address WHERE entry_id = '%s'"
+                    .formatted(asked.entry()))
+            .stream()
+            .findFirst()
+            .orElseGet(() -> practices.confirmAddress(practice, asked.entry()));
     var request =
         helper
             .asAdministrator(
-                "SELECT id FROM transfers.request WHERE entry_id = '%s'".formatted(asked.entry()))
+                "SELECT id FROM transfers.request WHERE entry_id = '%s' AND practice_id = '%s'"
+                    .formatted(asked.entry(), practice.id()))
             .getFirst();
     postIn(
             practices.sessionOf(staff),

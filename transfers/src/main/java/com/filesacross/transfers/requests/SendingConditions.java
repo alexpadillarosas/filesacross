@@ -46,7 +46,7 @@ record SendingConditions(Set<MissingForSending> missing, String address) {
         if (!answer.getBoolean(4)) {
           missing.add(MissingForSending.NEW_SIGNATURE);
         }
-        return switch (Addresses.of(connection, answer.getObject(1, UUID.class))) {
+        return switch (Addresses.of(connection, answer.getObject(1, UUID.class), now)) {
           case SendingAddress.Confirmed(var email) -> new SendingConditions(missing, email);
           case SendingAddress.None why -> {
             missing.add(MissingForSending.of(why));

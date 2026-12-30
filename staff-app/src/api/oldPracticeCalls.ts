@@ -48,7 +48,7 @@ export type Hidden = (typeof HIDDEN)[number];
 const isOfAnother = (error: { code: string } | undefined): boolean =>
   error?.code === 'not-found' || sessionChanged(error);
 
-function answerOr<Why extends string>(
+export function answerOr<Why extends string>(
   reasons: readonly Why[],
   error: { code: string } | undefined,
 ): Why | 'session-changed' {

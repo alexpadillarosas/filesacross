@@ -66,8 +66,9 @@ function newRequest(
       ` '${secret(`patient.${pack}@patient.example`)}', false, '${randomUUID()}', id, now()` +
       ` FROM core.person WHERE email = '${by.email}';` +
       ' INSERT INTO transfers.request (id, practice_id, pack_id, entry_id, reference, status,' +
-      ` status_since, created_at, sent_to) VALUES ('${request}', '${practice.id}', '${pack}',` +
-      ` '${entry}', '${reference}', '${status}', now(), now(), '${secret(`records.${pack}@old.example`)}')`,
+      ` status_since, created_at, sent_to, sent_mark) VALUES ('${request}', '${practice.id}', '${pack}',` +
+      ` '${entry}', '${reference}', '${status}', now(), now(), '${secret(`records.${pack}@old.example`)}',` +
+      ' gen_random_uuid())',
   );
   return { id: request, reference };
 }

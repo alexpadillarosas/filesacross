@@ -256,9 +256,12 @@ public class Requests {
         connection.prepareStatement(
             "SELECT sent_to, coalesce(sent_urgent, is_urgent), "
                 + RequestRows.LOCKED_AT
+                + ", "
+                + RequestRows.ADDRESS_NEWS
                 + " FROM transfers.request r WHERE id = ? AND sent_to IS NOT NULL")) {
       question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
-      question.setObject(2, request);
+      question.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
+      question.setObject(3, request);
       try (var answer = question.executeQuery()) {
         if (!answer.next()) {
           return null;
@@ -269,7 +272,8 @@ public class Requests {
             answer.getString(1),
             answer.getBoolean(2),
             Outbox.stateOf(connection, Outbox.Subject.request(request)).orElse(EmailState.FAILED),
-            lockedAt == null ? null : lockedAt.toInstant());
+            lockedAt == null ? null : lockedAt.toInstant(),
+            Known.of(AddressNews.class, answer.getString(4)));
       }
     }
   }

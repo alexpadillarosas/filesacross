@@ -27,7 +27,7 @@ final class RequestRows {
   /**
    * SQL: when the link of the Request "r" was locked. Only while Staff can do something about it:
    * the Old Practice still has something to do, the link isn't over at the moment of the parameter,
-   * and it went to the address that is confirmed now.
+   * and it went to the address that is confirmed now, with the same confirmation.
    */
   static final String LOCKED_AT =
       """
@@ -35,24 +35,58 @@ final class RequestRows {
         SELECT g.locked_at FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
         WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
           AND g.locked_at IS NOT NULL
-          AND core.end_with_stops(g.made_at, g.expires_at, moment) > moment AND EXISTS (SELECT FROM transfers.directory_address a
-            WHERE a.entry_id = r.entry_id AND a.address = r.sent_to AND %s)) END\
+          AND core.end_with_stops(g.made_at, g.expires_at, moment, g.basis) > moment
+          AND EXISTS (SELECT FROM transfers.directory_address a
+            WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark AND %s)) END\
       """
           .formatted(Addresses.IS_IN_USE);
 
   /**
-   * SQL: whether the link of the Request "r" waits at the moment of the parameter. In the order of
-   * {@link LinkConditions}: one that is over or locked says that instead. A proposed change of its
-   * address belongs here too (Story 3.9).
+   * SQL: whether the link of the Request "r" waits, at the moment of both parameters: because its
+   * Old Practice may be there twice, or because somebody wants to replace the address. In the order
+   * of {@link LinkConditions}: one that is over or locked says that instead.
    */
   private static final String ON_HOLD =
       """
       r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') AND EXISTS (
-        SELECT FROM transfers.directory_entry d WHERE d.id = r.entry_id AND d.needs_approval)
+        SELECT FROM transfers.directory_address a JOIN transfers.directory_entry d ON d.id = a.entry_id
+        WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark
+          AND (d.needs_approval OR a.entry_id IN (%s) AND %s))
         AND EXISTS (SELECT FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
           WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
-            AND g.locked_at IS NULL AND core.end_with_stops(g.made_at, g.expires_at, moment) > moment)\
-      """;
+            AND g.locked_at IS NULL
+            AND core.end_with_stops(g.made_at, g.expires_at, moment, g.basis) > moment)\
+      """
+          .formatted(Addresses.ON_HOLD, Addresses.IS_IN_USE);
+
+  /** The same for one Request. When there is none, the database does the same work. */
+  static boolean isOnHold(Connection connection, UUID request, Instant now) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT EXISTS (SELECT FROM transfers.request r WHERE r.id = ? AND " + ON_HOLD + ")")) {
+      question.setObject(1, request);
+      question.setObject(2, now.atOffset(ZoneOffset.UTC));
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getBoolean(1);
+      }
+    }
+  }
+
+  /**
+   * SQL: the {@link AddressNews} about the Request "r" at the moment of the parameter. A stopped
+   * address has no hold, because the link has ended then.
+   */
+  static final String ADDRESS_NEWS =
+      """
+      CASE WHEN r.status NOT IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') THEN NULL
+        WHEN NOT EXISTS (SELECT FROM transfers.directory_address a
+          WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark) THEN 'REPLACED'
+        WHEN r.entry_id IN (%s) AND EXISTS (SELECT FROM transfers.directory_address a
+          WHERE a.entry_id = r.entry_id AND %s) THEN 'PROPOSED' END\
+      """
+          .formatted(Addresses.ON_HOLD, Addresses.IS_IN_USE);
 
   private static final String SELECT =
       """
@@ -148,12 +182,13 @@ final class RequestRows {
     try (var question = connection.prepareStatement(OPEN)) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
       question.setObject(2, now.atOffset(ZoneOffset.UTC));
-      question.setObject(3, day);
-      question.setObject(4, idOf(after), java.sql.Types.OTHER);
-      question.setObject(5, after == null ? null : after.appointment(), java.sql.Types.DATE);
-      question.setObject(6, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(7, idOf(after), java.sql.Types.OTHER);
-      question.setInt(8, most);
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      question.setObject(4, day);
+      question.setObject(5, idOf(after), java.sql.Types.OTHER);
+      question.setObject(6, after == null ? null : after.appointment(), java.sql.Types.DATE);
+      question.setObject(7, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(8, idOf(after), java.sql.Types.OTHER);
+      question.setInt(9, most);
       return rows(question, zone, today, day, true);
     }
   }
@@ -165,10 +200,11 @@ final class RequestRows {
     try (var question = connection.prepareStatement(FINISHED)) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
       question.setObject(2, now.atOffset(ZoneOffset.UTC));
-      question.setObject(3, idOf(after), java.sql.Types.OTHER);
-      question.setObject(4, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(5, idOf(after), java.sql.Types.OTHER);
-      question.setInt(6, most + 1);
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      question.setObject(4, idOf(after), java.sql.Types.OTHER);
+      question.setObject(5, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(6, idOf(after), java.sql.Types.OTHER);
+      question.setInt(7, most + 1);
       return page(connection, rows(question, zone, today, today, false), most);
     }
   }
@@ -295,6 +331,12 @@ final class RequestRows {
   /** For people, such as 7KQ-4TX. It never changes. */
   static String referenceOf(Connection connection, UUID request) throws SQLException {
     return textOf(connection, request, "reference");
+  }
+
+  /** Of the address when it was sent the last time, or null. See {@link Addresses#markOf}. */
+  static UUID markOf(Connection connection, UUID request) throws SQLException {
+    var mark = textOf(connection, request, "sent_mark");
+    return mark == null ? null : UUID.fromString(mark);
   }
 
   private static String textOf(Connection connection, UUID request, String column)

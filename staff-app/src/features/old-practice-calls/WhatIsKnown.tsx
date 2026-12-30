@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { decideCall, type OldPracticeOverview, type CallRefusal } from '../../api/oldPracticeCalls';
 import { TextButton } from '../../shared/TextButton';
@@ -19,17 +20,22 @@ interface WhatIsKnownProps {
   overview: OldPracticeOverview;
   /** To record a call. */
   onStart: () => void;
+  /** To propose another address in place of the confirmed one. */
+  onStartChange: () => void;
   onDecided: (now: OldPracticeOverview) => void;
   /** The server knows something newer. */
   onOutdated: (why: CallRefusal) => void;
   onSessionChanged: () => void;
+  /** The proposal, if this practice made one. */
+  children?: ReactNode;
 }
 
 /** What the own practice did about the address of an Old Practice, and what somebody can do now. */
 export function WhatIsKnown(props: WhatIsKnownProps) {
   const { practice, email, overview, onStart, onDecided, onOutdated, onSessionChanged } = props;
   const { t } = useTranslation();
-  const { address, missingChecks, onlyFilesAcross, call } = overview;
+  const { onStartChange, children } = props;
+  const { address, changeProposed, missingChecks, onlyFilesAcross, call } = overview;
 
   async function decide(id: string, listed: boolean) {
     const result = await decideCall(practice, id, listed, email).catch(() => 'failed' as const);
@@ -49,22 +55,31 @@ export function WhatIsKnown(props: WhatIsKnownProps) {
   }
 
   const isWaiting = call?.state === 'WAITING';
+  const notChecked = missingChecks.length > 0 && (
+    <p>
+      {t('call.notChecked', {
+        list: missingChecks.map((one) => t(`call.missingCheck.${one}`)).join(', '),
+      })}
+    </p>
+  );
   const start =
     address === 'POSSIBLE_DUPLICATE' ? (
       <p>{t('call.possibleDuplicate')}</p>
-    ) : address === 'STOPPED' ? (
-      <p>{t('call.stopped')}</p>
-    ) : address === 'CONFIRMED' ? null : missingChecks.length > 0 ? (
-      <p>
-        {t('call.notChecked', {
-          list: missingChecks.map((one) => t(`call.missingCheck.${one}`)).join(', '),
-        })}
-      </p>
-    ) : (
+    ) : changeProposed ? (
+      <p>{t(address === 'STOPPED' ? 'change.proposedStopped' : 'change.proposed')}</p>
+    ) : address === 'STOPPED' || address === 'CONFIRMED' ? (
       <>
-        {isWaiting && <p className="text-sm text-soft">{t('call.startAgainHelp')}</p>}
-        <TextButton label={t(isWaiting ? 'call.startAgain' : 'call.start')} onClick={onStart} />
+        {address === 'STOPPED' && <p>{t('call.stopped')}</p>}
+        {address === 'STOPPED' && notChecked}
+        {!notChecked && <TextButton label={t('change.start')} onClick={onStartChange} />}
       </>
+    ) : (
+      notChecked || (
+        <>
+          {isWaiting && <p className="text-sm text-soft">{t('call.startAgainHelp')}</p>}
+          <TextButton label={t(isWaiting ? 'call.startAgain' : 'call.start')} onClick={onStart} />
+        </>
+      )
     );
   if (call && isWaiting && !call.own && !onlyFilesAcross) {
     return (
@@ -83,6 +98,7 @@ export function WhatIsKnown(props: WhatIsKnownProps) {
     <>
       {call && <CallFacts call={call} onlyFilesAcross={onlyFilesAcross} />}
       {start}
+      {children}
     </>
   );
 }

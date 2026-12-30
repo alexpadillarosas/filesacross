@@ -566,7 +566,7 @@ class StopRequestTest {
       helper.asAdministrator(
           """
           UPDATE transfers.request SET status = '%s', closed_reason = %s, closed_choice = NULL,
-            closed_note = NULL, delete_at = NULL, sent_to = 'a@old.example' WHERE id = '%s'\
+            closed_note = NULL, delete_at = NULL, sent_to = 'a@old.example', sent_mark = gen_random_uuid() WHERE id = '%s'\
           """
               .formatted(status, status == Status.CLOSED ? "'NOT_SIGNED'" : "NULL", request));
     } finally {

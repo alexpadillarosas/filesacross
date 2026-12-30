@@ -72,6 +72,20 @@ public enum Template {
       Audience.OUTSIDER,
       Action.EMAIL_LINK_CODE,
       EnumSet.of(Field.REFERENCE, Field.MINUTES, Field.CODE)),
+  /**
+   * Somebody wants to replace an address in a list that all practices share, and a second person of
+   * the practice must decide. It says neither whose address nor who wants it.
+   */
+  CHANGE_WAITS(Audience.REPLY_INBOX, Action.EMAIL_CHANGE_REMINDER, EnumSet.noneOf(Field.class)),
+  /** The same for the Super Admin, who can always decide. */
+  CHANGE_WAITS_FOR_SUPER_ADMIN(
+      Audience.SUPER_ADMIN, Action.EMAIL_CHANGE_REMINDER, EnumSet.noneOf(Field.class)),
+  /**
+   * To the address that was replaced, from us. It doesn't say by which one, and names no practice,
+   * because the mailbox can belong to somebody else by now.
+   */
+  ADDRESS_REPLACED(
+      Audience.OUTSIDER, Action.EMAIL_ADDRESS_REPLACED, EnumSet.of(Field.BUSINESS_NAME)),
   /** To whoever was reset. Of all the emails about a reset, only this one has a link. */
   SIGN_IN_RESET(
       Audience.PEOPLE_OF_A_PRACTICE,

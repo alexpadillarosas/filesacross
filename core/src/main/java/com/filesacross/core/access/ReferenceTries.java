@@ -6,6 +6,7 @@ import com.filesacross.core.settings.SettingValues;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -447,25 +448,33 @@ public class ReferenceTries {
   }
 
   /**
-   * How many codes were typed for a Reference, by anybody.
+   * How many codes were typed for a Reference, by anybody, and count for the lock of its link. Not
+   * those that were typed while its basis was held up: nothing could open the link then, and the
+   * visitor didn't hear that. They count for the visitor all the same, as for a Reference that
+   * doesn't exist. By the link itself, nobody can even try then.
    *
+   * @param basis of the link, or null
    * @param from only later ones
    * @param until none that is newer
    * @param except not this one, or null
    */
   static int codes(
-      Connection connection, String reference, Instant from, Instant until, UUID except)
+      Connection connection, String reference, UUID basis, Instant from, Instant until, UUID except)
       throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
             SELECT count(*) FROM core.reference_try WHERE reference = ? AND kind = 'CODE'
-              AND made_at > ? AND made_at <= ? AND id IS DISTINCT FROM ?::uuid\
+              AND made_at > ? AND made_at <= ? AND id IS DISTINCT FROM ?::uuid
+              AND NOT EXISTS (SELECT FROM core.held_spans(?::uuid, ?::timestamptz)
+                WHERE made_at BETWEEN found_began AND found_ended)\
             """)) {
       question.setString(1, reference);
       question.setObject(2, from.atOffset(ZoneOffset.UTC));
       question.setObject(3, until.atOffset(ZoneOffset.UTC));
       question.setObject(4, except);
+      question.setObject(5, basis, Types.OTHER);
+      question.setObject(6, until.atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
         answer.next();
         return answer.getInt(1);

@@ -20,6 +20,11 @@ public sealed interface SendingAddress {
      */
     RETURNED,
     /** It was confirmed, but somebody there marked an email as spam. */
-    COMPLAINT
+    COMPLAINT,
+    /**
+     * It has one, but somebody wants to replace it, and nobody has decided yet. Everything to it is
+     * on hold. No practice may learn whose proposal that is, unless it is its own.
+     */
+    CHANGE_PROPOSED
   }
 }

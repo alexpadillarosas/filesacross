@@ -193,7 +193,7 @@ public class RequestLinks {
    * good, so nothing comes back when that changes.
    */
   private LinkConditions conditions(Connection connection, Link link) throws SQLException {
-    var conditions = LinkConditions.of(connection, gate, link);
+    var conditions = LinkConditions.of(connection, gate, link, clock.instant());
     if (conditions.state().isOver() || conditions.practice() == null) {
       LinkVisits.endAll(connection, link);
     }
@@ -784,7 +784,8 @@ public class RequestLinks {
           }
           // It could open nothing afterwards when it is over or its address isn't confirmed now.
           if (!link.get().lockedAt().equals(lockedAt)
-              || LinkConditions.of(connection, gate, link.get()).state() != LinkState.LOCKED) {
+              || LinkConditions.of(connection, gate, link.get(), clock.instant()).state()
+                  != LinkState.LOCKED) {
             return UnlockResult.CHANGED;
           }
           visits.unlock(connection, link.get(), who.person());

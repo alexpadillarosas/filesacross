@@ -31,6 +31,10 @@
           }
         }
       },
+      "AddressNews" : {
+        "type" : "string",
+        "enum" : [ "PROPOSED", "REPLACED" ]
+      },
       "AllowNewRequestsRequest" : {
         "required" : [ "stop" ],
         "type" : "object",
@@ -156,6 +160,36 @@
         "type" : "string",
         "enum" : [ "PRACTICE_DETAILS_CHANGED", "REPLY_INBOX_CHANGED", "REPLY_INBOX_WITHDRAWN", "REPLY_INBOX_CONFIRMED", "CODE_SENT_AGAIN", "PRACTICE_CHECKS_ENDED", "INVITATION_SENT", "INVITATION_SENT_AGAIN", "EMAIL_CHANGED", "INVITATION_CANCELLED", "INVITATION_ACCEPTED", "ROLE_CHANGED", "PERSON_REMOVED", "SIGN_IN_RESET", "RESET_LINK_SENT_AGAIN", "RESET_CALL_RECORDED" ]
       },
+      "ChangeOfPractice" : {
+        "required" : [ "practice", "practiceName", "change", "requests", "practices", "sharedEmail" ],
+        "type" : "object",
+        "properties" : {
+          "practice" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "practiceName" : {
+            "type" : "string"
+          },
+          "change" : {
+            "$ref" : "#/components/schemas/OldPracticeChange"
+          },
+          "requests" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "practices" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sharedEmail" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ChangeState" : {
+        "type" : "string",
+        "enum" : [ "WAITING", "WAITS_FOR_SUPER_ADMIN", "APPROVED", "REJECTED", "TAKEN_BACK", "TIMED_OUT", "CANCELLED", "REVERSED" ]
+      },
       "ChangedSigningPackRequest" : {
         "required" : [ "version", "typedBy", "page", "details", "oldPractices", "shown" ],
         "type" : "object",
@@ -203,6 +237,21 @@
           },
           "after" : {
             "type" : "string"
+          }
+        }
+      },
+      "ChangesOfPractices" : {
+        "required" : [ "changes", "more" ],
+        "type" : "object",
+        "properties" : {
+          "changes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ChangeOfPractice"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
           }
         }
       },
@@ -279,6 +328,21 @@
             "type" : "string"
           },
           "email" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CheckedOldPracticeChange" : {
+        "required" : [ "oldEmail", "listing", "newEmail" ],
+        "type" : "object",
+        "properties" : {
+          "oldEmail" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "newEmail" : {
             "type" : "string"
           }
         }
@@ -724,7 +788,7 @@
       },
       "Field" : {
         "type" : "string",
-        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "URGENT", "USB", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE" ]
+        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "BUSINESS_NAME", "URGENT", "USB", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE" ]
       },
       "FinishNewAppRequest" : {
         "required" : [ "code" ],
@@ -1118,7 +1182,7 @@
       },
       "MissingForSending" : {
         "type" : "string",
-        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED" ]
+        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED", "CHANGE_PROPOSED" ]
       },
       "Mode" : {
         "type" : "string",
@@ -1190,6 +1254,24 @@
             "$ref" : "#/components/schemas/UUID"
           },
           "typedBy" : {
+            "type" : "string"
+          },
+          "details" : {
+            "$ref" : "#/components/schemas/OldPracticeCallDetails"
+          }
+        }
+      },
+      "NewOldPracticeChangeRequest" : {
+        "required" : [ "form", "typedBy", "oldEmail", "details" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "typedBy" : {
+            "type" : "string"
+          },
+          "oldEmail" : {
             "type" : "string"
           },
           "details" : {
@@ -1378,7 +1460,7 @@
       },
       "NotSent" : {
         "type" : "string",
-        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED", "ADDRESS_CHANGED", "PRACTICE_SUSPENDED", "PRACTICE_NOT_CHECKED", "PRODUCT_OFF", "SENDER_LEFT", "OUR_FAULT" ]
+        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED", "CHANGE_PROPOSED", "ADDRESS_CHANGED", "PRACTICE_SUSPENDED", "PRACTICE_NOT_CHECKED", "PRODUCT_OFF", "SENDER_LEFT", "OUR_FAULT" ]
       },
       "NoteProblem" : {
         "required" : [ "type", "status", "code", "why", "most" ],
@@ -1448,7 +1530,7 @@
       },
       "OldPracticeAddress" : {
         "type" : "string",
-        "enum" : [ "CONFIRMED", "NOT_CONFIRMED", "WAITS_FOR_SECOND_PERSON", "POSSIBLE_DUPLICATE", "STOPPED" ]
+        "enum" : [ "CONFIRMED", "NOT_CONFIRMED", "WAITS_FOR_SECOND_PERSON", "POSSIBLE_DUPLICATE", "STOPPED", "CHANGE_PROPOSED" ]
       },
       "OldPracticeCall" : {
         "required" : [ "id", "oldPractice", "phone", "listing", "email", "calledAt", "own", "state", "possibleDuplicate", "decidedBySuperAdmin" ],
@@ -1522,6 +1604,78 @@
           }
         }
       },
+      "OldPracticeChange" : {
+        "type" : "object",
+        "required" : [ "id", "oldPractice", "phone", "listing", "oldEmail", "newEmail", "proposedAt", "own", "state", "possibleDuplicate", "decideBy", "decidedBySuperAdmin" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "oldPractice" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "oldEmail" : {
+            "type" : "string"
+          },
+          "newEmail" : {
+            "type" : "string"
+          },
+          "proposedBy" : {
+            "type" : "string"
+          },
+          "proposedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "own" : {
+            "type" : "boolean"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/ChangeState"
+          },
+          "possibleDuplicate" : {
+            "type" : "boolean"
+          },
+          "decideBy" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "secondBy" : {
+            "type" : "string"
+          },
+          "decidedBySuperAdmin" : {
+            "type" : "boolean"
+          },
+          "endedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "OldPracticeChangeDecision" : {
+        "required" : [ "approved", "pressedBy" ],
+        "type" : "object",
+        "properties" : {
+          "approved" : {
+            "type" : "boolean"
+          },
+          "pressedBy" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OldPracticeChangePress" : {
+        "required" : [ "pressedBy" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          }
+        }
+      },
       "OldPracticeDetails" : {
         "type" : "object",
         "required" : [ "name", "suburb", "phone", "listing" ],
@@ -1551,7 +1705,7 @@
         "enum" : [ "CONFIRMED", "NOT_CONFIRMED" ]
       },
       "OldPracticeOverview" : {
-        "required" : [ "oldPractice", "address", "missingChecks", "needsSecond", "onlyFilesAcross" ],
+        "required" : [ "oldPractice", "address", "changeProposed", "missingChecks", "needsSecond", "onlyFilesAcross" ],
         "type" : "object",
         "properties" : {
           "oldPractice" : {
@@ -1559,6 +1713,9 @@
           },
           "address" : {
             "$ref" : "#/components/schemas/OldPracticeAddress"
+          },
+          "changeProposed" : {
+            "type" : "boolean"
           },
           "missingChecks" : {
             "type" : "array",
@@ -1577,6 +1734,9 @@
           },
           "call" : {
             "$ref" : "#/components/schemas/OldPracticeCall"
+          },
+          "change" : {
+            "$ref" : "#/components/schemas/OldPracticeChange"
           }
         }
       },
@@ -2702,7 +2862,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -3185,6 +3345,9 @@
           },
           "lockedAt" : {
             "$ref" : "#/components/schemas/Instant"
+          },
+          "addressNews" : {
+            "$ref" : "#/components/schemas/AddressNews"
           }
         }
       },
@@ -3255,7 +3418,7 @@
       },
       "Setting" : {
         "type" : "string",
-        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY" ]
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT" ]
       },
       "SettingChange" : {
         "required" : [ "id", "at", "support", "oldValue", "newValue", "openWork" ],
@@ -3848,7 +4011,7 @@
       },
       "Template" : {
         "type" : "string",
-        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "REQUEST_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_ENDED", "UPLOAD_CODE", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED" ]
+        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "REQUEST_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_ENDED", "UPLOAD_CODE", "CHANGE_WAITS", "CHANGE_WAITS_FOR_SUPER_ADMIN", "ADDRESS_REPLACED", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED" ]
       },
       "ThisComputer" : {
         "required" : [ "remembered", "possible" ],
@@ -3890,6 +4053,18 @@
           },
           "onlyFilesAcross" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "WaitingChanges" : {
+        "required" : [ "changes" ],
+        "type" : "object",
+        "properties" : {
+          "changes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OldPracticeChange"
+            }
           }
         }
       },
@@ -4348,6 +4523,334 @@
         },
         "summary" : "Decide Call Of Practice",
         "tags" : [ "Directory Calls Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/changes/ended" : {
+      "get" : {
+        "operationId" : "listChangesOfPractices",
+        "parameters" : [ {
+          "name" : "before",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The proposals that wait no more, of every practice. With the ID of one in before, those that are older",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChangesOfPractices"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Changes Of Practices",
+        "tags" : [ "Directory Changes Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/changes/waiting" : {
+      "get" : {
+        "operationId" : "listWaitingChangesOfPractices",
+        "parameters" : [ {
+          "name" : "before",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The proposals that wait, of every practice. With the ID of one in before, those that came later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChangesOfPractices"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Waiting Changes Of Practices",
+        "tags" : [ "Directory Changes Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/changes/{practice}/{change}/decide" : {
+      "post" : {
+        "operationId" : "decideChangeOfPractice",
+        "parameters" : [ {
+          "name" : "change",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeChangeDecision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is decided, also when the Super Admin decided the same before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeChange"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed. For an approval also practice-not-checked, product-off or practice-suspended, about the practice of the proposal. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-change-decided when it was decided in another way or the time is over, second-person-needed when the Super Admin proposed it as somebody of that practice, entry-doubtful, entry-own-email when the new address is one of that practice, or entry-email-stopped. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Decide Change Of Practice",
+        "tags" : [ "Directory Changes Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/changes/{practice}/{change}/reverse" : {
+      "post" : {
+        "operationId" : "reverseChangeOfPractice",
+        "parameters" : [ {
+          "name" : "change",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeChangePress"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The earlier address is the one of the Old Practice again, also when it was before. Whatever waited for it is rejected, of whichever practice",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeChange"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-change-not-last when it wasn't approved, or when the Old Practice has another address since. Then that change must be reversed first. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Reverse Change Of Practice",
+        "tags" : [ "Directory Changes Of Practices Resource" ],
         "x-sign-in" : "SUPER_ADMIN",
         "x-roles" : [ ]
       }
@@ -6991,6 +7494,287 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/directory/changes/waiting" : {
+      "get" : {
+        "operationId" : "listWaitingChanges",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The proposals that wait, also those of whoever asks",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WaitingChanges"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Waiting Changes",
+        "tags" : [ "Directory Change Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/changes/{change}/decide" : {
+      "post" : {
+        "operationId" : "decideOldPracticeChange",
+        "parameters" : [ {
+          "name" : "change",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeChangeDecision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is decided, also when the same person decided the same before. Whether the Super Admin must approve it too, its state says",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeOverview"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended. For an approval also practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "second-person-needed when whoever decides proposed it, only-filesacross-confirms when only the Super Admin decides now, entry-change-decided when it was decided in another way or the time is over, entry-doubtful, entry-own-email, or entry-email-stopped. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Decide Old Practice Change",
+        "tags" : [ "Directory Change Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/changes/{change}/take-back" : {
+      "post" : {
+        "operationId" : "takeBackOldPracticeChange",
+        "parameters" : [ {
+          "name" : "change",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeChangePress"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is taken back, also when it was before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeOverview"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "not-the-proposer, or entry-change-decided. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Take Back Old Practice Change",
+        "tags" : [ "Directory Change Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/directory/entries" : {
       "post" : {
         "operationId" : "addOldPractice",
@@ -7523,6 +8307,248 @@
         },
         "summary" : "Check Old Practice Call",
         "tags" : [ "Directory Call Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/entries/{entry}/changes" : {
+      "post" : {
+        "operationId" : "proposeOldPracticeChange",
+        "parameters" : [ {
+          "name" : "entry",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewOldPracticeChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is proposed, also when the same form was sent before. What became of it, the answer says",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OldPracticeOverview"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended, or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-change-waits when one waits already, of whichever practice, entry-same-address, entry-no-address, entry-own-email, entry-email-stopped, entry-doubtful, address-changed when the Old Practice has another address by now than the page showed, or form-used when this form proposed something else before. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "entry-call-wrong, with everything that is missing. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongEntryCallProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "entry-call-limit, because a proposal counts as a call. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EntryLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Propose Old Practice Change",
+        "tags" : [ "Directory Change Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/directory/entries/{entry}/changes/check" : {
+      "post" : {
+        "operationId" : "checkOldPracticeChange",
+        "parameters" : [ {
+          "name" : "entry",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeCallDetails"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It can be proposed like this. Nothing was saved yet",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CheckedOldPracticeChange"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, product-off or practice-suspended, or practice-not-checked",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for another practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-change-waits when one waits already, of whichever practice, entry-same-address, entry-no-address, entry-own-email, entry-email-stopped, or entry-doubtful. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "entry-call-wrong, with everything that is missing. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WrongEntryCallProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Check Old Practice Change",
+        "tags" : [ "Directory Change Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

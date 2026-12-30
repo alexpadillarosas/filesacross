@@ -5,6 +5,7 @@ import com.filesacross.core.gate.PracticeCheck;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.staff.DirectoryChangeResource.ChangeAnswer;
 import com.filesacross.server.staff.DirectoryResource.EntryLimitProblem;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.web.Problem;
@@ -53,7 +54,12 @@ public class DirectoryCallResource {
     /**
      * Emails to it came back, or somebody there marked one as spam. Nobody learns which, or whose.
      */
-    STOPPED;
+    STOPPED,
+    /**
+     * Somebody wants to replace it, so everything to it is on hold. Whose proposal that is, nobody
+     * learns unless it is their own.
+     */
+    CHANGE_PROPOSED;
 
     static OldPracticeAddress of(SendingAddress address) {
       return switch (address) {
@@ -62,6 +68,7 @@ public class DirectoryCallResource {
         case SendingAddress.None.WAITS_FOR_SECOND_PERSON -> WAITS_FOR_SECOND_PERSON;
         case SendingAddress.None.POSSIBLE_DUPLICATE -> POSSIBLE_DUPLICATE;
         case SendingAddress.None.RETURNED, SendingAddress.None.COMPLAINT -> STOPPED;
+        case SendingAddress.None.CHANGE_PROPOSED -> CHANGE_PROPOSED;
       };
     }
   }
@@ -129,6 +136,8 @@ public class DirectoryCallResource {
   }
 
   /**
+   * @param changeProposed whether somebody wants to replace the address, in whatever practice. The
+   *     address says that only when nothing worse is to say about it
    * @param missingChecks why the own practice can't confirm an address now
    * @param typedEmail what somebody of the own practice typed when they added the entry. Nobody
    *     confirmed it
@@ -137,12 +146,15 @@ public class DirectoryCallResource {
    * @param onlyFilesAcross whether every call waits until the Super Admin has decided about it
    * @param call of the own practice, if there is one. After recording or deciding, exactly that
    *     call
+   * @param change of the own practice, if it proposed one: the one that waits, or else the newest.
+   *     After proposing or deciding, exactly that one
    */
   @Schema(
       name = "OldPracticeOverview",
       requiredProperties = {
         "oldPractice",
         "address",
+        "changeProposed",
         "missingChecks",
         "needsSecond",
         "onlyFilesAcross"
@@ -150,21 +162,25 @@ public class DirectoryCallResource {
   public record OverviewAnswer(
       OldPracticeAnswer oldPractice,
       OldPracticeAddress address,
+      boolean changeProposed,
       List<PracticeCheck> missingChecks,
       String typedEmail,
       boolean needsSecond,
       boolean onlyFilesAcross,
-      CallAnswer call) {
+      CallAnswer call,
+      ChangeAnswer change) {
 
     static OverviewAnswer of(OldPractice found) {
       return new OverviewAnswer(
           OldPracticeAnswer.of(found.entry()),
           OldPracticeAddress.of(found.address()),
+          found.isChangeProposed(),
           found.missingChecks().stream().sorted().toList(),
           found.typedEmail(),
           found.needsSecond(),
           found.onlySuperAdmin(),
-          found.call() == null ? null : CallAnswer.of(found.call()));
+          found.call() == null ? null : CallAnswer.of(found.call()),
+          found.change() == null ? null : ChangeAnswer.of(found.change()));
     }
   }
 

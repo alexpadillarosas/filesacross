@@ -237,9 +237,9 @@ public class EmailWorker {
         connection.prepareStatement(
             """
             SELECT e.template, e.recipient, e.subject, e.body, e.closed_link,
-              -- As long as its link: later by the time that the practice was suspended.
+              -- As long as its link: later by the time that the practice was suspended or its basis held up.
               CASE WHEN e.grant_id IS NULL THEN e.valid_until
-                ELSE core.end_with_stops(g.made_at, e.valid_until, ?) END, e.tries,
+                ELSE core.end_with_stops(g.made_at, e.valid_until, ?, g.basis) END, e.tries,
               g.subject_id, g.id, e.sender_name, e.reply_to,
               g.key_version, g.token_hash, e.grant_id IS NOT NULL, e.access_code_id, e.about_id
             FROM core.email e LEFT JOIN core.access_code c ON c.id = e.access_code_id

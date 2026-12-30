@@ -1,5 +1,6 @@
 import { expect, test, type Browser } from '@playwright/test';
 import { expectAccessible } from './apps';
+import { decideAddresses } from './changing';
 import {
   checkCompletely,
   invite,
@@ -134,6 +135,14 @@ for (const mode of MODES) {
       'If you charge a fee, the patient pays it, not us.',
     );
     await expectAccessible(page);
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+
+  test(`the Super Admin decides about addresses in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(480_000);
+    const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
+    await decideAddresses(browser, page, mode, labelOf(project, mode));
     expect(mistakes).toEqual([]);
     await context.close();
   });

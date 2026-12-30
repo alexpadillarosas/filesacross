@@ -30,6 +30,8 @@ class ContradictionsTest {
     "REQUEST_WARNING, 27, REQUEST_TO_SEND, 1, true",
     "REQUEST_WARNING, 28, REQUEST_TO_SEND, 1, false",
     "REQUEST_WARNING, 30, REQUEST_TO_SEND, 2, true",
+    "CHANGE_REMINDER, 1, CHANGE_TIME_OUT, 2, true",
+    "CHANGE_REMINDER, 2, CHANGE_TIME_OUT, 2, false",
     "RESET_LINKS_PER_PERSON, 10, RESET_LINKS_PER_PRACTICE, 10, true",
     "RESET_LINKS_PER_PERSON, 11, RESET_LINKS_PER_PRACTICE, 10, false"
   })
@@ -62,6 +64,6 @@ class ContradictionsTest {
   void mostSettingsHaveNoPartner() {
     assertThat(Arrays.stream(Setting.values()))
         .filteredOn(setting -> !Contradictions.partnersOf(setting).isEmpty())
-        .hasSize(13);
+        .hasSize(15);
   }
 }

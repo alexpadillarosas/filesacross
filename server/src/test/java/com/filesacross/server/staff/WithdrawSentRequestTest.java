@@ -292,9 +292,7 @@ class WithdrawSentRequestTest {
   }
 
   private void hasAnotherAddress() {
-    helper.asAdministrator(
-        "DELETE FROM transfers.directory_address WHERE entry_id = '%s'".formatted(CLINIC.entry()));
-    practices.confirmAddress(practice, CLINIC.entry(), remember("new@middle.example"));
+    practices.replaceAddress(practice, CLINIC.entry(), "new@middle.example");
   }
 
   // WITHDRAW and CLOSE
@@ -716,10 +714,10 @@ class WithdrawSentRequestTest {
             .formatted(CLINIC.entry());
     var confirmed = one(mark);
     report(opened, "REQUEST", EmailReports.Kind.RETURNED);
-    // Of the confirmation that a restored database has, and not of what came after it.
+    // Of the confirmation that a restored database has. It is still the same one, only stopped.
     assertThat(one("SELECT mark FROM core.outside_entry WHERE kind = 'ADDRESS_STOPPED'"))
         .isEqualTo(confirmed)
-        .isNotEqualTo(one(mark));
+        .isEqualTo(one(mark));
     // It is stopped already, so this is no news for the log.
     report(opened, "REQUEST", EmailReports.Kind.COMPLAINT);
     assertThat(

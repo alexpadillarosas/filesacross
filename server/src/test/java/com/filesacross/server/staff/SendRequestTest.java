@@ -656,10 +656,20 @@ class SendRequestTest {
             "request-not-ready"),
         List.of(
             """
-            ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_problem;
-            UPDATE transfers.directory_address SET address = 'new@old.example';
-            UPDATE transfers.directory_address SET problem = NULL;
-            ALTER TABLE transfers.directory_address ENABLE TRIGGER check_address_problem\
+            INSERT INTO transfers.address_change (id, entry_id, form_id, phone, listing, old_address,
+              new_address, old_mark, proposed_by, proposed_at, remind_at, decide_by, state, practice_id)
+            SELECT gen_random_uuid(), a.entry_id, gen_random_uuid(), '0255501001',
+              'https://listing.example/called', a.address, 'new@old.example', a.mark,
+              (SELECT id FROM core.person WHERE practice_id = r.practice_id LIMIT 1), now(),
+              now() + interval '1 day', now() + interval '3 days', 'PENDING', r.practice_id
+            FROM transfers.request r JOIN transfers.directory_address a USING (entry_id)
+            WHERE r.id = '%s'\
+            """,
+            "CHANGE_PROPOSED", "request-not-ready"),
+        List.of(
+            """
+            SET LOCAL session_replication_role = replica;
+            UPDATE transfers.directory_address SET address = 'new@old.example', problem = NULL\
             """,
             "ADDRESS_CHANGED",
             "address-changed"),
@@ -980,10 +990,16 @@ class SendRequestTest {
     sent(first, address);
     emails.sendDue();
     // Every email that another business ever gets. A new one must be tried too, as the code for a
-    // link is in LinkTest, and the end of a Request in WithdrawSentRequestTest.
+    // link is in LinkTest, the end of a Request in WithdrawSentRequestTest, and the address that
+    // was
+    // replaced in AddressChangeTest.
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
-        .containsExactly(Template.REQUEST, Template.REQUEST_ENDED, Template.UPLOAD_CODE);
+        .containsExactly(
+            Template.REQUEST,
+            Template.REQUEST_ENDED,
+            Template.UPLOAD_CODE,
+            Template.ADDRESS_REPLACED);
     var email = SentEmails.all().getFirst();
     var said =
         String.join(
@@ -1072,9 +1088,11 @@ class SendRequestTest {
     var second = UUID.fromString(this.second);
     var made =
         inPractice(connection -> {
-          newer.make(connection, second, staff.id(), clock.instant().plus(Duration.ofDays(1)));
+          var basis = UUID.randomUUID();
+          newer.make(
+              connection, second, staff.id(), clock.instant().plus(Duration.ofDays(1)), basis);
           return newer.make(
-              connection, second, staff.id(), clock.instant().plus(Duration.ofDays(1)));
+              connection, second, staff.id(), clock.instant().plus(Duration.ofDays(1)), basis);
         });
     assertThat(
             helper.asAdministrator(
@@ -1185,7 +1203,7 @@ class SendRequestTest {
       strings = {
         "UPDATE transfers.request SET status = 'COMPLETE' WHERE id = '%s'",
         "UPDATE transfers.request SET status = 'OPENED' WHERE id = '%s'",
-        "UPDATE transfers.request SET sent_to = 'other@old.example' WHERE id = '%s'",
+        "UPDATE transfers.request SET sent_mark = gen_random_uuid() WHERE id = '%s'",
         "UPDATE core.access_grant SET ended_at = now(), end_reason = 'REPLACED' WHERE purpose = 'UPLOAD'",
         "DELETE FROM transfers.directory_address"
       })
@@ -1544,7 +1562,7 @@ class SendRequestTest {
 
   /**
    * It went to one address, was refused there, and goes to another one now. That one hasn't got it,
-   * so it hears nothing. Somebody at the first one has. That an address can change is Story 3.9.
+   * so it hears nothing. Somebody at the first one has.
    */
   @Test
   void onlyTheNewestSendingGetsTheNews() {
@@ -1552,13 +1570,7 @@ class SendRequestTest {
     emails.sendDue();
     move(first, Status.OPENED);
     move(first, Status.REFUSED);
-    helper.asAdministrator(
-        """
-        ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_problem;
-        UPDATE transfers.directory_address SET address = 'new@old.example' WHERE address = '%s';
-        ALTER TABLE transfers.directory_address ENABLE TRIGGER check_address_problem\
-        """
-            .formatted(address));
+    practices.replaceAddress(both.one(), both.one().directoryEntry(), "new@old.example");
     postIn(
             session,
             path(first, "send-again"),
@@ -1717,13 +1729,13 @@ class SendRequestTest {
           """
           SET session_replication_role = replica;
           INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
-              created_at, sent_to, practice_id)
+              created_at, sent_to, sent_mark, practice_id)
             SELECT '%1$s', gen_random_uuid(), entry_id, 'CCC-CC%4$s', status, status_since,
-              created_at, sent_to, practice_id FROM transfers.request WHERE id = '%3$s';
+              created_at, sent_to, sent_mark, practice_id FROM transfers.request WHERE id = '%3$s';
           INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at,
-              expires_at, key_version, practice_id)
+              expires_at, key_version, practice_id, basis)
             SELECT '%2$s', purpose, '%1$s', sha256('%5$s'::bytea), made_by, made_at, expires_at, 1,
-              practice_id FROM core.access_grant WHERE subject_id = '%3$s' AND purpose = 'UPLOAD';
+              practice_id, basis FROM core.access_grant WHERE subject_id = '%3$s' AND purpose = 'UPLOAD';
           INSERT INTO core.email (id, template, about_id, recipient, subject, body, valid_until,
               due_at, sender_name, reply_to, grant_id, practice_id)
             SELECT gen_random_uuid(), template, '%1$s', recipient, subject, body, valid_until,
@@ -1774,13 +1786,7 @@ class SendRequestTest {
   /** The signature names the Old Practice, and not its address. */
   @Test
   void aNewerAddressNeedsNoNewSignature() {
-    helper.asAdministrator(
-        """
-        ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_problem;
-        UPDATE transfers.directory_address SET address = 'new@old.example' WHERE address = '%s';
-        ALTER TABLE transfers.directory_address ENABLE TRIGGER check_address_problem\
-        """
-            .formatted(address));
+    practices.replaceAddress(both.one(), both.one().directoryEntry(), "new@old.example");
     var page = open(first);
     assertThat(page.getList("sending.missing")).isEmpty();
     assertThat(page.getString("sending.address")).isEqualTo("new@old.example");
@@ -1890,13 +1896,7 @@ class SendRequestTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void whatWasOnItsWayToSuchAnAddressStops(boolean isWaiting) {
-    helper.asAdministrator(
-        """
-        ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_problem;
-        UPDATE transfers.directory_address SET address = '%s' WHERE entry_id = '%s';
-        ALTER TABLE transfers.directory_address ENABLE TRIGGER check_address_problem\
-        """
-            .formatted(address, both.other().directoryEntry()));
+    practices.replaceAddress(both.other(), both.other().directoryEntry(), address);
     sent(first, address);
     emails.sendDue();
     if (isWaiting) {
@@ -1961,20 +1961,17 @@ class SendRequestTest {
   void aNewerAddressKeepsItsMark() {
     sent(first, address);
     emails.sendDue();
-    helper.asAdministrator(
-        """
-        ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_problem;
-        UPDATE transfers.directory_address SET address = 'new@old.example' WHERE address = '%s';
-        ALTER TABLE transfers.directory_address ENABLE TRIGGER check_address_problem\
-        """
-            .formatted(address));
+    practices.replaceAddress(both.one(), both.one().directoryEntry(), "new@old.example");
     report(first, EmailReports.Kind.RETURNED);
     assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("0");
     assertThat(count("core.outside_entry WHERE kind = 'ADDRESS_STOPPED'")).isEqualTo("0");
     assertThat(open(first).getString("sent.emailState")).isEqualTo("RETURNED");
+    // Nobody confirms the earlier one again without hearing of that.
+    assertThat(count("transfers.stopped_mailbox WHERE address = '%s'".formatted(address)))
+        .isEqualTo("1");
   }
 
-  /** Nobody confirms it with another call. What takes its place needs more (Story 3.9). */
+  /** Nobody confirms it with another call. What takes its place needs a second person. */
   @Test
   void aCallDoesNotBringTheAddressBack() {
     sent(first, address);

@@ -4223,6 +4223,7 @@ describe('the Old Practices', () => {
     typedEmail: null,
     needsSecond: false,
     onlyFilesAcross: false,
+    changeProposed: false,
     call: null,
   };
   const seen =
@@ -4290,6 +4291,7 @@ describe('the Old Practices', () => {
     answers[`GET practices/${PRACTICE}`] = () =>
       Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
     answers[WAITING] = waitingCalls();
+    answers[`GET ${BASE}/changes/waiting`] = () => Response.json({ changes: [] });
     answers[ENTRY] = seen();
   });
 
@@ -5171,6 +5173,9 @@ describe('the Old Practices', () => {
           });
         answers[ALL_WAITING] = waitingCalls([of(call())]);
         answers[OTHERS] = waitingCalls([of(done)], true);
+        const noChanges = () => Response.json({ changes: [], more: false });
+        answers['GET directory/changes/waiting'] = noChanges;
+        answers['GET directory/changes/ended'] = noChanges;
       });
 
       it('shows which practice called, and older ones', async () => {
@@ -8684,6 +8689,23 @@ describe('the Requests', () => {
       expect(text()).not.toContain(said.done.ended);
     });
 
+    it.each(['PROPOSED', 'REPLACED'] as const)(
+      'say what became of the address, never who wanted it: %s',
+      async (addressNews) => {
+        const sent = { address: ADDRESS, urgent: false, emailState: 'SENT' };
+        answers[OPEN] = gone('SENT', { sent: { ...sent, addressNews } });
+        await open('/requests/one');
+        expect(text()).toContain(words.addressNews[addressNews]);
+        expect(text().includes('Phone the Old Practice: (02) 5550 1234.')).toBe(
+          addressNews === 'REPLACED',
+        );
+        cleanup();
+        answers[OPEN] = gone('SENT');
+        await open('/requests/one');
+        expect(text()).not.toContain(words.addressNews[addressNews]);
+      },
+    );
+
     it('say that an email is delayed, and ask for nothing', async () => {
       answers[OPEN] = gone('DELAYED');
       await open('/requests/one');
@@ -8691,7 +8713,7 @@ describe('the Requests', () => {
       expect(text()).not.toContain('Phone the Old Practice: ');
     });
 
-    it.each(['ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED'] as const)(
+    it.each(['ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED', 'CHANGE_PROPOSED'] as const)(
       'lead to the Old Practice: %s',
       async (why) => {
         answers[OPEN] = ready({ missing: [why], address: undefined });
@@ -8794,6 +8816,7 @@ describe('the Requests', () => {
           ...{ oldPractice: ONE.oldPractice, address: 'STOPPED', missingChecks: [] },
           needsSecond: false,
           onlyFilesAcross: false,
+          changeProposed: false,
         });
       await follow(words.missing.toOldPractice);
       expect(heading()).toBe('Old Practice');

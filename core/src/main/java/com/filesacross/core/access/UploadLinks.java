@@ -10,6 +10,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -21,9 +22,9 @@ import java.util.UUID;
  * Upload Links (AD-12): each is a grant for exactly one Request, with a stored end. Unlike what
  * {@link Grants} makes, it comes by email, opening it never uses it up ({@link LinkVisits} says who
  * has it open), and it goes on when the person who sent it leaves the practice. Its end moves by
- * the time that the practice is suspended meanwhile, which only {@code core.end_with_stops} works
- * out. The database has only the hash of its token. {@link LinkKeys} makes the token again when the
- * email is sent.
+ * the time that the practice is suspended meanwhile, or that what the link stands on is held up,
+ * which only {@code core.end_with_stops} works out. The database has only the hash of its token.
+ * {@link LinkKeys} makes the token again when the email is sent.
  *
  * <p>Whoever calls this holds the subject.
  */
@@ -48,9 +49,10 @@ public class UploadLinks {
    *
    * @param person who sends it
    * @param until its end, as it is stored
+   * @param basis what it stands on, such as one confirmation of an address
    * @return the grant, which is no secret
    */
-  public UUID make(Connection connection, UUID subject, UUID person, Instant until)
+  public UUID make(Connection connection, UUID subject, UUID person, Instant until, UUID basis)
       throws SQLException {
     end(connection, subject, Grants.EndReason.REPLACED);
     var now = clock.instant();
@@ -59,8 +61,8 @@ public class UploadLinks {
         connection.prepareStatement(
             """
             INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by,
-              made_at, expires_at)
-            VALUES (?, 'UPLOAD', ?, ?, ?, ?, ?, ?)\
+              made_at, expires_at, basis)
+            VALUES (?, 'UPLOAD', ?, ?, ?, ?, ?, ?, ?)\
             """)) {
       change.setObject(1, grant);
       change.setObject(2, subject);
@@ -69,6 +71,7 @@ public class UploadLinks {
       change.setObject(5, person);
       change.setObject(6, now.atOffset(ZoneOffset.UTC));
       change.setObject(7, until.atOffset(ZoneOffset.UTC));
+      change.setObject(8, basis, Types.OTHER);
       change.executeUpdate();
     }
     return grant;
@@ -101,11 +104,13 @@ public class UploadLinks {
    * @param subject what it is for
    * @param isOver whether its time is over, or another one took its place, or it isn't possible any
    *     more
-   * @param until when its time is or was over, with the time that the practice was suspended
+   * @param until when its time is or was over, with the time that the practice was suspended or its
+   *     basis held up
    * @param madeAt nothing that happened before has to do with it
    * @param lockedAt null unless it is locked
    * @param unlockedAt when that was undone the last time, or null
    * @param codesSent so many, ever
+   * @param basis as in {@link #make}
    */
   public record Link(
       UUID id,
@@ -115,7 +120,8 @@ public class UploadLinks {
       Instant madeAt,
       Instant lockedAt,
       Instant unlockedAt,
-      int codesSent) {}
+      int codesSent,
+      UUID basis) {}
 
   /** Of which practice a link is, whatever became of it. */
   public static Optional<PracticeScope> scopeOf(Transactions transactions, String token) {
@@ -177,9 +183,9 @@ public class UploadLinks {
         connection.prepareStatement(
             """
             SELECT id, subject_id, ended_at IS NOT NULL OR real_end <= moment, real_end, made_at,
-              locked_at, unlocked_at, codes_sent
+              locked_at, unlocked_at, codes_sent, basis
             FROM core.access_grant, (SELECT ?::timestamptz AS moment) now,
-              core.end_with_stops(made_at, expires_at, moment) AS e (real_end)
+              core.end_with_stops(made_at, expires_at, moment, basis) AS e (real_end)
             WHERE purpose = 'UPLOAD' AND\s\
             """
                 + which
@@ -201,7 +207,8 @@ public class UploadLinks {
                     moment(answer.getObject(5, OffsetDateTime.class)),
                     moment(answer.getObject(6, OffsetDateTime.class)),
                     moment(answer.getObject(7, OffsetDateTime.class)),
-                    answer.getInt(8)))
+                    answer.getInt(8),
+                    answer.getObject(9, UUID.class)))
             : Optional.empty();
       }
     }
@@ -228,7 +235,7 @@ public class UploadLinks {
             """
             SELECT 1 FROM core.access_grant, (SELECT ?::timestamptz AS moment) now
             WHERE id = ? AND subject_id = ? AND purpose = 'UPLOAD' AND ended_at IS NULL
-              AND core.end_with_stops(made_at, expires_at, moment) > moment\
+              AND core.end_with_stops(made_at, expires_at, moment, basis) > moment\
             """)) {
       question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       question.setObject(2, grant);

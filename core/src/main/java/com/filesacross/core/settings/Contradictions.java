@@ -36,6 +36,11 @@ final class Contradictions {
               Setting.REQUEST_WARNING,
               Setting.REQUEST_TO_SEND,
               (days, months) -> days + 1 - months * SHORTEST_MONTH),
+          // Nobody would be reminded before it is too late.
+          new Pair(
+              Setting.CHANGE_REMINDER,
+              Setting.CHANGE_TIME_OUT,
+              (reminder, end) -> reminder + 1 - end),
           new Pair(
               Setting.RESET_LINKS_PER_PERSON,
               Setting.RESET_LINKS_PER_PRACTICE,

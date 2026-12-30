@@ -10,6 +10,8 @@ public enum Field {
   PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN, Audience.OUTSIDER),
   /** Of the practice, the last checked one, and never a newer one. */
   PHONE(Audience.OUTSIDER),
+  /** Of the other business itself, as it stands in the shared list. */
+  BUSINESS_NAME(Audience.OUTSIDER),
   /** Whether it is urgent, in words of ours, or empty. */
   URGENT(Audience.OUTSIDER),
   /** That the practice takes no USB sticks, in words of ours, or empty when it does. */

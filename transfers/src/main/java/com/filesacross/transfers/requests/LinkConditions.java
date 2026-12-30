@@ -12,6 +12,7 @@ import com.filesacross.transfers.directory.Addresses;
 import com.filesacross.transfers.directory.SendingAddress;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
@@ -21,8 +22,10 @@ import java.util.UUID;
  * the link is opened, before a code is sent, when one is entered, and with everything that a visit
  * does. It says nothing about the Patient.
  *
- * <p>The hold of a Request (Story 3.9) and a Frozen one belong here too: as {@link
- * LinkState#ON_HOLD}, with the name of the practice.
+ * <p>While somebody wants to replace the address, or nobody knows whether the Old Practice is there
+ * twice, the link is {@link LinkState#ON_HOLD}, with the name of the practice. Nothing is stored
+ * about that, and nothing that is open ends. So it goes on afterwards, unless the address was
+ * replaced: then its mark is another one, and nothing of this link ever works again.
  *
  * @param practice who asks for the Record, as it was checked last. Null while the practice is
  *     suspended: then the page says only "on hold" (G-10)
@@ -48,7 +51,8 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
     return state == LinkState.WORKS;
   }
 
-  static LinkConditions of(Connection connection, Gate gate, Link link) throws SQLException {
+  static LinkConditions of(Connection connection, Gate gate, Link link, Instant now)
+      throws SQLException {
     var state = PracticeStates.current(connection);
     var holder = new Caller.GrantHolder(link.id(), GrantPurpose.UPLOAD, state, false);
     if (gate.decide(holder, Action.OPEN_LINK) != Decision.ALLOWED) {
@@ -66,37 +70,46 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
     if (link.isOver() || !OPEN.contains(request.status())) {
       return new LinkConditions(LinkState.ENDED, practice);
     }
-    // First, so that a later confirmation never gets the visits of this one.
-    var basis = Addresses.markOf(connection, request.entry());
-    return switch (Addresses.of(connection, request.entry())) {
-      case SendingAddress.Confirmed(var now) when now.equals(request.to()) ->
+    // Both at once, so that a later confirmation never gets the visits of this one.
+    var current = Addresses.now(connection, request.entry(), now);
+    var basis = current.mark();
+    if (basis == null || !basis.equals(request.mark())) {
+      return new LinkConditions(LinkState.ENDED, practice);
+    }
+    return switch (current.address()) {
+      case SendingAddress.Confirmed(var email) ->
           link.lockedAt() == null
-              ? new LinkConditions(LinkState.WORKS, practice, now, basis)
+              ? new LinkConditions(LinkState.WORKS, practice, email, basis)
               : new LinkConditions(LinkState.LOCKED, practice);
-      case SendingAddress.None.POSSIBLE_DUPLICATE ->
+      case SendingAddress.None.POSSIBLE_DUPLICATE, SendingAddress.None.CHANGE_PROPOSED ->
           new LinkConditions(
               link.lockedAt() == null ? LinkState.ON_HOLD : LinkState.LOCKED, practice);
-      default -> new LinkConditions(LinkState.ENDED, practice);
+      case SendingAddress.None.NOT_CONFIRMED,
+          SendingAddress.None.WAITS_FOR_SECOND_PERSON,
+          SendingAddress.None.RETURNED,
+          SendingAddress.None.COMPLAINT ->
+          new LinkConditions(LinkState.ENDED, practice);
     };
   }
 
   /**
    * @param status null when only a later release knows it
+   * @param mark of the address when it was sent
    * @param reason why it is closed, or null
    */
-  private record Sent(UUID entry, Status status, String to, ClosedReason reason) {
+  private record Sent(UUID entry, Status status, UUID mark, ClosedReason reason) {
 
     private static Sent of(Connection connection, UUID request) throws SQLException {
       try (var question =
           connection.prepareStatement(
-              "SELECT entry_id, status, sent_to, closed_reason FROM transfers.request WHERE id = ?")) {
+              "SELECT entry_id, status, sent_mark, closed_reason FROM transfers.request WHERE id = ?")) {
         question.setObject(1, request);
         try (var answer = question.executeQuery()) {
           return answer.next()
               ? new Sent(
                   answer.getObject(1, UUID.class),
                   Known.of(Status.class, answer.getString(2)),
-                  answer.getString(3),
+                  answer.getObject(3, UUID.class),
                   Known.of(ClosedReason.class, answer.getString(4)))
               : new Sent(null, null, null, null);
         }

@@ -95,9 +95,10 @@ class OpenRequestsTest {
         VALUES ('%1$s', '%2$s', '1970-02-03', 'mia@patient.example', false, gen_random_uuid(), '%3$s',
           '2026-12-20T01:00:00Z', '%4$s');
         INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
-          created_at, practice_id, closed_reason, sent_to)
+          created_at, practice_id, closed_reason, sent_to, sent_mark)
         VALUES ('%5$s', '%1$s', '%6$s', '%7$s', '%8$s', '2026-12-21T01:00:00Z', '2026-12-20T01:00:00Z',
-          '%4$s', %9$s, '%10$s')\
+          '%4$s', %9$s, '%10$s', coalesce((SELECT mark FROM transfers.directory_address
+            WHERE entry_id = '%6$s'), gen_random_uuid()))\
         """
             .formatted(
                 pack,
@@ -135,8 +136,9 @@ class OpenRequestsTest {
     change(
         """
         INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by,
-          made_at, expires_at, locked_at, practice_id)
-        VALUES (gen_random_uuid(), 'UPLOAD', '%s', sha256('%s'), 1, '%s', '%s', '%s', %s, '%s')\
+          made_at, expires_at, locked_at, practice_id, basis)
+        VALUES (gen_random_uuid(), 'UPLOAD', '%s', sha256('%s'), 1, '%s', '%s', '%s', %s, '%s',
+          gen_random_uuid())\
         """
             .formatted(
                 request,
@@ -221,6 +223,7 @@ class OpenRequestsTest {
     var entry = both.one().directoryEntry();
     var held = both.other().directoryEntry();
     confirmAddress(entry);
+    confirmAddress(held);
     holdLinksTo(held);
     for (var status : open) {
       for (int count = 0; count < 6; count++) {
@@ -629,9 +632,11 @@ class OpenRequestsTest {
         SELECT pack, 'Mia Invented-Mapped ' || n, '1970-02-03', 'mia@patient.example', false,
           gen_random_uuid(), '%2$s', '2026-12-20T01:00:00Z', '%3$s' FROM many;
         INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
-          created_at, practice_id, sent_to)
+          created_at, practice_id, sent_to, sent_mark)
         SELECT gen_random_uuid(), pack, '%4$s', left(digits, 3) || '-' || right(digits, 3), 'OPENED',
-          '2026-12-21T01:00:00Z', '2026-12-20T01:00:00Z', '%3$s', '%5$s' FROM many;
+          '2026-12-21T01:00:00Z', '2026-12-20T01:00:00Z', '%3$s', '%5$s',
+          coalesce((SELECT mark FROM transfers.directory_address WHERE entry_id = '%4$s'),
+            gen_random_uuid()) FROM many;
         DROP TABLE many\
         """
             .formatted(

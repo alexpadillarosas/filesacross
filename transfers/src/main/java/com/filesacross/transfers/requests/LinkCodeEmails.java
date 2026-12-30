@@ -50,7 +50,8 @@ public class LinkCodeEmails implements ModuleEmails {
     // A suspension ended the code, and the practice can go on by now.
     return link.isPresent()
             && codes.isOpen(connection, email.code())
-            && recipient.equals(LinkConditions.of(connection, gate, link.get()).address())
+            && recipient.equals(
+                LinkConditions.of(connection, gate, link.get(), clock.instant()).address())
         ? Validity.YES
         : Validity.NO;
   }
@@ -65,7 +66,7 @@ public class LinkCodeEmails implements ModuleEmails {
     var link = links.find(connection, email.grant());
     if (!AccessCodes.forget(connection, email.code())
         || link.isEmpty()
-        || !LinkConditions.of(connection, gate, link.get()).works()) {
+        || !LinkConditions.of(connection, gate, link.get(), clock.instant()).works()) {
       return;
     }
     var event = HistoryEvent.LINK_CODE_NEVER_LEFT;

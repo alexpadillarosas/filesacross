@@ -793,6 +793,9 @@ class TeamTest {
     ADD_OLD_PRACTICE,
     RECORD_OLD_PRACTICE_CALL,
     DECIDE_OLD_PRACTICE_CALL,
+    PROPOSE_ADDRESS,
+    DECIDE_ADDRESS,
+    TAKE_BACK_ADDRESS,
     PREPARE_REQUEST,
     CHANGE_REQUEST,
     CHANGE_APPOINTMENT,
@@ -919,6 +922,22 @@ class TeamTest {
           "UPDATE transfers.directory_call SET called_by = '%s' WHERE id = '%s'"
               .formatted(staff.id(), both.one().directoryCall()));
     }
+    var entry = both.one().directoryEntry();
+    var addresses =
+        List.of(Waiting.PROPOSE_ADDRESS, Waiting.DECIDE_ADDRESS, Waiting.TAKE_BACK_ADDRESS);
+    if (addresses.contains(what)) {
+      practices.checkCompletely(both.one(), "0255501199");
+      practices.confirmAddress(both.one(), entry);
+    }
+    var shown = what == Waiting.PROPOSE_ADDRESS ? addressOf(entry) : "";
+    if (what == Waiting.DECIDE_ADDRESS || what == Waiting.TAKE_BACK_ADDRESS) {
+      practices.proposeAddress(both.one(), entry, "new@listing.example");
+    }
+    if (what == Waiting.DECIDE_ADDRESS) {
+      helper.asAdministrator(
+          "UPDATE transfers.address_change SET proposed_by = '%s' WHERE state = 'PENDING'"
+              .formatted(staff.id()));
+    }
     if (what == Waiting.SEND_REQUEST || what == Waiting.SEND_REQUEST_AGAIN) {
       practices.checkCompletely(both.one(), "0255501199");
     }
@@ -1015,6 +1034,35 @@ class TeamTest {
                   session,
                   own + "/directory/calls/%s/decide".formatted(both.one().directoryCall()),
                   Map.of("listed", true, "pressedBy", admin.email()));
+          case PROPOSE_ADDRESS ->
+              postIn(
+                  session,
+                  own + "/directory/entries/%s/changes".formatted(entry),
+                  Map.of(
+                      "form",
+                      UUID.randomUUID(),
+                      "typedBy",
+                      admin.email(),
+                      "oldEmail",
+                      shown,
+                      "details",
+                      Map.of(
+                          "called",
+                          true,
+                          "listing",
+                          "https://listing.example/bay",
+                          "email",
+                          "new@listing.example")));
+          case DECIDE_ADDRESS ->
+              postIn(
+                  session,
+                  own + "/directory/changes/%s/decide".formatted(proposal()),
+                  Map.of("approved", true, "pressedBy", admin.email()));
+          case TAKE_BACK_ADDRESS ->
+              postIn(
+                  session,
+                  own + "/directory/changes/%s/take-back".formatted(proposal()),
+                  Map.of("pressedBy", admin.email()));
           case PREPARE_REQUEST -> {
             var form = request(both.one().directoryEntry());
             form.put("form", UUID.randomUUID());
@@ -1148,6 +1196,20 @@ class TeamTest {
         };
   }
 
+  private String addressOf(UUID entry) {
+    return helper
+        .asAdministrator(
+            "SELECT address FROM transfers.directory_address WHERE entry_id = '%s'"
+                .formatted(entry))
+        .getFirst();
+  }
+
+  private String proposal() {
+    return helper
+        .asAdministrator("SELECT id::text FROM transfers.address_change WHERE state = 'PENDING'")
+        .getFirst();
+  }
+
   private Map<String, Object> request(UUID oldPractice) {
     return new HashMap<>(
         Map.of(
@@ -1197,6 +1259,9 @@ class TeamTest {
         "ADD_OLD_PRACTICE",
         "RECORD_OLD_PRACTICE_CALL",
         "DECIDE_OLD_PRACTICE_CALL",
+        "PROPOSE_ADDRESS",
+        "DECIDE_ADDRESS",
+        "TAKE_BACK_ADDRESS",
         "PREPARE_REQUEST",
         "CHANGE_REQUEST",
         "CHANGE_APPOINTMENT",
@@ -1270,6 +1335,7 @@ class TeamTest {
                 FROM transfers.directory_addition t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.directory_call t)
               || coalesce((SELECT string_agg(t::text, ' ') FROM transfers.directory_address t), '')
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.address_change t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.signing_pack t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_opening t)

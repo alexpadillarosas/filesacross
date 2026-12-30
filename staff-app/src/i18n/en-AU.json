@@ -1010,6 +1010,8 @@
       "PASSWORD_CHANGES_PER_DAY": "Password changes by one person within 24 hours",
       "SHARED_ENTRIES_PER_DAY": "Old Practices that one practice adds within 24 hours",
       "SHARED_ENTRY_CALLS_PER_DAY": "Calls to Old Practices from one practice within 24 hours",
+      "CHANGE_REMINDER": "When somebody is reminded of a proposed address",
+      "CHANGE_TIME_OUT": "How long a proposed address waits for a decision",
       "RECIPIENTS_PER_FORM": "Old Practices in one form",
       "NEW_REQUESTS_PER_DAY": "New forms from one practice within 24 hours",
       "REQUEST_OPENINGS_PER_DAY": "Requests that one person opens within 24 hours",
@@ -1064,6 +1066,8 @@
       "PASSWORD_CHANGES_PER_DAY": "Each change sends an email to the person.",
       "SHARED_ENTRIES_PER_DAY": "They go into the list that all practices share.",
       "SHARED_ENTRY_CALLS_PER_DAY": "Far more than anybody makes, so it stops only programs.",
+      "CHANGE_REMINDER": "It starts when a practice proposes a new address for an Old Practice. One email goes to the FilesAcross Super Admin, and one to the practice while it can decide.",
+      "CHANGE_TIME_OUT": "Until then, every open Request to the old address is on hold, in every practice. If nobody decides in time, the old address stays.",
       "RECIPIENTS_PER_FORM": "A patient can sign for so many Old Practices at once.",
       "NEW_REQUESTS_PER_DAY": "Far more than anybody needs, so it stops only mistakes.",
       "REQUEST_OPENINGS_PER_DAY": "Each opening is kept in the History. Far more than anybody needs, so it stops only programs.",
@@ -1135,7 +1139,10 @@
       "PASSKEY_REMOVED": "Passkeys were removed",
       "PASSKEYS_COMPLETE": "Only passkeys count now",
       "PASSKEY_COPIED": "A passkey may have been copied",
-      "REQUEST_ANSWERED": "There is an answer to a Request"
+      "REQUEST_ANSWERED": "There is an answer to a Request",
+      "CHANGE_WAITS": "A new address of an Old Practice waits, for the practice",
+      "CHANGE_WAITS_FOR_SUPER_ADMIN": "A new address of an Old Practice waits, for the Super Admin",
+      "ADDRESS_REPLACED": "The address was replaced, for the old address"
     },
     "audience": {
       "PEOPLE_OF_A_PRACTICE": "People of a practice, or whoever is invited",
@@ -1154,6 +1161,7 @@
       "ROLE": "What the person is in the practice: Staff or a Practice Admin",
       "PRACTICE_NAME": "The name of the practice",
       "PHONE": "The checked phone number of the practice",
+      "BUSINESS_NAME": "The name of the Old Practice",
       "URGENT": "\"Urgent:\" when the Request is urgent, otherwise nothing",
       "RESET_BY": "Who did the reset, in our words",
       "HELP": "Who can reset the sign-in of the reader, in our words",
@@ -1311,7 +1319,7 @@
     },
     "again": "Try again",
     "possibleDuplicate": "This Old Practice looks like another one in the list, or its name has unusual letters. FilesAcross decides about that first. Until then, nobody can confirm its address.",
-    "stopped": "The confirmed email address of this Old Practice can't be used any more, because an email to it came back or was marked as spam. Nobody can replace it here yet. Phone the Old Practice.",
+    "stopped": "The confirmed email address of this Old Practice can't be used any more, because an email to it came back or was marked as spam. Phone the Old Practice. If it has another address, propose that one here.",
     "notChecked": "Your practice can't confirm an address yet, because FilesAcross must check your practice first. Still missing: {{list}}.",
     "missingCheck": {
       "ABN": "the ABN check",
@@ -1331,6 +1339,7 @@
       "WAITING_FOR_FILES_ACROSS": "Your practice was given {{address}} on {{moment}}. FilesAcross must look at the web page before the address is used. Call: {{by}}.",
       "CONFIRMED": "Your practice confirmed this address with a call on {{moment}}. Call: {{by}}.",
       "CONFIRMED_BY_TWO": "Your practice confirmed this address with a call on {{moment}}. Call: {{by}}. Web page looked at by: {{second}}.",
+      "NEW_ADDRESS": "Your practice confirmed {{address}} with a call on {{moment}}. This Old Practice has another address now.",
       "NOT_LISTED": "Your practice was given {{address}} on {{moment}}. This call was dropped, so it doesn't confirm the address. Dropped by: {{second}}.",
       "SAME_ADDRESS": "Your practice was given {{address}} on {{moment}}. The address you were given is the confirmed one already.",
       "OTHER_ADDRESS": "Your practice was given {{address}} on {{moment}}. It isn't used, because this Old Practice has another confirmed address.",
@@ -1371,6 +1380,7 @@
     "done": {
       "CONFIRMED": "The address is confirmed.",
       "WAITING": "The address is saved. It waits for a second person.",
+      "NEW_ADDRESS": "The address that you confirmed was replaced. This Old Practice has another one now.",
       "WAITING_FOR_FILES_ACROSS": "The address is saved. It waits for FilesAcross.",
       "NOT_LISTED": "The call was dropped. It doesn't confirm the address.",
       "SAME_ADDRESS": "The address you were given is the confirmed one already.",
@@ -1390,7 +1400,7 @@
       "second-person-needed": "Nothing was changed, because you made this call yourself. Somebody else must look at the web page.",
       "only-filesacross-confirms": "Nothing was changed, because only FilesAcross confirms addresses now.",
       "entry-call-decided": "Nothing was changed, because this call was decided already, or another one took its place. This is how it stands.",
-      "entry-address-stopped": "Nothing was saved, because the confirmed address of this Old Practice can't be used any more, and a call isn't enough to replace it. Phone the Old Practice about your Request.",
+      "entry-address-stopped": "Nothing was saved, because the confirmed address of this Old Practice can't be used any more, and a call isn't enough to replace it. Open this Old Practice and propose the new address.",
       "entry-email-stopped": "Nothing was saved, because this email address can't be used. Ask the Old Practice for another one."
     },
     "waiting": "Waiting for a second person",
@@ -1432,6 +1442,7 @@
       "state": {
         "WAITING": "Waiting for a second person",
         "CONFIRMED": "Confirmed",
+        "NEW_ADDRESS": "Confirmed. The Old Practice has another address now",
         "NOT_LISTED": "Dropped without confirming the address",
         "SAME_ADDRESS": "Not needed, because this address was confirmed already",
         "OTHER_ADDRESS": "Not used, because this Old Practice has another confirmed address",
@@ -1440,6 +1451,7 @@
       "done": {
         "CONFIRMED": "The address is confirmed.",
         "WAITING": "The call still waits for a second person.",
+        "NEW_ADDRESS": "The address is confirmed, but the Old Practice has another one now.",
         "NOT_LISTED": "The call was dropped. It doesn't confirm the address.",
         "SAME_ADDRESS": "The address that the practice was given is the confirmed one already.",
         "OTHER_ADDRESS": "The address that the practice was given isn't used, because the Old Practice has another confirmed address.",
@@ -1455,6 +1467,127 @@
       "entry-doubtful": "Nothing was saved, because this Old Practice may be in the list twice. That must be decided first. Until then, you can only drop the call.",
       "entry-address-stopped": "Nothing was saved, because the confirmed address of this Old Practice can't be used any more, and a call isn't enough to replace it. You can only drop the call.",
       "entry-email-stopped": "Nothing was saved, because this email address can't be used. You can only drop the call."
+    }
+  },
+  "change": {
+    "start": "The address has changed",
+    "formTitle": "Propose a new address",
+    "formHelp": "The confirmed address is {{address}}. If they give you another one, a second person decides about it.",
+    "formHelpStopped": "Emails to the confirmed address came back or were marked as spam. If they give you another one, a second person decides about it.",
+    "saveTitle": "Propose this address?",
+    "reviewHelp": "Nothing is saved yet. Compare the new address letter by letter with what you were told. Somebody else in your practice, or FilesAcross, decides about it. FilesAcross may have to check it too.",
+    "reviewHelpFilesAcross": "Nothing is saved yet. Compare the new address letter by letter with what you were told. FilesAcross decides about it.",
+    "holdsAll": "All open requests to the old address are put on hold until this is decided, also those of other practices.",
+    "seenBy": "Other practices see that a change is proposed, but not by whom, or which address. Once it is approved, every practice that uses FilesAcross sees the new address.",
+    "save": "Propose this address",
+    "oldEmail": "Old address",
+    "newEmail": "New address",
+    "lookTwice": "Look twice",
+    "warning": {
+      "otherDomain": "The part after the @ is another one. Read it letter by letter: addresses that look alike are a usual trick.",
+      "freeMail": "Anybody can get an address there, so it says nothing about whose it is.",
+      "lettersMissing": "The new address lacks something that the old one has. A line marks the place.",
+      "sharedEmail": "Another Old Practice in the list has this address too."
+    },
+    "proposed": "An address change is proposed. All open requests to this Old Practice are on hold until it is decided.",
+    "proposedStopped": "The confirmed email address of this Old Practice can't be used any more, because an email to it came back or was marked as spam. An address change is proposed. Until it is decided, nobody can propose another one.",
+    "waitingTitle": "Is this the new address of {{place}}?",
+    "of": "Proposed address of {{place}}",
+    "reverseQuestion": "Go back to the earlier address of {{place}}?",
+    "proposedBy": "Proposed by",
+    "proposedAt": "Proposed by {{by}} on {{moment}}",
+    "secondPerson": "Approved by",
+    "rejectedBy": "Rejected by",
+    "stateIs": "How it stands",
+    "decideBy": "Ends without a decision",
+    "endedAt": "Ended",
+    "state": {
+      "WAITING": "Waiting for a second person",
+      "WAITS_FOR_SUPER_ADMIN": "FilesAcross is checking this",
+      "APPROVED": "Approved. The new address counts",
+      "REJECTED": "Rejected. The new address doesn't count",
+      "TAKEN_BACK": "Taken back. The old address stayed",
+      "TIMED_OUT": "Nobody decided in time. The old address stayed",
+      "CANCELLED": "Ended because the practice was suspended. The old address stayed",
+      "REVERSED": "Approved, and later reversed. The earlier address counts again"
+    },
+    "onlyYou": "Only your practice and FilesAcross can see this.",
+    "approveHelp": "Open the web page and check that it shows this number. Then call the number yourself and ask for the address. If anything doesn't fit, reject it.",
+    "mayCheck": "If you approve it, FilesAcross may have to check it too.",
+    "duplicate": "This Old Practice may be in the list twice, and FilesAcross decides about that first. Until then, nobody can approve its new address.",
+    "do": {
+      "approve": "Approve the new address of {{place}}",
+      "reject": "Reject the new address of {{place}}",
+      "takeBack": "Take back the new address of {{place}}",
+      "reverse": "Go back to the earlier address of {{place}}"
+    },
+    "effect": {
+      "approve": "Then {{after}} takes the place of {{before}} for every practice. Links already sent stop working for good. Nothing is sent to the new address by itself.",
+      "reject": "Then {{before}} stays the address. Everything on hold goes on, and links work for longer by the time of the hold. You can't undo this.",
+      "takeBack": "Then {{before}} stays the address. Everything on hold goes on, and links work for longer by the time of the hold. You can't undo this.",
+      "reverse": "Then {{before}} is the address again. Links that were sent to {{after}} stop working for good, and links from before the change stay dead. If somebody has proposed another address meanwhile, that is rejected too. You can't undo this."
+    },
+    "now": {
+      "approve": "Yes, approve the new address of {{place}}",
+      "reject": "Yes, reject the new address of {{place}}",
+      "takeBack": "Yes, take back the new address of {{place}}",
+      "reverse": "Yes, go back to the earlier address of {{place}}"
+    },
+    "keep": "Go back without changing anything about {{place}}",
+    "done": {
+      "WAITING": "The new address is proposed. It waits for a second person, and all open requests to the old one are on hold.",
+      "WAITS_FOR_SUPER_ADMIN": "FilesAcross is checking this. Until then, the old address stays, and all open requests to it are on hold.",
+      "APPROVED": "The new address is approved, and counts from now on. Links that were sent before don't work any more.",
+      "REJECTED": "The new address is rejected. The old one stays, and everything on hold goes on.",
+      "TAKEN_BACK": "The new address is taken back. The old one stays, and everything on hold goes on.",
+      "TIMED_OUT": "Nobody decided in time. The old address stays, and everything on hold goes on.",
+      "CANCELLED": "The proposal ended because the practice was suspended. The old address stays.",
+      "REVERSED": "The earlier address counts again. Links that were sent before don't work any more."
+    },
+    "refused": {
+      "failed": "There is a problem, and it may have been saved although no answer came. Try again: nothing is saved twice.",
+      "checkFailed": "The details couldn't be checked, because the server didn't answer. Nothing was saved. Please try again.",
+      "temporarily-unavailable": "Nothing was saved, because it took too long. Please try again.",
+      "practice-not-checked": "Nothing was saved. Your practice can't change an address at the moment, because FilesAcross must check your practice first.",
+      "practice-suspended": "This isn't possible, because your practice is suspended.",
+      "product-off": "This isn't possible, because FilesAcross has stopped new requests for your practice.",
+      "entry-doubtful": "Nothing was saved, because FilesAcross must first decide whether this Old Practice is in the list twice.",
+      "entry-no-address": "Nothing was saved, because this Old Practice has no confirmed address yet. Confirm its first one with a call.",
+      "entry-same-address": "Nothing was saved, because this is the confirmed address already.",
+      "entry-own-email": "Nothing was saved, because this address belongs to your own practice.",
+      "entry-email-stopped": "Nothing was saved, because this email address can't be used. Ask the Old Practice for another one.",
+      "entry-change-waits": "Nothing was saved, because an address change is already proposed for this Old Practice.",
+      "address-changed": "Nothing was saved, because the confirmed address of this Old Practice is another one now. This is how it stands.",
+      "form-used": "Nothing was saved now, because an earlier try had worked with other details. This is how it stands.",
+      "second-person-needed": "Nothing was changed, because you proposed this address yourself. Somebody else must decide.",
+      "not-the-proposer": "Nothing was changed, because only whoever proposed this address can take it back.",
+      "only-filesacross-confirms": "Nothing was changed, because only FilesAcross decides about addresses now.",
+      "entry-change-decided": "Nothing was changed, because this was decided already, or the time to decide is over. This is how it stands.",
+      "entry-change-not-last": "Nothing was changed. The Old Practice has another address since then. If that change was wrong too, go back from that one first."
+    },
+    "waiting": "New addresses that wait for a decision",
+    "waitingHelp": "All open requests to the old address are on hold until then. Whoever proposed a new address can't approve it.",
+    "waitingFailed": "We can't show which new addresses wait for a decision, because the server didn't answer.",
+    "again": "Load the new addresses again",
+    "practices": {
+      "title": "New addresses that practices propose",
+      "help": "Until you or a second person decides, all open requests to the old address are on hold, in every practice. Other practices see only that a change is proposed.",
+      "practice": "Practice that proposed it",
+      "onHold": "Open Requests to the old address",
+      "sentToNew": "Requests sent to the new address",
+      "numbers": "Requests: {{requests}}. Practices: {{practices}}.",
+      "noneWaits": "No new address waits for a decision.",
+      "others": "Decided or ended",
+      "none": "No proposal has ended yet.",
+      "more": "Show more proposals that wait",
+      "older": "Show older proposals",
+      "loading": "Loading the new addresses",
+      "loadFailed": "The new addresses can't be shown, because the server didn't answer.",
+      "gone": "This proposal isn't there any more, so nothing can be decided about it.",
+      "practice-not-checked": "Nothing was saved. The practice that proposed this isn't fully checked at the moment. You can only reject it, or check the practice first.",
+      "practice-suspended": "Nothing was saved, because the practice that proposed this is suspended. You can only reject it.",
+      "product-off": "Nothing was saved, because FilesAcross has stopped new requests for the practice that proposed this. You can only reject it.",
+      "entry-own-email": "Nothing was saved, because this address belongs to the practice that proposed it. You can only reject it."
     }
   },
   "request": {
@@ -1919,7 +2052,10 @@
       "LINK_CODE_MARKED_AS_SPAM": "An email with a code for the Request was marked as spam.",
       "SIGNED_FORM_COPY_SAVED": "The PDF of the signed form was given to the old practice.",
       "SIGNED_FORM_NOT_READABLE": "The old practice couldn't see the signed form, because FilesAcross can't read it.",
-      "NOTE_DELETED": "A note was deleted."
+      "NOTE_DELETED": "A note was deleted.",
+      "ADDRESS_ON_HOLD": "An address change is proposed for the Old Practice, so the link was put on hold.",
+      "ADDRESS_HOLD_ENDED": "The address of the Old Practice stays as it was. The link isn't on hold any more. If it still works, it works for longer by the time of the hold.",
+      "ADDRESS_REPLACED": "The email address of the Old Practice was replaced. The link that was sent doesn't work any more."
     },
     "signed": {
       "PATIENT": {
@@ -2000,7 +2136,8 @@
       "ADDRESS": "Nobody has confirmed an email address of the Old Practice yet.",
       "SECOND_PERSON": "The email address of the Old Practice waits for a second person.",
       "POSSIBLE_DUPLICATE": "This Old Practice looks like another one in the list. FilesAcross decides about that first.",
-      "ADDRESS_STOPPED": "The email address of the Old Practice can't be used any more, because an email to it came back or was marked as spam. Phone the Old Practice.",
+      "ADDRESS_STOPPED": "The email address of the Old Practice can't be used any more, because an email to it came back or was marked as spam. Phone the Old Practice. If it has another address, propose that one.",
+      "CHANGE_PROPOSED": "An address change is proposed for this Old Practice. Nothing can be sent to it until that is decided.",
       "ADDRESS_CHANGED": "The Old Practice has another confirmed email address now.",
       "PRACTICE_SUSPENDED": "Your practice was suspended.",
       "PRACTICE_NOT_CHECKED": "FilesAcross must check your practice first, or check it again.",
@@ -2012,6 +2149,12 @@
     "toOldPractice": "Open this Old Practice",
     "toPatientCheck": "Go to the check of the patient",
     "toSignerCheck": "Go to the check of who signed"
+  },
+  "addressNews": {
+    "PROPOSED": "An address change is proposed. The link is on hold.",
+    "proposedHelp": "Until that is decided, the Old Practice can't open the Request. If the address stays, the same link works again, and for longer by the time of the hold.",
+    "REPLACED": "The email address of this Old Practice was replaced. The link that was sent doesn't work any more.",
+    "replacedHelp": "Nothing was sent to the new address. Phone the Old Practice: {{phone}}. To ask at the new address, withdraw this Request and prepare a new one."
   },
   "linkLock": {
     "title": "The link is locked",

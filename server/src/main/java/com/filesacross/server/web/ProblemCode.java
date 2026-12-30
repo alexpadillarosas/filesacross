@@ -146,6 +146,20 @@ public enum ProblemCode {
   REQUEST_RECEIVED(409, "request-received"),
   /** The email address that was given on the phone was stopped already, for whichever entry. */
   ENTRY_EMAIL_STOPPED(409, "entry-email-stopped"),
+  /** The entry has no address yet, so there is nothing to replace. */
+  ENTRY_NO_ADDRESS(409, "entry-no-address"),
+  /** The entry has this address already. */
+  ENTRY_SAME_ADDRESS(409, "entry-same-address"),
+  /** The new address belongs to the own practice, or to somebody in it. */
+  ENTRY_OWN_EMAIL(409, "entry-own-email"),
+  /** Somebody wants to replace the address already. It never says who, or of which practice. */
+  ENTRY_CHANGE_WAITS(409, "entry-change-waits"),
+  /** Somebody decided about the new address already, or the time for that is over. */
+  ENTRY_CHANGE_DECIDED(409, "entry-change-decided"),
+  /** The entry has another address since, or somebody wants to replace it now. */
+  ENTRY_CHANGE_NOT_LAST(409, "entry-change-not-last"),
+  /** Only whoever proposed a new address can take that back. */
+  NOT_THE_PROPOSER(409, "not-the-proposer"),
   /** The Old Practice has another confirmed address than the page showed. */
   ADDRESS_CHANGED(409, "address-changed"),
   /** Something must be done before the Request can be sent. The page of it shows what. */

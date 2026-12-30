@@ -234,6 +234,11 @@ public class RequestLifecycle {
       throw new StatusRefusedException(before.status(), to);
     }
     var address = to == Status.SENT ? addressFor(connection, pack, request) : null;
+    // The entry is held, so both belong together.
+    var mark =
+        to == Status.SENT
+            ? Addresses.markOf(connection, RequestRows.entryOf(connection, request).orElseThrow())
+            : null;
     if (isReopened && hasAnother(connection, request)) {
       throw new NewerRequestException();
     }
@@ -257,6 +262,8 @@ public class RequestLifecycle {
             UPDATE transfers.request SET status = ?, status_since = ?, closed_reason = ?,
               closed_choice = ?, closed_note = ?, sign_by = ?, send_by = ?, delete_at = ?,
               warned_at = CASE WHEN ? THEN NULL ELSE warned_at END, sent_to = coalesce(?, sent_to),
+              sent_mark = coalesce(?, sent_mark),
+              address_noted = CASE WHEN ? = 'SENT' THEN NULL ELSE address_noted END,
               sent_urgent = CASE WHEN ? = 'SENT' THEN is_urgent ELSE sent_urgent END,
               sending_version = sending_version + (sending_at IS NOT NULL)::int, sending_at = NULL,
               sending_by = NULL, sending_to = NULL, sending_next = NULL, sending_tries = 0,
@@ -285,8 +292,10 @@ public class RequestLifecycle {
       // One that is opened again later is warned about again.
       change.setBoolean(9, to == Status.CLOSED);
       change.setString(10, address);
-      change.setString(11, to.name());
-      change.setObject(12, request);
+      change.setObject(11, mark, Types.OTHER);
+      change.setString(12, to.name());
+      change.setString(13, to.name());
+      change.setObject(14, request);
       change.executeUpdate();
     }
     if (before.status() == Status.READY_TO_SEND) {
@@ -347,11 +356,102 @@ public class RequestLifecycle {
     var current = links.current(connection, request);
     if (current.isPresent()) {
       var link = links.hold(connection, current.get().id()).orElseThrow();
-      codes.end(connection, AccessCodes.Purpose.OPEN_LINK, link.id());
       LinkVisits.endAll(connection, link);
+      codes.end(connection, AccessCodes.Purpose.OPEN_LINK, link.id());
     }
     links.endFor(connection, request);
     outbox.removeWaiting(connection, Outbox.Subject.request(request));
+  }
+
+  /**
+   * Writes in the History what became of the address that it was sent to: whether somebody wants to
+   * replace it, whether that is over, or whether it was replaced. Then what is left of its link
+   * ends too, although nothing has worked since. It says each thing once, and only what is so now,
+   * so it doesn't matter how late this is or how often. The practice is held.
+   *
+   * <p>The entry isn't held, because every practice would wait for each of these. A mark that is
+   * another one never comes back, and a hold that begins or ends now is noted the next time.
+   */
+  void noteAddress(Connection connection, UUID request) throws SQLException {
+    var pack = RequestRows.packOf(connection, request);
+    if (pack.isEmpty()) {
+      return;
+    }
+    PackRows.hold(connection, pack.get());
+    AddressNote before;
+    boolean isReplaced;
+    boolean isProposed;
+    var at = clock.instant();
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT r.address_noted, r.sent_mark IS DISTINCT FROM (
+                SELECT a.mark FROM transfers.directory_address a WHERE a.entry_id = r.entry_id),
+              r.entry_id IN (%s)
+            FROM transfers.request r WHERE r.id = ?
+              AND r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED')
+            FOR NO KEY UPDATE OF r\
+            """
+                .formatted(Addresses.ON_HOLD))) {
+      question.setObject(1, at.atOffset(ZoneOffset.UTC));
+      question.setObject(2, request);
+      try (var answer = question.executeQuery()) {
+        if (!answer.next()) {
+          return;
+        }
+        before = Known.of(AddressNote.class, answer.getString(1));
+        isReplaced = answer.getBoolean(2);
+        isProposed = answer.getBoolean(3);
+      }
+    }
+    AddressNote now;
+    if (isReplaced) {
+      now = AddressNote.REPLACED;
+    } else if (!isProposed) {
+      now = null;
+    } else if (before != null) {
+      // What was said when it began stays true, whatever became of the link meanwhile.
+      now = before;
+    } else {
+      now =
+          RequestRows.isOnHold(connection, request, at)
+              ? AddressNote.ON_HOLD
+              : AddressNote.NOT_HELD;
+    }
+    if (before == now) {
+      return;
+    }
+    if (now == AddressNote.REPLACED) {
+      endLink(connection, request);
+    }
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.request SET address_noted = ? WHERE id = ?")) {
+      change.setString(1, now == null ? null : now.name());
+      change.setObject(2, request);
+      change.executeUpdate();
+    }
+    if (now == AddressNote.NOT_HELD || now == null && before == AddressNote.NOT_HELD) {
+      return;
+    }
+    history.record(
+        connection,
+        switch (now) {
+          case null -> HistoryEvent.ADDRESS_HOLD_ENDED;
+          case ON_HOLD -> HistoryEvent.ADDRESS_ON_HOLD;
+          case NOT_HELD -> throw new IllegalStateException("There is nothing to say");
+          case REPLACED -> HistoryEvent.ADDRESS_REPLACED;
+        },
+        Actor.JOB,
+        request);
+  }
+
+  /** What the History of a Request said last about its address. Nothing while all is well. */
+  private enum AddressNote {
+    ON_HOLD,
+    /** Its link had ended or was locked when the hold began, so there is nothing to say. */
+    NOT_HELD,
+    REPLACED
   }
 
   /** Where it goes. Everything that it needs is held, and is asked here for the last time. */

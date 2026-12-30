@@ -111,6 +111,21 @@ public enum Action implements Gate.Rule {
    * whoever decides.
    */
   CONFIRM_SHARED_ENTRY(Who.WORKER, Work.SENDING),
+  /**
+   * Another address for such an entry, which was given on the phone. It puts what was sent to the
+   * old one on hold in every practice, so only a practice that was checked itself may do it.
+   */
+  PROPOSE_SHARED_ENTRY_CHANGE(Who.PERSON_OF_PRACTICE, Work.SENDING),
+  /** Of somebody else in the practice. An approval needs {@link #CONFIRM_SHARED_ENTRY} too. */
+  DECIDE_SHARED_ENTRY_CHANGE(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** By whoever proposed it. It only ends something. */
+  TAKE_BACK_SHARED_ENTRY_CHANGE(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** For any practice, alone or after its second person. Never while helping one. */
+  DECIDE_SHARED_ENTRY_CHANGE_OF_PRACTICE(Who.SUPER_ADMIN),
+  /** After a wrong approval. As above. */
+  REVERSE_SHARED_ENTRY_CHANGE(Who.SUPER_ADMIN),
+  /** Which practice proposed which change, and what became of it. */
+  SEE_SHARED_ENTRY_CHANGES(Who.SUPER_ADMIN),
   /** Also for a practice that nobody has checked yet (FR-1). */
   PREPARE_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
   /** One that is there. While the practice is suspended, nobody sees whom it is about. */
@@ -205,6 +220,10 @@ public enum Action implements Gate.Rule {
   EMAIL_REQUEST_ENDED(Who.WORKER, Work.OPEN),
   /** Somebody waits for it on a page that says nothing while the practice is suspended. */
   EMAIL_LINK_CODE(Who.WORKER, Work.SHOWN_TO_VISITORS),
+  /** About a proposal that also holds up other practices, whatever the condition of this one. */
+  EMAIL_CHANGE_REMINDER(Who.WORKER),
+  /** From us to an address that no practice uses any more. As above. */
+  EMAIL_ADDRESS_REPLACED(Who.WORKER),
   /** A reset, or a changed password. Whoever it is about must know, whatever the condition. */
   EMAIL_ABOUT_SIGN_IN(Who.WORKER),
   /** Also codes, and what visitors opened with them. */
@@ -213,6 +232,10 @@ public enum Action implements Gate.Rule {
   REMOVE_UNFINISHED_FILES(Who.WORKER, Work.CLEAN_UP),
   /** So that nobody can remove what was signed, whatever the condition of the practice. */
   LOCK_SENT_FILES(Who.WORKER, Work.CLEAN_UP),
+  /** Proposals that nobody decided in time, because other practices wait for them. */
+  END_OVERDUE_CHANGES(Who.WORKER, Work.CLEAN_UP),
+  /** What a proposal means for a Request: its History, and what doesn't work any more. */
+  NOTE_ADDRESS_CHANGES(Who.WORKER, Work.CLEAN_UP),
   /**
    * Whose time to be signed or sent is over, and the warning before. Not while the practice is
    * suspended, because then nobody of it can do anything about it.

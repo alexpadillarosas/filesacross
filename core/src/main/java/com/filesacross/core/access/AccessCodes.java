@@ -227,18 +227,23 @@ public class AccessCodes {
         now.plus(length));
   }
 
-  /** From now on none of them works, and an email that still waits isn't sent. */
+  /**
+   * From now on none of them works, and an email that still waits isn't sent. Those of a link come
+   * after its visits, see {@link LinkVisits#endAll}.
+   */
   public void end(Connection connection, Purpose purpose, UUID subject) throws SQLException {
     var ended = new ArrayList<UUID>();
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE core.access_code SET ended_at = ? WHERE %s = ? AND ended_at IS NULL
-            RETURNING id\
+            WITH held AS (SELECT id FROM core.access_code WHERE %s = ? AND ended_at IS NULL
+              ORDER BY id FOR UPDATE)
+            UPDATE core.access_code c SET ended_at = ? FROM held WHERE c.id = held.id
+            RETURNING c.id\
             """
                 .formatted(purpose.column))) {
-      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
-      change.setObject(2, subject);
+      change.setObject(1, subject);
+      change.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
       try (var answer = change.executeQuery()) {
         while (answer.next()) {
           ended.add(answer.getObject(1, UUID.class));
@@ -450,18 +455,21 @@ public class AccessCodes {
   /**
    * Those that can't be used and don't count for the limit any more. While an address waits that
    * can't get an email, its code stays, because that is known only with the email. A code for a
-   * link stays longer, so that a late report about its email isn't lost.
+   * link stays longer, so that a late report about its email isn't lost. What somebody holds at
+   * this moment goes the next time, so nobody waits.
    */
   public static void deleteOld(Connection connection, Instant now) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
-            DELETE FROM core.access_code c
-            WHERE made_at <= CASE WHEN grant_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END
-              AND (expires_at <= ? OR ended_at IS NOT NULL)
-              AND (grant_id IS NOT NULL OR NOT EXISTS (
-                SELECT FROM core.email e
-                WHERE e.access_code_id = c.id AND e.report IN ('NO_MAILBOX', 'COMPLAINT')))\
+            WITH held AS (SELECT id FROM core.access_code c
+              WHERE made_at <= CASE WHEN grant_id IS NULL THEN ?::timestamptz ELSE ?::timestamptz END
+                AND (expires_at <= ? OR ended_at IS NOT NULL)
+                AND (grant_id IS NOT NULL OR NOT EXISTS (
+                  SELECT FROM core.email e
+                  WHERE e.access_code_id = c.id AND e.report IN ('NO_MAILBOX', 'COMPLAINT')))
+              FOR UPDATE OF c SKIP LOCKED)
+            DELETE FROM core.access_code c USING held WHERE c.id = held.id\
             """)) {
       change.setObject(1, now.minus(HOUR).atOffset(ZoneOffset.UTC));
       change.setObject(2, now.minus(FOR_REPORTS).atOffset(ZoneOffset.UTC));

@@ -932,9 +932,13 @@ END
   local stopped="1 $line 10 $one ADDRESS_STOPPED $form $form $line 2026-12-24T01:00:00Z"
   check "an address that was stopped, with its mark" test "$(echo "add $stopped" | log_one)" = ok
   check "as it came" test "$(box cat "/run/invented/changes/$line/$(printf %012d 10)-$one")" = "$stopped"
-  local deleted="1 $line 12 $one NOTE_DELETED $about"
+  local deleted="1 $line 13 $one NOTE_DELETED $about"
   check "a note that was deleted, without a mark" test "$(echo "add $deleted" | log_one)" = ok
-  check "as it came too" test "$(box cat "/run/invented/changes/$line/$(printf %012d 12)-$one")" = "$deleted"
+  check "as it came too" test "$(box cat "/run/invented/changes/$line/$(printf %012d 13)-$one")" = "$deleted"
+  check "one that was replaced" test \
+    "$(echo "add 1 $line 11 $one ADDRESS_REPLACED $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
+  check "and one that was replaced by mistake" test \
+    "$(echo "add 1 $line 12 $one ADDRESS_REVERSED $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   while IFS= read -r question; do
     check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
   done <<END
@@ -955,6 +959,7 @@ add 1 $line 1234567890123 $one REQUEST_WITHDRAWN $about
 add 1 $line 10 $one Invented $about
 add 1 $line 10 $one INVENTED $about
 add 1 $line 10 $one ADDRESS_STOPPED $about
+add 1 $line 10 $one ADDRESS_REPLACED $about
 add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $about Invented note
@@ -963,10 +968,10 @@ add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
 add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
 END
-  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 3
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 5
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
   check "a store that refuses is a failure" test \
-    "$(echo "add 1 $line 11 $one REQUEST_WITHDRAWN $about" | log_one)" = failed
+    "$(echo "add 1 $line 13 $one REQUEST_WITHDRAWN $about" | log_one)" = failed
   check "the log of the server gets only the name of the problem" box sh -c \
     'journalctl --no-pager -t log-one | grep -q "Amazon S3 could not add an entry (AccessDenied)"'
   box rm /run/invented/files-problem

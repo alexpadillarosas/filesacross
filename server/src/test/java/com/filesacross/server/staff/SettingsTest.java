@@ -204,7 +204,8 @@ class SettingsTest {
         """
         INSERT INTO core.setting VALUES ('signing.tablet-idle', 15), ('signing.longest', 240),
           ('reset-link.per-practice-per-day', 200), ('signing.phone-idle', 10),
-          ('request.warning', 1), ('reset-link.per-person-per-day', 2)\
+          ('request.warning', 1), ('reset-link.per-person-per-day', 2),
+          ('shared-entry-change.length', 14)\
         """);
     helper.asAdministrator("DELETE FROM core.setting WHERE key = '%s'".formatted(setting.key()));
     var before = stored();
@@ -705,9 +706,9 @@ class SettingsTest {
             """,
             """
             INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at,
-              expires_at, key_version, practice_id)
+              expires_at, key_version, practice_id, basis)
             SELECT gen_random_uuid(), 'UPLOAD', gen_random_uuid(), sha256((id || 'upload')::bytea),
-              id, NOW - AGO, NOW + interval '60 days', 1, practice_id
+              id, NOW - AGO, NOW + interval '60 days', 1, practice_id, gen_random_uuid()
             FROM core.person WHERE role = 'PRACTICE_ADMIN'\
             """,
             "UPDATE core.link_visit SET started_at = NOW - AGO, ends_at = NOW + interval '110 min'",

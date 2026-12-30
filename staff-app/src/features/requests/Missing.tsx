@@ -49,7 +49,7 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
           {t(isRefused ? 'answer.new' : 'missing.toCorrected')}
         </Link>
       )}
-      {has('ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED') && (
+      {has('ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED', 'CHANGE_PROPOSED') && (
         <Link to="/old-practices" state={start} className={LINK}>
           {t('missing.toOldPractice')}
         </Link>

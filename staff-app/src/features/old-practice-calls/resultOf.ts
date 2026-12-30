@@ -5,6 +5,9 @@ import type { OldPracticeCall } from '../../api/oldPracticeCalls';
  * one is known to every practice. It never says who confirmed that one, or when.
  */
 export function resultOf({ state, email, oldPractice }: OldPracticeCall) {
+  if (state === 'CONFIRMED' && oldPractice.email !== undefined && oldPractice.email !== email) {
+    return 'NEW_ADDRESS';
+  }
   if (state !== 'OVERTAKEN') {
     return state;
   }

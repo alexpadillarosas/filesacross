@@ -265,7 +265,8 @@ class DirectoryCallTest {
 
   private SendingAddress sendingAddress(Practice practice, UUID entry) {
     return transactions.run(
-        PracticeScope.of(practice.id()), connection -> Addresses.of(connection, entry));
+        PracticeScope.of(practice.id()),
+        connection -> Addresses.of(connection, entry, clock.instant()));
   }
 
   private static void assertRefused(Response answer, int status, String code) {

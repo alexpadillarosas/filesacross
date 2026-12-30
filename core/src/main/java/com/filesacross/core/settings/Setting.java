@@ -358,7 +358,31 @@ public enum Setting {
       "open-list.refresh", Type.SECONDS, 15, 5, 60, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** On one Request within 24 hours. One that was deleted still counts. */
   NOTES_PER_DAY(
-      "request.notes-per-day", Type.COUNT, 50, 5, 500, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
+      "request.notes-per-day", Type.COUNT, 50, 5, 500, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * After how long somebody is reminded that a proposal to replace an address of such a list waits.
+   * Once, and as with the next one, the clock starts when it is proposed.
+   */
+  CHANGE_REMINDER(
+      "shared-entry-change.reminder",
+      Type.DAYS,
+      1,
+      1,
+      7,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
+   * How long such a proposal waits. Until then, everything that went to that address is on hold, in
+   * every practice.
+   */
+  CHANGE_TIME_OUT(
+      "shared-entry-change.length",
+      Type.DAYS,
+      3,
+      2,
+      14,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.FIXED_AT_START);
 
   public enum Type {
     COUNT,

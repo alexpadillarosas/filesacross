@@ -59,6 +59,7 @@ public final class EndpointRegistry {
           "address",
           "body",
           "appointment",
+          "approved",
           "attestation",
           "authenticatorData",
           "authority",
@@ -90,6 +91,7 @@ public final class EndpointRegistry {
           "noPalette",
           "note",
           "numberCalled",
+          "oldEmail",
           "open",
           "openedBy",
           "openWork",
@@ -300,6 +302,39 @@ public final class EndpointRegistry {
           // In the own practice, a call of the other one is tried in DirectoryCallTest.
           newWorkOfPractice(
               "directory/calls/{call}/decide", new Id("call", Practice::directoryCall)),
+          workOfPractice("GET", "directory/changes/waiting", Work.NEW),
+          workOfPractice(
+              "POST",
+              "directory/entries/{entry}/changes/check",
+              Work.SENDING,
+              new Id("entry", Practice::directoryEntry)),
+          workOfPractice(
+              "POST",
+              "directory/entries/{entry}/changes",
+              Work.SENDING,
+              new Id("entry", Practice::directoryEntry),
+              new Id("form", Practice::changeForm)),
+          // In the own practice, a proposal of the other one is tried in AddressChangeTest.
+          newWorkOfPractice(
+              "directory/changes/{change}/decide", new Id("change", Practice::addressChange)),
+          workOfPractice(
+              "POST",
+              "directory/changes/{change}/take-back",
+              Work.OPEN,
+              new Id("change", Practice::addressChange)),
+          // Only the role is proved in the next four. What the IDs do is in AddressChangeTest.
+          entry(
+              "GET",
+              "/api/staff/directory/changes/waiting",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("before", Practice::addressChange)), 403)),
+          entry(
+              "GET",
+              "/api/staff/directory/changes/ended",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("before", Practice::addressChange)), 403)),
+          changeOfAnyPractice("decide"),
+          changeOfAnyPractice("reverse"),
           // Only the role is proved in the next three. What the IDs do is in DirectoryCallTest.
           entry(
               "GET",
@@ -602,6 +637,16 @@ public final class EndpointRegistry {
     ids.addAll(List.of(others));
     return entry(
         method, "/api/staff/practices/{practice}/" + path, SignIn.SUPER_ADMIN, new Names(ids, 403));
+  }
+
+  private static Entry changeOfAnyPractice(String path) {
+    return entry(
+        "POST",
+        "/api/staff/directory/changes/{practice}/{change}/" + path,
+        SignIn.SUPER_ADMIN,
+        new Names(
+            List.of(new Id("practice", Practice::id), new Id("change", Practice::addressChange)),
+            403));
   }
 
   private static Entry resetOfPracticeAdmin(String method, String path) {

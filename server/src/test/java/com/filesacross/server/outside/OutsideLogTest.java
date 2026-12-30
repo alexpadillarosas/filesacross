@@ -106,7 +106,9 @@ class OutsideLogTest {
 
   /** Any other random ID would do. */
   private static UUID markOf(Kind kind, UUID subject) {
-    return kind == Kind.ADDRESS_STOPPED ? new UUID(1, subject.getLeastSignificantBits()) : null;
+    return kind.name().startsWith("ADDRESS_")
+        ? new UUID(1, subject.getLeastSignificantBits())
+        : null;
   }
 
   private OutsideWork workWith(OutsideStore store) {
@@ -147,7 +149,7 @@ class OutsideLogTest {
     assertThat(written()).isEqualTo(expected);
     var line = helper.asAdministrator("SELECT line_id FROM core.outside_counter").getFirst();
     assertThat(OutsideFiles.all().getFirst()).startsWith("1 " + line + " 1 ");
-    assertThat(OutsideFiles.names().getLast()).startsWith("%012d-".formatted(Kind.values().length));
+    assertThat(OutsideFiles.names().getLast()).startsWith("%012d-".formatted(expected.size()));
     assertThat(waiting()).isEqualTo("0");
     // Nothing is due, so nothing is written again.
     workWith(down()).runDue();

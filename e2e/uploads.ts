@@ -17,6 +17,7 @@ export interface Sent {
   request: string;
   patient: string;
   /** Of the Old Practice. */
+  oldPractice: string;
   address: string;
   grant: string;
   link: string;
@@ -52,6 +53,7 @@ export async function newSent(
   const address = secret(`records.${label.toLowerCase().replaceAll(' ', '.')}@old.example`);
   const patient = secret(more.patient ?? `Wanted ${label}`);
   const reference = newReference();
+  const oldPractice = `Possum ${label}`;
   const person = `(SELECT id FROM core.person WHERE email = '${staff.email}')`;
   const asked = (id: string, name: string, its: string, own: string) => {
     const entry = randomUUID();
@@ -76,19 +78,20 @@ export async function newSent(
       ` VALUES ('${pack}', '${practice}', '${patient}', '1961-04-23',` +
       ` '${secret(more.patient ? 'patient@patient.example' : `p.${pack}@patient.example`)}',` +
       ` ${String(more.signer !== undefined)}, '${randomUUID()}', ${person}, now());` +
-      asked(request, `Possum ${label}`, reference, address) +
+      asked(request, oldPractice, reference, address) +
       (more.others ?? [])
         .map((name) => asked(randomUUID(), name, newReference(), `${randomUUID()}@old.example`))
         .join(''),
   );
   await sign(browser, practice, pack, more.signer);
   inDatabase(
-    `UPDATE transfers.request SET sent_to = '${address}' WHERE id = '${request}';` +
+    `UPDATE transfers.request r SET sent_to = a.address, sent_mark = a.mark` +
+      ` FROM transfers.directory_address a WHERE a.entry_id = r.entry_id AND r.id = '${request}';` +
       ` UPDATE transfers.request SET status = 'SENT' WHERE id = '${request}'`,
   );
   const { grant, token } = newUploadLink(practice, request, staff.email);
   return {
-    ...{ request, patient, address, grant, reference, pack },
+    ...{ request, patient, oldPractice, address, grant, reference, pack },
     link: `${VISITOR}/upload#${token}`,
   };
 }

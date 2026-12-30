@@ -18,6 +18,7 @@ import { TextButton } from '../../shared/TextButton';
 import { Tick } from '../../shared/Tick';
 import { useDateText } from '../../shared/useDateText';
 import { useLimitText } from '../../shared/useLimitText';
+import { AddressNews } from './AddressNews';
 import { MissingForOne } from './Missing';
 import { useLeaving } from './useLeaving';
 import type { Reload } from './WhoSigned';
@@ -364,6 +365,7 @@ function SentFacts({ request }: { request: OpenedRequest }) {
           })}
         </p>
       )}
+      <AddressNews request={request} />
     </>
   );
 }

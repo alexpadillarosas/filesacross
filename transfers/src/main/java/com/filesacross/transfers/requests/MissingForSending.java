@@ -25,7 +25,11 @@ public enum MissingForSending {
    * Emails to the address come back, or somebody there marked one as spam. It can have been an
    * email of another practice, so nothing says more than this.
    */
-  ADDRESS_STOPPED;
+  ADDRESS_STOPPED,
+  /**
+   * Somebody wants to replace the address, and nobody has decided yet. Not whose proposal it is.
+   */
+  CHANGE_PROPOSED;
 
   static MissingForSending of(SendingAddress.None address) {
     return switch (address) {
@@ -33,6 +37,7 @@ public enum MissingForSending {
       case WAITS_FOR_SECOND_PERSON -> SECOND_PERSON;
       case POSSIBLE_DUPLICATE -> POSSIBLE_DUPLICATE;
       case RETURNED, COMPLAINT -> ADDRESS_STOPPED;
+      case CHANGE_PROPOSED -> CHANGE_PROPOSED;
     };
   }
 }

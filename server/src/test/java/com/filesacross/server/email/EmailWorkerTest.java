@@ -490,7 +490,12 @@ class EmailWorkerTest {
       case REPLY_INBOX_CODE, UPLOAD_CODE -> columns.put("access_code_id", "gen_random_uuid()");
       case PRACTICE_CHANGED -> columns.put("practice_identity_id", "gen_random_uuid()");
       case FILE_CHANGED -> columns.put("file_id", "gen_random_uuid()");
-      case REQUEST_ENDS_SOON, REQUEST_ANSWERED, PRACTICE_STILL_SUSPENDED ->
+      case REQUEST_ENDS_SOON,
+          REQUEST_ANSWERED,
+          PRACTICE_STILL_SUSPENDED,
+          CHANGE_WAITS,
+          CHANGE_WAITS_FOR_SUPER_ADMIN,
+          ADDRESS_REPLACED ->
           columns.put("about_id", "gen_random_uuid()");
       case REQUEST -> {
         columns.put("about_id", "gen_random_uuid()");
@@ -543,7 +548,14 @@ class EmailWorkerTest {
 
   /** Their address is looked up when they are sent, so none is ever kept for them. */
   @ParameterizedTest
-  @EnumSource(names = {"REQUEST_ENDS_SOON", "PRACTICE_STILL_SUSPENDED", "REQUEST_ANSWERED"})
+  @EnumSource(
+      names = {
+        "REQUEST_ENDS_SOON",
+        "PRACTICE_STILL_SUSPENDED",
+        "REQUEST_ANSWERED",
+        "CHANGE_WAITS",
+        "CHANGE_WAITS_FOR_SUPER_ADMIN"
+      })
   void aNoticeIsStoredWithoutAnAddress(Template template) {
     assertThatThrownBy(() ->
             helper.asAdministrator(

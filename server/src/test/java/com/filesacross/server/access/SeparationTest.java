@@ -166,6 +166,7 @@ class SeparationTest {
             other.opening().toString(),
             other.openingPage().toString(),
             other.historyEntry().toString(),
+            other.addressChange().toString(),
             other.link().toString(),
             other.stop().toString(),
             other.answer().toString(),
@@ -178,6 +179,8 @@ class SeparationTest {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),

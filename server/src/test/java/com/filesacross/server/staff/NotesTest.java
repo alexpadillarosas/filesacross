@@ -217,7 +217,7 @@ class NotesTest {
   @EnumSource(Status.class)
   void theStatusDoesNotMatter(Status status) {
     change(
-        "UPDATE transfers.request SET status = '%s', closed_reason = %s, sent_to = 'records@old.example' WHERE id = '%s'"
+        "UPDATE transfers.request SET status = '%s', closed_reason = %s, sent_to = 'records@old.example', sent_mark = gen_random_uuid() WHERE id = '%s'"
             .formatted(status, status == Status.CLOSED ? "'WITHDRAWN'" : "NULL", request));
     practices.switchOff(both.one());
     var note = added(TEXT);

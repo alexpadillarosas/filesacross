@@ -280,6 +280,8 @@ class ReferenceTest {
   private static final String NOT_SENT = "NEVER SENT";
   private static final String LIMIT = "THREE CODES IN THIS HOUR";
   private static final String ANOTHER_ADDRESS = "ANOTHER ADDRESS";
+  private static final String HELD = "SOMEBODY WANTS TO REPLACE THE ADDRESS";
+  private static final String HOLD_ENDED = "HELD FOR TWO DAYS, AND WORKS AGAIN";
   private static final String TRIED_BY_LINK = "WRONG CODES BY LINK";
   private static final String TWENTY = "TWENTY WRONG CODES BY LINK, NOT LOCKED YET";
   private static final String STATUS = "STATUS ";
@@ -301,6 +303,8 @@ class ReferenceTest {
             "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED'"
                 + " WHERE purpose = 'UPLOAD'",
             ANOTHER_ADDRESS,
+            HELD,
+            HOLD_ENDED,
             NOT_SENT,
             LIMIT,
             TRIED_BY_LINK,
@@ -358,9 +362,15 @@ class ReferenceTest {
               "DELETE FROM core.access_code WHERE grant_id IS NOT NULL; DELETE FROM " + GRANTS);
       case ANOTHER_ADDRESS -> {
         var entry = both.one().directoryEntry();
-        helper.asAdministrator(
-            "DELETE FROM transfers.directory_address WHERE entry_id = '%s'".formatted(entry));
-        practices.confirmAddress(both.one(), entry, "another." + address);
+        practices.replaceAddress(both.one(), entry, "another." + address);
+      }
+      case HELD, HOLD_ENDED -> {
+        // By another practice, as if it knew that this one waits.
+        practices.proposeAddress(both.other(), both.one().directoryEntry(), "another." + address);
+        if (kind.equals(HOLD_ENDED)) {
+          clock.forward(Duration.ofDays(2));
+          practices.takeBackAddress(both.one().directoryEntry());
+        }
       }
       case LIMIT -> {
         for (var time = 0; time < 2; time++) {
@@ -574,7 +584,8 @@ class ReferenceTest {
         visits,
         codes,
         new RequestLinks(
-            transactions, uploadLinks, visits, linkTries, codes, lifecycle, history, gate, clock));
+            transactions, uploadLinks, visits, linkTries, codes, lifecycle, history, gate, clock),
+        clock);
   }
 
   private static <T> T proxy(Class<T> type, T real, BiFunction<String, Object, Object> afterEach) {
@@ -683,6 +694,37 @@ class ReferenceTest {
                       .isInstanceOf(ReferenceAnswer.Opened.class)))
           .endsWith(", 5 hashes");
     }
+  }
+
+  /**
+   * While somebody wants to replace the address, the right code is a wrong one, in what it says and
+   * in how much work it is. Afterwards the same code opens the Request.
+   */
+  @Test
+  void theRightCodeTellsNothingDuringAHold() {
+    var browser = new Browser();
+    var code = codeByReference(browser);
+    var entry = both.one().directoryEntry();
+    practices.proposeAddress(both.other(), entry, "another." + address);
+    var wrong = code.equals("000000") ? "000001" : "000000";
+    var work = new ArrayList<String>();
+    for (var typed : List.of(wrong, code)) {
+      var counts = new Counts();
+      var service = counting(counts);
+      var from = visitor("b" + typed, 9);
+      // The first try of a browser makes what later ones only read.
+      service.enter(INVENTED, wrong, false, EMPTY, from);
+      work.add(
+          counts.since(() ->
+              assertThat(service.enter(reference, typed, false, EMPTY, from))
+                  .isInstanceOf(ReferenceAnswer.WrongCode.class)));
+    }
+    assertThat(work.getLast()).isEqualTo(work.getFirst());
+    assertRefused(browser.enter(reference, code), 422, "wrong-code");
+    assertThat(count("core.access_code WHERE ended_at IS NOT NULL")).isEqualTo("0");
+
+    practices.takeBackAddress(entry);
+    browser.enter(reference, code).then().statusCode(200);
   }
 
   /** Somebody can hold these only when they are real, so waiting for them would tell. */
@@ -927,6 +969,7 @@ class ReferenceTest {
         kind.equals("OPEN")
             || kind.equals(TRIED_BY_LINK)
             || kind.equals(SUSPENSION_ENDED)
+            || kind.equals(HOLD_ENDED)
             || kind.contains("unlocked_at")
             || Stream.of(Status.SENT, Status.OPENED, Status.CANNOT_UPLOAD, Status.BEING_CHECKED)
                 .anyMatch(status -> kind.equals(STATUS + status));
@@ -1927,7 +1970,11 @@ class ReferenceTest {
                     connection,
                     UUID.fromString(request),
                     staff.id(),
-                    clock.instant().plus(Duration.ofDays(30))));
+                    clock.instant().plus(Duration.ofDays(30)),
+                    UUID.fromString(
+                        one(
+                            "SELECT sent_mark FROM transfers.request WHERE id = '%s'"
+                                .formatted(request)))));
     link = made.toString();
     var version =
         Integer.parseInt(
@@ -1965,9 +2012,9 @@ class ReferenceTest {
         """
         UPDATE core.access_grant SET ended_at = '%1$s', end_reason = 'REPLACED' WHERE id = '%2$s';
         INSERT INTO core.access_grant (id, practice_id, purpose, subject_id, token_hash, key_version,
-          made_by, made_at, expires_at)
+          made_by, made_at, expires_at, basis)
         SELECT '%3$s', practice_id, purpose, subject_id, sha256('another'), key_version, made_by,
-          '%1$s', expires_at FROM core.access_grant WHERE id = '%2$s'\
+          '%1$s', expires_at, basis FROM core.access_grant WHERE id = '%2$s'\
         """
             .formatted(clock.instant(), link, another),
         () -> {

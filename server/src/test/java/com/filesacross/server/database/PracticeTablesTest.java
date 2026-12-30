@@ -219,6 +219,7 @@ class PracticeTablesTest {
     all.addAll(PracticeTables.ONLY_PLATFORM);
     assertThat(all).filteredOn(table -> table.startsWith("transfers.")).hasSizeGreaterThan(9);
     // So that no table of transfers looks closed only because it is empty.
+    addWhatIsLeftOfChanges();
     var ofTransfers =
         helper.asAdministrator(
             """
@@ -249,6 +250,25 @@ class PracticeTablesTest {
         assertThat(readAs(role, helping, "core.person", "practice_id"))
             .containsExactly(practice.id().toString());
       }
+    }
+  }
+
+  private void addWhatIsLeftOfChanges() {
+    helper.asAdministrator(
+        "INSERT INTO transfers.past_hold (entry_id, mark, began, ended)"
+            + " SELECT id, gen_random_uuid(), now(), now() FROM transfers.directory_entry LIMIT 1");
+    helper.asAdministrator(
+        "INSERT INTO transfers.stopped_mailbox VALUES ('stopped@old.example', 'RETURNED')");
+  }
+
+  @Test
+  void theStoppedMailboxesAreClosedWhileHelping() {
+    addWhatIsLeftOfChanges();
+    var all = "SELECT address FROM transfers.stopped_mailbox";
+    var own = both.one().id();
+    for (var role : List.of(transactions, new Transactions(helper.ownerDatabase()))) {
+      assertThat(rowsAs(role, PracticeScope.of(own), all)).containsExactly("stopped@old.example");
+      assertThat(rowsAs(role, PracticeScope.helping(own), all)).isEmpty();
     }
   }
 
@@ -292,8 +312,11 @@ class PracticeTablesTest {
         helper.asAdministrator(
             """
             SELECT table_schema || '.' || table_name FROM information_schema.tables
-            WHERE table_schema = 'transfers' ORDER BY 1\
+            WHERE table_schema = 'transfers' AND table_name <> 'past_hold' ORDER BY 1\
             """);
+    // The application has no right to it at all, so nobody needs a policy.
+    assertThatThrownBy(() -> rowsAs(transactions, helping, "SELECT '1' FROM transfers.past_hold"))
+        .hasStackTraceContaining("permission denied");
     assertThat(shared)
         .filteredOn(table ->
             !rowsAs(transactions, helping, "SELECT '1' FROM " + table + " LIMIT 1").isEmpty())
@@ -766,6 +789,8 @@ class PracticeTablesTest {
             "core.find_set_up_link(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_super_admin(bytea,uuid,timestamp with time zone) -> TABLE(found_id uuid)",
             "core.find_visitor_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.held_spans(uuid,timestamp with time zone) -> TABLE(found_began timestamp with time"
+                + " zone, found_ended timestamp with time zone)",
             "core.list_practice_checks() -> TABLE(found_practice_id uuid, is_complete boolean,"
                 + " was_checked boolean, found_kinds text[], found_checked_by uuid[],"
                 + " found_checked_at timestamp with time zone[], found_email_state text,"
@@ -778,13 +803,31 @@ class PracticeTablesTest {
                 + " found_ended_by uuid)",
             // Not a way across practices: its role sees only the practice of the transaction.
             "core.number_outside_entry() -> trigger",
+            "transfers.entries_on_hold(timestamp with time zone) -> TABLE(found_entry_id uuid)",
+            "transfers.find_due_changes(timestamp with time zone,uuid,uuid)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_due_deletions(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_due_sendings(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.find_requests_to_tidy(timestamp with time zone,uuid)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_request(text) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.has_reversed_change(uuid) -> boolean",
+            "transfers.is_mark_since(uuid,uuid) -> boolean",
+            "transfers.is_same_person(uuid,uuid) -> boolean",
+            // This one and those that remember a mailbox write what nobody else may write.
+            "transfers.keep_hold() -> trigger",
+            "transfers.list_address_changes(boolean,uuid,integer) -> TABLE(found_id uuid,"
+                + " found_practice_id uuid, found_requests bigint, found_practices bigint)",
             "transfers.list_directory_calls(boolean,uuid,integer)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.other_practice_waits_for(uuid,uuid,text) -> boolean",
+            "transfers.practice_of_pending_change(uuid) -> uuid",
+            // This one goes into the practice whose proposal ends, and gives nothing back.
+            "transfers.reject_what_waits() -> trigger",
+            "transfers.remember_late_report(text,text) -> void",
+            "transfers.remember_stopped_mailbox() -> trigger",
             "transfers.was_added_by(uuid,uuid) -> boolean");
     assertThat(
             helper.asAdministrator(
@@ -796,7 +839,13 @@ class PracticeTablesTest {
             // Only the command that deletes learns what is due.
             "filesacross_lookup {\"search_path=pg_catalog, pg_temp\"}"
                 + " {filesacross_lookup=X/filesacross_lookup,filesacross_disposal=X/filesacross_lookup}",
-            // Nobody calls it. It runs when an entry for the log outside the database is added.
+            // It says whose proposal waits, so only a trigger asks it.
+            "filesacross_lookup {\"search_path=pg_catalog, pg_temp\"}"
+                + " {filesacross_lookup=X/filesacross_lookup,filesacross_migrator=X/filesacross_lookup}",
+            // It demands its proof, as the trigger for the same table.
+            "filesacross_migrator {\"search_path=pg_catalog, pg_temp\"}"
+                + " {filesacross_migrator=X/filesacross_migrator,filesacross_app=X/filesacross_migrator}",
+            // Nobody calls these. Each runs when its table changes.
             "filesacross_migrator {\"search_path=pg_catalog, pg_temp\"}"
                 + " {filesacross_migrator=X/filesacross_migrator}");
     assertThat(
@@ -812,6 +861,8 @@ class PracticeTablesTest {
             "core.end_link_visits()",
             "core.end_with_stops(timestamp with time zone,timestamp with time zone,timestamp with time"
                 + " zone)",
+            "core.end_with_stops(timestamp with time zone,timestamp with time zone,timestamp with time"
+                + " zone,uuid)",
             "core.helped_practice()",
             "core.is_platform()",
             "core.keep_passkeys_only()",
@@ -820,6 +871,7 @@ class PracticeTablesTest {
             "core.refuse_link_for_super_admin()",
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",
+            "transfers.check_address_change()",
             "transfers.check_address_problem()",
             "transfers.check_note()",
             "transfers.check_note_deletion()",
@@ -885,10 +937,15 @@ class PracticeTablesTest {
             "core.session SELECT expires_at id person_id practice_id step token_hash",
             "core.set_up_link SELECT id practice_id token_hash",
             "core.visitor_session SELECT id practice_id token_hash",
+            "transfers.address_change SELECT decide_by ended_at entry_id id new_mark old_address"
+                + " old_mark practice_id proposed_at remind_at reminded_at restored_mark reversed_at"
+                + " state",
             "transfers.directory_addition SELECT added_by entry_id",
-            "transfers.directory_address SELECT entry_id",
+            "transfers.directory_address SELECT entry_id mark",
             "transfers.directory_call SELECT called_at entry_id id practice_id state",
-            "transfers.request SELECT delete_at id practice_id reference sending_next status");
+            "transfers.past_hold SELECT began ended entry_id mark",
+            "transfers.request SELECT address_noted delete_at entry_id id practice_id reference"
+                + " sending_next sent_mark sent_to status");
     assertThat(
             helper.asAdministrator(
                 """
@@ -1033,6 +1090,7 @@ class PracticeTablesTest {
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
             "DELETE FROM transfers.directory_call WHERE practice_id",
+            "DELETE FROM transfers.address_change WHERE practice_id",
             "DELETE FROM core.access_grant WHERE practice_id",
             "DELETE FROM core.person WHERE practice_id",
             "DELETE FROM core.history WHERE practice_id",
@@ -1331,6 +1389,80 @@ class PracticeTablesTest {
                   "1 2 " + both.one().id(),
                   // Signed and then closed.
                   "2 1 " + both.one().id());
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /**
+   * What was sent before Story 3.9 gets the mark of its address, and its link the same one. One
+   * Request went to the address of now, and one to another one, which works no more. The release
+   * before can still run beside it, and may make no link that stands on nothing.
+   */
+  @Test
+  void whatWasSentBeforeGetsTheMarkOfItsAddress() throws SQLException {
+    withOldDatabase(
+        "31",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              SET LOCAL session_replication_role = replica;
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now());
+              INSERT INTO core.person (id, email, role, created_at, practice_id)
+              VALUES ('%1$s', 'kim@clinic.example', 'STAFF', now(), '%1$s');
+              INSERT INTO transfers.directory_entry
+                (id, name, suburb, state, phone, listing, needs_approval)
+              VALUES ('%1$s', 'A', 'B', 'NSW', '0255501234', 'https://a.example', false);
+              INSERT INTO transfers.directory_address (entry_id, address)
+              VALUES ('%1$s', 'now@old.example');
+              INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+                created_at, practice_id, sent_to)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, gen_random_uuid(),
+                '%1$s', reference, status, now(), now(), '%1$s', sent_to
+              FROM (VALUES (1, 'CCC-222', 'SENT', 'now@old.example'),
+                (2, 'DDD-222', 'SENT', 'before@old.example'),
+                (3, 'FFF-222', 'READY_TO_SEND', NULL)) AS t (n, reference, status, sent_to);
+              INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by,
+                made_at, expires_at, ended_at, end_reason, practice_id)
+              SELECT gen_random_uuid(), 'UPLOAD', id, sha256((id || over::text)::bytea), 1, '%1$s',
+                now(), now() + interval '60 days', CASE WHEN over THEN now() END,
+                CASE WHEN over THEN 'REPLACED' END, '%1$s'
+              FROM transfers.request, (VALUES (true), (false)) AS o (over) WHERE sent_to IS NOT NULL\
+              """
+                  .formatted(both.one().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(r.id::text, 1), g.id IS NOT NULL, r.sent_mark IS NOT NULL,
+                        r.sent_mark IS NOT DISTINCT FROM a.mark, g.ended_at IS NULL,
+                        g.basis IS NOT NULL, g.basis = r.sent_mark)
+                      FROM transfers.request r JOIN transfers.directory_address a USING (entry_id)
+                        LEFT JOIN core.access_grant g ON g.subject_id = r.id ORDER BY 1\
+                      """))
+              .containsExactly(
+                  "1 t t t f f", "1 t t t t t t", "2 t t f f f", "2 t t f t t t", "3 f f f t f");
+          assertThatThrownBy(() ->
+                  execute(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version,
+                        made_by, made_at, expires_at, practice_id)
+                      VALUES (gen_random_uuid(), 'UPLOAD', '00000000-0000-0000-0000-000000000003',
+                        sha256('a'), 1, '%1$s', now(), now() + interval '60 days', '%1$s')\
+                      """
+                          .formatted(both.one().id())))
+              .hasStackTraceContaining("access_grant_live_basis_check");
           try (var connection = database.getConnection()) {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }

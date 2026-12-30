@@ -69,7 +69,10 @@ public enum Running {
           WHO_MAY_CONFIRM,
           NO_USB_STICKS,
           OPEN_LIST_REFRESH,
-          NOTES_PER_DAY ->
+          NOTES_PER_DAY,
+          // A proposal keeps both of its moments.
+          CHANGE_REMINDER,
+          CHANGE_TIME_OUT ->
           NOTHING;
     };
   }

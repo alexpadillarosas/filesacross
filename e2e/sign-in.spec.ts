@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { codeOf, untilCodeLasts } from './authenticator';
+import { decideAddresses } from './changing';
 import { helpPractices } from './helping';
 import {
   expectHeading,
@@ -866,6 +867,7 @@ for (const [colorScheme, option, abn] of [
     await changeForAll(page);
     await addPractices(page, colorScheme, abn);
     await inviteAndJoin(page, browser, colorScheme);
+    await decideAddresses(browser, page, colorScheme, `chromium ${colorScheme}`);
     await helpPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
     await stopPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
 

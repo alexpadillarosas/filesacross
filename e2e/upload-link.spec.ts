@@ -866,7 +866,7 @@ for (const mode of MODES) {
     });
     emailLeft(practice.id, sent);
     inDatabase(
-      "UPDATE transfers.request SET sent_to = 'invented@old.example' " +
+      "UPDATE transfers.request SET sent_to = 'invented@old.example', sent_mark = gen_random_uuid() " +
         `WHERE pack_id = '${sent.pack}' AND id <> '${sent.request}';` +
         ` UPDATE transfers.request SET status = 'SENT' WHERE pack_id = '${sent.pack}'` +
         ` AND id <> '${sent.request}'`,

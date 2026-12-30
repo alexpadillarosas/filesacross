@@ -86,8 +86,10 @@ final class ShorterTimes {
         Setting.EMAILED_CODE,
         Of.PRACTICE,
         """
-         UPDATE core.access_code SET expires_at = made_at + v.length FROM v
-        WHERE ended_at IS NULL AND expires_at > made_at + v.length\
+        , held AS (SELECT c.id FROM core.access_code c, v
+          WHERE c.ended_at IS NULL AND c.expires_at > c.made_at + v.length ORDER BY c.id FOR UPDATE OF c)
+         UPDATE core.access_code c SET expires_at = c.made_at + v.length FROM held, v
+        WHERE c.id = held.id\
         """),
     CODES_ON_SCREEN(
         Setting.SIGNING_CODE,
