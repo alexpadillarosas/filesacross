@@ -5,7 +5,10 @@ import { findOwnPractice } from './api/practices';
 import type { Slots } from './features/map/layout';
 import { RequestMap } from './features/map/RequestMap';
 import { forgetPlace } from './features/requests/keptPlace';
+import { FoundRequests } from './features/requests/FoundRequests';
 import { RequestList } from './features/requests/RequestList';
+import { SearchFields } from './features/requests/SearchFields';
+import { useSearch } from './features/requests/useSearch';
 import { useStatusText } from './features/requests/useStatusText';
 import { Page } from './layout/Page';
 import { heading, isFocusLost } from './shared/focus';
@@ -38,7 +41,8 @@ function MapOrList(props: RequestMapPageProps) {
   const { practice, email, status, onSessionChanged } = props;
   const { t } = useTranslation();
   const isStopped = useNewRequestsStopped();
-  const { isWide, from, hadFocus } = useIsWide();
+  const width = useIsWide();
+  const { isWide, from, hadFocus } = width;
   const statusText = useStatusText();
   const { name, askAgain } = usePracticeName(practice);
   const slotsRef = useRef<Slots>(new Map());
@@ -54,18 +58,35 @@ function MapOrList(props: RequestMapPageProps) {
       heading()?.focus();
     }
   }, [isWide, hadFocus]);
+  const search = useSearch(practice, email);
+  /** Its row is no longer where somebody was, because they searched after it. */
+  const [past, setPast] = useState<typeof width>();
+  if (search.asked && past !== width) {
+    setPast(width);
+  }
+  const startAt = past === width ? undefined : from;
   const list = (
     <RequestList
       practice={practice}
       email={email}
       list="OPEN"
-      startAt={from}
+      startAt={startAt}
       onSessionChanged={onSessionChanged}
     />
   );
   return (
     <Page title={t('map.title')} isWidest {...status}>
-      <p>{t(isWide ? 'map.help' : 'map.narrow')}</p>
+      <p>
+        {t(
+          search.asked
+            ? isWide
+              ? 'search.onMap'
+              : 'search.onNarrow'
+            : isWide
+              ? 'map.help'
+              : 'map.narrow',
+        )}
+      </p>
       <NoNewRequests />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <HideNames />
@@ -79,10 +100,18 @@ function MapOrList(props: RequestMapPageProps) {
           {t('requests.title')}
         </Link>
       </div>
-      {isWide ? (
+      <SearchFields of={search} />
+      {search.asked ? (
+        <FoundRequests
+          practice={practice}
+          email={email}
+          asked={search.asked}
+          onSessionChanged={onSessionChanged}
+        />
+      ) : isWide ? (
         <RequestMap
           {...{ practice, name, email, slotsRef, statusText, list, onSessionChanged }}
-          startAt={from}
+          startAt={startAt}
           onAsk={askAgain}
         />
       ) : (

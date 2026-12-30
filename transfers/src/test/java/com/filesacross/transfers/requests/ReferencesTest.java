@@ -6,8 +6,11 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class ReferencesTest {
 
@@ -50,5 +53,25 @@ class ReferencesTest {
       next.chars().forEach(used::add);
     }
     assertThat(used).hasSize(26).doesNotContain((int) '0', (int) 'O', (int) '1', (int) 'I');
+  }
+
+  /** For the search. A sign that no Reference has makes it none. */
+  @ParameterizedTest
+  @CsvSource({
+    "7kq, 7KQ",
+    "7KQ-, 7KQ",
+    "7kq4, 7KQ-4",
+    "7KQ-4t, 7KQ-4T",
+    "7kq4tx, 7KQ-4TX",
+    "' 7kq 4tx ', 7KQ-4TX",
+    "7k,",
+    "7kq4txx,",
+    "7ko,",
+    "7kq%,",
+    "7k_,",
+    "'',"
+  })
+  void theBeginningOfOneIsReadToo(String typed, String beginning) {
+    assertThat(References.beginning(typed)).isEqualTo(Optional.ofNullable(beginning));
   }
 }

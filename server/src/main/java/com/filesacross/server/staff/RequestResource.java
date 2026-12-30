@@ -24,6 +24,7 @@ import com.filesacross.transfers.requests.EndNotices.Telling;
 import com.filesacross.transfers.requests.EndNotices.Told;
 import com.filesacross.transfers.requests.EndedMeanwhile;
 import com.filesacross.transfers.requests.FormProblem;
+import com.filesacross.transfers.requests.FoundRequests;
 import com.filesacross.transfers.requests.GivenAnswer;
 import com.filesacross.transfers.requests.HistoryActor;
 import com.filesacross.transfers.requests.HistoryPart;
@@ -44,6 +45,8 @@ import com.filesacross.transfers.requests.RequestPage;
 import com.filesacross.transfers.requests.RequestPage.OpenOrFinished;
 import com.filesacross.transfers.requests.RequestPage.Place;
 import com.filesacross.transfers.requests.Requests;
+import com.filesacross.transfers.requests.SearchQuestion;
+import com.filesacross.transfers.requests.SearchQuestion.FoundPlace;
 import com.filesacross.transfers.requests.SignedBy;
 import com.filesacross.transfers.requests.SigningMethod;
 import com.filesacross.transfers.requests.Status;
@@ -61,6 +64,7 @@ import java.time.LocalDate;
 import java.time.Year;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -318,6 +322,107 @@ public class RequestResource {
           PlaceInList.of(page.next()),
           page.endedMeanwhile().stream().map(EndedMeanwhileAnswer::of).toList(),
           OpenMarkAnswer.of(page.refresh()));
+    }
+  }
+
+  /**
+   * Where the answer of a search goes on, exactly as the server gave it.
+   *
+   * @param rank how well the last one fits
+   * @param finished whether it was among the finished ones
+   */
+  @Schema(
+      name = "FoundRequestPlace",
+      requiredProperties = {"rank", "finished", "place"})
+  public record PlaceInFound(int rank, boolean finished, PlaceInList place) {
+
+    static PlaceInFound of(FoundPlace found) {
+      return found == null
+          ? null
+          : new PlaceInFound(found.rank(), found.isFinished(), PlaceInList.of(found.place()));
+    }
+
+    private FoundPlace found() {
+      return new FoundPlace(rank, finished, ProblemException.unlessPresent(place).place());
+    }
+  }
+
+  /**
+   * @param text a part of a name, or a Reference. Empty when only the statuses count
+   * @param statuses only Requests with one of these. Empty for all
+   * @param after left out for the beginning
+   * @param rows how many at most, from 1 to 500. Left out for 50
+   */
+  @Schema(requiredProperties = {"text", "statuses"})
+  public record RequestSearchQuestion(
+      String text, Set<Status> statuses, PlaceInFound after, Integer rows) {
+
+    SearchQuestion question() {
+      var chosen = ProblemException.unlessPresent(statuses);
+      var most = rows == null ? SearchQuestion.USUAL_ROWS : rows;
+      if (chosen.stream().anyMatch(Objects::isNull)
+          || most < 1
+          || most > SearchQuestion.MOST_ROWS) {
+        throw new ProblemException(ProblemCode.BAD_REQUEST);
+      }
+      return new SearchQuestion(
+          ProblemException.unlessPresent(text), chosen, after == null ? null : after.found(), most);
+    }
+
+    /** Never the words, because they are the name of a Patient. */
+    @Override
+    public String toString() {
+      return "RequestSearchQuestion " + statuses;
+    }
+  }
+
+  /**
+   * @param request as in the lists
+   * @param similar whether it only has a word like one that was typed
+   * @param byPreviousName whether a word that was typed fits only the previous name of the patient
+   */
+  @Schema(
+      name = "FoundRequest",
+      requiredProperties = {"request", "similar", "byPreviousName"})
+  public record FoundRequestAnswer(
+      ListedRequestAnswer request, boolean similar, boolean byPreviousName) {}
+
+  /**
+   * @param found the best ones first
+   * @param next where the rest begins. Left out when this is the end
+   * @param count of all that fit
+   * @param tooShort whether it was too little to search for
+   * @param tooLong whether it was too much
+   * @param tooMany whether so many fit that none is shown
+   * @param askAgainSeconds after this time, the page asks the same again
+   */
+  @Schema(
+      name = "FoundRequests",
+      requiredProperties = {"found", "count", "tooShort", "tooLong", "tooMany", "askAgainSeconds"})
+  public record FoundRequestsAnswer(
+      List<FoundRequestAnswer> found,
+      PlaceInFound next,
+      int count,
+      boolean tooShort,
+      boolean tooLong,
+      boolean tooMany,
+      long askAgainSeconds) {
+
+    static FoundRequestsAnswer of(FoundRequests found) {
+      return new FoundRequestsAnswer(
+          found.requests().stream()
+              .map(one ->
+                  new FoundRequestAnswer(
+                      ListedRequestAnswer.of(one.request()),
+                      one.isSimilar(),
+                      one.isByPreviousName()))
+              .toList(),
+          PlaceInFound.of(found.next()),
+          found.count(),
+          found.isTooShort(),
+          found.isTooLong(),
+          found.isTooMany(),
+          found.askAgain().toSeconds());
     }
   }
 
@@ -825,6 +930,64 @@ public class RequestResource {
             caller.signedIn(),
             ProblemException.unlessPresent(asked.list()),
             asked.after() == null ? null : asked.after().place()));
+  }
+
+  /**
+   * Changes nothing. The words are the name of a Patient, so they travel in the body and never in
+   * an address.
+   */
+  @POST
+  @Path("search")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_REQUEST, signIn = SignIn.PERSON_OF_PRACTICE)
+  @APIResponse(
+      responseCode = "200",
+      description = "Open and finished ones that fit, the best first",
+      content = @Content(schema = @Schema(implementation = FoundRequestsAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, or practice-suspended",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, also for something of another practice, and for the Super Admin",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public FoundRequestsAnswer searchRequests(
+      @PathParam("practice") UUID practice, RequestSearchQuestion question) {
+    onlyOwn(practice);
+    return FoundRequestsAnswer.of(
+        requests.search(
+            caller.scope(),
+            caller.signedIn(),
+            ProblemException.unlessPresent(question).question()));
   }
 
   /**

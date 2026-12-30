@@ -934,6 +934,69 @@
           }
         }
       },
+      "FoundRequest" : {
+        "required" : [ "request", "similar", "byPreviousName" ],
+        "type" : "object",
+        "properties" : {
+          "request" : {
+            "$ref" : "#/components/schemas/ListedRequest"
+          },
+          "similar" : {
+            "type" : "boolean"
+          },
+          "byPreviousName" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "FoundRequestPlace" : {
+        "type" : "object",
+        "required" : [ "rank", "finished", "place" ],
+        "properties" : {
+          "rank" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "finished" : {
+            "type" : "boolean"
+          },
+          "place" : {
+            "$ref" : "#/components/schemas/RequestPlace"
+          }
+        }
+      },
+      "FoundRequests" : {
+        "required" : [ "found", "count", "tooShort", "tooLong", "tooMany", "askAgainSeconds" ],
+        "type" : "object",
+        "properties" : {
+          "found" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FoundRequest"
+            }
+          },
+          "next" : {
+            "$ref" : "#/components/schemas/FoundRequestPlace"
+          },
+          "count" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tooShort" : {
+            "type" : "boolean"
+          },
+          "tooLong" : {
+            "type" : "boolean"
+          },
+          "tooMany" : {
+            "type" : "boolean"
+          },
+          "askAgainSeconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "GivenAnswer" : {
         "required" : [ "id", "at" ],
         "type" : "object",
@@ -1071,8 +1134,8 @@
         }
       },
       "ListedOldPractice" : {
-        "required" : [ "name", "suburb", "state" ],
         "type" : "object",
+        "required" : [ "name", "suburb", "state" ],
         "properties" : {
           "name" : {
             "type" : "string"
@@ -1086,8 +1149,8 @@
         }
       },
       "ListedRequest" : {
-        "required" : [ "id", "reference", "patient", "oldPractice", "since", "days", "aboutToLeave", "locked", "onHold", "hasNotes" ],
         "type" : "object",
+        "required" : [ "id", "reference", "patient", "oldPractice", "since", "days", "aboutToLeave", "locked", "onHold", "hasNotes" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
@@ -3075,8 +3138,8 @@
         }
       },
       "RequestPlace" : {
-        "required" : [ "day", "since", "id" ],
         "type" : "object",
+        "required" : [ "day", "since", "id" ],
         "properties" : {
           "day" : {
             "$ref" : "#/components/schemas/LocalDate"
@@ -3101,6 +3164,29 @@
           },
           "link" : {
             "$ref" : "#/components/schemas/LinkState"
+          }
+        }
+      },
+      "RequestSearchQuestion" : {
+        "required" : [ "text", "statuses" ],
+        "type" : "object",
+        "properties" : {
+          "text" : {
+            "type" : "string"
+          },
+          "statuses" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/Status"
+            }
+          },
+          "after" : {
+            "$ref" : "#/components/schemas/FoundRequestPlace"
+          },
+          "rows" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -9863,6 +9949,95 @@
           }
         },
         "summary" : "Open Requests Mark",
+        "tags" : [ "Request Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/search" : {
+      "post" : {
+        "operationId" : "searchRequests",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestSearchQuestion"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Open and finished ones that fit, the best first",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FoundRequests"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Search Requests",
         "tags" : [ "Request Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]

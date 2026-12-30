@@ -7,13 +7,16 @@ import { AnswerPart } from './features/requests/AnswerPart';
 import { LinkLock } from './features/requests/LinkLock';
 import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
+import { FoundRequests } from './features/requests/FoundRequests';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
 import { RequestList } from './features/requests/RequestList';
 import { SignedFormFile } from './features/requests/SignedFormFile';
+import { SearchFields } from './features/requests/SearchFields';
 import { SendRequest } from './features/requests/SendRequest';
 import { SigningForm } from './features/requests/SigningForm';
 import { StopRequest } from './features/requests/StopRequest';
+import { useSearch } from './features/requests/useSearch';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { WhoSigned, type Reload } from './features/requests/WhoSigned';
 import { Page } from './layout/Page';
@@ -42,10 +45,13 @@ export function AllRequests(props: RequestsProps & { list: 'OPEN' | 'FINISHED' }
   const { t } = useTranslation();
   const isOpen = list === 'OPEN';
   const isStopped = useNewRequestsStopped();
+  const search = useSearch(practice, email);
+  /** The finished ones have none of their own, because this one finds them too. */
+  const asked = isOpen ? search.asked : undefined;
   return (
     <WithUpdates key={list}>
       <Page title={t(isOpen ? 'requests.title' : 'requests.finishedTitle')} isWide {...status}>
-        <p>{t(isOpen ? 'requests.help' : 'requests.finishedHelp')}</p>
+        <p>{t(asked ? 'search.about' : isOpen ? 'requests.help' : 'requests.finishedHelp')}</p>
         <NoNewRequests />
         {!isStopped && (
           <Link to="/prepare" className={LINK}>
@@ -61,12 +67,22 @@ export function AllRequests(props: RequestsProps & { list: 'OPEN' | 'FINISHED' }
           <HideNames />
           {isOpen && <PauseUpdates />}
         </div>
-        <RequestList
-          practice={practice}
-          email={email}
-          list={list}
-          onSessionChanged={onSessionChanged}
-        />
+        {isOpen && <SearchFields of={search} />}
+        {asked ? (
+          <FoundRequests
+            practice={practice}
+            email={email}
+            asked={asked}
+            onSessionChanged={onSessionChanged}
+          />
+        ) : (
+          <RequestList
+            practice={practice}
+            email={email}
+            list={list}
+            onSessionChanged={onSessionChanged}
+          />
+        )}
         <Link to={isOpen ? '/requests/finished' : '/requests'} className={LINK}>
           {t(isOpen ? 'requests.finishedTitle' : 'requests.title')}
         </Link>

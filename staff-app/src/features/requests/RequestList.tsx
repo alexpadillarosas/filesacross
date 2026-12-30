@@ -125,7 +125,11 @@ type Mark = Awaited<ReturnType<typeof findOpenMark>>;
 function useFreshRows(
   practice: string,
   email: string,
-  { now, refresh, clear }: Pick<ReturnType<typeof useParts>, 'now' | 'refresh' | 'clear'>,
+  {
+    now,
+    refresh,
+    clear,
+  }: Pick<ReturnType<typeof useParts<ListedRequest, RequestPlace>>, 'now' | 'refresh' | 'clear'>,
   onSessionChanged: () => void,
 ) {
   /** How often it changed. */
@@ -185,8 +189,14 @@ function AfterSuspension({ of: { from, to, count, signedUntil } }: { of: EndedMe
 }
 
 /** One under the other on a phone, and side by side where there is room. */
-function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => void }) {
-  const { request, isOpen, onOpen } = props;
+export function Row(props: {
+  request: ListedRequest;
+  isOpen: boolean;
+  /** What a search says about it. */
+  marks?: string[];
+  onOpen: () => void;
+}) {
+  const { request, isOpen, marks = [], onOpen } = props;
   const { t, i18n } = useTranslation();
   const dateText = useDateText();
   const statusText = useStatusText();
@@ -204,6 +214,15 @@ function Row(props: { request: ListedRequest; isOpen: boolean; onOpen: () => voi
       >
         {areHidden ? reference : patient}
       </Link>
+      {marks.length > 0 && (
+        <p className="flex flex-wrap gap-2 text-sm font-semibold">
+          {marks.map((mark) => (
+            <span key={mark} className="rounded-lg border-2 border-soft px-2 py-0.5">
+              {mark}
+            </span>
+          ))}
+        </p>
+      )}
       <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <Detail label={t('directory.entryTitle')}>
           {t('directory.place', { name, suburb, state })}

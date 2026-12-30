@@ -600,25 +600,19 @@ class OpenRequestsTest {
         works.add(asks(practice, asking, "list"));
       }
     }
-    var fifth = UUID.randomUUID();
-    change(
-        """
-        INSERT INTO core.person (id, email, name, role, practice_id, created_at)
-        VALUES ('%s', '%s', 'Invented Fifth', 'STAFF', '%s', '%s')\
-        """
-            .formatted(
-                fifth, remember("fifth.mapped@clinic.example"), both.one().id(), clock.instant()));
-    var asking = practices.sessionOf(new Person(fifth, "fifth.mapped@clinic.example", null));
+    // The places of one practice are no more than half of all, so the ninth is of a third one.
+    var third = practices.add(remember("Invented Practice Three"), remember("98999999903"));
+    var asking = practices.sessionOf(practices.person(third, "STAFF"));
     var answers =
         helper.whileAllWait(
             "LOCK TABLE transfers.signing_pack IN ACCESS EXCLUSIVE MODE",
             works,
-            () -> isRefused(both.one(), asking));
+            () -> isRefused(third, asking));
     assertThat(answers).hasSize(8);
     for (var answer : answers) {
       assertThat(answer.get()).isEqualTo(200);
     }
-    getIn(asking, path(both.one(), "open")).then().statusCode(200);
+    getIn(asking, path(third, "open")).then().statusCode(200);
   }
 
   private void addMany(int count) {

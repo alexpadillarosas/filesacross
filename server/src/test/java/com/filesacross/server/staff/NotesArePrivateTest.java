@@ -185,6 +185,11 @@ class NotesArePrivateTest {
     all.put("helping open", whole(asHelper("POST", open, page)));
     // Another practice sees its own ones.
     var others = "/api/staff/practices/%s/requests/".formatted(both.other().id());
+    var search = Map.of("text", TEXT, "statuses", List.of());
+    all.put("stranger search", whole(postIn(ofStranger, own("requests/search"), search)));
+    all.put("super search", whole(postIn(superAdmin, own("requests/search"), search)));
+    all.put("helping search", whole(asHelper("POST", own("requests/search"), search)));
+    all.put("own search", whole(postIn(ofStranger, others + "search", search)));
     all.put("own list", whole(postIn(ofStranger, others + "list", Map.of("list", "OPEN"))));
     all.put("own mark", whole(getIn(ofStranger, others + "open/mark")));
     return all;

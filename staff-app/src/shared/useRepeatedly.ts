@@ -13,6 +13,8 @@ interface Repeated<Answer> {
   onAnswer: (answer: Answer) => number;
   /** What an answer waits for before it counts, so many milliseconds at most. */
   rest?: (signal: AbortSignal, longest: number) => Promise<void>;
+  /** In milliseconds, when a question may take longer than usual. */
+  longestWait?: number;
   /** Seconds before the first question. Without it, only a press asks. */
   startAfter: number | undefined;
 }
@@ -25,7 +27,7 @@ interface Repeated<Answer> {
  * comes back isn't asked by all of them at once.
  */
 export function useRepeatedly<Answer>(repeated: Repeated<Answer>) {
-  const { ask, onAnswer, rest, startAfter } = repeated;
+  const { ask, onAnswer, rest, startAfter, longestWait = LONGEST_WAIT } = repeated;
   const { isPaused, checks, onChecked } = useContext(Updates);
   /** Whether the last question had no answer. */
   const [hasFailed, setFailed] = useState(false);
@@ -52,7 +54,7 @@ export function useRepeatedly<Answer>(repeated: Repeated<Answer>) {
       const own = new AbortController();
       open = own;
       const ends = AbortSignal.any([closed.signal, own.signal]);
-      const signal = AbortSignal.any([ends, AbortSignal.timeout(LONGEST_WAIT)]);
+      const signal = AbortSignal.any([ends, AbortSignal.timeout(longestWait)]);
       const answer = await ask(signal).then(
         (value) => ({ value }),
         () => undefined,
@@ -104,7 +106,7 @@ export function useRepeatedly<Answer>(repeated: Repeated<Answer>) {
       clearTimeout(next);
       document.removeEventListener('visibilitychange', goWhenSeen);
     };
-  }, [ask, onAnswer, rest, isOn, isPaused, onChecked]);
+  }, [ask, onAnswer, rest, isOn, isPaused, onChecked, longestWait]);
 
   const seen = useRef(checks);
   useEffect(() => {

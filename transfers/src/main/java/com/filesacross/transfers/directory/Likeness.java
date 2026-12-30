@@ -158,52 +158,25 @@ record Likeness(List<String> name, List<String> suburb) {
 
   /** Also when something was written to the end without a space. */
   private static boolean areAlike(String word, String other) {
-    var shorter = word.length() < other.length() ? word : other;
-    var longer = word.length() < other.length() ? other : word;
+    var isShorter = Mistakes.lengthOf(word) < Mistakes.lengthOf(other);
+    var shorter = isShorter ? word : other;
+    var longer = isShorter ? other : word;
     return word.equals(other)
-        || (shorter.length() >= LONG_ENOUGH_FOR_A_MISTAKE
+        || (Mistakes.lengthOf(shorter) >= LONG_ENOUGH_FOR_A_MISTAKE
             && !DIGITS.matcher(shorter).matches()
             && longer.startsWith(shorter))
         || isMisspelt(word, other);
   }
 
   private static boolean isMisspelt(String word, String other) {
-    var longer = Math.max(word.length(), other.length());
-    var shorter = Math.min(word.length(), other.length());
+    var longer = Math.max(Mistakes.lengthOf(word), Mistakes.lengthOf(other));
+    var shorter = Math.min(Mistakes.lengthOf(word), Mistakes.lengthOf(other));
     if (longer < LONG_ENOUGH_FOR_A_MISTAKE
         || DIGITS.matcher(word).matches()
         || DIGITS.matcher(other).matches()) {
       return false;
     }
     var most = shorter >= LONG_ENOUGH_FOR_TWO ? 2 : 1;
-    return longer - shorter <= most && mistakes(word, other) <= most;
-  }
-
-  /** Letters that are missing, added, different, or in the place of their neighbour. */
-  private static int mistakes(String word, String other) {
-    var beforeLast = new int[other.length() + 1];
-    var last = new int[other.length() + 1];
-    var now = new int[other.length() + 1];
-    for (var j = 0; j <= other.length(); j++) {
-      last[j] = j;
-    }
-    for (var i = 1; i <= word.length(); i++) {
-      now[0] = i;
-      for (var j = 1; j <= other.length(); j++) {
-        var differs = word.charAt(i - 1) == other.charAt(j - 1) ? 0 : 1;
-        now[j] = Math.min(Math.min(now[j - 1], last[j]) + 1, last[j - 1] + differs);
-        if (i > 1
-            && j > 1
-            && word.charAt(i - 1) == other.charAt(j - 2)
-            && word.charAt(i - 2) == other.charAt(j - 1)) {
-          now[j] = Math.min(now[j], beforeLast[j - 2] + 1);
-        }
-      }
-      var free = beforeLast;
-      beforeLast = last;
-      last = now;
-      now = free;
-    }
-    return last[other.length()];
+    return longer - shorter <= most && Mistakes.between(word, other) <= most;
   }
 }

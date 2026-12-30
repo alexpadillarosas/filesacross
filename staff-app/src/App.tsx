@@ -29,6 +29,7 @@ import { ChangeList } from './features/practice-changes/ChangeList';
 import { VisitList } from './features/practice-help/VisitList';
 import { forgetNotes, keepNotesOnlyOf } from './features/requests/keptNote';
 import { forgetPlace } from './features/requests/keptPlace';
+import { forgetSearch, keepSearchOnlyOf } from './features/requests/keptSearch';
 import { ChangePassword } from './features/security/ChangePassword';
 import { FirstCodes } from './features/security/FirstCodes';
 import { ForgetComputers } from './features/security/ForgetComputers';
@@ -139,8 +140,15 @@ function Start({ screen }: { screen: ScreenName }) {
   useEffect(() => {
     if (email) {
       keepNotesOnlyOf(practice, email);
+      keepSearchOnlyOf(practice, email);
     }
   }, [practice, email]);
+  useEffect(() => {
+    // By "Sign out", or because the session has ended by itself: whoever signs in next begins without words.
+    if (isSignedOut) {
+      forgetSearch();
+    }
+  }, [isSignedOut]);
   const isPlaceKept = isAtRequest || isAtList;
   useEffect(() => {
     if (!isPlaceKept) {

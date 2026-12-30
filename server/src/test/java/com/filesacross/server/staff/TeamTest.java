@@ -818,6 +818,7 @@ class TeamTest {
   /** What shows Requests. It waits for no change of the practice, but it can wait for others. */
   enum Showing {
     LIST,
+    SEARCH,
     ALL_OPEN,
     WHETHER_CHANGED,
     OPEN,
@@ -838,6 +839,11 @@ class TeamTest {
     return () ->
         switch (what) {
           case LIST -> postIn(session, own + "/requests/list", Map.of("list", "OPEN"));
+          case SEARCH ->
+              postIn(
+                  session,
+                  own + "/requests/search",
+                  Map.of("text", "Invented", "statuses", List.of()));
           case ALL_OPEN -> getIn(session, own + "/requests/open");
           case WHETHER_CHANGED -> getIn(session, own + "/requests/open/mark");
           case OPEN -> postIn(session, request + "/open", page);
@@ -876,7 +882,8 @@ class TeamTest {
             () -> helper.asAdministrator(change));
     assertRefused(answer, status, code);
     assertThat(answer.jsonPath().getMap("").keySet())
-        .doesNotContain("requests", "patient", "name", "history", "openings", "stage");
+        .doesNotContain(
+            "requests", "found", "count", "patient", "name", "history", "openings", "stage");
     assertThat(helper.asAdministrator(openings)).isEqualTo(before);
   }
 

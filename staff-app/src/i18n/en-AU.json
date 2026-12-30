@@ -1770,7 +1770,7 @@
     "oneTitle": "Request",
     "start": "Request records",
     "help": "These are the open Requests of your practice. The one with the nearest coming appointment is first, then the oldest.",
-    "finishedHelp": "These Requests are complete or closed. The one that ended last is first.",
+    "finishedHelp": "These Requests are complete or closed. The one that ended last is first. To look for one by name, use the search in \"All requests\".",
     "empty": {
       "OPEN": "There is no open Request. To start one, choose \"Request records\", fill in the details of the patient, and choose the practices that have the records. It is in this list from then on.",
       "FINISHED": "No Request has finished yet."
@@ -2420,5 +2420,29 @@
     "unclear": "An earlier try may have worked. Look at the notes below before you change the text or save it again. The same text is never saved twice.",
     "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
     "again": "Try again"
+  },
+  "search": {
+    "label": "Search your Requests",
+    "help": "Type a part of the patient's current or previous name, a part of the Old Practice's name, or the beginning of a Reference (at least 3 letters or digits). Small spelling mistakes in names don't matter.",
+    "about": "These are the open and finished Requests of your practice that fit. The best match is first.",
+    "onMap": "While you search, the answer is a list with open and finished Requests. The Map comes back when you clear the search.",
+    "onNarrow": "While you search, the answer is a list with open and finished Requests.",
+    "hidden": "The words you typed are hidden. Select the search field to see them.",
+    "statuses": "Filter by status",
+    "chosen": "Only with this status: {{statuses}}",
+    "clear": "Clear search and filters",
+    "searching": "Searching",
+    "tooShort": "Type at least 2 letters or digits.",
+    "tooLong": "This is too long to search for. Use fewer words.",
+    "tooMany": "Too many Requests fit. Type more of the name, or choose fewer statuses.",
+    "found_one": "{{count}} Request was found.",
+    "found_other": "{{count}} Requests were found.",
+    "none": "No Request was found.",
+    "check": "Check the spelling, or type only a part of the name. You can also try a previous name, the Old Practice or the Reference. In a Reference, each letter and digit must be right.",
+    "checkStatuses": "Only the statuses that you chose were searched. Clear them to search all Requests.",
+    "finished": "Finished",
+    "similar": "Similar name",
+    "similarHelp": "\"Similar name\" means that the name of the patient or of the Old Practice is close to what you typed, but not the same. Check that it is the right one.",
+    "byPreviousName": "Found by a previous name"
   }
 }

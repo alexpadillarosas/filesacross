@@ -44,11 +44,20 @@ public class Requests {
   /** In one part of a list. */
   static final int MOST = 50;
 
+  /** Of what somebody types into the search, before the spaces and signs are taken out. */
+  private static final int LONGEST_TEXT = 2000;
+
   /** With more open ones, a practice gets only the list, without a mark. */
   static final int MOST_AT_ONCE = 2000;
 
   /** Whoever reads all open ones. A person can have the Map and the list open. */
   private final RunningTries<UUID> ofPerson = new RunningTries<>(2);
+
+  /** Of one practice, so that it leaves half of the places to the others. */
+  private final RunningTries<PracticeScope> ofPractice = new RunningTries<>(4);
+
+  /** Only the searches, so that two places are always left for the list and the Map. */
+  private final RunningTries<String> ofSearches = new RunningTries<>(6);
 
   /** Together they leave most of the connections and of the memory to everything else. */
   private final RunningTries<String> ofAll = new RunningTries<>(8);
@@ -77,7 +86,7 @@ public class Requests {
    */
   public RequestPage list(PracticeScope scope, SignedIn who, OpenOrFinished which, Place after) {
     return which == OpenOrFinished.OPEN && after == null
-        ? withPlace(who, () -> firstOpen(scope, who))
+        ? withPlace(scope, who, () -> firstOpen(scope, who))
         : show(
             scope,
             who,
@@ -116,6 +125,7 @@ public class Requests {
    */
   public OpenRequestsNow allOpen(PracticeScope scope, SignedIn who) {
     return withPlace(
+        scope,
         who,
         () ->
             show(
@@ -133,9 +143,42 @@ public class Requests {
                 }));
   }
 
+  /**
+   * The Requests that fit, open and finished ones, the best first. It writes nothing down, and
+   * nobody but the page of whoever asks learns the words.
+   */
+  public FoundRequests search(PracticeScope scope, SignedIn who, SearchQuestion question) {
+    // Before anything is done with it, because no name is so long.
+    if (question.text().length() > LONGEST_TEXT) {
+      return FoundRequests.ofTooLong(Duration.ofSeconds(Setting.OPEN_LIST_REFRESH.startingValue()));
+    }
+    return ofSearches.run(
+        "all",
+        () ->
+            withPlace(
+                scope,
+                who,
+                () ->
+                    show(
+                        scope,
+                        who,
+                        Action.SEE_REQUEST,
+                        connection -> {
+                          var now = clock.instant();
+                          var zone = TimeZones.zone(connection);
+                          return RequestSearch.search(
+                              connection,
+                              now,
+                              zone,
+                              LocalDate.ofInstant(now, zone),
+                              question,
+                              askAgain(connection));
+                        })));
+  }
+
   /** Refuses one too many before it takes a connection, so that others still get theirs. */
-  private <T> T withPlace(SignedIn who, Supplier<T> work) {
-    return ofPerson.run(who.person(), () -> ofAll.run("all", work));
+  private <T> T withPlace(PracticeScope scope, SignedIn who, Supplier<T> work) {
+    return ofPerson.run(who.person(), () -> ofPractice.run(scope, () -> ofAll.run("all", work)));
   }
 
   private static RequestRows.Whole whole(Connection connection, Instant now) throws SQLException {

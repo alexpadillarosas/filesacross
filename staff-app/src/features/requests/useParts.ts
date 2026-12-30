@@ -3,23 +3,23 @@ import type { OpenMark } from '../../api/openRequests';
 import type { OpenResult } from '../../api/requests';
 import { heading, isFocusLost } from '../../shared/focus';
 
-export interface Part<Row, Next> {
+export interface Part<Row, Next, Now = OpenMark> {
   rows: Row[];
   /** Where the rest begins. Without it there is no more, and then the server can send null. */
   next?: Next | undefined;
   /** The ID of the row where somebody was before, unless they went on already. */
   back?: string | undefined;
-  /** What stands for the whole list, when the server can say whether it changed. */
-  now?: OpenMark | null | undefined;
+  /** What the server says about the whole list. A later part that says nothing leaves it. */
+  now?: Now | null | undefined;
 }
 
 type Refused = 'practice-suspended' | 'not-found';
-type Load<Row, Next> = (
+type Load<Row, Next, Now> = (
   after: Next | undefined,
   signal: AbortSignal,
   /** For everything again: so many at least, or it rejects. */
   atLeast?: number,
-) => Promise<Part<Row, Next> | Refused | 'session-changed'>;
+) => Promise<Part<Row, Next, Now> | Refused | 'session-changed'>;
 
 /** What came of asking for a part of something that somebody opened. */
 export function partOf<Shown, Row, Next>(
@@ -51,10 +51,10 @@ export function together<Row extends { id: string }>(before: Row[], more: Row[])
  * The newest part of a list came again, and earlier ones are there already. They stay. What is newer
  * than the end of the new part and not in it is gone.
  */
-export function withNewest<Row extends { id: string }, Next>(
-  before: Part<Row, Next>,
-  newest: Part<Row, Next>,
-): Part<Row, Next> {
+export function withNewest<Row extends { id: string }, Next, Now>(
+  before: Part<Row, Next, Now>,
+  newest: Part<Row, Next, Now>,
+): Part<Row, Next, Now> {
   const last = newest.rows.at(-1);
   const place = before.rows.findIndex((row) => row.id === last?.id);
   const earlier = place < 0 ? [] : before.rows.slice(place + 1);
@@ -69,11 +69,13 @@ export function withNewest<Row extends { id: string }, Next>(
  *
  * @param load always the same function for the same list
  * @param start the first part, when it is there already. Otherwise it is loaded
+ * @param hasOwnLimit whether each question ends by itself, because it can wait before it is sent
  */
-export function useParts<Row extends { id: string }, Next>(
-  load: Load<Row, Next>,
+export function useParts<Row extends { id: string }, Next, Now = OpenMark>(
+  load: Load<Row, Next, Now>,
   onSessionChanged: () => void,
-  start?: Part<Row, Next>,
+  start?: Part<Row, Next, Now>,
+  hasOwnLimit = false,
 ) {
   const [part, setPart] = useState(start);
   const [problem, setProblem] = useState<Refused | 'failed'>();
@@ -86,11 +88,13 @@ export function useParts<Row extends { id: string }, Next>(
   const refreshing = useRef<AbortController>(undefined);
 
   const ask = useCallback(
-    async (closing: AbortSignal, before?: Part<Row, Next>, isPressed = false) => {
+    async (closing: AbortSignal, before?: Part<Row, Next, Now>, isPressed = false) => {
       // Its answer would put back what this one goes on from.
       refreshing.current?.abort();
       isAsking.current = true;
-      const signal = AbortSignal.any([closing, AbortSignal.timeout(20_000)]);
+      const signal = hasOwnLimit
+        ? closing
+        : AbortSignal.any([closing, AbortSignal.timeout(20_000)]);
       const answer = await load(before?.next, signal).catch(() => 'failed' as const);
       if (closing.aborted) {
         return;
@@ -98,6 +102,10 @@ export function useParts<Row extends { id: string }, Next>(
       isAsking.current = false;
       setBusy(false);
       if (typeof answer === 'string') {
+        if (!before) {
+          // What another question found is no answer to this one.
+          setPart(undefined);
+        }
         // When the same person is still there, they can try again.
         setProblem(answer === 'session-changed' ? 'failed' : answer);
         if (answer === 'session-changed') {
@@ -113,7 +121,7 @@ export function useParts<Row extends { id: string }, Next>(
         // The newest ones can have come again meanwhile.
         setPart((is = before) =>
           is.next === before.next
-            ? { rows: together(is.rows, answer.rows), next: answer.next, now: is.now }
+            ? { rows: together(is.rows, answer.rows), next: answer.next, now: answer.now ?? is.now }
             : is,
         );
         const rows = together(before.rows, answer.rows);
@@ -128,7 +136,7 @@ export function useParts<Row extends { id: string }, Next>(
         }
       }
     },
-    [load, onSessionChanged],
+    [load, onSessionChanged, hasOwnLimit],
   );
 
   const hasStart = start !== undefined;
@@ -174,7 +182,7 @@ export function useParts<Row extends { id: string }, Next>(
   };
 
   /** The newest part came again in another answer. */
-  const renew = useCallback((newest: Part<Row, Next>) => {
+  const renew = useCallback((newest: Part<Row, Next, Now>) => {
     setPart((is) => (is ? withNewest(is, newest) : newest));
   }, []);
 

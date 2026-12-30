@@ -229,6 +229,56 @@ export async function listRequests(
   throw new Error('No useful answer');
 }
 
+/** What a search finds. */
+export type FoundRequests = Schemas['FoundRequests'];
+/** Where the answer of a search goes on. */
+export type FoundPlace = Schemas['FoundRequestPlace'];
+
+/** So long after "try again soon", in milliseconds. */
+const SOON = 1000;
+
+/**
+ * The words travel in the body, never in the address. Rejects when the server didn't answer.
+ *
+ * @param rows how many at most
+ */
+export async function searchRequests(
+  practice: string,
+  email: string,
+  {
+    text,
+    statuses,
+  }: Pick<Schemas['RequestSearchQuestion'], 'text'> & {
+    statuses: readonly NonNullable<ListedRequest['status']>[];
+  },
+  after: FoundPlace | undefined,
+  rows: number,
+  signal: AbortSignal,
+): Promise<FoundRequests | 'practice-suspended' | 'session-changed'> {
+  const ask = () =>
+    api.POST('/api/staff/practices/{practice}/requests/search', {
+      params: { path: { practice } },
+      body: { text, statuses: [...statuses], rows, ...(after && { after }) },
+      signal,
+    });
+  let { data, error } = await ask();
+  if (error?.code === 'temporarily-unavailable') {
+    // Others ask at the same moment, which is over soon.
+    await new Promise((resolve) => setTimeout(resolve, SOON));
+    signal.throwIfAborted();
+    ({ data, error } = await ask());
+  }
+  if (data?.found) {
+    return data;
+  }
+  const { result } = await refusalOf(error, practice, email, signal);
+  if (result === 'session-changed' || result === 'practice-suspended') {
+    return result;
+  }
+  // The own practice is always there.
+  throw new Error('No useful answer');
+}
+
 /** Records who opened it. Rejects when the server didn't answer. */
 export async function openRequest(
   practice: string,

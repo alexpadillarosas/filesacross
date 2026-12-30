@@ -30,6 +30,9 @@ public class References {
 
   private static final Pattern WHOLE = Pattern.compile("[" + SIGNS + "]{" + LENGTH + "}");
 
+  private static final Pattern BEGINNING =
+      Pattern.compile("[" + SIGNS + "]{" + LENGTH / 2 + "," + LENGTH + "}");
+
   private final SecureRandom random = new SecureRandom();
 
   /** It can be in use already, which only the database knows. */
@@ -51,8 +54,26 @@ public class References {
    * @param typed or null
    */
   public static Optional<String> read(String typed) {
-    var signs = DASHES.matcher(Pasted.compact(typed)).replaceAll("").toUpperCase(Locale.ROOT);
+    var signs = signsOf(typed);
     return WHOLE.matcher(signs).matches() ? Optional.of(withDash(signs)) : Optional.empty();
+  }
+
+  private static String signsOf(String typed) {
+    return DASHES.matcher(Pasted.compact(typed)).replaceAll("").toUpperCase(Locale.ROOT);
+  }
+
+  /**
+   * How every Reference begins that somebody typed at least three signs of. As {@link #read}, it
+   * guesses nothing: another sign makes it another Reference.
+   *
+   * @param typed or null
+   */
+  static Optional<String> beginning(String typed) {
+    var signs = signsOf(typed);
+    if (!BEGINNING.matcher(signs).matches()) {
+      return Optional.empty();
+    }
+    return Optional.of(signs.length() > LENGTH / 2 ? withDash(signs) : signs);
   }
 
   /** The Request that has a Reference, whatever became of it. */

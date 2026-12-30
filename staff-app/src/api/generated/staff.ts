@@ -1008,6 +1008,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search Requests */
+        post: operations["searchRequests"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/requests/{request}/close": {
         parameters: {
             query?: never;
@@ -2292,6 +2309,28 @@ export interface components {
             tooShort: boolean;
             tooLong: boolean;
         };
+        FoundRequest: {
+            request: components["schemas"]["ListedRequest"];
+            similar: boolean;
+            byPreviousName: boolean;
+        };
+        FoundRequestPlace: {
+            /** Format: int32 */
+            rank: number;
+            finished: boolean;
+            place: components["schemas"]["RequestPlace"];
+        };
+        FoundRequests: {
+            found: components["schemas"]["FoundRequest"][];
+            next?: components["schemas"]["FoundRequestPlace"];
+            /** Format: int32 */
+            count: number;
+            tooShort: boolean;
+            tooLong: boolean;
+            tooMany: boolean;
+            /** Format: int64 */
+            askAgainSeconds: number;
+        };
         GivenAnswer: {
             id: components["schemas"]["UUID"];
             kind?: components["schemas"]["AnswerKind"];
@@ -3019,6 +3058,13 @@ export interface components {
         RequestResume: {
             until?: components["schemas"]["Instant"];
             link: components["schemas"]["LinkState"];
+        };
+        RequestSearchQuestion: {
+            text: string;
+            statuses: components["schemas"]["Status"][];
+            after?: components["schemas"]["FoundRequestPlace"];
+            /** Format: int32 */
+            rows?: number;
         };
         RequestSending: {
             /** Format: int32 */
@@ -8030,6 +8076,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenRequestsMark"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestSearchQuestion"];
+            };
+        };
+        responses: {
+            /** @description Open and finished ones that fit, the best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundRequests"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description not-signed-in */

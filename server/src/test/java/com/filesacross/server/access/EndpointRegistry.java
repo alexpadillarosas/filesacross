@@ -145,7 +145,11 @@ public final class EndpointRegistry {
           "value",
           "version",
           "withdrawnBy",
-          "words");
+          "words",
+          "statuses",
+          "rank",
+          "finished",
+          "rows");
 
   private static final Separation NOTHING = new NamesNothing();
 
@@ -448,6 +452,8 @@ public final class EndpointRegistry {
               new Id("pack", Practice::signingPack)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
+          // As above, in RequestSearchTest.
+          openWorkOfPractice("POST", "requests/search", new Id("id", Practice::request)),
           openWorkOfPractice("GET", "requests/open"),
           openWorkOfPractice("GET", "requests/open/mark"),
           openWorkOfPractice(

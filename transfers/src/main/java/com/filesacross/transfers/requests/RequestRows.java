@@ -17,9 +17,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** What is read of Requests for the lists and for the page of one. */
 final class RequestRows {
@@ -206,6 +208,24 @@ final class RequestRows {
       question.setObject(6, idOf(after), java.sql.Types.OTHER);
       question.setInt(7, most + 1);
       return page(connection, rows(question, zone, today, today, false), most);
+    }
+  }
+
+  /**
+   * Those with these IDs, as the lists show them. One that is gone is left out.
+   *
+   * @param ids of this practice
+   */
+  static Map<UUID, ListedRequest> withIds(
+      Connection connection, Instant now, ZoneId zone, LocalDate today, List<UUID> ids)
+      throws SQLException {
+    try (var question = connection.prepareStatement(SELECT + " WHERE r.id = ANY (?)")) {
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      question.setObject(2, now.atOffset(ZoneOffset.UTC));
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      question.setArray(4, connection.createArrayOf("uuid", ids.toArray()));
+      return shown(connection, rows(question, zone, today, today, true)).stream()
+          .collect(Collectors.toMap(ListedRequest::id, Function.identity()));
     }
   }
 
