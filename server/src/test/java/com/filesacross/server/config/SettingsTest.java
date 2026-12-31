@@ -436,4 +436,59 @@ class SettingsTest {
     }
     return new Settings(values, Set.of(), List.of(), profile);
   }
+
+  /** D-94: production starts without it, and then nobody can send files. */
+  @Test
+  void withoutTheUploadSettingNobodyCanUpload() {
+    for (var value : new String[] {null, ""}) {
+      for (var profile : List.of("prod", "dev", "test")) {
+        assertThatCode(() -> with(Settings.UPLOADS, value, profile).checkForServer())
+            .doesNotThrowAnyException();
+      }
+    }
+    assertThat(Settings.uploads("", "prod")).isEqualTo(Settings.Uploads.OFF_IN_PRODUCTION);
+    assertThat(Settings.uploads("", "prod,extra")).isEqualTo(Settings.Uploads.OFF_IN_PRODUCTION);
+    assertThat(Settings.uploads("", "dev")).isEqualTo(Settings.Uploads.OFF);
+    assertThat(Settings.uploads("aws-s3", "prod")).isEqualTo(Settings.Uploads.AWS);
+    for (var address : List.of("http://127.0.0.1:24332/incoming", "https://127.0.0.1:1/a-b")) {
+      assertThat(Settings.uploads(address, "test")).isEqualTo(Settings.Uploads.LOCAL);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "http://127.0.0.1:24332/incoming",
+        "https://store.example/incoming",
+        "aws",
+        " ",
+        "aws-s3 ",
+        "AWS-S3"
+      })
+  void productionSendsFilesNowhereElse(String value) {
+    assertThatThrownBy(() -> with(Settings.UPLOADS, value, "prod").checkForServer())
+        .isInstanceOf(UnsafeSettingsException.class)
+        .hasMessageContaining(Settings.UPLOADS + " must be empty or aws-s3");
+    assertThatThrownBy(() -> Settings.uploads(value, "prod"))
+        .isInstanceOf(UnsafeSettingsException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "aws-s3",
+        "https://store.example/incoming",
+        "http://127.0.0.1/incoming",
+        "http://127.0.0.1:1/",
+        "http://127.0.0.1:1/a/b",
+        "http://127.0.0.1:1@store.example/incoming",
+        "http://127.0.0.1:1/incoming?a=b"
+      })
+  void developmentSendsFilesOnlyToThisComputer(String value) {
+    for (var profile : List.of("dev", "test")) {
+      assertThatThrownBy(() -> with(Settings.UPLOADS, value, profile).checkForServer())
+          .isInstanceOf(UnsafeSettingsException.class)
+          .hasMessageContaining(Settings.UPLOADS + " must be empty or a store on this computer");
+    }
+  }
 }

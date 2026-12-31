@@ -27,6 +27,7 @@ import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.DraftEnd;
 import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.NewerRequestException;
 import com.filesacross.transfers.requests.References;
@@ -81,6 +82,7 @@ class RequestsTest {
   @Inject Outbox outbox;
   @Inject EndNotices notices;
   @Inject OutsideLog outside;
+  @Inject DraftEnd drafts;
 
   private Both both;
   private Person staff;
@@ -105,6 +107,7 @@ class RequestsTest {
     valley = entry("Valley Rooms", "0755502222");
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
+            + " transfers.delivery,"
             + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
             + " transfers.request_sending, transfers.signed_form,"
             + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
@@ -965,7 +968,8 @@ class RequestsTest {
             codes,
             outbox,
             notices,
-            outside);
+            outside,
+            drafts);
     var other = both.other();
     var pack = UUID.randomUUID();
     helper.asAdministrator(

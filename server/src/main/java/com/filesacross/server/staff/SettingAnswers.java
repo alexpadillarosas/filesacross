@@ -26,6 +26,7 @@ final class SettingAnswers {
   /** What a value counts. */
   public enum SettingUnit {
     COUNT,
+    MEGABYTES,
     CHOICE,
     SECONDS,
     MINUTES,
@@ -36,6 +37,7 @@ final class SettingAnswers {
     static SettingUnit of(Setting.Type type) {
       return switch (type) {
         case COUNT -> COUNT;
+        case MEGABYTES -> MEGABYTES;
         case CHOICE -> CHOICE;
         case SECONDS -> SECONDS;
         case MINUTES -> MINUTES;

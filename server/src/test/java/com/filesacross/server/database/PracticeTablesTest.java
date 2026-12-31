@@ -516,7 +516,7 @@ class PracticeTablesTest {
         FROM unnest(ARRAY['REQUEST_STATUS_CHANGED', 'SIGNING_ENDED', 'LINK_OPENED', 'SIGNED_IN',
           'SETTING_APPLIED', 'ROLE_CHANGED', 'SOMETHING_LATER', 'SIGNED_FORM_COPY_SAVED',
           'SIGNED_FORM_NOT_READABLE', 'ENDED_EMAIL_NOT_DELIVERED',
-          'NOTE_DELETED']) type\
+          'NOTE_DELETED', 'RECORDS_SENT', 'UNSENT_FILES_DELETED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -773,6 +773,7 @@ class PracticeTablesTest {
             "core.find_due_clean_ups(timestamp with time zone) -> TABLE(found_practice_id uuid)",
             "core.find_due_emails(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_due_removals(timestamp with time zone) -> TABLE(found_practice_id uuid)",
             "core.find_grant(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_invitation(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_open_invitations(text,timestamp with time zone)"
@@ -862,6 +863,7 @@ class PracticeTablesTest {
             helper.asAdministrator(
                 FUNCTIONS.formatted("p.oid::regprocedure::text", "NOT prosecdef")))
         .containsExactly(
+            "core.check_incoming_file()",
             "core.check_practice_stop()",
             "core.check_stop()",
             "core.count_identity_change()",
@@ -883,6 +885,7 @@ class PracticeTablesTest {
             "transfers.check_address_call()",
             "transfers.check_address_change()",
             "transfers.check_address_problem()",
+            "transfers.check_delivery()",
             "transfers.check_note()",
             "transfers.check_note_deletion()",
             "transfers.check_signed_recipient()",
@@ -931,6 +934,7 @@ class PracticeTablesTest {
             "core.access_grant SELECT id practice_id token_hash",
             "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
                 + " template try_failed",
+            "core.incoming_file SELECT delete_at next_try practice_id state",
             "core.invitation SELECT email expires_at id practice_id state",
             "core.job SELECT due_at practice_id type",
             "core.outside_counter SELECT line_id",
@@ -948,6 +952,7 @@ class PracticeTablesTest {
             "core.reply_inbox SELECT address practice_id state",
             "core.session SELECT expires_at id person_id practice_id step token_hash",
             "core.set_up_link SELECT id practice_id token_hash",
+            "core.upload_start SELECT practice_id started_at",
             "core.visitor_session SELECT id practice_id token_hash",
             "transfers.address_change SELECT decide_by ended_at entry_id id new_address new_mark"
                 + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
@@ -1096,6 +1101,11 @@ class PracticeTablesTest {
             "DELETE FROM core.remembered_computer WHERE practice_id",
             "DELETE FROM core.recovery_code WHERE practice_id",
             "DELETE FROM core.practice_check WHERE practice_id",
+            "UPDATE core.incoming_file SET state = 'REMOVING', removing_since = now(),"
+                + " next_try = now(), cancelled_at = now() WHERE practice_id",
+            "DELETE FROM core.incoming_file WHERE practice_id",
+            "DELETE FROM core.upload_start WHERE practice_id",
+            "DELETE FROM transfers.delivery WHERE practice_id",
             "DELETE FROM transfers.request WHERE practice_id",
             "DELETE FROM transfers.signer_check WHERE practice_id",
             "DELETE FROM transfers.signer WHERE practice_id",

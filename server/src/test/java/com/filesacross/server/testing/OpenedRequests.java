@@ -276,6 +276,53 @@ public class OpenedRequests {
     return opened;
   }
 
+  /**
+   * Staff press "Send again".
+   *
+   * @param address the one that they see, which has to be another one than before
+   */
+  public Response pressSendAgain(Practice practice, Opened before, String address) {
+    var staff = practices.person(practice, "STAFF");
+    var version =
+        helper
+            .asAdministrator(
+                "SELECT sending_version FROM transfers.request WHERE id = '%s'"
+                    .formatted(before.request()))
+            .getFirst();
+    return postIn(
+        practices.sessionOf(staff),
+        "/api/staff/practices/%s/requests/%s/send-again".formatted(practice.id(), before.request()),
+        Map.of(
+            "pressedBy",
+            staff.email(),
+            "address",
+            address,
+            "urgent",
+            false,
+            "version",
+            Integer.parseInt(version)));
+  }
+
+  /** The same, and it leaves and is opened with the new link, in a browser of its own. */
+  public Opened sendAgain(Practice practice, Opened before, String address) {
+    pressSendAgain(practice, before, address).then().statusCode(204);
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
+    var token = remember(SentEmails.tokenIn(newEmail()));
+    var link =
+        helper
+            .asAdministrator(
+                """
+                SELECT id FROM core.access_grant WHERE purpose = 'UPLOAD' AND subject_id = '%s'
+                  AND ended_at IS NULL\
+                """
+                    .formatted(before.request()))
+            .getFirst();
+    var opened = new Opened(before.asked(), before.request(), token, link, new LinkedHashMap<>());
+    enter(opened);
+    return opened;
+  }
+
   /** The only email that waits. */
   private Email newEmail() {
     SentEmails.clear();

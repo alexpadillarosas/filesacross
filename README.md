@@ -12,7 +12,7 @@ Install these free tools once:
 | [Node.js](https://nodejs.org/)                                    | 26.15.1 (26.13 or later also works) |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | A current version                   |
 
-The checks also need `openssl` and `perl`, which macOS and GitHub's computers have already.
+It also needs Python 3.9 or newer, which comes with Apple's Command Line Tools (`xcode-select --install`). The checks also need `openssl` and `perl`, which macOS and GitHub's computers have already.
 
 Maven needs no installation: `./mvnw` downloads the right version.
 
@@ -20,7 +20,7 @@ Maven needs no installation: `./mvnw` downloads the right version.
 ./start.sh
 ```
 
-This starts a PostgreSQL database, the server and both apps, then shows their addresses:
+This starts a PostgreSQL database, a store for the files that practices send, the server and both apps, then shows their addresses:
 
 - Staff: <http://app.localhost:15173>
 - Visitors: <http://secure.localhost:15174>
@@ -49,6 +49,8 @@ After 5 wrong tries in a row, signing in stays closed for 15 minutes, also with 
 Create a practice, choose its people, and invite an invented person. No email leaves a developer's computer: each one becomes a file in `target/emails/`, with the link in it. Open that link in a private window, because you are still signed in as the Super Admin in the other one. How the live server sends is in [infra/README.md](infra/README.md#9-emails).
 
 The forms that somebody signs lie in `target/files/`. The live server keeps them in Amazon S3.
+
+The files that a practice sends go to a small store in Docker (MinIO), as they would go to Amazon S3. Use only invented files, in Chrome or Firefox. On the live server nobody can send files yet: see [infra/README.md](infra/README.md#before-practices-send-files).
 
 ## Check it
 

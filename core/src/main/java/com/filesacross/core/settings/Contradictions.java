@@ -44,7 +44,10 @@ final class Contradictions {
           new Pair(
               Setting.RESET_LINKS_PER_PERSON,
               Setting.RESET_LINKS_PER_PRACTICE,
-              (person, practice) -> person - practice));
+              (person, practice) -> person - practice),
+          // One sending would be stopped by the limit of a day.
+          new Pair(Setting.UPLOAD_SIZE, Setting.UPLOAD_SIZE_PER_DAY, (once, day) -> once - day),
+          new Pair(Setting.UPLOAD_FILES, Setting.UPLOADS_PER_DAY, (once, day) -> once - day));
 
   private Contradictions() {}
 

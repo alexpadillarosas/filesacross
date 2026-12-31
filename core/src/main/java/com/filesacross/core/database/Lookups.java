@@ -186,6 +186,22 @@ public final class Lookups {
         now);
   }
 
+  /** The practices with files that must be removed. */
+  public static List<PracticeScope> dueRemovals(Connection connection, Instant now)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT found_practice_id FROM core.find_due_removals(?)")) {
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<PracticeScope>();
+        while (answer.next()) {
+          found.add(PracticeScope.of(answer.getObject(1, UUID.class)));
+        }
+        return found;
+      }
+    }
+  }
+
   private static List<Due> due(Connection connection, String sql, Instant now) throws SQLException {
     try (var question = connection.prepareStatement(sql)) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));

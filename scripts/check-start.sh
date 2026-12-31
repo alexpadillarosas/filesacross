@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 . scripts/lib.sh
 
 export FILESACROSS_COMPOSE_PROJECT=filesacross-start-check
-export FILESACROSS_HTTP_PORT=18082 FILESACROSS_DB_PORT=24331
+export FILESACROSS_HTTP_PORT=18082 FILESACROSS_DB_PORT=24331 FILESACROSS_STORE_PORT=24334
 export FILESACROSS_STAFF_ORIGIN=http://app.localhost:15193
 export FILESACROSS_VISITOR_ORIGIN=http://secure.localhost:15194
 . dev/settings.sh
@@ -60,8 +60,8 @@ kill -TERM "$starter"
 wait "$starter"
 [ $? -eq 143 ] || problem "start.sh did not end because of the signal."
 starter=""
-[ -z "$(compose ps --status running -q)" ] || problem "start.sh left its database running."
-for port in "$FILESACROSS_HTTP_PORT" "$FILESACROSS_DB_PORT" 15193 15194; do
+[ -z "$(compose ps --status running -q)" ] || problem "start.sh left its database or its store running."
+for port in "$FILESACROSS_HTTP_PORT" "$FILESACROSS_DB_PORT" "$FILESACROSS_STORE_PORT" 15193 15194; do
   (need_free_port "$port") 2>/dev/null || problem "start.sh left a program running on port $port."
 done
 say "start.sh starts everything, and stops what it started"

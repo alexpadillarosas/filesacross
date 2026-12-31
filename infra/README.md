@@ -10,6 +10,7 @@ Everything that runs FilesAcross on AWS. One small server in Sydney holds the we
 | `backup.yaml`              | Step 3: the store of the encrypted backups, its key, and the server's rights there               |
 | `evidence.yaml`            | Step 3: the store of the signed forms, its key, and the server's rights there                    |
 | `changes.yaml`             | Step 3: the log of changes that a restore must not undo, and the server's right to add to it     |
+| `records.yaml`             | Later: [the store of the files that practices send](#before-practices-send-files)                |
 | `server.yaml`              | Step 4: network, server, disks, address, logs and the store of release packages                  |
 | `github-release.yaml`      | Step 7: lets GitHub install a release, and nothing else                                          |
 | `email.yaml`               | Step 9: emails from our domain, and what happened to them                                        |
@@ -520,6 +521,32 @@ Requests to old practices are sent from Story 3.3 on. Before the first real one:
 - **The page for typing the reference must be able to answer.** The email names the website, where an old practice can type the reference. That page only sends people on to `secure.filesacross.com`, which must open the request then (Story 3.6).
 - **The server needs the package `fontconfig`** from Story 3.5 on. Without it, an old practice sees the request and the signed form, but can't download the form as a PDF. The server log then says "The fonts of the PDFs can't be used" at each start, and has another error at each try. A server that is set up now has it. On an older one, `rpm -q fontconfig` says whether it is there, and `sudo dnf install fontconfig` adds it. The fonts themselves are in the release (Noto, under the SIL Open Font License 1.1).
 
+### Before practices send files
+
+Until this is done, the page of a practice says "please phone" as before, and no file can be sent. **Don't do it before the scanner is built and tried**, because what a practice sends is only kept for some days and then deleted.
+
+Upload `records.yaml`, name the stack `filesacross-records`, and enter the same `VisitorHost` as for the server.
+
+- **Creates:** a private store for incoming files, a key that only this store uses, and the rights of the server there. The server can take in a file and delete it. It can't read one. The key costs money each month from here on, and so do the files while they are there.
+- **How long files stay:** the server deletes each at its own time. If it ever forgets one, the store removes it after 14 days, and an upload that nobody finished after 4 days. There are no older versions, so what is deleted is gone.
+- **Can't be undone:** nothing yet. Later, deleting the key makes every file unreadable.
+- **To undo:** set `Uploads` to `none` in the stack `filesacross-server` first, because it uses this one. The store and the key stay on purpose, and are charged until you delete them by hand.
+
+Then the server needs to know the store. With `Uploads` at `closed`, the server can only delete files, and nobody can send one. With `open`, practices can.
+
+- **A new server:** choose the value of `Uploads` in `server.yaml`, also each time that you [rebuild it](#rebuild-the-server).
+- **The server that already runs** reads that only when it is new. Changing `Uploads` in the stack gives it the rights, and restarts it. Afterwards, write these two lines into `/etc/filesacross/settings`, in place of those that are there, and run `sudo systemctl restart filesacross caddy`:
+
+  ```
+  UPLOADS=aws-s3
+  INCOMING_ADDRESS=the IncomingAddress from the Outputs of the stack filesacross-records
+  ```
+
+- **If the address is wrong:** with `UPLOADS=aws-s3`, the server doesn't start unless `INCOMING_ADDRESS` begins with `https://`. It then says so in `/var/log/filesacross/server.log`, and tries again every 2 seconds. With `UPLOADS=` empty it starts with any address, because it must also run without a store. Nobody can send a file then, but deleting also needs the address: with a wrong one nothing is deleted, and the log has an error for each file that should be gone for more than a day.
+- **To stop all uploads at once:** empty the line `UPLOADS=`, and run `sudo systemctl restart filesacross`. What was sent before is still deleted in time. Never set `Uploads` to `none` while files are in the store, because the server could no longer delete them.
+
+A server that was prepared before this was built also needs the new programs: run `setup.sh configure` of the new commit, or rebuild it.
+
 ### Security updates
 
 Security updates are installed on Sunday at 3:30 in Sydney. The server restarts when something was updated, which takes a minute or two. Caddy isn't part of that: a new version of it comes as a pull request, and needs `infra/server/packages.sh` and a rebuild. pgBackRest isn't either, and nothing reports a new version of it: look at its release page now and then.
@@ -653,7 +680,7 @@ This gives a new, clean server with the same database, address and packages. The
 3. Update it again with `CreateServer` set to `yes`, the newest `ImageId`, and the `SetupCommit` you want, and the newest number of the key of the links as `LinkKeyVersion`.
 4. When the update is complete, run `sudo filesacross-release <version>` on it, with the version that ran before.
 
-Change `ImageId`, `SetupCommit`, `StaffHost`, `VisitorHost`, `SendingAddress` or `LinkKeyVersion` only in this way. With a new image, AWS would otherwise build the second server while the first still holds the disk, and fail. The others would restart the server and change nothing else, because it reads them only when it is new. No other stack has to change with `SendingAddress`.
+Change `ImageId`, `SetupCommit`, `StaffHost`, `VisitorHost`, `SendingAddress` or `LinkKeyVersion` only in this way. [`Uploads`](#before-practices-send-files) has its own. With a new image, AWS would otherwise build the second server while the first still holds the disk, and fail. The others would restart the server and change nothing else, because it reads them only when it is new. No other stack has to change with `SendingAddress`.
 
 ## Make the database disk larger
 
@@ -671,6 +698,7 @@ Tested on a developer's computer, by `./check.sh`:
 - The key of the links: that the server gets it with its number, the one before after a replacement, and doesn't start without the newest one. Without the one before it starts with a warning, but not when that one can't be read for another reason.
 - The log of changes with the real AWS command of Amazon Linux: entries of requests, addresses and notes added through `filesacross-log.socket`, with the same stand-in for S3. Also the same entry twice, refused questions, and a store that refuses.
 - Files with the real AWS command of Amazon Linux: added, read, locked and removed through `filesacross-files.socket`, with a stand-in for S3 on the same computer. Also refused questions, a file that is there already, one that didn't arrive whole, and a store that refuses.
+- Uploads through `filesacross-uploads.socket`: started, signed, listed, put together and deleted, with a small stand-in for S3 and for the address that gives out the server's keys. The program itself also against MinIO, which refuses a part with another length or content than was signed. That no address, signature or ID of an upload is in the log.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on, and the search of the Directory after a restore. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
 - The weekly update with stand-ins for the package manager and the restart.
@@ -680,7 +708,8 @@ Tested on a developer's computer, by `./check.sh`:
 **Not tested, because it needs AWS or the live addresses:**
 
 - **The public website:** its stack, its certificate, its real headers and the page for an unknown address. **The old domain:** everything, also whether Cloudflare accepts each record.
-- Creating the eight stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
+- **The store of incoming files:** everything in the real S3: whether it accepts the rights, the key and the sums of the parts, whether a browser may send a part from our page, whether deleting is certain while a part still arrives, and the rules that remove what was forgotten.
+- Creating the nine stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
 - Connecting, formatting and mounting the real database disk, making it larger, connecting a kept one, and rebuilding the server.
 - Real certificates, and opening the sites from the internet.
 - The release workflow as a whole, GitHub's access to AWS, and the real AWS command for the package, the passwords and Session Manager. For emails, their reports and the key it was tested, but only with stand-ins for the services.

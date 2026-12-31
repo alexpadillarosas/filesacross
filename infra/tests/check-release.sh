@@ -130,7 +130,8 @@ link_key=$(random 43) new_link_key=$(random 43)
 printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com \
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
-  EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev >"$work/settings"
+  EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev \
+  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -172,6 +173,7 @@ part_1() {
     /etc/systemd/system/filesacross-kms.socket /etc/systemd/system/filesacross-kms@1.service \
     /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
     /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service \
+    /etc/systemd/system/filesacross-uploads.socket /etc/systemd/system/filesacross-uploads@1.service \
     /etc/systemd/system/filesacross-log.socket /etc/systemd/system/filesacross-log@1.service
   check "only root and the deletion can hold the lock of the releases" lock_is_closed
   check "the size of the logs is looked at every hour" box sh -c \
@@ -913,6 +915,74 @@ END
   check_not "the log never says the name of the store" box sh -c \
     'journalctl --no-pager -t file-one | grep invented-evidence'
   check "nothing of a file is left" box sh -c '! ls -d /run/filesacross-file-* /run/private/filesacross-file-* 2>/dev/null'
+
+  say "" "Uploads"
+  # What the address of its AWS access gives to the server.
+  printf '{"AccessKeyId":"invented","SecretAccessKey":"%s","Token":"invented-role-token"}' "$(random)" \
+    >"$parameters/access.json"
+  chmod go+r "$parameters/access.json"
+  check "only the server can ask about uploads" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-uploads.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-uploads/' /tmp/ask-files.py >"$work/ask-uploads.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-uploads.py' <"$work/ask-uploads.py"
+  upload_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-uploads.py; }
+  local file=0190c1a0-0000-7000-8000-0000000000f2 upload sum signed
+  upload=$(echo "start $file" | upload_one)
+  check "an upload starts with the keys of the server's own role" test "$upload" = "ok invented-upload-$file"
+  upload=${upload#ok }
+  sum=$(printf 'Invented' | shasum -a 256 | cut -d' ' -f1)
+  signed=$(echo "sign $file $upload 1 8 $sum" | upload_one)
+  check "one part gets a signed address" sh -c "[ '${signed%%\?*}' = 'ok http://127.0.0.1:4566/invented-incoming/$file' ]"
+  check "which takes the part, without any key" sh -c \
+    "printf %s '${signed#ok }' | docker exec -i '$BOX' sh -c 'curl -sf --data-binary Invented --request PUT \"\$(cat)\"'"
+  listed=$(echo "list $file $upload" | upload_one)
+  check "the store says what arrived" test "$listed" = "ok 1
+1 8 invented $sum"
+  check "it is put together" test "$(printf 'complete %s %s 1\n1 invented %s\n' "$file" "$upload" "$sum" | upload_one)" = ok
+  check "and found" test "$(echo "find $file" | upload_one)" = "ok 8 invented"
+  check "the upload itself is over" test "$(echo "list $file $upload" | upload_one)" = missing
+  check "it is deleted" test "$(echo "cancel $file" | upload_one)" = ok
+  check "then it is missing" test "$(echo "find $file" | upload_one)" = missing
+  check "it refuses to read a file" test "$(echo "read $file" | upload_one)" = failed
+  upload=$(echo "start $file" | upload_one) && upload=${upload#ok }
+  box touch /run/invented/uploads-stay
+  check "what is left after ending an upload is noticed" test "$(echo "cancel $file" | upload_one)" = failed
+  check "and the log says so" box sh -c \
+    'journalctl --no-pager -t upload-one | grep -q "something was left of an upload"'
+  box touch /run/invented/uploads-hidden
+  check "also when no list names it" test "$(echo "cancel $file $upload" | upload_one)" = failed
+  box rm /run/invented/uploads-stay
+  # The server itself ends it, with its own store and through the same way, although uploads are closed.
+  # It looks every 30 seconds.
+  remove_in_database() {
+    box runuser -u postgres -- psql -d filesacross -v ON_ERROR_STOP=1 -XAtqc "$1"
+  }
+  check "a file that nobody sent in time waits in the database" remove_in_database "BEGIN;
+    SELECT set_config('filesacross.practice', id::text, true) FROM core.practice LIMIT 1;
+    INSERT INTO core.incoming_file (id, purpose, subject_id, stored_name, name, size, modified, part_size,
+      upload_id, started_at, delete_at)
+    VALUES ('$file', 'RECORD', '$file', '$file', 'Invented.pdf', 8, 1, 16777216, '$upload',
+      now() - interval '25 hours', now() - interval '1 hour');
+    COMMIT"
+  removed() {
+    [ "$(remove_in_database "SELECT cancelled_at IS NOT NULL FROM core.incoming_file WHERE id = '$file'")" = t ]
+  }
+  WAIT=60 check "the server ends its upload by itself" wait_until removed
+  check "and nothing of it is left in the store" box sh -c "! ls -d /run/invented/uploads/$file 2>/dev/null"
+  box rm /run/invented/uploads-hidden
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never a missing file" test "$(echo "find $file" | upload_one)" = failed
+  check "nor a missing upload" test "$(echo "list $file $upload" | upload_one)" = failed
+  check "nor one that is over" test \
+    "$(printf 'complete %s %s 1\n1 invented %s\n' "$file" "$upload" "$sum" | upload_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t upload-one | grep -q "Amazon S3 refused: 403 AccessDenied"'
+  box rm /run/invented/files-problem
+  check_not "no name, ID, address or signature is in the log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
+      grep -E 'invented-upload|invented-incoming|X-Amz|invented-role-token|Invented.pdf'\""
+  check_not "nor is a file in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t upload-one | grep '$file'"
 
   say "" "The log outside the database"
   check "only the server can add to it" box sh -c \

@@ -1,0 +1,683 @@
+package com.filesacross.core.files;
+
+import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.files.AddedFile.Why;
+import com.filesacross.core.files.UploadStore.StoredFile;
+import com.filesacross.core.files.UploadStore.StoredPart;
+import com.filesacross.core.ids.Ids;
+import com.filesacross.core.names.TypedName;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.security.MessageDigest;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+
+/**
+ * Files that browsers send straight to the store (AD-7), and the only user of {@link UploadStore}.
+ * Whoever uses this says who may do what, and holds the practice in each transaction that changes
+ * something. What takes a connection belongs into a transaction, and what takes a {@link
+ * PracticeScope} asks the store and never does.
+ *
+ * <p>The row comes before the file and goes after it ({@link RemovalWork}). Whether something has
+ * arrived, only the store says: neither the page nor the row of a part does.
+ *
+ * <p>In this story a file that has arrived whole stays {@link IncomingState#SCANNING}. Nothing
+ * reads it.
+ */
+@ApplicationScoped
+public class IncomingFiles {
+
+  /** What a file is for. The names are stored. */
+  public enum Purpose {
+    RECORD
+  }
+
+  /** For the limits of a day. */
+  static final Duration DAY = Duration.ofHours(24);
+
+  /**
+   * How often a part can be signed, on average, and how often more for each file, so that a small
+   * one isn't stuck on a bad connection. Far more than anybody needs, so it stops only a program
+   * that sends the same part again and again. Only signatures that were given count.
+   */
+  static final int SIGNATURES_PER_PART = 10;
+
+  static final int MORE_SIGNATURES = 20;
+
+  /**
+   * One practice never takes all places of the store. Two of them can share these, and then wait
+   * for each other a little.
+   */
+  private static final int AT_ONCE = 2;
+
+  private static final int GROUPS = 256;
+  private static final Duration LONGEST_WAIT = Duration.ofSeconds(3);
+
+  private final Semaphore[] places =
+      IntStream.range(0, GROUPS)
+          .mapToObj(_ -> new Semaphore(AT_ONCE, true))
+          .toArray(Semaphore[]::new);
+
+  private final UploadStore store;
+  private final Clock clock;
+
+  public IncomingFiles(UploadStore store, Clock clock) {
+    this.store = store;
+    this.clock = clock;
+  }
+
+  /**
+   * A file that somebody wants to send.
+   *
+   * @param press made by the page before its first try, and the same with each repeat
+   * @param name as the browser says it
+   * @param modified when it was last changed, as the browser says it, in milliseconds
+   */
+  public record NewUpload(UUID press, String name, long size, long modified) {
+
+    /** Never the name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "NewUpload " + press;
+    }
+  }
+
+  /**
+   * What can still be sent.
+   *
+   * @param endings of the names, in small letters without the dot
+   * @param partSize what a new file is cut into, in bytes
+   * @param unsentHours after so long, a new file is deleted unless somebody sent it
+   */
+  public record Limits(long size, int files, List<String> endings, int partSize, int unsentHours) {}
+
+  public static Limits limits(Connection connection) throws SQLException {
+    var endings = new ArrayList<String>();
+    for (var kind : FileKind.values()) {
+      if (kind.isAccepted(connection)) {
+        endings.addAll(kind.endings());
+      }
+    }
+    return new Limits(
+        SettingValues.bytes(connection, Setting.UPLOAD_SIZE),
+        SettingValues.count(connection, Setting.UPLOAD_FILES),
+        endings,
+        PartPlan.PART,
+        (int) SettingValues.time(connection, Setting.UNSENT_UPLOAD).toHours());
+  }
+
+  /** What this press began before, or nothing. */
+  public static Optional<AddedFile> ofPress(
+      Connection connection, UUID subject, UUID limitedBy, UUID press) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT s.id, f.state <> 'REMOVING' FROM core.upload_start s
+            LEFT JOIN core.incoming_file f ON f.id = s.id AND f.subject_id = ?
+            WHERE s.subject_id = ? AND s.press = ?\
+            """)) {
+      question.setObject(1, subject, java.sql.Types.OTHER);
+      question.setObject(2, limitedBy);
+      question.setObject(3, press);
+      try (var answer = question.executeQuery()) {
+        if (!answer.next()) {
+          return Optional.empty();
+        }
+        return Optional.of(
+            answer.getBoolean(2)
+                ? new AddedFile.Begun(answer.getObject(1, UUID.class))
+                : new AddedFile.Gone());
+      }
+    }
+  }
+
+  /**
+   * Writes down that there may be a file from now on. The store hears of it with its first part.
+   *
+   * @param subject what it belongs to. The caller holds it, so that the limits are exact
+   * @param limitedBy what the limits of a day are for
+   */
+  public AddedFile begin(
+      Connection connection, Purpose purpose, UUID subject, UUID limitedBy, NewUpload file)
+      throws SQLException {
+    var before = ofPress(connection, subject, limitedBy, file.press());
+    if (before.isPresent()) {
+      return before.get();
+    }
+    var name = TypedName.clean(file.name());
+    var why = whyRefused(connection, subject, name, file.size());
+    if (why != null) {
+      return new AddedFile.Refused(why);
+    }
+    var now = clock.instant();
+    var nextAt = nextAt(connection, limitedBy, file.size(), now);
+    if (nextAt != null) {
+      return new AddedFile.Limit(nextAt);
+    }
+    var id = Ids.next(now);
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO core.incoming_file (id, purpose, subject_id, stored_name, name, size,
+              modified, part_size, started_at, delete_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
+            """)) {
+      change.setObject(1, id);
+      change.setString(2, purpose.name());
+      change.setObject(3, subject);
+      // By chance, and it says nothing about when.
+      change.setObject(4, UUID.randomUUID());
+      change.setString(5, name);
+      change.setLong(6, file.size());
+      change.setLong(7, file.modified());
+      change.setInt(8, PartPlan.PART);
+      change.setObject(9, now.atOffset(ZoneOffset.UTC));
+      change.setObject(
+          10,
+          now.plus(SettingValues.time(connection, Setting.UNSENT_UPLOAD)).atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO core.upload_start (id, subject_id, press, size, started_at)
+            VALUES (?, ?, ?, ?, ?)\
+            """)) {
+      change.setObject(1, id);
+      change.setObject(2, limitedBy);
+      change.setObject(3, file.press());
+      change.setLong(4, file.size());
+      change.setObject(5, now.atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
+    return new AddedFile.Begun(id);
+  }
+
+  /** Null when it can be sent. */
+  private static Why whyRefused(Connection connection, UUID subject, String name, long size)
+      throws SQLException {
+    if (TypedName.isMissing(name) || TypedName.isTooLong(name)) {
+      return Why.NAME;
+    }
+    if (size <= 0) {
+      return Why.EMPTY;
+    }
+    var kind = FileKind.of(name);
+    if (kind.isEmpty() || !kind.get().isAccepted(connection)) {
+      return Why.KIND;
+    }
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*), coalesce(sum(size), 0) FROM core.incoming_file
+            WHERE subject_id = ? AND state <> 'REMOVING'\
+            """)) {
+      question.setObject(1, subject);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        // Not added, because a browser can say any number.
+        if (size > SettingValues.bytes(connection, Setting.UPLOAD_SIZE) - answer.getLong(2)) {
+          return Why.TOO_LARGE;
+        }
+        return answer.getInt(1) >= SettingValues.count(connection, Setting.UPLOAD_FILES)
+            ? Why.TOO_MANY
+            : null;
+      }
+    }
+  }
+
+  private record Start(Instant at, long size) {}
+
+  /** When a file of this size can be begun, or null when it can be now. */
+  private static Instant nextAt(Connection connection, UUID limitedBy, long size, Instant now)
+      throws SQLException {
+    var starts = new ArrayList<Start>();
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT started_at, size FROM core.upload_start
+            WHERE subject_id = ? AND started_at > ? ORDER BY started_at, id\
+            """)) {
+      question.setObject(1, limitedBy);
+      question.setObject(2, now.minus(DAY).atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        while (answer.next()) {
+          starts.add(
+              new Start(answer.getObject(1, OffsetDateTime.class).toInstant(), answer.getLong(2)));
+        }
+      }
+    }
+    var most = SettingValues.count(connection, Setting.UPLOADS_PER_DAY);
+    var largest = SettingValues.bytes(connection, Setting.UPLOAD_SIZE_PER_DAY);
+    var together = starts.stream().mapToLong(Start::size).sum() + size;
+    Instant next = null;
+    // The oldest ones stop counting first.
+    for (var at = 0;
+        at < starts.size() && (starts.size() - at >= most || together > largest);
+        at++) {
+      together -= starts.get(at).size();
+      next = starts.get(at).at().plus(DAY);
+    }
+    return next;
+  }
+
+  /** All of one subject but those that were given up, the oldest first. */
+  public static List<Upload.Shown> of(Connection connection, UUID subject) throws SQLException {
+    return read(connection, "f.subject_id = ? AND f.state <> 'REMOVING'", subject).stream()
+        .map(Upload::shown)
+        .toList();
+  }
+
+  /**
+   * One of this subject, also when it was given up. Nothing for one of another subject, which looks
+   * like one that doesn't exist.
+   */
+  public static Optional<Upload> find(Connection connection, UUID subject, UUID file)
+      throws SQLException {
+    return read(connection, "f.subject_id = ? AND f.id = ?", subject, file).stream().findFirst();
+  }
+
+  private static List<Upload> read(Connection connection, String which, UUID... ids)
+      throws SQLException {
+    var found = new ArrayList<Upload>();
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT f.id, f.name, f.size, f.modified, f.part_size, f.state, f.stored_name,
+              f.upload_id, f.signed_parts,
+              ARRAY(SELECT p.number FROM core.incoming_part p WHERE p.file_id = f.id
+                ORDER BY p.number),
+              ARRAY(SELECT p.checksum FROM core.incoming_part p WHERE p.file_id = f.id
+                ORDER BY p.number)
+            FROM core.incoming_file f WHERE %s ORDER BY f.started_at, f.id\
+            """
+                .formatted(which))) {
+      for (var at = 0; at < ids.length; at++) {
+        question.setObject(at + 1, ids[at]);
+      }
+      try (var answer = question.executeQuery()) {
+        while (answer.next()) {
+          var numbers = (Integer[]) answer.getArray(10).getArray();
+          var sums = (byte[][]) answer.getArray(11).getArray();
+          var checksums = new TreeMap<Integer, byte[]>();
+          for (var at = 0; at < numbers.length; at++) {
+            checksums.put(numbers[at], sums[at]);
+          }
+          found.add(
+              new Upload(
+                  new Upload.Shown(
+                      answer.getObject(1, UUID.class),
+                      answer.getString(2),
+                      answer.getLong(3),
+                      answer.getLong(4),
+                      answer.getInt(5),
+                      IncomingState.valueOf(answer.getString(6)),
+                      List.of(numbers)),
+                  answer.getObject(7, UUID.class),
+                  answer.getString(8),
+                  answer.getInt(9),
+                  checksums));
+        }
+      }
+    }
+    return found;
+  }
+
+  /** Whether a part can be sent now. */
+  public enum PartAnswer {
+    YES,
+    /** The file has no such part. */
+    NO_SUCH_PART,
+    /** This part had another content before, so this is another file. */
+    OTHER_FILE,
+    /** Its parts were signed far too often. Only removing the file helps. */
+    TOO_OFTEN
+  }
+
+  /**
+   * Writes down what the browser says about a part, before it is signed. The file is held. When
+   * nothing is signed after a "yes", {@link #giveBack} must follow.
+   *
+   * @param checksum SHA-256
+   */
+  public PartAnswer notePart(Connection connection, Upload file, int number, byte[] checksum)
+      throws SQLException {
+    if (number < 1 || number > file.partCount()) {
+      return PartAnswer.NO_SUCH_PART;
+    }
+    var before = file.checksums().get(number);
+    if (before != null && !MessageDigest.isEqual(before, checksum)) {
+      return PartAnswer.OTHER_FILE;
+    }
+    if (file.signedParts() >= SIGNATURES_PER_PART * file.partCount() + MORE_SIGNATURES) {
+      return PartAnswer.TOO_OFTEN;
+    }
+    if (before == null) {
+      try (var change =
+          connection.prepareStatement(
+              """
+              INSERT INTO core.incoming_part (file_id, number, size, checksum) VALUES (?, ?, ?, ?)\
+              """)) {
+        change.setObject(1, file.id());
+        change.setInt(2, number);
+        change.setInt(3, file.length(number));
+        change.setBytes(4, checksum);
+        change.executeUpdate();
+      }
+    }
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.incoming_file SET signed_parts = signed_parts + 1 WHERE id = ?")) {
+      change.setObject(1, file.id());
+      change.executeUpdate();
+    }
+    return PartAnswer.YES;
+  }
+
+  /** The signature of {@link #notePart} was never given, so it doesn't count. */
+  public static void giveBack(Connection connection, UUID file) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET signed_parts = signed_parts - 1
+            WHERE id = ? AND signed_parts > 0\
+            """)) {
+      change.setObject(1, file);
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * Whether one of these parts had another content when it was signed. One that is only known here
+   * or there says nothing: a colleague can be sending the same file at this moment.
+   */
+  public static boolean isOther(Upload file, Map<Integer, byte[]> checksums) {
+    return file.checksums().entrySet().stream()
+        .anyMatch(part ->
+            checksums.containsKey(part.getKey())
+                && !MessageDigest.isEqual(part.getValue(), checksums.get(part.getKey())));
+  }
+
+  /** Whether the store must hear of it before a part can be signed. */
+  public static boolean isNew(Upload file) {
+    return file.uploadId() == null;
+  }
+
+  /** Gives a secret, only for {@link #noteStart}. */
+  public String start(PracticeScope scope, Upload file) {
+    return ask(scope, () -> store.start(file.storedName()));
+  }
+
+  /** The first one counts, when two windows began at once. The other goes with the file. */
+  public void noteStart(Connection connection, Upload file, String uploadId) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET upload_id = ?
+            WHERE id = ? AND state = 'UPLOADING' AND upload_id IS NULL\
+            """)) {
+      change.setString(1, uploadId);
+      change.setObject(2, file.id());
+      change.executeUpdate();
+    }
+  }
+
+  /** A secret address, for the browser that asked and nobody else. */
+  public String sign(PracticeScope scope, Upload file, int number, byte[] checksum) {
+    return ask(
+        scope,
+        () ->
+            store.sign(file.storedName(), file.uploadId(), number, file.length(number), checksum));
+  }
+
+  /**
+   * What the store has of a file.
+   *
+   * @param whole null unless it is complete
+   * @param parts that arrived as they were signed, unless it is complete
+   * @param isLost whether the store knows nothing of the upload any more
+   */
+  public record Arrived(StoredFile whole, List<StoredPart> parts, boolean isLost) {
+
+    public boolean isWhole() {
+      return whole != null;
+    }
+
+    /** The numbers of those that are there. */
+    public List<Integer> numbers() {
+      return parts.stream().map(StoredPart::number).toList();
+    }
+  }
+
+  /** Asks the store. */
+  public Arrived look(PracticeScope scope, Upload file) {
+    if (isNew(file)) {
+      return new Arrived(null, List.of(), false);
+    }
+    var parts = ask(scope, () -> store.parts(file.storedName(), file.uploadId()));
+    if (parts.isPresent()) {
+      return new Arrived(
+          null, parts.get().stream().filter(part -> isAsSigned(file, part)).toList(), false);
+    }
+    // Completed before, and nobody heard of it.
+    var whole = whole(scope, file);
+    return new Arrived(whole.orElse(null), List.of(), whole.isEmpty());
+  }
+
+  private static boolean isAsSigned(Upload file, StoredPart part) {
+    var signed = file.checksums().get(part.number());
+    return signed != null
+        && part.size() == file.length(part.number())
+        && MessageDigest.isEqual(signed, part.checksum());
+  }
+
+  private Optional<StoredFile> whole(PracticeScope scope, Upload file) {
+    return ask(scope, () -> store.find(file.storedName()))
+        .filter(found -> found.size() == file.shown().size());
+  }
+
+  /** Those that the store doesn't have yet. */
+  public static List<Integer> missing(Upload file, Arrived arrived) {
+    var there = arrived.numbers();
+    return IntStream.rangeClosed(1, file.partCount())
+        .filter(number -> !there.contains(number))
+        .boxed()
+        .toList();
+  }
+
+  /**
+   * Makes one file of the parts, which are all there. It is safe to repeat.
+   *
+   * @throws TemporarilyUnavailableException when nobody can say that it worked
+   */
+  public StoredFile complete(PracticeScope scope, Upload file, Arrived arrived) {
+    ask(scope, () -> store.complete(file.storedName(), file.uploadId(), arrived.parts()));
+    return whole(scope, file)
+        .orElseThrow(() ->
+            new TemporarilyUnavailableException("A completed upload isn't there as one file"));
+  }
+
+  /** All of it has arrived. False when it was given up meanwhile. */
+  public boolean finish(Connection connection, Upload file, StoredFile whole) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET state = 'SCANNING', finished_at = ?, etag = ?
+            WHERE id = ? AND state = 'UPLOADING'\
+            """)) {
+      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setString(2, whole.tag());
+      change.setObject(3, file.id());
+      if (change.executeUpdate() == 0) {
+        return false;
+      }
+    }
+    forgetParts(connection, List.of(file.id()));
+    return true;
+  }
+
+  /** The store lost the upload, so it begins again. The limit of signatures goes on. */
+  public void beginAgain(Connection connection, Upload file) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET upload_id = NULL
+            WHERE id = ? AND state = 'UPLOADING' AND upload_id = ?\
+            """)) {
+      change.setObject(1, file.id());
+      change.setString(2, file.uploadId());
+      if (change.executeUpdate() == 1) {
+        forgetParts(connection, List.of(file.id()));
+      }
+    }
+  }
+
+  /** D-95, open: they are kept only until the file is complete. */
+  private static void forgetParts(Connection connection, Collection<UUID> files)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement("DELETE FROM core.incoming_part WHERE file_id = ANY (?)")) {
+      change.setArray(1, connection.createArrayOf("uuid", files.toArray()));
+      change.executeUpdate();
+    }
+  }
+
+  /** They wait for their checks now, so another time counts for them. */
+  public static void keepUntil(Connection connection, UUID subject, Instant end)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET delete_at = ?
+            WHERE subject_id = ? AND state <> 'REMOVING'\
+            """)) {
+      change.setObject(1, end.atOffset(ZoneOffset.UTC));
+      change.setObject(2, subject);
+      change.executeUpdate();
+    }
+  }
+
+  /** Gives up one file. From now on nothing of it is signed, and {@link RemovalWork} removes it. */
+  public void remove(Connection connection, Upload file) throws SQLException {
+    giveUp(connection, List.of(file.id()));
+  }
+
+  /**
+   * Gives up every file of a subject that the practice doesn't have yet, whatever becomes of its
+   * upload at this moment.
+   *
+   * @return how many
+   */
+  public int endAll(Connection connection, UUID subject) throws SQLException {
+    var ending =
+        Stream.of(IncomingState.values())
+            .filter(IncomingState::endsWithItsSubject)
+            .map(Enum::name)
+            .toArray();
+    var files = new ArrayList<UUID>();
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id FROM core.incoming_file WHERE subject_id = ? AND state = ANY (?)
+            ORDER BY id FOR UPDATE\
+            """)) {
+      question.setObject(1, subject);
+      question.setArray(2, connection.createArrayOf("text", ending));
+      try (var answer = question.executeQuery()) {
+        while (answer.next()) {
+          files.add(answer.getObject(1, UUID.class));
+        }
+      }
+    }
+    return giveUp(connection, files);
+  }
+
+  /** Gives up what stayed too long, and says how many each subject had. */
+  SortedMap<UUID, Integer> giveUpOverdue(Connection connection) throws SQLException {
+    var now = clock.instant();
+    var files = new ArrayList<UUID>();
+    var subjects = new TreeMap<UUID, Integer>();
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id, subject_id FROM core.incoming_file
+            WHERE state <> 'REMOVING' AND delete_at <= ? ORDER BY id FOR UPDATE\
+            """)) {
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        while (answer.next()) {
+          files.add(answer.getObject(1, UUID.class));
+          subjects.merge(answer.getObject(2, UUID.class), 1, Integer::sum);
+        }
+      }
+    }
+    giveUp(connection, files);
+    return subjects;
+  }
+
+  /** The database forgets the names at the same moment. */
+  private int giveUp(Connection connection, List<UUID> files) throws SQLException {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    int given;
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET state = 'REMOVING', removing_since = ?, next_try = ?
+            WHERE id = ANY (?) AND state <> 'REMOVING'\
+            """)) {
+      change.setObject(1, now);
+      change.setObject(2, now);
+      change.setArray(3, connection.createArrayOf("uuid", files.toArray()));
+      given = change.executeUpdate();
+    }
+    forgetParts(connection, files);
+    return given;
+  }
+
+  /** Those of the last day are the only ones that count. */
+  void forgetStarts(Connection connection) throws SQLException {
+    try (var change =
+        connection.prepareStatement("DELETE FROM core.upload_start WHERE started_at <= ?")) {
+      change.setObject(1, clock.instant().minus(DAY).atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
+  }
+
+  /** With a place for this practice. */
+  private <T> T ask(PracticeScope scope, Supplier<T> question) {
+    var group = places[Math.floorMod(scope.hashCode(), GROUPS)];
+    try {
+      if (!group.tryAcquire(LONGEST_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+        throw new TemporarilyUnavailableException("Too many uploads of one practice are waiting");
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new TemporarilyUnavailableException("The wait for the upload store was interrupted", e);
+    }
+    try {
+      return question.get();
+    } finally {
+      group.release();
+    }
+  }
+}

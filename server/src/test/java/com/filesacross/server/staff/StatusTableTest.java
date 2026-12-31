@@ -68,6 +68,8 @@ class StatusTableTest {
   void onePractice() {
     helper.startEmpty();
     practice = practices.add().one();
+    // No Old Practice sent anything yet.
+    helper.asAdministrator("DELETE FROM transfers.delivery");
     practices.confirmAddress(practice, practice.directoryEntry());
   }
 

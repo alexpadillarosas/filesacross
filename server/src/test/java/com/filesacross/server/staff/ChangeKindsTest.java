@@ -123,7 +123,9 @@ class ChangeKindsTest {
               "LINK_CODE_MARKED_AS_SPAM",
               "SIGNED_FORM_COPY_SAVED",
               "SIGNED_FORM_NOT_READABLE",
-              "NOTE_DELETED"));
+              "NOTE_DELETED",
+              "RECORDS_SENT",
+              "UNSENT_FILES_DELETED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

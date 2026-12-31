@@ -75,11 +75,13 @@ public class SignInHelper {
             + " core.visitor_session, core.link_visit, core.remembered_browser, core.link_try,"
             + " core.network_try, core.reference_try,"
             + " core.passkey, core.passkey_challenge, core.stored_file, core.outside_entry,"
+            + " core.incoming_file, core.incoming_part, core.upload_start,"
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"
             + " transfers.address_change, transfers.past_hold, transfers.stopped_mailbox,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
             + " transfers.request_answer, transfers.request_sending, transfers.renewed_mark,"
+            + " transfers.delivery,"
             + " transfers.request_note, transfers.request_note_deletion,"
             + " transfers.signed_form, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check, transfers.signed_recipient");

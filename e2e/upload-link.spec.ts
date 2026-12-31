@@ -494,6 +494,7 @@ for (const mode of MODES) {
       await enter(page, sent);
       await page.getByText('See signed form', { exact: true }).click();
       await expect(page.getByRole('img', { name: 'The drawn signature' })).toBeVisible();
+      await expect(button(page, 'Choose files')).toBeVisible();
       await expectNowhere(page, ...others);
       const all = [
         await page.locator('body').ariaSnapshot(),
@@ -587,10 +588,13 @@ for (const mode of MODES) {
       await expect(page.getByText(PHONE, { exact: false }).first()).toBeVisible();
       await expect(page.getByText(practice.name, { exact: false }).first()).toBeVisible();
       await expect(button(page, DOWNLOAD)).toBeVisible();
+      // The files are asked for after the Request.
+      await expect(button(page, 'Choose files')).toBeVisible();
       const byReference = await page.locator('body').ariaSnapshot();
       await page.goto(sent.link);
       await expectHeading(page, OPENED);
       await expect(button(page, DOWNLOAD)).toBeVisible();
+      await expect(button(page, 'Choose files')).toBeVisible();
       expect(await page.locator('body').ariaSnapshot()).toBe(byReference);
       await page.reload();
       await expectHeading(page, OPENED);

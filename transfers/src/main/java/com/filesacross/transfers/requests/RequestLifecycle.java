@@ -71,6 +71,7 @@ public class RequestLifecycle {
   private final Outbox outbox;
   private final EndNotices notices;
   private final OutsideLog log;
+  private final DraftEnd drafts;
 
   public RequestLifecycle(
       History history,
@@ -81,7 +82,9 @@ public class RequestLifecycle {
       AccessCodes codes,
       Outbox outbox,
       EndNotices notices,
-      OutsideLog log) {
+      OutsideLog log,
+      DraftEnd drafts) {
+    this.drafts = drafts;
     this.notices = notices;
     this.log = log;
     this.codes = codes;
@@ -333,6 +336,9 @@ public class RequestLifecycle {
         actor,
         request,
         details.toArray(Detail[]::new));
+    if (to == Status.SENT || to == Status.REFUSED || to.isFinished()) {
+      drafts.end(connection, actor, request);
+    }
     if (wasWaiting && to.isFinished() && holdWaiting(connection, pack).isEmpty()) {
       // Nothing is left to sign.
       grants.endFor(connection, pack, actor);

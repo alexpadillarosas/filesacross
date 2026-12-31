@@ -389,6 +389,11 @@ class GateTest {
           entry(Action.LEAVE_LINK, ANYONE),
           entry(Action.ANSWER_REQUEST, LINK_HOLDER),
           entry(Action.SEE_WHETHER_ANSWERED, ANYONE),
+          entry(Action.SEE_UPLOADS, LINK_HOLDER),
+          entry(Action.UPLOAD_FILE, LINK_HOLDER),
+          entry(Action.REMOVE_UPLOAD, LINK_HOLDER),
+          entry(Action.SEND_RECORDS, LINK_HOLDER),
+          entry(Action.REMOVE_UNSENT_UPLOADS, WORKER),
           entry(Action.UNLOCK_LINK, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_LINK_CODE, WORKER),
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
@@ -496,7 +501,11 @@ class GateTest {
             Action.OPEN_LINK,
             Action.GO_ON_WITH_LINK,
             Action.SEE_WHAT_WAS_SENT,
-            Action.DOWNLOAD_WHAT_WAS_SIGNED)) {
+            Action.DOWNLOAD_WHAT_WAS_SIGNED,
+            Action.SEE_UPLOADS,
+            Action.UPLOAD_FILE,
+            Action.REMOVE_UPLOAD,
+            Action.SEND_RECORDS)) {
       assertThat(gate.decide(signer(GrantPurpose.UPLOAD, practice(true, TRANSFERS), true), action))
           .isEqualTo(PRACTICE_SUSPENDED);
       assertThat(gate.decide(signer(GrantPurpose.UPLOAD, practice(false), true), action))

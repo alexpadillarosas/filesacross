@@ -27,6 +27,14 @@ public final class SettingValues {
     return read(connection, setting);
   }
 
+  /** For a {@link Setting.Type#MEGABYTES}. */
+  public static long bytes(Connection connection, Setting setting) throws SQLException {
+    if (setting.type() != Setting.Type.MEGABYTES) {
+      throw new IllegalArgumentException(setting + " is not a size");
+    }
+    return read(connection, setting) * 1_048_576L;
+  }
+
   /** By the calendar, for {@link Setting.Type#DAYS} and {@link Setting.Type#MONTHS}. */
   public static Period period(Connection connection, Setting setting) throws SQLException {
     return periodOf(setting, read(connection, setting));
@@ -37,7 +45,7 @@ public final class SettingValues {
     return switch (setting.type()) {
       case DAYS -> Period.ofDays(value);
       case MONTHS -> Period.ofMonths(value);
-      case SECONDS, MINUTES, HOURS, COUNT, CHOICE ->
+      case SECONDS, MINUTES, HOURS, COUNT, MEGABYTES, CHOICE ->
           throw new IllegalArgumentException(setting + " is not a time by the calendar");
     };
   }
@@ -50,7 +58,7 @@ public final class SettingValues {
       case MINUTES -> Duration.ofMinutes(value);
       case HOURS -> Duration.ofHours(value);
       case DAYS -> Duration.ofDays(value);
-      case MONTHS, COUNT, CHOICE ->
+      case MONTHS, COUNT, MEGABYTES, CHOICE ->
           throw new IllegalArgumentException(setting + " is not always as long");
     };
   }

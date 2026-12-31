@@ -22,6 +22,7 @@ import java.util.UUID;
  * @param oldPrivatePersonCheck with what the details of a private person had been compared, or null
  * @param newPrivatePersonCheck with what they are compared since then, or null
  * @param wrongTries how many, or null
+ * @param files how many, or null
  * @param oldDeadline the last day for something, or null
  * @param newDeadline the last day since then, or null
  * @param changed which parts, or empty
@@ -43,6 +44,7 @@ public record HistoryEntry(
     String oldPrivatePersonCheck,
     String newPrivatePersonCheck,
     Integer wrongTries,
+    Integer files,
     LocalDate oldDeadline,
     LocalDate newDeadline,
     List<String> changed) {}

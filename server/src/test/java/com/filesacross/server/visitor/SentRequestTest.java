@@ -185,7 +185,8 @@ class SentRequestTest {
             "formState",
             "form",
             "answers",
-            "usbRefused");
+            "usbRefused",
+            "uploads");
     // Never what only the practice may know.
     assertThat(answer.asString()).doesNotContain("2027", "February");
     // Looking isn't recorded, only that the link was opened, which was before.
@@ -386,7 +387,9 @@ class SentRequestTest {
     assertNothingOfThePatient(answer);
     assertThat(saidIn(answer))
         .containsExactlyInAnyOrder(
-            "reference", "urgent", "practice", "formState", "answers", "usbRefused");
+            "reference", "urgent", "practice", "formState", "answers", "usbRefused", "uploads");
+    // Nobody sends a record on a form that nobody can read.
+    answer.then().body("uploads", equalTo(false));
   }
 
   /** The names of everything that isn't left out. */

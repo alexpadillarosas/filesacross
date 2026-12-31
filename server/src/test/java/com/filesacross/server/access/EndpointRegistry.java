@@ -64,6 +64,7 @@ public final class EndpointRegistry {
           "authenticatorData",
           "authority",
           "called",
+          "checksum",
           "choice",
           "clientData",
           "code",
@@ -86,10 +87,12 @@ public final class EndpointRegistry {
           "lockedAt",
           "method",
           "mode",
+          "modified",
           "name",
           "newPassword",
           "noPalette",
           "note",
+          "number",
           "numberCalled",
           "oldEmail",
           "open",
@@ -122,6 +125,7 @@ public final class EndpointRegistry {
           "signature",
           "signer",
           "since",
+          "size",
           "software",
           "someoneElseSigns",
           "standard",
@@ -567,6 +571,20 @@ public final class EndpointRegistry {
           // It answers the same, whatever the browser had open.
           link("POST", "/leave", SignIn.NONE, 204),
           link("POST", "/answer", SignIn.LINK_VISITOR, 401, new Id("press", Practice::press)),
+          // That a link doesn't reach the files of another one is in UploadTest.
+          link("POST", "/files", SignIn.LINK_VISITOR, 401),
+          link("POST", "/files/add", SignIn.LINK_VISITOR, 401, new Id("press", Practice::upload)),
+          fileOfLink("/continue"),
+          fileOfLink("/part"),
+          fileOfLink("/finish"),
+          fileOfLink("/remove"),
+          link(
+              "POST",
+              "/send",
+              SignIn.LINK_VISITOR,
+              401,
+              new Id("press", Practice::upload),
+              new Id("files", practice -> List.of(practice.upload()))),
           // Only the page that made a press knows it, so nobody has the one of another practice.
           // For
           // any other, it says "no", also with a link that exists. More is in AnswerTest.
@@ -737,6 +755,11 @@ public final class EndpointRegistry {
         List.of(),
         signIn == SignIn.NONE ? Work.NOT_OF_A_PRACTICE : Work.SHOWN_TO_VISITORS,
         new Names(ids, answer));
+  }
+
+  private static Entry fileOfLink(String path) {
+    return link(
+        "POST", "/files/{file}" + path, SignIn.LINK_VISITOR, 401, new Id("file", Practice::upload));
   }
 
   static boolean isReachedWhileHelping(Endpoints.Endpoint endpoint) {

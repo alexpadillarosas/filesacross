@@ -161,7 +161,9 @@ final class PracticeTables {
    * <ul>
    *   <li>everything of transfers: Requests, Patients, forms, answers, notes, and who looked at
    *       what. One person could otherwise propose another address and approve it
-   *   <li>stored_file: signed forms and Records
+   *   <li>stored_file: signed forms
+   *   <li>incoming_file, incoming_part, upload_start: Records that somebody sends, with the names
+   *       of their files
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
    *   <li>practice_stop: helping a practice never ends what stopped it
@@ -179,9 +181,13 @@ final class PracticeTables {
           "core.practice_help",
           "core.practice_stop",
           "core.outside_entry",
+          "core.incoming_file",
+          "core.incoming_part",
+          "core.upload_start",
           "transfers.address_change",
           "transfers.directory_addition",
           "transfers.directory_call",
+          "transfers.delivery",
           "transfers.patient_check",
           "transfers.request",
           "transfers.request_answer",
@@ -221,6 +227,9 @@ final class PracticeTables {
    *       for it only in the practice of the grant
    *   <li>stored_file.subject_id: what a file belongs to is in another module, as above
    *   <li>stored_file.stored_name: made by chance, and only the store of files has it too
+   *   <li>incoming_file.subject_id, upload_start.subject_id: as stored_file.subject_id
+   *   <li>incoming_file.stored_name: as stored_file.stored_name
+   *   <li>upload_start.press, delivery.press: made by the browser for one file, and for sending all
    *   <li>email.about_id: what the email is about is in another module, as above
    *   <li>outside_entry.subject_id: what ended is in another module, as above
    *   <li>outside_entry.line_id, outside_counter.line_id: made by chance for one line of numbers
@@ -251,6 +260,10 @@ final class PracticeTables {
           "core.email_wording.made_by",
           "core.stored_file.subject_id",
           "core.stored_file.stored_name",
+          "core.incoming_file.subject_id",
+          "core.incoming_file.stored_name",
+          "core.upload_start.subject_id",
+          "core.upload_start.press",
           "core.outside_entry.subject_id",
           "core.outside_entry.line_id",
           "core.outside_entry.mark",
@@ -287,6 +300,7 @@ final class PracticeTables {
           "transfers.signing_pack.form_id",
           "transfers.request_opening.page_id",
           "transfers.request_answer.press",
+          "transfers.delivery.press",
           "transfers.request_note.press",
           "transfers.request_note_deletion.press");
 

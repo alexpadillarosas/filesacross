@@ -1,5 +1,6 @@
 package com.filesacross.server.visitor;
 
+import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentLinkVisitor;
@@ -156,6 +157,7 @@ public class SentRequestResource {
    * @param helper the name of whoever helped the Patient to sign. Left out when nobody did
    * @param signer left out when the Patient signed
    * @param form left out unless it is ready
+   * @param uploads whether files can be sent on the page. Then only another call says more
    */
   @Schema(
       name = "LinkedRequest",
@@ -165,7 +167,8 @@ public class SentRequestResource {
         "practice",
         "answers",
         "usbRefused",
-        "formState"
+        "formState",
+        "uploads"
       })
   public record SentRequestAnswer(
       String reference,
@@ -179,9 +182,10 @@ public class SentRequestResource {
       PatientAnswer patient,
       String helper,
       SignerAnswer signer,
-      FormAnswer form) {
+      FormAnswer form,
+      boolean uploads) {
 
-    private static SentRequestAnswer of(SentRequest request) {
+    private static SentRequestAnswer of(SentRequest request, boolean isUploadOn) {
       var practice = new AskingPracticeAnswer(request.practiceName(), request.practicePhone());
       var shown = request.shown();
       return shown == null
@@ -197,7 +201,8 @@ public class SentRequestResource {
               null,
               null,
               null,
-              null)
+              null,
+              false)
           : new SentRequestAnswer(
               request.reference(),
               request.isUrgent(),
@@ -210,16 +215,19 @@ public class SentRequestResource {
               PatientAnswer.of(shown.patient()),
               shown.who() instanceof WhoSigns.Patient(var helper) ? helper : null,
               SignerAnswer.of(shown.who()),
-              FormAnswer.of(shown.form()));
+              FormAnswer.of(shown.form()),
+              isUploadOn);
     }
   }
 
   private final SentRequests requests;
   private final CurrentLinkVisitor visitor;
+  private final UploadSwitch uploads;
 
-  SentRequestResource(SentRequests requests, CurrentLinkVisitor visitor) {
+  SentRequestResource(SentRequests requests, CurrentLinkVisitor visitor, UploadSwitch uploads) {
     this.requests = requests;
     this.visitor = visitor;
+    this.uploads = uploads;
   }
 
   /** It can take some seconds, because the Signed Form is read and compared each time. */
@@ -256,7 +264,7 @@ public class SentRequestResource {
   public SentRequestAnswer seeSentRequest(@PathParam("link") UUID link) {
     return requests
         .see(visitor.visit(), visitor.token())
-        .map(SentRequestAnswer::of)
+        .map(request -> SentRequestAnswer.of(request, uploads.isOn()))
         .orElseThrow(() -> new ProblemException(ProblemCode.NOT_SIGNED_IN));
   }
 

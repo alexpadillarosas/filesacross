@@ -892,7 +892,8 @@
       "REQUESTS": "Requests",
       "SENDING": "Sending",
       "LINKS": "Opening a Request with its link or Reference",
-      "OLD_PRACTICES": "Old Practices and files"
+      "OLD_PRACTICES": "Old Practices and files",
+      "UPLOADS": "Files that Old Practices upload"
     },
     "now": "Value now",
     "from": "Where it comes from",
@@ -908,6 +909,8 @@
     "unit": {
       "COUNT_one": "{{count, number}}",
       "COUNT_other": "{{count, number}}",
+      "MEGABYTES_one": "{{count, number}} MB",
+      "MEGABYTES_other": "{{count, number}} MB",
       "SECONDS_one": "{{count, number}} second",
       "SECONDS_other": "{{count, number}} seconds",
       "MINUTES_one": "{{count, number}} minute",
@@ -930,11 +933,36 @@
       "NO_USB_STICKS": {
         "1": "On",
         "2": "Off"
+      },
+      "ACCEPT_PDF": {
+        "1": "Yes",
+        "2": "No"
+      },
+      "ACCEPT_PNG": {
+        "1": "Yes",
+        "2": "No"
+      },
+      "ACCEPT_JPG": {
+        "1": "Yes",
+        "2": "No"
+      },
+      "ACCEPT_TIFF": {
+        "1": "Yes",
+        "2": "No"
+      },
+      "ACCEPT_XML": {
+        "1": "Yes",
+        "2": "No"
+      },
+      "ACCEPT_ZIP": {
+        "1": "Yes",
+        "2": "No"
       }
     },
     "change": "Change: {{name}}",
     "newValue": {
       "COUNT": "New number",
+      "MEGABYTES": "New size in MB",
       "CHOICE": "New choice",
       "SECONDS": "New time in seconds",
       "MINUTES": "New time in minutes",
@@ -972,7 +1000,8 @@
       "REMEMBERED_BROWSER": "The privacy page and the security page of the website name the standard time. They don't change by themselves.",
       "UNSIGNED_REQUEST_KEPT": "Requests that are closed already keep the day of their deletion. The privacy page of the website names the standard time. It doesn't change by itself.",
       "WHO_MAY_CONFIRM": "Calls that wait for FilesAcross still wait after you change this back. Then a second person in the practice can decide too.",
-      "NO_USB_STICKS": "The page of the link changes at once. Emails that wait to leave or were sent already keep their words."
+      "NO_USB_STICKS": "The page of the link changes at once. Emails that wait to leave or were sent already keep their words.",
+      "UNSENT_UPLOAD": "Files that were uploaded already keep their time."
     },
     "save": "Save this value",
     "saving": "Saving…",
@@ -1054,7 +1083,18 @@
       "WHO_MAY_CONFIRM": "Who confirms the address of an Old Practice",
       "NO_USB_STICKS": "Ask Old Practices not to post a USB stick",
       "OPEN_LIST_REFRESH": "How often the Map and the list look for changes",
-      "NOTES_PER_DAY": "How many notes one Request can get within 24 hours"
+      "NOTES_PER_DAY": "How many notes one Request can get within 24 hours",
+      "UPLOAD_SIZE": "How much one Old Practice can send at once",
+      "UPLOAD_FILES": "How many files one Old Practice can send at once",
+      "UPLOAD_SIZE_PER_DAY": "How much can be uploaded for one Request within 24 hours",
+      "UPLOADS_PER_DAY": "How many files can be uploaded for one Request within 24 hours",
+      "UNSENT_UPLOAD": "How long files stay that were uploaded and not sent",
+      "ACCEPT_PDF": "Accept PDF files",
+      "ACCEPT_PNG": "Accept PNG files",
+      "ACCEPT_JPG": "Accept JPG files",
+      "ACCEPT_TIFF": "Accept TIFF files",
+      "ACCEPT_XML": "Accept XML files",
+      "ACCEPT_ZIP": "Accept ZIP files"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1110,7 +1150,18 @@
       "WHO_MAY_CONFIRM": "Requests go only to a confirmed address. A practice calls the Old Practice, and records the address that it was given.",
       "NO_USB_STICKS": "When it is on, the email with the Request and its page say: \"Please don't post a USB stick. For security reasons we can't use them.\"",
       "OPEN_LIST_REFRESH": "While somebody has the open Requests on the screen, the page asks the server this often whether anything changed. A shorter time is more work for the server.",
-      "NOTES_PER_DAY": "Notes that were deleted count too. Far more than anybody needs, so that no program can fill the page."
+      "NOTES_PER_DAY": "Notes that were deleted count too. Far more than anybody needs, so that no program can fill the page.",
+      "UPLOAD_SIZE": "All files together, for one Request.",
+      "UPLOAD_FILES": "For one Request.",
+      "UPLOAD_SIZE_PER_DAY": "The size of files that were removed counts too. After that, nothing more can be added until some hours later. What has arrived can still be sent.",
+      "UPLOADS_PER_DAY": "Files that were removed count too. After that, nothing more can be added until some hours later. What has arrived can still be sent.",
+      "UNSENT_UPLOAD": "The time starts for each file when its upload begins. Then the file is deleted, unless somebody pressed \"Send records\". What is unfinished is deleted too.",
+      "ACCEPT_PDF": "Whether a file is a PDF is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay.",
+      "ACCEPT_PNG": "Whether a file is a PNG is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay.",
+      "ACCEPT_JPG": "Whether a file is a JPG is decided by the end of its name, also \".jpeg\". With \"No\", such files can't be added any more. Files that are there already stay.",
+      "ACCEPT_TIFF": "Whether a file is a TIFF is decided by the end of its name, also \".tif\". With \"No\", such files can't be added any more. Files that are there already stay.",
+      "ACCEPT_XML": "Whether a file is XML is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay.",
+      "ACCEPT_ZIP": "Whether a file is a ZIP is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay."
     }
   },
   "emailWords": {
@@ -2076,7 +2127,15 @@
       "NOTE_DELETED": "A note was deleted.",
       "ADDRESS_ON_HOLD": "An address change is proposed for the Old Practice, so the link was put on hold.",
       "ADDRESS_HOLD_ENDED": "The address of the Old Practice stays as it was. The link isn't on hold any more. If it still works, it works for longer by the time of the hold.",
-      "ADDRESS_REPLACED": "The email address of the Old Practice was replaced. The link that was sent doesn't work any more."
+      "ADDRESS_REPLACED": "The email address of the Old Practice was replaced. The link that was sent doesn't work any more.",
+      "RECORDS_SENT": "The Old Practice sent files.",
+      "UNSENT_FILES_DELETED": "Files that the Old Practice had uploaded were deleted. Your practice never got them."
+    },
+    "recordsSent": {
+      "FULL_one": "The Old Practice sent {{count}} file and called it the full record.",
+      "FULL_other": "The Old Practice sent {{count}} files and called them the full record.",
+      "SUMMARY_one": "The Old Practice sent {{count}} file and called it a summary.",
+      "SUMMARY_other": "The Old Practice sent {{count}} files and called them a summary."
     },
     "earlierSending": {
       "SENT_EMAIL_CAME_BACK": "An earlier email to the Old Practice came back. The Request was sent again since then.",

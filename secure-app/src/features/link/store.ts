@@ -21,6 +21,7 @@ import { TooManyCalls } from '../../api/calls';
 import { downloadSignedForm, seeSentRequest, type SentRequest } from '../../api/sentRequest';
 import { DOING, moment, since, type Moment } from '../../shared/clock';
 import { saveFile } from '../../shared/saveFile';
+import { createUploads, type UploadStore } from './upload/uploads';
 import { forgetLink, keepLink, partOf, takeLink } from './address';
 
 export type LinkPlace =
@@ -62,6 +63,8 @@ export interface LinkView {
   /** What became of asking for the form once more, while everything else stays on the page. */
   formAgain: 'coming' | RequestFailure | undefined;
   copy: Copy | undefined;
+  /** The files that somebody sends. Only while the link is open and files can be sent on the page. */
+  uploads: UploadStore | undefined;
   /** What became of answering. Each one is new, also with the same reason. */
   answered: Answered | undefined;
   /**
@@ -107,6 +110,7 @@ const START: LinkView = {
   request: 'loading',
   formAgain: undefined,
   copy: undefined,
+  uploads: undefined,
   answered: undefined,
   kept: undefined,
 };
@@ -205,6 +209,36 @@ export function createLink() {
     reading++;
     giveBack?.();
     giveBack = undefined;
+    stopUploads();
+  }
+
+  /** Whatever is on its way ends, and no name of a file stays. */
+  function stopUploads() {
+    view.uploads?.stop();
+    set({ uploads: undefined });
+  }
+
+  /** The same ones go on when only the page of the Request was read again. */
+  function startUploads(of: string, isOn: boolean) {
+    if (!isOn) {
+      stopUploads();
+    } else if (!view.uploads) {
+      set({
+        uploads: createUploads(of, {
+          // A long upload is somebody who is there.
+          onProgress: onDoing,
+          onClosed: closed,
+          onSent: () => {
+            const { request } = view;
+            if (typeof request !== 'string') {
+              // There is nothing to answer any more.
+              answering++;
+              set({ request: answeredWith(request, undefined, []), answered: undefined });
+            }
+          },
+        }),
+      });
+    }
   }
 
   function keepTime(time: LinkTime, asked: Moment) {
@@ -278,6 +312,7 @@ export function createLink() {
       set(isForForm ? { formAgain: answer } : { request: answer });
     } else {
       wasRefused = false;
+      startUploads(link, answer.uploads);
       set({ request: answer, formAgain: isForForm && !answer.form ? 'failed' : undefined });
     }
   }
@@ -665,6 +700,8 @@ export function createLink() {
         default:
           set({ answered: { is: said.result } });
       }
+      // The files can have been sent meanwhile, or somebody ended the Request.
+      view.uploads?.look();
     }
     later();
   }

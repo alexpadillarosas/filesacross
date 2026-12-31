@@ -1,0 +1,136 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FilesAcross, the store of incoming files, its key, and what the server may do with it.
+
+Parameters:
+  VisitorHost:
+    Type: String
+    AllowedPattern: '[a-z0-9-]+(\.[a-z0-9-]+)+'
+    Description: The address of the visitor app, without https. The same as in infra/server.yaml.
+
+Rules:
+  OnlySydney:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-southeast-2]
+        AssertDescription: Everything must be in Sydney (ap-southeast-2).
+
+Resources:
+  RecordsKey:
+    Type: AWS::KMS::Key
+    # Without this key nobody can read a file that a practice sent.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: FilesAcross records
+      EnableKeyRotation: true
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DecidedByTheRightsInThisAccount
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: kms:*
+            Resource: '*'
+
+  # What a practice uploads arrives here. Nothing here was checked yet, and nobody can open it from here.
+  Incoming:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt RecordsKey.Arn
+      # Without older versions: what the server deletes is gone at once.
+      # The page sends parts and reads no answer but its status. The signed address protects the store,
+      # and this only keeps other websites from using it in a browser.
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Sub 'https://${VisitorHost}']
+            AllowedMethods: [PUT]
+            AllowedHeaders: [x-amz-checksum-sha256]
+            MaxAge: 3000
+      # Only a safety net. The server deletes everything earlier, and each file has its own time. The
+      # days of an unfinished upload are more than the longest setting for unsent files (3 days), so
+      # that nobody loses one that the server still goes on with.
+      LifecycleConfiguration:
+        Rules:
+          - Id: RemoveUnfinishedUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 4 }
+          - Id: RemoveWhatWasForgotten
+            Status: Enabled
+            ExpirationInDays: 14
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  IncomingPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Incoming
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Incoming.Arn, !Sub '${Incoming.Arn}/*']
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+
+  # infra/server.yaml gives these to the server, when "Uploads" there isn't "none".
+  RecordsRights:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Lets the FilesAcross server take in and delete incoming files. It can't read them.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: FindIncomingFiles
+            Effect: Allow
+            Action: [s3:ListBucket, s3:ListBucketMultipartUploads]
+            Resource: !GetAtt Incoming.Arn
+          # Whoever has a signed address uses these rights, for exactly what was signed.
+          - Sid: TakeInAndDeleteFiles
+            Effect: Allow
+            Action:
+              - s3:PutObject
+              - s3:ListMultipartUploadParts
+              - s3:AbortMultipartUpload
+              - s3:DeleteObject
+            Resource: !Sub '${Incoming.Arn}/*'
+          # Stronger than any right that is added elsewhere, now or later: above all no reading.
+          - Sid: NothingElse
+            Effect: Deny
+            NotAction:
+              - s3:ListBucket
+              - s3:ListBucketMultipartUploads
+              - s3:PutObject
+              - s3:ListMultipartUploadParts
+              - s3:AbortMultipartUpload
+              - s3:DeleteObject
+            Resource: [!GetAtt Incoming.Arn, !Sub '${Incoming.Arn}/*']
+          # S3 needs both to put the parts of a file together.
+          - Sid: UseTheKey
+            Effect: Allow
+            Action: [kms:Decrypt, kms:GenerateDataKey]
+            Resource: !GetAtt RecordsKey.Arn
+
+Outputs:
+  IncomingAddress:
+    Description: Where browsers send files to. The server's stack reads this by itself.
+    Value: !Sub 'https://${Incoming.RegionalDomainName}'
+    Export: { Name: filesacross-records-address }
+  RecordsRightsArn:
+    Description: What the server may do with incoming files. The server's stack reads this by itself.
+    Value: !Ref RecordsRights
+    Export: { Name: filesacross-records-rights }

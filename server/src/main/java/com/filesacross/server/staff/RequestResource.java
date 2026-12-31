@@ -20,6 +20,7 @@ import com.filesacross.transfers.requests.AddressNews;
 import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.CloseChoice;
 import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.DeliveryKind;
 import com.filesacross.transfers.requests.EndNotices.Telling;
 import com.filesacross.transfers.requests.EndNotices.Told;
 import com.filesacross.transfers.requests.EndedMeanwhile;
@@ -482,6 +483,8 @@ public class RequestResource {
    * @param problem what the Patient said is wrong with the form. Left out without one
    * @param formEnded why the form was closed unsigned. Left out for everything else
    * @param wrongDates how many wrong dates of birth were given before that, never which. As above
+   * @param files how many the Old Practice sent, never which. Left out for everything else
+   * @param sentAs whether it said that they are the full record or a summary. As above
    * @param method how it was signed. Left out for everything else
    * @param signedBy whether the Patient signed it. As above
    * @param device that a code or a form was for. As above, and when this version doesn't know it
@@ -510,6 +513,8 @@ public class RequestResource {
       FormProblem problem,
       EndReason formEnded,
       Integer wrongDates,
+      Integer files,
+      DeliveryKind sentAs,
       SigningMethod method,
       SignedBy signedBy,
       SigningDevice device,
@@ -536,6 +541,8 @@ public class RequestResource {
           entry.problem(),
           entry.ended(),
           entry.wrongDates(),
+          entry.files(),
+          entry.sentAs(),
           entry.method(),
           entry.signedBy(),
           entry.device(),

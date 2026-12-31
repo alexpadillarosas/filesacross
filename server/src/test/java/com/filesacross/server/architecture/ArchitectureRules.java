@@ -10,6 +10,7 @@ import com.filesacross.core.access.Grants;
 import com.filesacross.core.email.EmailSender;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.files.FileStore;
+import com.filesacross.core.files.UploadStore;
 import com.filesacross.core.history.History;
 import com.filesacross.transfers.requests.Disposal;
 import com.tngtech.archunit.base.DescribedPredicate;
@@ -79,6 +80,7 @@ final class ArchitectureRules {
         noOtherKindOfEndpoint(root),
         oneWayToSendEmail(root),
         oneWayToFiles(root),
+        oneWayToUploads(root),
         oneWriterOfRequests(root),
         onlyTheDeletionForgets(root),
         onlyTheCommandDeletes(root));
@@ -198,6 +200,27 @@ final class ArchitectureRules {
                 access ->
                     access.getTargetOwner().isAssignableTo(FileStore.class)
                         && Set.of("add", "read", "remove", "lock")
+                            .contains(access.getTarget().getName())))
+        .allowEmptyShould(true);
+  }
+
+  /**
+   * The same for files that browsers send. The two that may ask are the one that knows what each
+   * file must be, and the one that removes it until nothing is left.
+   */
+  static ArchRule oneWayToUploads(String root) {
+    return noClasses()
+        .that()
+        .doNotHaveFullyQualifiedName(root + ".core.files.IncomingFiles")
+        .and()
+        .doNotHaveFullyQualifiedName(root + ".core.files.RemovalWork")
+        .should()
+        .accessTargetWhere(
+            DescribedPredicate.describe(
+                "ask the store of incoming files",
+                access ->
+                    access.getTargetOwner().isAssignableTo(UploadStore.class)
+                        && Set.of("start", "sign", "parts", "complete", "find", "cancel")
                             .contains(access.getTarget().getName())))
         .allowEmptyShould(true);
   }

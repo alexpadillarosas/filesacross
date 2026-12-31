@@ -196,6 +196,24 @@ public enum ProblemCode {
   QUESTION_ENDED(409, "question-ended"),
   /** What the page shows has changed, so it must show the new list before anything else. */
   LIST_CHANGED(409, "list-changed"),
+  /** Nobody can send files here yet, whatever they are for. */
+  UPLOADS_OFF(409, "uploads-off"),
+  /** The Request went on, or its files were sent, so none can be added, removed or sent now. */
+  FILES_CLOSED(409, "files-closed"),
+  /** The page showed other files than there are, so it must show them before anybody sends them. */
+  FILES_CHANGED(409, "files-changed"),
+  /** A file hasn't arrived yet, so nothing can be sent. */
+  FILES_NOT_READY(409, "files-not-ready"),
+  /** It isn't the file whose upload was begun. */
+  FILE_CHANGED(409, "file-changed"),
+  /** The store doesn't have all parts of the file. The answer says which must be sent. */
+  PARTS_MISSING(409, "parts-missing"),
+  /** The parts of this file were sent too often. Only removing it and adding it again helps. */
+  FILE_STUCK(409, "file-stuck"),
+  /** A file that can't be sent. The answer says why. */
+  FILE_REFUSED(422, "file-refused"),
+  /** No more files for this Request for now. The answer says when. */
+  UPLOAD_LIMIT(429, "upload-limit"),
   TOO_MANY_TRIES(429, "too-many-tries"),
   /** From one address in a minute, whatever they were about. It says nothing about any code. */
   TOO_MANY_CALLS(429, "too-many-calls"),

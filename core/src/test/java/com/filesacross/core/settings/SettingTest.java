@@ -3,6 +3,7 @@ package com.filesacross.core.settings;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -94,6 +95,26 @@ class SettingTest {
     assertRange(Setting.CHANGE_TIME_OUT, 3, 2, 14);
     assertThat(Setting.CHANGE_REMINDER.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.CHANGE_TIME_OUT.type()).isEqualTo(Setting.Type.DAYS);
+    assertRange(Setting.UPLOAD_SIZE, 500, 100, 1000);
+    assertRange(Setting.UPLOAD_FILES, 100, 10, 500);
+    assertRange(Setting.UPLOAD_SIZE_PER_DAY, 2000, 500, 10_000);
+    assertRange(Setting.UPLOADS_PER_DAY, 300, 50, 1000);
+    assertRange(Setting.UNSENT_UPLOAD, 24, 1, 72);
+    assertThat(Setting.UPLOAD_SIZE.type()).isEqualTo(Setting.Type.MEGABYTES);
+    assertThat(Setting.UPLOAD_SIZE_PER_DAY.type()).isEqualTo(Setting.Type.MEGABYTES);
+    assertThat(Setting.UNSENT_UPLOAD.type()).isEqualTo(Setting.Type.HOURS);
+    assertThat(Setting.UNSENT_UPLOAD.behaviour()).isEqualTo(Setting.Behaviour.FIXED_AT_START);
+    for (var accepted :
+        List.of(
+            Setting.ACCEPT_PDF,
+            Setting.ACCEPT_PNG,
+            Setting.ACCEPT_JPG,
+            Setting.ACCEPT_TIFF,
+            Setting.ACCEPT_XML,
+            Setting.ACCEPT_ZIP)) {
+      assertRange(accepted, 1, 1, 2);
+      assertThat(accepted.type()).isEqualTo(Setting.Type.CHOICE);
+    }
     // 2 leaves out a sentence, which protects nothing.
     assertRange(Setting.NO_USB_STICKS, 1, 1, 2);
     assertThat(Setting.NO_USB_STICKS.type()).isEqualTo(Setting.Type.CHOICE);
@@ -183,7 +204,8 @@ class SettingTest {
             Setting.REQUEST_TO_SIGN,
             Setting.REQUEST_TO_SEND,
             Setting.UNSIGNED_REQUEST_KEPT,
-            Setting.UPLOAD_LINK);
+            Setting.UPLOAD_LINK,
+            Setting.UNSENT_UPLOAD);
     assertThat(Setting.values())
         .filteredOn(setting -> Running.of(setting) == Running.PROTECTS)
         .containsExactly(Setting.SIGN_IN_LOCK);

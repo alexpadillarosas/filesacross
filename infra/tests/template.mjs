@@ -13,7 +13,7 @@ export function template(name) {
     tag: `!${short}`,
     resolve: (/** @type {string} */ value) => `${short}:${value}`,
   }));
-  const lists = ['Equals', 'If'].map((short) => ({
+  const lists = ['Equals', 'If', 'Not'].map((short) => ({
     tag: `!${short}`,
     collection: /** @type {const} */ ('seq'),
     resolve: (/** @type {any} */ value) => value,

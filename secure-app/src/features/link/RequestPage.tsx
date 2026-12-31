@@ -8,6 +8,7 @@ import { Notice } from '../../shared/Notice';
 import { AnswerPages, type Asking } from './AnswerPages';
 import { dayOf } from './day';
 import { FormText } from './FormText';
+import { Files } from './upload/Files';
 import type { LinkStore, LinkView } from './store';
 import { momentOf } from './time';
 
@@ -126,7 +127,11 @@ export function RequestPage({ view, store }: RequestProps) {
         <Form request={request} view={view} store={store} />
       </Part>
       <Part title={t('link.request.sending')}>
-        <p>{t('link.request.phone', practice)}</p>
+        {view.uploads ? (
+          <Files store={view.uploads} practice={practice} />
+        ) : (
+          <p>{t('link.request.phone', practice)}</p>
+        )}
         {request.usbRefused && <p>{t('link.request.noUsb')}</p>}
         {request.answer && (
           <>

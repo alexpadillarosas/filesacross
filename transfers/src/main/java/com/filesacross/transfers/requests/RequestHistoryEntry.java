@@ -27,6 +27,8 @@ import java.util.UUID;
  * @param checkBefore how the Patient had been checked, or null
  * @param checkAfter how the Patient is checked since then, or null
  * @param wrongDates how many wrong dates of birth were given before that, or null
+ * @param files how many the Old Practice sent, or null. Never which
+ * @param sentAs what it said that they are, or null
  * @param notSent why it wasn't sent after somebody had pressed "Send", or null
  * @param dayBefore the last day to sign or to send it before, or null
  * @param dayAfter the last day since then, or null
@@ -51,6 +53,8 @@ public record RequestHistoryEntry(
     PatientCheckKind checkBefore,
     PatientCheckKind checkAfter,
     Integer wrongDates,
+    Integer files,
+    DeliveryKind sentAs,
     NotSent notSent,
     LocalDate dayBefore,
     LocalDate dayAfter,
@@ -87,6 +91,8 @@ public record RequestHistoryEntry(
         Known.of(PatientCheckKind.class, entry.oldPrivatePersonCheck()),
         Known.of(PatientCheckKind.class, entry.newPrivatePersonCheck()),
         event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
+        event == RequestEvent.RECORDS_SENT ? entry.files() : null,
+        event == RequestEvent.RECORDS_SENT ? Known.of(DeliveryKind.class, entry.choice()) : null,
         event == RequestEvent.SENDING_STOPPED ? Known.of(NotSent.class, reason) : null,
         entry.oldDeadline(),
         entry.newDeadline(),

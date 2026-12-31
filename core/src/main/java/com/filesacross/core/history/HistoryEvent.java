@@ -271,6 +271,17 @@ public enum HistoryEvent {
    * said. That one was added isn't recorded, because the note says it itself.
    */
   NOTE_DELETED,
+  /**
+   * By the Old Practice, all of them at once. How many files, and whether it said that they are
+   * everything or a summary, are details. Its subject is the Request, as below. Neither says
+   * anything about a file.
+   */
+  RECORDS_SENT,
+  /**
+   * That the practice never received: nobody sent them in time, or the Request ended or was sent
+   * again. How many is a detail.
+   */
+  UNSENT_FILES_DELETED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

@@ -205,7 +205,7 @@ class SettingsTest {
         INSERT INTO core.setting VALUES ('signing.tablet-idle', 15), ('signing.longest', 240),
           ('reset-link.per-practice-per-day', 200), ('signing.phone-idle', 10),
           ('request.warning', 1), ('reset-link.per-person-per-day', 2),
-          ('shared-entry-change.length', 14)\
+          ('shared-entry-change.length', 14), ('upload.files', 50), ('upload.files-per-day', 500)\
         """);
     helper.asAdministrator("DELETE FROM core.setting WHERE key = '%s'".formatted(setting.key()));
     var before = stored();

@@ -193,6 +193,14 @@ public enum Action implements Gate.Rule {
    * what to ask, and it hears yes or no and nothing else.
    */
   SEE_WHETHER_ANSWERED(Who.ANYONE),
+  /** The files that were added for what a link asks for, and what can still be added. */
+  SEE_UPLOADS(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** Adding one, each part of it, and its end. */
+  UPLOAD_FILE(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** Before it was sent. Whoever has the link open can remove each one. */
+  REMOVE_UPLOAD(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** All of them together. */
+  SEND_RECORDS(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** After too many wrong codes. It only lets the same business go on as before. */
   UNLOCK_LINK(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /**
@@ -244,6 +252,8 @@ public enum Action implements Gate.Rule {
   REMOVE_EXPIRED_SIGN_INS(Who.WORKER, Work.CLEAN_UP),
   /** That nothing belongs to, because what they were made for didn't succeed. */
   REMOVE_UNFINISHED_FILES(Who.WORKER, Work.CLEAN_UP),
+  /** Whose time is over, or that were given up. Also while the practice is suspended. */
+  REMOVE_UNSENT_UPLOADS(Who.WORKER, Work.CLEAN_UP),
   /** So that nobody can remove what was signed, whatever the condition of the practice. */
   LOCK_SENT_FILES(Who.WORKER, Work.CLEAN_UP),
   /** Proposals that nobody decided in time, because other practices wait for them. */

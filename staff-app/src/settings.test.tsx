@@ -127,7 +127,7 @@ const saves = (now: SettingNow, everywhere = true) => {
 };
 
 describe('the settings for the Super Admin', () => {
-  /** A new one without words doesn't get past here. */
+  /** A new one without words doesn't get past here. It grows with each setting, so it has more time. */
   it('show every setting that the server knows, with its words', async () => {
     const names = namesOf('Setting');
     expect(names.length).toBeGreaterThan(40);
@@ -137,11 +137,13 @@ describe('the settings for the Super Admin', () => {
     await open('/settings');
 
     expect(heading()).toBe('Settings');
+    // Read once: a search by role goes through the whole page, and there are more than 50 settings.
+    const shown = screen.getAllByRole('heading', { level: 3 }).map((one) => one.textContent);
     for (const name of names as SettingName[]) {
-      expect(screen.getByRole('heading', { level: 3, name: words.limits.name[name] })).toBeTruthy();
+      expect(shown.filter((one) => one === words.limits.name[name])).toHaveLength(1);
       expect(screen.getByText(words.limits.about[name])).toBeTruthy();
     }
-  });
+  }, 20_000);
 
   it('are found by the words in them', async () => {
     gives(LOCK, setting('INVITATION', { group: 'ACCOUNTS', unit: 'DAYS' }));
@@ -164,9 +166,10 @@ describe('the settings for the Super Admin', () => {
     expect(screen.getByRole('heading', { name: words.limits.name.INVITATION })).toBeTruthy();
   });
 
-  /** Q-18. Only numbers and two lists can be changed, and never whether something protects. */
+  /** Q-18. Only numbers and a few lists can be changed, and never whether something protects. */
   it('have no switch for a protection', async () => {
-    const isChoice = (name: string) => ['WHO_MAY_CONFIRM', 'NO_USB_STICKS'].includes(name);
+    const isChoice = (name: string) =>
+      ['WHO_MAY_CONFIRM', 'NO_USB_STICKS'].includes(name) || name.startsWith('ACCEPT_');
     const opensWork = ['REQUEST_TO_SIGN', 'REQUEST_TO_SEND'];
     const all = namesOf('Setting').map((name) =>
       setting(name, {
@@ -190,7 +193,7 @@ describe('the settings for the Super Admin', () => {
       .map((tick) => tick.labels?.[0]?.textContent ?? '')
       .filter((label) => !label.startsWith('Use the standard value: '));
     expect(ticks).toEqual(opensWork.map(() => words.limits.openWork));
-    expect(screen.getAllByRole('combobox')).toHaveLength(2);
+    expect(screen.getAllByRole('combobox')).toHaveLength(8);
   });
 
   it.each(NOTES)('warn before %s is changed', async (name) => {

@@ -1,0 +1,5 @@
+# What scripts/e2e.sh adds to compose.yaml: the certificate that it made for this run.
+services:
+  store:
+    volumes:
+      - ./target/e2e/store:/certs:ro

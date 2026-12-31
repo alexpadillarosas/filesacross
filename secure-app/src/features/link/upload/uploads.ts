@@ -1,0 +1,1012 @@
+import { TooManyCalls } from '../../../api/calls';
+import {
+  addFile,
+  addressOf,
+  continueFile,
+  finishFile,
+  NoDecision,
+  putPart,
+  removeFile,
+  seeFiles,
+  sendRecords,
+  type Decided,
+  type DeliveryKind,
+  type No,
+  type PartSum,
+  type UploadedFile,
+  type UploadedFiles,
+  type Why,
+} from '../../../api/uploads';
+
+export type FileState =
+  /** It is in the queue, or on its way. */
+  | 'sending'
+  | 'arrived'
+  /** It was begun, and this page hasn't got it. */
+  | 'unfinished'
+  /** Trying again can help. */
+  | 'failed'
+  /** Trying again doesn't. */
+  | 'stuck'
+  /** It isn't the same any more as when it was chosen, or as what arrived before. */
+  | 'changed'
+  | 'removing';
+
+export interface ShownFile {
+  /** The same for as long as the page shows it. */
+  key: string;
+  name: string;
+  size: number;
+  /** In bytes. */
+  sent: number;
+  state: FileState;
+}
+
+/** Something that was chosen and isn't sent. */
+export interface NotAdded {
+  name: string;
+  why: Why | 'FOLDER' | 'HEIC' | 'TWICE' | 'GONE' | 'LIMIT' | 'NOT_REMOVED';
+  nextAt?: string | undefined;
+}
+
+export type SendProblem =
+  | 'no-files'
+  | 'unfinished'
+  | 'name-missing'
+  | 'name-too-long'
+  | 'kind-missing'
+  | 'files-changed'
+  | 'not-sent'
+  | 'too-busy';
+
+export interface UploadView {
+  /** What the server said last. */
+  known: UploadedFiles | 'loading' | 'failed' | 'too-busy' | 'off';
+  files: ShownFile[];
+  /** What became of what was chosen last. It is a new list each time, also with the same content. */
+  notAdded: NotAdded[];
+  /** Chosen here, and unknown to the server when somebody else sent the records. */
+  notSent: string[];
+  /** Whether something is on its way, and can't go on by itself at the moment. */
+  waiting: boolean;
+  name: string;
+  kind: DeliveryKind | undefined;
+  sending: boolean;
+  /** By somebody on this page. */
+  justSent: boolean;
+  /** Why pressing didn't send anything. It is a new list each time. */
+  problems: SendProblem[];
+}
+
+/** One file that this page has. */
+interface Job {
+  key: string;
+  file: File;
+  /** Unknown until the server knows it. */
+  id?: string;
+  /** Of the server, and perhaps the same file. They are compared before anything of it is sent. */
+  before?: UploadedFile;
+  /** Whether something of it was there before this page had it. */
+  isContinued: boolean;
+  partSize: number;
+  /** The parts that needn't be sent any more, and how much of the others is on its way. */
+  arrived: Set<number>;
+  onTheWay: Map<number, number>;
+  state: FileState;
+  stop: AbortController;
+  /** Whether the server can know it, although it never said so. */
+  isAsked: boolean;
+}
+
+/** So many files at once, so that one computer leaves something for everybody else. */
+const FILES = 2;
+/** And so many parts, of all of them together. Each is in memory for a moment. */
+const PARTS = 3;
+/** The store took a part so often without it getting there. */
+const TRIES = 3;
+/** While something is on its way, somebody else can add or remove a file. */
+const PAUSE = 5000;
+const LONGEST_PAUSE = 30_000;
+/** Without a break. A place where uploads are repaired can take that long, and nobody waits longer. */
+const LONGEST_AWAY = 10 * 60_000;
+
+/** Ends the work on one file. */
+class Ended extends Error {
+  readonly why: No | 'failed' | 'unreadable';
+
+  constructor(why: Ended['why']) {
+    super(why);
+    this.why = why;
+  }
+}
+
+const hex = (sum: Uint8Array) =>
+  Array.from(sum, (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** The end of a name, in small letters. As FileKind in the server. */
+const endingOf = (name: string) => {
+  const dot = name.lastIndexOf('.');
+  return dot < 1 ? '' : name.slice(dot + 1).toLowerCase();
+};
+
+/** What nobody can see in a name. This and the next one are as TypedName in the server. */
+const UNSEEN =
+  /\p{Cf}|\u034f|\u17b4|\u17b5|[\u115f\u1160\u2065\u2800\u3164\uffa0]|[\u180b-\u180f]|[\ufe00-\ufe0f]|[\ufff0-\ufff8]|[\u{e0000}-\u{e0fff}]/gu;
+
+/** A name as the server keeps it. */
+const cleaned = (name: string) =>
+  name
+    .replace(UNSEEN, '')
+    .replace(/[\p{Z}\p{C}]+/gu, ' ')
+    .trim();
+
+/** What is left of a name whatever the server does to it. Different names can have the same. */
+const lettersOf = (name: string) =>
+  name
+    .replace(UNSEEN, '')
+    .normalize('NFKD')
+    .replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Lets only some do something at the same time. */
+function places(most: number) {
+  let free = most;
+  const queue: (() => void)[] = [];
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    if (free > 0) {
+      free--;
+    } else {
+      await new Promise<void>((next) => queue.push(next));
+    }
+    try {
+      return await work();
+    } finally {
+      const next = queue.shift();
+      if (next) {
+        next();
+      } else {
+        free++;
+      }
+    }
+  };
+}
+
+/** Until the time is over, the connection is back, or nobody wants it any more. */
+const pause = (time: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const end = () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', end);
+      signal.removeEventListener('abort', end);
+      resolve();
+    };
+    const timer = setTimeout(end, time);
+    window.addEventListener('online', end);
+    signal.addEventListener('abort', end);
+  });
+
+interface Hooks {
+  /** A part has arrived, so somebody is still there. */
+  onProgress: () => void;
+  /** The link isn't open in this browser any more. */
+  onClosed: () => void;
+  /** The files were sent, by this page or by somebody else. */
+  onSent: () => void;
+}
+
+/**
+ * The files of one Request, in one window. They go from here straight to the store. The server only
+ * says where each part goes, and everything is asked again after a lost answer. Nothing here is kept
+ * in the browser, so whoever comes back chooses the same file again, and only the rest is sent.
+ */
+export function createUploads(link: string, hooks: Hooks) {
+  let view: UploadView = {
+    known: 'loading',
+    files: [],
+    notAdded: [],
+    notSent: [],
+    waiting: false,
+    name: '',
+    kind: undefined,
+    sending: false,
+    justSent: false,
+    problems: [],
+  };
+  const listeners = new Set<() => void>();
+  const all = new AbortController();
+  const isOver = () => all.signal.aborted;
+  const jobs: Job[] = [];
+  /** What the server may still name for a moment. */
+  const removed = new Set<string>();
+  /** Those that began here. */
+  const own = new Set<string>();
+  const inOrder = places(1);
+  const inFiles = places(FILES);
+  const inParts = places(PARTS);
+  /** The same until they are sent, so that they are sent once, however often somebody presses. */
+  let press = crypto.randomUUID();
+  let waiting = 0;
+  /** How often this page changed something. An older list doesn't know it. */
+  let changes = 0;
+  /** How often it asked for the list. Only the last answer counts. */
+  let looks = 0;
+  let next: ReturnType<typeof setTimeout> | undefined;
+
+  function set(part: Partial<UploadView>) {
+    if (isOver()) {
+      return;
+    }
+    view = { ...view, ...part };
+    view.files = shown();
+    listeners.forEach((listener) => {
+      listener();
+    });
+  }
+  /** Whoever left this Request may have another one open now, and that one goes on. */
+  const close = () => {
+    if (!isOver()) {
+      hooks.onClosed();
+    }
+  };
+  const refresh = () => {
+    set({ waiting: waiting > 0 });
+  };
+
+  const sentOf = ({ file, partSize, arrived, onTheWay }: Job) => {
+    let sum = 0;
+    arrived.forEach((number) => {
+      sum += Math.min(partSize, file.size - (number - 1) * partSize);
+    });
+    onTheWay.forEach((bytes) => (sum += bytes));
+    return Math.min(sum, file.size);
+  };
+
+  function shown(): ShownFile[] {
+    const known = typeof view.known === 'string' ? [] : view.known.files;
+    if (typeof view.known !== 'string' && view.known.sent) {
+      return known.map(({ id, name, size }) => ({
+        ...{ key: id, name, size, sent: size },
+        state: 'arrived',
+      }));
+    }
+    const ofServer = known
+      .filter(({ id }) => !removed.has(id))
+      .map(({ id, name, size, state }): ShownFile => {
+        const job = jobs.find((one) => one.id === id);
+        const isWhole = state === 'CHECKING';
+        return {
+          key: job?.key ?? id,
+          name,
+          size,
+          sent: isWhole ? size : job ? sentOf(job) : 0,
+          state:
+            job?.state === 'removing'
+              ? 'removing'
+              : isWhole
+                ? 'arrived'
+                : (job?.state ?? 'unfinished'),
+        };
+      });
+    const own = jobs
+      .filter(({ id }) => id === undefined || !known.some((one) => one.id === id))
+      .map((job): ShownFile => {
+        const { name, size } = job.file;
+        return { key: job.key, name, size, sent: sentOf(job), state: job.state };
+      });
+    return [...ofServer, ...own];
+  }
+
+  /**
+   * Asks until the server decides. While the connection or the store is away, the page says that it
+   * waits. What only a person can help with ends, so that it keeps no place of the others.
+   */
+  async function patiently<T>(
+    work: (signal: AbortSignal) => Promise<Decided<T>>,
+    signal: AbortSignal,
+  ): Promise<{ answer: Decided<T>; waited: boolean }> {
+    let isWaiting = false;
+    let unknown = 0;
+    let awaySince: number | undefined;
+    try {
+      for (let tries = 0; ; tries++) {
+        signal.throwIfAborted();
+        try {
+          const answer = await work(signal);
+          return { answer, waited: isWaiting };
+        } catch (e) {
+          signal.throwIfAborted();
+          const isAway = e instanceof NoDecision && e.isAway;
+          awaySince = isAway ? (awaySince ?? Date.now()) : undefined;
+          const isUnknown = e instanceof NoDecision && !isAway;
+          if (isUnknown) {
+            unknown++;
+          }
+          if (
+            unknown >= TRIES ||
+            (awaySince !== undefined && Date.now() - awaySince >= LONGEST_AWAY)
+          ) {
+            throw new Ended('failed');
+          }
+          if (!isUnknown && !isWaiting) {
+            isWaiting = true;
+            waiting++;
+            refresh();
+          }
+          await pause(
+            e instanceof TooManyCalls ? e.wait : Math.min(1000 * 2 ** tries, LONGEST_PAUSE),
+            signal,
+          );
+        }
+      }
+    } finally {
+      if (isWaiting) {
+        waiting--;
+        refresh();
+      }
+    }
+  }
+
+  /** The same, for what must be a yes. */
+  async function yes<T>(work: (signal: AbortSignal) => Promise<Decided<T>>, signal: AbortSignal) {
+    const { answer, waited } = await patiently(work, signal);
+    if (answer.is !== 'yes') {
+      throw new Ended(answer.is);
+    }
+    return { data: answer.data, waited };
+  }
+
+  const partOf = ({ file, partSize }: Job, number: number) =>
+    file.slice((number - 1) * partSize, number * partSize);
+
+  async function sumOf(part: Blob) {
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await part.arrayBuffer();
+    } catch {
+      // The browser reads a file only as it was when it was chosen.
+      throw new Ended('unreadable');
+    }
+    return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  }
+
+  async function sendPart(job: Job, id: string, number: number, signal: AbortSignal) {
+    const part = partOf(job, number);
+    for (let tries = 1; ; tries++) {
+      signal.throwIfAborted();
+      const sum = await sumOf(part);
+      // A new address each time, because the one before can have got too old.
+      const { data, waited } = await yes(
+        (now) => addressOf(link, id, { number, checksum: hex(sum) }, now),
+        signal,
+      );
+      signal.throwIfAborted();
+      const isSent = await putPart(
+        data.address,
+        part,
+        btoa(String.fromCharCode(...sum)),
+        (bytes) => {
+          job.onTheWay.set(number, Math.min(bytes, part.size));
+          refresh();
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      job.onTheWay.delete(number);
+      if (isSent) {
+        job.arrived.add(number);
+        refresh();
+        hooks.onProgress();
+        return;
+      }
+      refresh();
+      if (waited) {
+        // The connection was away, and that is no fault of the store.
+        tries = 1;
+      }
+      if (tries >= TRIES) {
+        throw new Ended('failed');
+      }
+      await pause(1000 * tries, signal);
+    }
+  }
+
+  /** What is missing, a few parts at a time. The first one that can't be sent stops the others. */
+  async function sendParts(job: Job, id: string, numbers: number[]) {
+    const stop = new AbortController();
+    const signal = AbortSignal.any([job.stop.signal, stop.signal]);
+    const problems: Ended[] = [];
+    await Promise.all(
+      numbers.map((number) =>
+        inParts(() => sendPart(job, id, number, signal)).catch((e: unknown) => {
+          problems.push(e instanceof Ended ? e : new Ended('failed'));
+          stop.abort();
+        }),
+      ),
+    );
+    job.stop.signal.throwIfAborted();
+    const [first] = problems;
+    if (first) {
+      throw first;
+    }
+  }
+
+  function notAdd(job: Job, about: Omit<NotAdded, 'name'>) {
+    drop(job);
+    set({ notAdded: [...view.notAdded, { name: job.file.name, ...about }] });
+  }
+
+  /**
+   * Tells the server of a new file.
+   *
+   * @returns whether it can be sent
+   */
+  async function register(job: Job) {
+    const { signal } = job.stop;
+    signal.throwIfAborted();
+    if (job.id !== undefined) {
+      return true;
+    }
+    job.isAsked = true;
+    const { answer } = await patiently((now) => addFile(link, job.key, job.file, now), signal);
+    signal.throwIfAborted();
+    switch (answer.is) {
+      case 'yes':
+        job.id = answer.data.file;
+        own.add(job.id);
+        changes++;
+        refresh();
+        return true;
+      case 'file-refused':
+        notAdd(job, { why: answer.why ?? 'KIND' });
+        return false;
+      case 'upload-limit':
+        notAdd(job, { why: 'LIMIT', nextAt: answer.nextAt });
+        return false;
+      case 'files-closed':
+        // Shown only when the list says that somebody sent the others.
+        set({ notSent: [...view.notSent, job.file.name] });
+        break;
+      default:
+    }
+    throw new Ended(answer.is);
+  }
+
+  async function sendFile(job: Job, id: string) {
+    const { signal } = job.stop;
+    const count = Math.ceil(job.file.size / job.partSize);
+    let missing = Array.from({ length: count }, (_, i) => i + 1).filter(
+      (number) => !job.arrived.has(number),
+    );
+    for (let rounds = 1; ; rounds++) {
+      await sendParts(job, id, missing);
+      const { answer } = await patiently((now) => finishFile(link, id, now), signal);
+      if (answer.is === 'yes') {
+        job.state = 'arrived';
+        changes++;
+        refresh();
+        return;
+      }
+      if (answer.is !== 'parts-missing' || rounds === TRIES) {
+        throw new Ended(answer.is === 'parts-missing' ? 'failed' : answer.is);
+      }
+      missing = answer.parts ?? [];
+      missing.forEach((number) => job.arrived.delete(number));
+      refresh();
+    }
+  }
+
+  /** What was there before stays as it is, and this one is sent beside it. */
+  function startAsNew(job: Job, partSize: number) {
+    delete job.id;
+    delete job.before;
+    job.isContinued = false;
+    job.partSize = partSize;
+    job.arrived.clear();
+    job.onTheWay.clear();
+    refresh();
+  }
+
+  /**
+   * Whether what the server has of a file is of the one that was chosen again. Only what both know
+   * can be compared here. The server compares the rest when it is sent.
+   *
+   * @returns whether anything is left to do
+   */
+  async function compare(job: Job, before: UploadedFile, partOfNew: number) {
+    const { id } = before;
+    const { signal } = job.stop;
+    job.partSize = before.partSize;
+    const sums: PartSum[] = [];
+    for (const number of before.begun) {
+      signal.throwIfAborted();
+      sums.push({ number, checksum: hex(await sumOf(partOf(job, number))) });
+    }
+    const { answer } = await patiently((now) => continueFile(link, id, sums, now), signal);
+    signal.throwIfAborted();
+    const isSameName = before.name === cleaned(job.file.name);
+    if (answer.is === 'yes' && answer.data.whole && isSameName) {
+      changes++;
+      if (own.has(id)) {
+        delete job.before;
+        job.state = 'arrived';
+        refresh();
+      } else {
+        // Somebody finished it meanwhile, and nobody compared it with this one.
+        notAdd(job, { why: 'TWICE' });
+      }
+      return false;
+    }
+    if (answer.is === 'yes' && !answer.data.whole) {
+      delete job.before;
+      job.arrived = new Set(answer.data.arrived);
+      job.isContinued = !own.has(id);
+      return true;
+    }
+    if (answer.is !== 'yes' && answer.is !== 'file-changed') {
+      throw new Ended(answer.is);
+    }
+    if (answer.is !== 'yes' && before.name === job.file.name) {
+      // Only its name, size and date are the same. The old one can never be finished with this.
+      const { answer: end } = await patiently(() => removeFile(link, id), signal);
+      if (end.is !== 'yes' && end.is !== 'not-found') {
+        throw new Ended(end.is);
+      }
+      removed.add(id);
+      changes++;
+    }
+    startAsNew(job, partOfNew);
+    return true;
+  }
+
+  async function upload(job: Job, partOfNew: number) {
+    job.stop.signal.throwIfAborted();
+    if (job.before && !(await compare(job, job.before, partOfNew))) {
+      return;
+    }
+    while (await register(job)) {
+      const { id = '' } = job;
+      try {
+        await sendFile(job, id);
+        return;
+      } catch (e) {
+        if (!job.isContinued || !(e instanceof Ended)) {
+          throw e;
+        }
+        if (e.why === 'files-closed') {
+          // A colleague was faster.
+          notAdd(job, { why: 'TWICE' });
+          return;
+        }
+        if (e.why !== 'file-changed') {
+          throw e;
+        }
+        startAsNew(job, partOfNew);
+      }
+    }
+  }
+
+  function drop(job: Job) {
+    const at = jobs.indexOf(job);
+    if (at >= 0) {
+      jobs.splice(at, 1);
+    }
+  }
+
+  /**
+   * First the server hears of all of them, in their order, and then they are sent. So nobody can
+   * send the records without one that still waits here.
+   */
+  async function begin(these: Job[], partOfNew: number) {
+    const fail = (job: Job, e: unknown) => {
+      if (!job.stop.signal.aborted) {
+        ended(job, e instanceof Ended ? e.why : 'failed');
+      }
+    };
+    await Promise.all(
+      these.map((job) =>
+        inOrder(() => (job.before ? Promise.resolve(true) : register(job))).catch((e: unknown) => {
+          fail(job, e);
+        }),
+      ),
+    );
+    these
+      .filter((job) => job.state === 'sending' && jobs.includes(job))
+      .forEach((job) => {
+        void inFiles(() => upload(job, partOfNew))
+          .catch((e: unknown) => {
+            fail(job, e);
+          })
+          .then(look);
+      });
+    await look();
+  }
+
+  function ended(job: Job, why: Ended['why']) {
+    job.onTheWay.clear();
+    switch (why) {
+      case 'not-signed-in':
+        close();
+        return;
+      case 'not-found':
+        notAdd(job, { why: 'GONE' });
+        return;
+      case 'files-closed':
+      case 'uploads-off':
+        // The list says what happened.
+        drop(job);
+        break;
+      case 'file-changed':
+      case 'unreadable':
+        job.state = 'changed';
+        break;
+      case 'file-stuck':
+        job.state = 'stuck';
+        break;
+      default:
+        job.state = 'failed';
+    }
+    refresh();
+  }
+
+  const isRunning = () => jobs.some(({ state }) => state === 'sending');
+
+  /** What the server has now. */
+  async function look() {
+    clearTimeout(next);
+    if (isOver()) {
+      return;
+    }
+    const before = changes;
+    const mine = ++looks;
+    const answer = await seeFiles(link, all.signal).catch((e: unknown) =>
+      e instanceof TooManyCalls ? ('too-busy' as const) : ('failed' as const),
+    );
+    if (isOver() || mine !== looks) {
+      return;
+    }
+    if (typeof answer === 'string') {
+      if (typeof view.known === 'string') {
+        set({ known: answer });
+      }
+    } else if (answer.is === 'not-signed-in') {
+      close();
+      return;
+    } else if (answer.is !== 'yes') {
+      stopJobs();
+      set({ known: 'off' });
+    } else if (before !== changes) {
+      await look();
+      return;
+    } else {
+      keep(answer.data);
+    }
+    clearTimeout(next);
+    if (isRunning()) {
+      next = setTimeout(() => void look(), PAUSE);
+    }
+  }
+
+  function keep(known: UploadedFiles) {
+    const wasSent = typeof view.known !== 'string' && view.known.sent;
+    if (known.sent && !wasSent) {
+      // By somebody else, because this page sends nothing before all of them have arrived.
+      const names = jobs
+        .filter(
+          ({ id, state }) => state !== 'removing' && !known.files.some((one) => one.id === id),
+        )
+        .map(({ file }) => file.name);
+      set({ notSent: [...view.notSent, ...names] });
+    }
+    if (known.sent || !known.open) {
+      stopJobs();
+    }
+    // Somebody else removed it, after it had arrived or while nothing was on its way.
+    jobs
+      .filter(({ id, state }) => id !== undefined && state !== 'sending' && state !== 'removing')
+      .filter(({ id }) => !known.files.some((one) => one.id === id))
+      .forEach(drop);
+    set({ known });
+    if (known.sent && !wasSent) {
+      hooks.onSent();
+    }
+  }
+
+  function stopJobs() {
+    jobs.splice(0).forEach(({ stop }) => {
+      stop.abort();
+    });
+  }
+
+  /** @param isFolder what the browser says about something that was dropped */
+  function whyNot(file: File, isFolder: boolean): NotAdded['why'] | undefined {
+    const { known, files } = view;
+    if (typeof known === 'string') {
+      return undefined;
+    }
+    const { size, files: most, endings } = known.limits;
+    const ending = endingOf(file.name);
+    if (isFolder) {
+      return 'FOLDER';
+    }
+    if (!endings.includes(ending)) {
+      return ending === 'heic' || ending === 'heif' ? 'HEIC' : 'KIND';
+    }
+    if (file.size === 0) {
+      return 'EMPTY';
+    }
+    if (files.length >= most) {
+      return 'TOO_MANY';
+    }
+    return files.reduce((sum, one) => sum + one.size, file.size) > size ? 'TOO_LARGE' : undefined;
+  }
+
+  function choose(chosen: { file: File; isFolder: boolean }[]) {
+    const { known } = view;
+    if (typeof known === 'string' || !known.open || view.sending) {
+      return;
+    }
+    set({ notAdded: [], problems: [] });
+    const notAdded: NotAdded[] = [];
+    const begun: Job[] = [];
+    const { partSize } = known.limits;
+    for (const { file, isFolder } of chosen) {
+      const isHere = jobs.some(
+        ({ file: { name, size, lastModified }, state }) =>
+          state !== 'changed' &&
+          state !== 'removing' &&
+          name === file.name &&
+          size === file.size &&
+          lastModified === file.lastModified,
+      );
+      const before = isHere ? undefined : beforeOf(file, known.files);
+      if (isHere || before?.state === 'CHECKING') {
+        notAdded.push({ name: file.name, why: 'TWICE' });
+        continue;
+      }
+      const why = before ? undefined : whyNot(file, isFolder);
+      if (why) {
+        notAdded.push({ name: file.name, why });
+        continue;
+      }
+      if (before) {
+        // The one that couldn't be read any more, if this page had it.
+        jobs.filter(({ id }) => id === before.id).forEach(drop);
+      }
+      const job: Job = {
+        key: crypto.randomUUID(),
+        file,
+        // Known from now on, so that the page shows it once.
+        ...(before && { id: before.id, before }),
+        isContinued: false,
+        arrived: new Set(),
+        onTheWay: new Map(),
+        state: 'sending',
+        stop: new AbortController(),
+        partSize,
+        isAsked: false,
+      };
+      jobs.push(job);
+      begun.push(job);
+      refresh();
+    }
+    set({ notAdded: [...notAdded, ...view.notAdded] });
+    void look();
+    void begin(begun, partSize);
+  }
+
+  /**
+   * What the server has of a file that is chosen now, perhaps. It keeps names without what nobody
+   * sees, so the same name can look different here. Where only the letters are the same, it can be
+   * another file, so nothing is said or done about that one unless there is something to compare.
+   */
+  function beforeOf(file: File, known: UploadedFile[]) {
+    const same = known.filter(
+      ({ id, size, modified }) =>
+        size === file.size &&
+        modified === file.lastModified &&
+        !removed.has(id) &&
+        !jobs.some((job) => job.id === id && job.state !== 'changed' && job.state !== 'removing'),
+    );
+    const name = cleaned(file.name);
+    return (
+      same.find((one) => one.name === file.name) ??
+      same.find((one) => one.name === name) ??
+      same.find(
+        (one) =>
+          one.state === 'UPLOADING' &&
+          one.begun.length > 0 &&
+          lettersOf(one.name) === lettersOf(file.name),
+      )
+    );
+  }
+
+  async function remove(key: string) {
+    if (view.sending) {
+      return;
+    }
+    const job = jobs.find((one) => one.key === key);
+    const id = job ? job.id : key;
+    const name = view.files.find((one) => one.key === key)?.name ?? '';
+    if (job) {
+      job.stop.abort();
+      job.onTheWay.clear();
+    }
+    set({ notAdded: [], problems: [] });
+    if (id === undefined) {
+      // The server may know it already, without having been able to say so.
+      if (job) {
+        drop(job);
+        refresh();
+        if (job.isAsked) {
+          void forget(job);
+        }
+      }
+      return;
+    }
+    if (job) {
+      job.state = 'removing';
+    }
+    removed.add(id);
+    changes++;
+    refresh();
+    const answer = await removeFile(link, id).catch(() => undefined);
+    if (isOver()) {
+      return;
+    }
+    if (answer?.is === 'not-signed-in') {
+      close();
+      return;
+    }
+    changes++;
+    if (job) {
+      drop(job);
+    }
+    if (answer === undefined) {
+      removed.delete(id);
+      set({ notAdded: [{ name, why: 'NOT_REMOVED' }] });
+    }
+    refresh();
+    await look();
+  }
+
+  /** The same press gives the same file, so that it can be removed. Otherwise its time ends it. */
+  async function forget({ key, file }: Job) {
+    const { signal } = all;
+    try {
+      const { data } = await yes((now) => addFile(link, key, file, now), signal);
+      signal.throwIfAborted();
+      removed.add(data.file);
+      changes++;
+      await patiently(() => removeFile(link, data.file), signal);
+      changes++;
+    } catch {
+      // The list says what there is.
+    }
+    await look();
+  }
+
+  async function send() {
+    if (view.sending || typeof view.known === 'string' || !view.known.open) {
+      return;
+    }
+    set({ sending: true, problems: [] });
+    const isWhole = () => view.files.every(({ state }) => state === 'arrived');
+    if (!isWhole()) {
+      // A colleague can have finished it on another computer.
+      await look();
+      if (isOver()) {
+        return;
+      }
+    }
+    const { files, known, kind } = view;
+    const name = view.name.trim();
+    const problems: SendProblem[] = [
+      ...(files.length === 0 ? (['no-files'] as const) : []),
+      ...(isWhole() ? [] : (['unfinished'] as const)),
+      ...(name ? [] : (['name-missing'] as const)),
+      ...(kind ? [] : (['kind-missing'] as const)),
+    ];
+    if (problems.length > 0 || kind === undefined || typeof known === 'string' || !known.open) {
+      set({ sending: false, problems });
+      return;
+    }
+    // Those that somebody saw here, and no other ones. The list can be older than the last of them.
+    const ids = new Set([
+      ...known.files.map(({ id }) => id),
+      ...jobs.flatMap(({ id, state }) => (id !== undefined && state === 'arrived' ? [id] : [])),
+    ]);
+    const answer = await sendRecords(link, {
+      ...{ press, name, kind },
+      files: [...ids].filter((id) => !removed.has(id)),
+    }).catch((e: unknown) => (e instanceof TooManyCalls ? 'too-busy' : 'not-sent'));
+    if (isOver()) {
+      return;
+    }
+    changes++;
+    if (typeof answer === 'string') {
+      set({ sending: false, problems: [answer] });
+      return;
+    }
+    switch (answer.is) {
+      case 'yes':
+        press = crypto.randomUUID();
+        set({ sending: false, justSent: true });
+        keep(answer.data);
+        return;
+      case 'not-signed-in':
+        close();
+        return;
+      case 'files-changed':
+      case 'name-missing':
+      case 'name-too-long':
+        set({ sending: false, problems: [answer.is] });
+        break;
+      case 'files-not-ready':
+        set({ sending: false, problems: ['unfinished'] });
+        break;
+      default:
+        set({ sending: false });
+    }
+    await look();
+  }
+
+  function onLeave(event: BeforeUnloadEvent) {
+    const { known, files, sending } = view;
+    const isUnsent =
+      typeof known !== 'string' && known.open && files.some(({ state }) => state === 'arrived');
+    if (isRunning() || sending || isUnsent) {
+      event.preventDefault();
+    }
+  }
+  window.addEventListener('beforeunload', onLeave);
+  void look();
+
+  return {
+    now: () => view,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    /** Whatever is on its way ends, and nothing of it is known here any more. */
+    stop: () => {
+      clearTimeout(next);
+      window.removeEventListener('beforeunload', onLeave);
+      stopJobs();
+      set({ known: 'loading', notAdded: [], notSent: [], name: '', problems: [] });
+      all.abort();
+    },
+    look: () => {
+      void look();
+    },
+    lookAgain: () => {
+      set({ known: 'loading' });
+      void look();
+    },
+    choose,
+    remove: (key: string) => {
+      void remove(key);
+    },
+    tryAgain: (key: string) => {
+      const job = jobs.find((one) => one.key === key);
+      const { known } = view;
+      if (job?.state === 'failed' && typeof known !== 'string') {
+        job.state = 'sending';
+        job.stop = new AbortController();
+        refresh();
+        void begin([job], known.limits.partSize);
+      }
+    },
+    setName: (name: string) => {
+      set({ name });
+    },
+    setKind: (kind: DeliveryKind) => {
+      set({ kind });
+    },
+    send: () => {
+      void send();
+    },
+  };
+}
+
+export type UploadStore = ReturnType<typeof createUploads>;

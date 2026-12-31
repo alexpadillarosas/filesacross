@@ -33,7 +33,11 @@ class ContradictionsTest {
     "CHANGE_REMINDER, 1, CHANGE_TIME_OUT, 2, true",
     "CHANGE_REMINDER, 2, CHANGE_TIME_OUT, 2, false",
     "RESET_LINKS_PER_PERSON, 10, RESET_LINKS_PER_PRACTICE, 10, true",
-    "RESET_LINKS_PER_PERSON, 11, RESET_LINKS_PER_PRACTICE, 10, false"
+    "RESET_LINKS_PER_PERSON, 11, RESET_LINKS_PER_PRACTICE, 10, false",
+    "UPLOAD_SIZE, 500, UPLOAD_SIZE_PER_DAY, 500, true",
+    "UPLOAD_SIZE, 501, UPLOAD_SIZE_PER_DAY, 500, false",
+    "UPLOAD_FILES, 50, UPLOADS_PER_DAY, 50, true",
+    "UPLOAD_FILES, 51, UPLOADS_PER_DAY, 50, false"
   })
   void onlyWhatMakesSenseFits(Setting one, int value, Setting other, int otherValue, boolean fits) {
     assertThat(Contradictions.fit(one, value, other, otherValue)).isEqualTo(fits);
@@ -64,6 +68,6 @@ class ContradictionsTest {
   void mostSettingsHaveNoPartner() {
     assertThat(Arrays.stream(Setting.values()))
         .filteredOn(setting -> !Contradictions.partnersOf(setting).isEmpty())
-        .hasSize(15);
+        .hasSize(19);
   }
 }

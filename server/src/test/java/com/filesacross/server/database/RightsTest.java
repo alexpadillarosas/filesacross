@@ -351,6 +351,8 @@ class RightsTest {
             "core.email DELETE INSERT SELECT",
             "core.email_wording INSERT SELECT",
             "core.history INSERT SELECT",
+            "core.incoming_file DELETE INSERT SELECT",
+            "core.incoming_part DELETE INSERT SELECT",
             "core.invitation INSERT SELECT",
             "core.job INSERT SELECT",
             "core.link_try DELETE INSERT SELECT",
@@ -380,8 +382,10 @@ class RightsTest {
             "core.setting_for_open_work DELETE INSERT SELECT",
             "core.sign_in_try DELETE INSERT SELECT UPDATE",
             "core.stored_file DELETE INSERT SELECT",
+            "core.upload_start DELETE INSERT SELECT",
             "core.visitor_session DELETE INSERT SELECT",
             "transfers.address_change INSERT SELECT",
+            "transfers.delivery DELETE INSERT SELECT",
             "transfers.directory_addition INSERT SELECT",
             "transfers.directory_address INSERT SELECT",
             "transfers.directory_call INSERT SELECT",
@@ -411,6 +415,8 @@ class RightsTest {
                 + " opened_at tries unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
+            "core.incoming_file cancelled_at delete_at etag finished_at next_try removing_since"
+                + " signed_parts state upload_id",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
             "core.link_visit ends_at",
@@ -439,6 +445,7 @@ class RightsTest {
             "core.visitor_session ends_at",
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
+            "transfers.delivery kind press sender_name sent_at state",
             "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.patient_check checked_at checked_by kind known_before state version",

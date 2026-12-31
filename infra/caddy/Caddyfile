@@ -37,9 +37,10 @@
 
 # The same as in config/page-headers.ts. infra/tests/proxy.check.mjs compares them.
 # {args[0]}: where passkeys can be made and used: (self) or ()
+# {args[1]}: where the pages may send files to, beside our own server. Can be empty
 (page_headers) {
 	header {
-		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' {args[1]}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		Cross-Origin-Opener-Policy same-origin
 		Permissions-Policy "publickey-credentials-create={args[0]}, publickey-credentials-get={args[0]}"
 		Referrer-Policy no-referrer
@@ -49,7 +50,7 @@
 	}
 }
 
-# {args[0]}: the folder of the app. {args[1]}: whether it has passkeys, as in page_headers
+# {args[0]}: the folder of the app. {args[1]} and {args[2]}: as in page_headers
 (site) {
 	log
 
@@ -80,7 +81,7 @@
 	}
 
 	handle /assets/* {
-		import page_headers {args[1]}
+		import page_headers {args[1]} {args[2]}
 		# The names change with the content.
 		header Cache-Control "public, max-age=31536000, immutable"
 		encode zstd gzip
@@ -89,7 +90,7 @@
 	}
 
 	handle {
-		import page_headers {args[1]}
+		import page_headers {args[1]} {args[2]}
 		header Cache-Control no-store
 		encode zstd gzip
 		root /opt/filesacross/current/{args[0]}
@@ -98,18 +99,19 @@
 	}
 
 	handle_errors {
-		import page_headers {args[1]}
+		import page_headers {args[1]} {args[2]}
 		header Cache-Control no-store
 		respond {err.status_code}
 	}
 }
 
 {$STAFF_HOST} {
-	import site staff-app "(self)"
+	import site staff-app "(self)" ""
 }
 
 {$VISITOR_HOST} {
-	import site secure-app "()"
+	# The store of incoming files, or nothing: see Uploads in infra/server.yaml.
+	import site secure-app "()" "{$INCOMING_ADDRESS}"
 }
 
 # Any other name.

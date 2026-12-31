@@ -50,6 +50,8 @@ public class TwoPractices {
    * @param press the one that gave this answer
    * @param note on that Request, by the Practice Admin. There was another one, which was deleted
    * @param notePress the one that saved it
+   * @param delivery what an Old Practice began to send for that Request, as if it had been sent
+   * @param upload a file of it, whose first part was signed. Its press has the same ID
    */
   public record Practice(
       UUID id,
@@ -78,7 +80,9 @@ public class TwoPractices {
       UUID answer,
       UUID press,
       UUID note,
-      UUID notePress) {
+      UUID notePress,
+      UUID delivery,
+      UUID upload) {
 
     /** The same practice with another pack, for which no form was open yet. */
     public Practice withPack(UUID pack) {
@@ -109,7 +113,9 @@ public class TwoPractices {
           answer,
           press,
           note,
-          notePress);
+          notePress,
+          delivery,
+          upload);
     }
   }
 
@@ -140,6 +146,8 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -403,6 +411,7 @@ public class TwoPractices {
         now,
         id);
     addNotes(practice);
+    addUpload(practice);
     run(
         """
         INSERT INTO core.outside_entry (id, practice_id, kind, subject_id, happened_at)
@@ -489,6 +498,50 @@ public class TwoPractices {
         "records." + practice.directoryEntry() + "@old.example",
         clock.instant().minus(Duration.ofDays(1)));
     return practice;
+  }
+
+  /** Nothing of it is in a store. */
+  private void addUpload(Practice practice) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO transfers.delivery (id, request_id, round, made_at, practice_id)
+        VALUES (?, ?, 1, ?, ?)\
+        """,
+        practice.delivery(),
+        practice.request(),
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.incoming_file (id, purpose, subject_id, stored_name, name, size, modified,
+          part_size, upload_id, signed_parts, started_at, delete_at, practice_id)
+        VALUES (?, 'RECORD', ?, gen_random_uuid(), ?, 3, 0, 5, ?, 1, ?, ?, ?)\
+        """,
+        practice.upload(),
+        practice.delivery(),
+        remember("Invented file " + practice.upload() + ".pdf"),
+        remember("invented-upload-of-" + practice.upload()),
+        now,
+        now.plusDays(1),
+        practice.id());
+    run(
+        """
+        INSERT INTO core.incoming_part (file_id, number, size, checksum, practice_id)
+        VALUES (?, 1, 3, sha256('invented'), ?)\
+        """,
+        practice.upload(),
+        practice.id());
+    run(
+        """
+        INSERT INTO core.upload_start (id, subject_id, press, size, started_at, practice_id)
+        VALUES (?, ?, ?, 3, ?, ?)\
+        """,
+        practice.upload(),
+        practice.request(),
+        practice.upload(),
+        now,
+        practice.id());
   }
 
   /** One that is there, and one that was deleted. */
@@ -814,7 +867,9 @@ public class TwoPractices {
     // The Patient will sign alone. A test that needs somebody else says so.
     helper.asAdministrator("UPDATE transfers.signing_pack SET someone_else_signs = false");
     helper.asAdministrator("DELETE FROM core.stored_file");
-    // So nothing was sent either.
+    // So nothing was sent either, and nobody sent anything back.
+    helper.asAdministrator("TRUNCATE core.incoming_file, core.incoming_part, core.upload_start");
+    helper.asAdministrator("DELETE FROM transfers.delivery");
     helper.asAdministrator("DELETE FROM core.access_grant WHERE purpose = 'UPLOAD'");
     StoredFiles.clear();
   }

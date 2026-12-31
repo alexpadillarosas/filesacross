@@ -36,7 +36,8 @@ public enum Running {
           LINK_IDLE,
           REMEMBERED_BROWSER ->
           GIVES_ACCESS;
-      case REQUEST_TO_SIGN, REQUEST_TO_SEND, UNSIGNED_REQUEST_KEPT, UPLOAD_LINK -> GIVEN_DEADLINE;
+      case REQUEST_TO_SIGN, REQUEST_TO_SEND, UNSIGNED_REQUEST_KEPT, UPLOAD_LINK, UNSENT_UPLOAD ->
+          GIVEN_DEADLINE;
       case SIGN_IN_LOCK -> PROTECTS;
       case WRONG_SIGN_IN_TRIES,
           WRONG_SIGN_IN_TRIES_PER_ADDRESS,
@@ -72,7 +73,17 @@ public enum Running {
           NOTES_PER_DAY,
           // A proposal keeps both of its moments.
           CHANGE_REMINDER,
-          CHANGE_TIME_OUT ->
+          CHANGE_TIME_OUT,
+          UPLOAD_SIZE,
+          UPLOAD_FILES,
+          UPLOAD_SIZE_PER_DAY,
+          UPLOADS_PER_DAY,
+          ACCEPT_PDF,
+          ACCEPT_PNG,
+          ACCEPT_JPG,
+          ACCEPT_TIFF,
+          ACCEPT_XML,
+          ACCEPT_ZIP ->
           NOTHING;
     };
   }

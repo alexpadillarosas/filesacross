@@ -443,9 +443,12 @@ class AccessTest {
       assertNotSignedIn(callWith(endpoint, SignInHelper.VISITOR + "=" + token));
       return;
     }
-    var own = endpoint.path().replace("{link}", practice.link().toString());
-    // An answer without a body reaches the endpoint too, which then says that it is a bad request.
-    var reached = endpoint.path().endsWith("/answer") ? 400 : 200;
+    var own =
+        endpoint
+            .path()
+            .replace("{link}", practice.link().toString())
+            .replace("{file}", practice.upload().toString());
+    var reached = reachedWithoutBody(endpoint.path());
     assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(reached);
     // Nor by the name of another cookie, also when that is the one of another link.
     assertNotSignedIn(callWith(endpoint, own, SignInHelper.VISITOR + "=" + token));
@@ -455,6 +458,16 @@ class AccessTest {
     assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(reached);
     practices.suspend(practice);
     assertNotSignedIn(callWith(endpoint, own, cookie));
+  }
+
+  /** What an endpoint of a link says that was reached without a body. */
+  private static int reachedWithoutBody(String path) {
+    return switch (path.substring(path.lastIndexOf('/') + 1)) {
+      case "answer", "add", "part", "continue", "send" -> 400;
+      // Its files can't be changed yet.
+      case "finish", "remove" -> 409;
+      default -> 200;
+    };
   }
 
   private static void assertNotSignedIn(Response answer) {

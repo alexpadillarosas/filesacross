@@ -7063,6 +7063,34 @@ describe('the Requests', () => {
     expect(text()).not.toContain('Waiting');
   });
 
+  it('say how many files came and what they were called, and never which', async () => {
+    const event = 'RECORDS_SENT';
+    answers[OPEN] = one({
+      history: [
+        entry('1', { event, files: 1, sentAs: 'FULL' }),
+        entry('2', { event, files: 12, sentAs: 'FULL' }),
+        entry('3', { event, files: 1, sentAs: 'SUMMARY' }),
+        entry('4', { event, files: 3, sentAs: 'SUMMARY' }),
+        // A later server knows another kind.
+        entry('5', { event, files: 3, sentAs: 'LATER' }),
+        entry('6', { event }),
+      ],
+    });
+    await open('/requests/one');
+    expect(
+      ['1', '2', '3', '4', '5', '6'].map(
+        (id) => document.getElementById(id)?.querySelector('p')?.textContent,
+      ),
+    ).toEqual([
+      'The Old Practice sent 1 file and called it the full record.',
+      'The Old Practice sent 12 files and called them the full record.',
+      'The Old Practice sent 1 file and called it a summary.',
+      'The Old Practice sent 3 files and called them a summary.',
+      'The Old Practice sent files.',
+      'The Old Practice sent files.',
+    ]);
+  });
+
   it('tell what happened in plain sentences', async () => {
     const change = { event: 'REQUEST_STATUS_CHANGED' };
     const ON_TABLET = { device: 'TABLET' };

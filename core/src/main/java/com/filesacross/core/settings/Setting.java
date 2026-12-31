@@ -382,10 +382,41 @@ public enum Setting {
       2,
       14,
       ChangedBy.SUPER_ADMIN,
-      Behaviour.FIXED_AT_START);
+      Behaviour.FIXED_AT_START),
+  /** All files together that somebody sends for one Request at once, of 1,048,576 bytes each. */
+  UPLOAD_SIZE("upload.size", Type.MEGABYTES, 500, 100, 1000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** The same for their number. */
+  UPLOAD_FILES("upload.files", Type.COUNT, 100, 10, 500, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For one Request within 24 hours. A file that was removed still counts. */
+  UPLOAD_SIZE_PER_DAY(
+      "upload.size-per-day",
+      Type.MEGABYTES,
+      2000,
+      500,
+      10_000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** As above, for the number of files that were begun. */
+  UPLOADS_PER_DAY(
+      "upload.files-per-day", Type.COUNT, 300, 50, 1000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long a file stays that nobody sends to the practice. The clock starts for each file with
+   * its upload.
+   */
+  UNSENT_UPLOAD(
+      "upload.unsent-kept", Type.HOURS, 24, 1, 72, ChangedBy.SUPER_ADMIN, Behaviour.FIXED_AT_START),
+  /** Whether such files are accepted: 1 is yes, and 2 is no. The same for the five below. */
+  ACCEPT_PDF("upload.accept-pdf", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  ACCEPT_PNG("upload.accept-png", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  ACCEPT_JPG("upload.accept-jpg", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  ACCEPT_TIFF("upload.accept-tiff", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  ACCEPT_XML("upload.accept-xml", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  ACCEPT_ZIP("upload.accept-zip", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,
+    /** Each has 1,048,576 bytes, as Windows shows the size of a file. */
+    MEGABYTES,
     /**
      * One of a few ways, each with a number. None is 0. One of them can mean "off", but only for
      * something that protects nothing, such as a sentence.

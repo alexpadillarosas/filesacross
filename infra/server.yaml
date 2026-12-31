@@ -22,6 +22,11 @@ Parameters:
     MaxValue: 9999
     Default: 1
     Description: The number of the newest link-key in Parameter Store. Read only when the server is new.
+  Uploads:
+    Type: String
+    AllowedValues: [none, closed, open]
+    Default: none
+    Description: Choose "none" without the store of incoming files. With it, "open" lets practices send files, and "closed" only removes them. Read only when the server is new.
   GitHubRepository:
     Type: String
     AllowedPattern: '[\w.-]+/[\w.-]+'
@@ -68,6 +73,8 @@ Rules:
         AssertDescription: Everything must be in Sydney (ap-southeast-2).
 
 Conditions:
+  HasIncomingStore: !Not [!Equals [!Ref Uploads, none]]
+  UploadsOpen: !Equals [!Ref Uploads, open]
   HasServer: !Equals [!Ref CreateServer, 'yes']
   NewDataDisk: !Equals [!Ref ExistingDataDisk, '']
   NewLogs: !Equals [!Ref CreateLogs, 'yes']
@@ -247,11 +254,12 @@ Resources:
           - Effect: Allow
             Principal: { Service: ec2.amazonaws.com }
             Action: sts:AssumeRole
-      # Our own, from infra/backup.yaml, infra/evidence.yaml and infra/changes.yaml.
+      # Our own, from infra/backup.yaml, infra/evidence.yaml, infra/changes.yaml and infra/records.yaml.
       ManagedPolicyArns:
         - !ImportValue filesacross-backup-rights
         - !ImportValue filesacross-evidence-rights
         - !ImportValue filesacross-changes-rights
+        - !If [HasIncomingStore, !ImportValue filesacross-records-rights, !Ref AWS::NoValue]
       Policies:
         - PolicyName: server
           PolicyDocument:
@@ -391,6 +399,8 @@ Resources:
               BACKUPS_BUCKET=${BackupsBucket}
               EVIDENCE_BUCKET=${EvidenceBucket}
               CHANGES_BUCKET=${ChangesBucket}
+              UPLOADS=${UploadStore}
+              INCOMING_ADDRESS=${IncomingAddress}
               AWS_REGION=${AWS::Region}
               DATA_VOLUME_ID=${DataDiskId}
               AUTHENTICATOR_KEY=${AuthenticatorKey.Arn}
@@ -408,6 +418,9 @@ Resources:
               BackupsBucket: !ImportValue filesacross-backups-bucket
               EvidenceBucket: !ImportValue filesacross-evidence-bucket
               ChangesBucket: !ImportValue filesacross-changes-bucket
+              UploadStore: !If [UploadsOpen, aws-s3, '']
+              # The web proxy lets the page of a practice send files there, and nowhere else.
+              IncomingAddress: !If [HasIncomingStore, !ImportValue filesacross-records-address, '']
   DataDiskConnection:
     Type: AWS::EC2::VolumeAttachment
     Condition: HasServer

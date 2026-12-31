@@ -172,13 +172,17 @@ class SeparationTest {
             other.answer().toString(),
             other.press().toString(),
             other.note().toString(),
-            other.notePress().toString());
+            other.notePress().toString(),
+            other.delivery().toString(),
+            other.upload().toString());
   }
 
   private static TwoPractices.Practice nowhere() {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -232,11 +236,11 @@ class SeparationTest {
         {"properties": {"name": {"type": "string"}, "code": {"format": "uuid"},
           "many": {"items": {"$ref": "#/components/schemas/Inner"}},
           "ids": {"type": "array", "items": {"type": "string"}},
-          "number": {"type": "integer"}, "one": {"$ref": "#/components/schemas/Id"}}}\
+          "other": {"type": "integer"}, "one": {"$ref": "#/components/schemas/Id"}}}\
         """;
 
     assertThat(idsInBody(body))
-        .containsExactlyInAnyOrder("id", "after", "code", "file", "ids", "number", "one");
+        .containsExactlyInAnyOrder("id", "after", "code", "file", "ids", "one", "other");
   }
 
   @ParameterizedTest

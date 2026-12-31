@@ -99,7 +99,7 @@
   "privacy.html": {
     "Privacy | FilesAcross": [],
     "FilesAcross is run by {{legal name}}. This page says what we do with personal information.": [],
-    "Last changed on 29 December 2026.": [],
+    "Last changed on 31 December 2026.": [],
     "On this website": [],
     "This website sets no cookies, has no advertising, and doesn't count its visitors. When you type a reference, your browser takes it to secure.filesacross.com.": [
       "6-7"
@@ -194,6 +194,9 @@
       "6-2"
     ],
     "A file that was blocked as another person's: after 7 days.": ["4-10"],
+    "A file that was uploaded but never sent: normally after 24 hours, and after 72 hours at the latest.": [
+      "4-2"
+    ],
     "A request that was never sent: 30 days after it is closed.": ["2-8", "6-16", "7-6"],
     "A finished request, with its form, receipts and list of events: {{request period}} after it ended. The practices may need these to show what was agreed.": [
       "6-16"

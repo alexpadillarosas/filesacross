@@ -641,6 +641,7 @@ class NotesTest {
   /** The Request was deleted for good while somebody pressed "Save". */
   @Test
   void aNoteOnARequestThatIsGoneIsNotSaved() throws Exception {
+    helper.asAdministrator("DELETE FROM transfers.delivery");
     var answer =
         helper.whileItChanges(
             "DELETE FROM transfers.request WHERE id = '%s'".formatted(request),
@@ -653,6 +654,7 @@ class NotesTest {
   void theNotesGoWithTheirRequest() {
     added(TEXT);
     delete(added("Deleted before")).then().statusCode(204);
+    helper.asAdministrator("DELETE FROM transfers.delivery");
     helper.asAdministrator("DELETE FROM transfers.request WHERE id = '%s'".formatted(request));
     assertThat(helper.placesOf(TEXT)).isEmpty();
     assertThat(

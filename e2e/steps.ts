@@ -19,6 +19,15 @@ export function inDatabase(change: string) {
   execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'database', ...psql]);
 }
 
+/** One value that the database has now. */
+export function fromDatabase(question: string): string {
+  const project = setting('FILESACROSS_COMPOSE_PROJECT');
+  const psql = ['psql', '-qXAtU', 'postgres', '-d', 'filesacross', '-c', question];
+  return execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'database', ...psql], {
+    encoding: 'utf8',
+  }).trim();
+}
+
 /** What the pattern finds in an email to this address, once the server has written it. */
 export async function inEmailTo(email: string, pattern: RegExp): Promise<string> {
   const folder = setting('FILESACROSS_EMAIL');

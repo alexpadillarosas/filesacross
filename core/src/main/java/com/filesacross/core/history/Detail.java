@@ -53,7 +53,9 @@ public final class Detail {
     /** Of its words. What they say is stored beside the History. */
     VERSION,
     /** Of a practice that the Super Admin acts in. */
-    PAGE
+    PAGE,
+    /** How many, and never which. */
+    FILES
   }
 
   /**

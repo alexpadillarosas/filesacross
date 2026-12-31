@@ -93,7 +93,11 @@ class DisposalTest {
       helper.asAdministrator(
           "DELETE FROM %s WHERE practice_id = '%s'".formatted(table, both.one().id()));
     }
-    // Nor does anybody get a link to it.
+    // Nor does anybody get a link to it, or send anything.
+    helper.asAdministrator(
+        "DELETE FROM core.upload_start WHERE practice_id = '%s'".formatted(both.one().id()));
+    helper.asAdministrator(
+        "DELETE FROM transfers.delivery WHERE practice_id = '%s'".formatted(both.one().id()));
     helper.asAdministrator(
         "DELETE FROM core.access_grant WHERE purpose = 'UPLOAD' AND practice_id = '%s'"
             .formatted(both.one().id()));
@@ -410,7 +414,9 @@ class DisposalTest {
             RequestEvent.SIGNED_FORM_NOT_READABLE,
             RequestEvent.ADDRESS_ON_HOLD,
             RequestEvent.ADDRESS_HOLD_ENDED,
-            RequestEvent.ADDRESS_REPLACED);
+            RequestEvent.ADDRESS_REPLACED,
+            RequestEvent.RECORDS_SENT,
+            RequestEvent.UNSENT_FILES_DELETED);
     assertThat(
             helper.asAdministrator(
                 """

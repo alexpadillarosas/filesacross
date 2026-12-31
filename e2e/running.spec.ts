@@ -2,16 +2,18 @@ import { expect, test } from '@playwright/test';
 import { APPS, expectAccessible, LAVENDER, PROBLEM } from './apps';
 
 /** Written out, and not read from config/, so that a change there is noticed here. */
-const PAGE_HEADERS = {
+const pageHeaders = (name: string) => ({
   'content-security-policy':
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
-    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    // Only this app sends files, straight to the store.
+    `connect-src 'self'${name === 'secure-app' ? ' https://127.0.0.1:24333' : ''}; ` +
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'cross-origin-opener-policy': 'same-origin',
   'referrer-policy': 'no-referrer',
   'strict-transport-security': 'max-age=31536000',
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
-};
+});
 
 for (const { name, address, heading, running, complaints: expected } of APPS) {
   test.describe(name, () => {
@@ -29,7 +31,7 @@ for (const { name, address, heading, running, complaints: expected } of APPS) {
         await expectAccessible(page);
 
         // The strict headers are in force, and nothing on the page breaks them.
-        expect(answer?.headers()).toMatchObject(PAGE_HEADERS);
+        expect(answer?.headers()).toMatchObject(pageHeaders(name));
         // Passkeys only in the app for staff.
         const where = name === 'staff-app' ? '(self)' : '()';
         expect(answer?.headers()['permissions-policy']).toBe(

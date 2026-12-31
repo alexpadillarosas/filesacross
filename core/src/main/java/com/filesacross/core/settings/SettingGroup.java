@@ -9,7 +9,8 @@ public enum SettingGroup {
   REQUESTS,
   SENDING,
   LINKS,
-  OLD_PRACTICES;
+  OLD_PRACTICES,
+  UPLOADS;
 
   public static SettingGroup of(Setting setting) {
     return switch (setting) {
@@ -68,6 +69,18 @@ public enum SettingGroup {
           CHANGE_REMINDER,
           CHANGE_TIME_OUT ->
           OLD_PRACTICES;
+      case UPLOAD_SIZE,
+          UPLOAD_FILES,
+          UPLOAD_SIZE_PER_DAY,
+          UPLOADS_PER_DAY,
+          UNSENT_UPLOAD,
+          ACCEPT_PDF,
+          ACCEPT_PNG,
+          ACCEPT_JPG,
+          ACCEPT_TIFF,
+          ACCEPT_XML,
+          ACCEPT_ZIP ->
+          UPLOADS;
     };
   }
 }

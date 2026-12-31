@@ -57,6 +57,26 @@ public class Settings {
 
   public static final String AWS_S3 = "aws-s3";
 
+  /**
+   * Where browsers send files to. Empty means that nobody can, and that is the only thing that
+   * production should have until everything exists that a file goes through afterwards (D-94,
+   * open). Otherwise it is {@link #AWS_S3} there, and in development the address of a store on this
+   * computer.
+   */
+  public static final String UPLOADS = "FILESACROSS_UPLOADS";
+
+  /** What {@link #UPLOADS} says. */
+  public enum Uploads {
+    OFF,
+    /** What was sent before is still removed from the store. */
+    OFF_IN_PRODUCTION,
+    AWS,
+    LOCAL
+  }
+
+  private static final Pattern LOCAL_STORE =
+      Pattern.compile("https?://127\\.0\\.0\\.1:\\d{1,5}/[a-z][a-z-]{1,40}");
+
   /** The one address that every email comes from (AD-9). */
   public static final String SENDING_ADDRESS = "FILESACROSS_SENDING_ADDRESS";
 
@@ -153,6 +173,31 @@ public class Settings {
   }
 
   /** Asked again, as above. */
+  public static Uploads uploads(String uploads, String profile) {
+    var problem = whyWrongUploads(uploads, isProduction(profile));
+    if (problem != null) {
+      throw new UnsafeSettingsException(List.of(problem));
+    }
+    if (uploads.isEmpty()) {
+      return isProduction(profile) ? Uploads.OFF_IN_PRODUCTION : Uploads.OFF;
+    }
+    return isProduction(profile) ? Uploads.AWS : Uploads.LOCAL;
+  }
+
+  /** Null when it is right. */
+  private static String whyWrongUploads(String uploads, boolean isProduction) {
+    if (uploads.isEmpty()
+        || (isProduction ? uploads.equals(AWS_S3) : LOCAL_STORE.matcher(uploads).matches())) {
+      return null;
+    }
+    return isProduction
+        ? UPLOADS + " must be empty or " + AWS_S3 + ": another store is only for development"
+        : UPLOADS
+            + " must be empty or a store on this computer, such as"
+            + " http://127.0.0.1:24332/incoming";
+  }
+
+  /** Asked again, as above. */
   public static void checkLinkKey(String key, String profile) {
     if (isProduction(profile)) {
       var problem = whyWrongKey(LINK_KEY, key);
@@ -230,6 +275,10 @@ public class Settings {
     if (!missing(FILES, problems) && get(FILES).equals(AWS_S3) != production) {
       problems.add(whyWrongFiles(get(FILES)));
     }
+    var wrongUploads = whyWrongUploads(get(UPLOADS), production);
+    if (wrongUploads != null) {
+      problems.add(wrongUploads);
+    }
     for (var name :
         List.of(
             STAFF_ORIGIN,
@@ -241,6 +290,7 @@ public class Settings {
             EMAIL,
             SENDING_ADDRESS,
             FILES,
+            UPLOADS,
             LINK_KEY_VERSION,
             LINK_KEY,
             LINK_KEY_BEFORE)) {

@@ -1,7 +1,7 @@
 /** Proves that the code checks really fail when a rule is broken. */
 import { ESLint } from 'eslint';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import stylelint from 'stylelint';
@@ -566,5 +566,31 @@ describe('the search for known secrets in the logs of a test run', () => {
   it('refuses an empty log or list, which would prove nothing', () => {
     expect(check('').status).toBe(1);
     expect(check('started\n', 'nothing').status).toBe(1);
+  });
+});
+
+describe('the search in the traces of browser tests', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'filesacross-traces-'));
+  afterAll(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('deletes only those with a signed address, and says which', () => {
+    for (const [name, content] of Object.entries({
+      good: 'GET /api/visitor/status',
+      bad: 'PUT https://store.example/x?X-Amz-Expires=300&X-Amz-Signature=invented',
+    })) {
+      mkdirSync(join(folder, name));
+      writeFileSync(join(folder, name, 'trace.network'), `fine\n${content}\n`);
+      spawnSync('zip', ['-q', 'trace.zip', 'trace.network'], { cwd: join(folder, name) });
+    }
+    const search = () => spawnSync('scripts/check-traces.sh', [folder], { encoding: 'utf8' });
+    const { status, stderr } = search();
+    expect(status).toBe(1);
+    expect(stderr).toContain('bad/trace.zip');
+    expect(stderr).not.toMatch(/good|invented$/);
+    expect(existsSync(join(folder, 'bad/trace.zip'))).toBe(false);
+    expect(existsSync(join(folder, 'good/trace.zip'))).toBe(true);
+    expect(search().status).toBe(0);
   });
 });

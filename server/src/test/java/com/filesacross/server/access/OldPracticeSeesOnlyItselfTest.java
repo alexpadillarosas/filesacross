@@ -11,6 +11,7 @@ import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.Sites;
 import com.filesacross.server.testing.TestClock;
+import com.filesacross.server.testing.TestUploads;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.transfers.requests.AnswerKind;
 import io.restassured.response.Response;
@@ -77,13 +78,20 @@ class OldPracticeSeesOnlyItselfTest {
 
   private static final String REASON = remember("Invented words of another clinic");
 
+  /** Files that the clinics chose. */
+  private static final String OWN_FILE = "invented-own-export.pdf";
+
+  private static final String OTHER_FILE = remember("invented-export-of-another-clinic.pdf");
+
   @Inject SignInHelper helper;
   @Inject TwoPractices practices;
   @Inject OpenedRequests requests;
   @Inject TestClock clock;
+  @Inject TestUploads store;
 
   @AfterEach
   void runNormally() {
+    store.clear();
     clock.runNormally();
   }
 
@@ -120,8 +128,10 @@ class OldPracticeSeesOnlyItselfTest {
     inOrder.add(OWN);
     var all = requests.open(practice, how, inOrder);
     var own = all.stream().filter(one -> one.asked().equals(OWN)).findFirst().orElseThrow();
+    var file = began(own, OWN_FILE);
     for (var one : all) {
       if (one != own) {
+        began(one, OTHER_FILE);
         var kind = ANSWERS.get(all.indexOf(one));
         one.post("/answer", Map.of("kind", kind, "reason", REASON, "press", UUID.randomUUID()))
             .then()
@@ -133,12 +143,14 @@ class OldPracticeSeesOnlyItselfTest {
     var answers = new ArrayList<String>();
     for (var entry : callsWithALink()) {
       var what = entry.path().substring("/api/visitor/links/{link}".length());
-      var answer = own.call(entry.method(), what, body(own, entry, press));
+      var path = what.replace("{file}", file);
+      var answer = own.call(entry.method(), path, body(own, entry, press));
       if (answer.contentType().equals("application/pdf")) {
         assertThat(answer.statusCode()).isEqualTo(200);
         pdf[0] = answer.asByteArray();
       }
-      answers.add(entry.method() + " " + what + "\n" + withoutSecrets(answer, own));
+      answers.add(
+          entry.method() + " " + what + "\n" + withoutSecrets(answer, own).replace(file, "FILE"));
     }
     // The same for whatever takes the link itself.
     answers.add(withoutSecrets(opened(own), own));
@@ -147,10 +159,11 @@ class OldPracticeSeesOnlyItselfTest {
     assertThat(answers)
         .anyMatch(answer -> answer.startsWith("POST /answer\n200\n"))
         .anyMatch(answer -> answer.contains("{\"answered\":true}"));
+    assertThat(answers).anyMatch(answer -> answer.contains(OWN_FILE));
     var everything = String.join("\n", answers) + everythingIn(pdf[0]);
     assertThat(everything).contains("Middle Street Clinic", OpenedRequests.PATIENT);
     assertThat(everything)
-        .doesNotContain(REASON)
+        .doesNotContain(REASON, OTHER_FILE)
         .doesNotContain(practice.signingPack().toString(), OWN.entry().toString(), own.request())
         // The appointment. Its year alone could be a part of any number in the PDF.
         .doesNotContain("3 February", "February 2027", "2027-02-03");
@@ -169,6 +182,16 @@ class OldPracticeSeesOnlyItselfTest {
       }
     }
     return new Seen(answers, pdf[0]);
+  }
+
+  /** Before anybody answers, because a Request that was refused takes no files. */
+  private static String began(Opened by, String name) {
+    var answer =
+        by.post(
+            "/files/add",
+            Map.of("press", UUID.randomUUID(), "name", name, "size", 3, "modified", 0));
+    answer.then().statusCode(200);
+    return answer.jsonPath().getString("file");
   }
 
   /** With the space, because a few digits alone can be anywhere in the bytes of a PDF by chance. */

@@ -4,6 +4,12 @@ import type { SettingName, SettingNow } from '../../api/settings';
 export const CHOICES = {
   WHO_MAY_CONFIRM: [1, 2],
   NO_USB_STICKS: [1, 2],
+  ACCEPT_PDF: [1, 2],
+  ACCEPT_PNG: [1, 2],
+  ACCEPT_JPG: [1, 2],
+  ACCEPT_TIFF: [1, 2],
+  ACCEPT_XML: [1, 2],
+  ACCEPT_ZIP: [1, 2],
 } as const satisfies Partial<Record<SettingName, readonly number[]>>;
 
 /** Whether it is one of those. */
@@ -23,6 +29,7 @@ export const NOTES = [
   'UNSIGNED_REQUEST_KEPT',
   'WHO_MAY_CONFIRM',
   'NO_USB_STICKS',
+  'UNSENT_UPLOAD',
 ] as const satisfies readonly SettingName[];
 
 /** With these, a longer time counts for a form as soon as somebody does something in it. */

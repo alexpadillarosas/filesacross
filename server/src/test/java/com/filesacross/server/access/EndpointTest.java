@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.not;
 
+import com.filesacross.core.gate.Action;
 import com.filesacross.server.testing.OwnFolder;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.web.Problem;
@@ -16,6 +17,7 @@ import jakarta.ws.rs.Path;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
@@ -156,6 +158,57 @@ class EndpointTest {
       assertThat(document(name).at("/components/schemas").propertyNames())
           .isNotEmpty()
           .noneMatch(schema -> schema.matches(".*\\d"));
+    }
+  }
+
+  /**
+   * Staff hear that files came, and get neither a file nor an address of one, before it was checked
+   * (AD-7). The two files that anybody gets are the forms that the patient signed. Whoever adds one
+   * here says why nobody gets an unchecked file with it.
+   */
+  @Test
+  void noEndpointGivesStaffAnIncomingFile() throws IOException {
+    var ofUploads =
+        EnumSet.of(
+            Action.SEE_UPLOADS, Action.UPLOAD_FILE, Action.REMOVE_UPLOAD, Action.SEND_RECORDS);
+    assertThat(
+            endpoints()
+                .filter(endpoint -> ofUploads.contains(endpoint.access().orElseThrow().action())))
+        .hasSize(7)
+        .allSatisfy(endpoint -> {
+          assertThat(endpoint.path()).startsWith("/api/visitor/links/{link}/");
+          assertThat(endpoint.access().orElseThrow().signIn()).isEqualTo(SignIn.LINK_VISITOR);
+        });
+
+    var otherThanText = new ArrayList<String>();
+    for (var name : List.of("staff", "visitor")) {
+      for (var path : document(name).path("paths").properties()) {
+        for (var operation : path.getValue().properties()) {
+          for (var answer : operation.getValue().path("responses").properties()) {
+            for (var type : answer.getValue().path("content").propertyNames()) {
+              if (!type.equals("application/json") && !type.equals(Problem.MEDIA_TYPE)) {
+                otherThanText.add(path.getKey() + " " + type);
+              }
+            }
+          }
+        }
+      }
+    }
+    assertThat(otherThanText)
+        .containsExactlyInAnyOrder(
+            "/api/staff/practices/{practice}/signing-packs/{pack}/signed-form/open"
+                + " application/octet-stream",
+            "/api/visitor/links/{link}/signed-form application/pdf");
+
+    assertThat(document("visitor").at("/components/schemas").propertyNames())
+        .contains("PartAddress", "UploadedFile", "UploadedFiles");
+    assertThat(document("staff").at("/components/schemas").propertyNames())
+        .doesNotContain("PartAddress", "UploadedFile", "UploadedFiles", "ContinuedFile");
+    // Nor under another name: these stand only in what the visitor gets.
+    for (var schema : document("staff").at("/components/schemas").properties()) {
+      assertThat(schema.getValue().path("properties").propertyNames())
+          .as(schema.getKey())
+          .doesNotContain("partSize", "begun", "etag", "storedName", "uploadId", "download");
     }
   }
 

@@ -14,11 +14,12 @@ import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { parse } from 'yaml';
-import { STAFF_HEADERS, VISITOR_HEADERS } from '../../config/page-headers.ts';
+import { STAFF_HEADERS, visitorHeaders } from '../../config/page-headers.ts';
 
 // Caddy makes its own certificates for these names, and asks nobody for one.
 const STAFF = 'app.localhost';
 const VISITOR = 'secure.localhost';
+const STORE = 'https://invented-incoming.s3.ap-southeast-2.amazonaws.com';
 const TOKEN = 'invented-token-5f2c';
 /** As long as the code that a phone scans. */
 const CODE = 'Inv3nted-c0de_ZqWxYvUtSrPnMkLjHgFdBcA98765x';
@@ -111,14 +112,17 @@ function statusOf(headers, body) {
   });
 }
 
+/** Caddy leaves a space where there is no store, which means nothing. @param {unknown} header */
+const tidy = (header) => (typeof header === 'string' ? header.replaceAll(' ;', ';') : header);
+
 /**
  * @param {import('node:http').IncomingHttpHeaders} headers
  * @param {string | undefined} [host]
  */
 function assertPageHeaders(headers, host = STAFF) {
-  const expected = host === STAFF ? STAFF_HEADERS : VISITOR_HEADERS;
+  const expected = host === STAFF ? STAFF_HEADERS : visitorHeaders(STORE);
   for (const [name, value] of Object.entries(expected)) {
-    assert.equal(headers[name.toLowerCase()], value, name);
+    assert.equal(tidy(headers[name.toLowerCase()]), value, name);
   }
 }
 
@@ -140,6 +144,7 @@ before(async () => {
     ...['run', '--detach', '--name', PROXY, '--tmpfs', '/run/caddy'],
     ...['--publish', '127.0.0.1::80', '--publish', '127.0.0.1::443'],
     ...['--env', `STAFF_HOST=${STAFF}`, '--env', `VISITOR_HOST=${VISITOR}`],
+    ...['--env', `INCOMING_ADDRESS=${STORE}`],
     ...['--volume', `${folder}:/opt/filesacross/current:ro`],
     ...['--volume', `${resolve('infra/caddy/Caddyfile')}:/etc/caddy/Caddyfile:ro`, IMAGE],
   );
@@ -184,6 +189,31 @@ describe('pages', () => {
         assertPageHeaders(headers, host);
       }
     }
+  });
+
+  it('only the pages of visitors may send files to the store, and none without one', () => {
+    /** @param {string[]} settings */
+    const policies = (...settings) => {
+      const { stdout, status } = spawnSync(
+        'docker',
+        [
+          ...['run', '--rm', '--network', 'none', ...settings],
+          ...['--env', `STAFF_HOST=${STAFF}`, '--env', `VISITOR_HOST=${VISITOR}`],
+          ...['--volume', `${resolve('infra/caddy/Caddyfile')}:/etc/caddy/Caddyfile:ro`, IMAGE],
+          ...['caddy', 'adapt', '--config', '/etc/caddy/Caddyfile'],
+        ],
+        { encoding: 'utf8' },
+      );
+      assert.equal(status, 0);
+      const found = stdout.matchAll(/"Content-Security-Policy":\["([^"]+)"\]/g);
+      return [...new Set([...found].map(([, policy]) => tidy(policy)))].sort();
+    };
+    const own = STAFF_HEADERS['Content-Security-Policy'];
+    const withStore = visitorHeaders(STORE)['Content-Security-Policy'];
+    assert.match(withStore, /connect-src 'self' https:\/\/invented-incoming\.[^ ;*]+;/);
+    assert.deepEqual(policies(), [own]);
+    assert.deepEqual(policies('--env', 'INCOMING_ADDRESS='), [own]);
+    assert.deepEqual(policies('--env', `INCOMING_ADDRESS=${STORE}`), [own, withStore].sort());
   });
 
   it('files of the app are kept by the browser, and a missing one is not a page', async () => {

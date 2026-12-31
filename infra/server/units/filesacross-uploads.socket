@@ -1,0 +1,18 @@
+# The narrow way from the server to the store of incoming files. Only the user filesacross can open
+# it. All it can ask is to start, sign, list, complete, find or cancel one upload. It can't read a file.
+# Apart from filesacross-files.socket, so that busy uploads never hold up a signature.
+[Unit]
+Description=Where the FilesAcross server asks for uploads
+
+[Socket]
+ListenStream=/run/filesacross-uploads.sock
+SocketUser=filesacross
+SocketMode=0600
+Accept=yes
+# One more than the server asks at once (S3UploadStore).
+MaxConnections=4
+# Otherwise systemd closes the whole socket for good after 200 connections in 2 seconds.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

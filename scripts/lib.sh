@@ -2,6 +2,7 @@
 
 PIDS=""
 DATABASE_STARTED=""
+STORE_STARTED=""
 
 say() { printf '%s\n' "$@"; }
 fail() { printf '%s\n' "$@" >&2; exit 1; }
@@ -20,6 +21,12 @@ need_java() {
     *\"25.* | *\"25\"*) ;;
     *) fail "Java 25 is needed. Install Amazon Corretto 25, and check JAVA_HOME." ;;
   esac
+}
+
+# The server on this computer asks its store with infra/server/bin/upload-one, as production does.
+need_python() {
+  python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null ||
+    fail "Python 3 is missing. Install version 3.9 or a newer one."
 }
 
 need_docker() {
@@ -70,6 +77,28 @@ start_database() {
     DATABASE_STARTED=yes
     compose up --detach --wait --quiet-pull database || fail "The database did not start."
   fi
+}
+
+# Starts the store of incoming files, or uses the one that runs already.
+start_store() {
+  if [ -n "$(compose ps --status running -q store)" ]; then
+    say "The store of files is already running, and will be left running"
+    [ "$(compose port store 9000)" = "127.0.0.1:$FILESACROSS_STORE_PORT" ] ||
+      fail "The running store of files doesn't use port $FILESACROSS_STORE_PORT. Stop it, then try again."
+  else
+    need_free_port "$FILESACROSS_STORE_PORT"
+    STORE_STARTED=yes
+    compose up --detach --quiet-pull store || fail "The store of files did not start."
+  fi
+  # This also makes the place for the files, so it shows that the store can be used.
+  waited=0
+  until compose exec -T \
+    -e "MC_HOST_own=${FILESACROSS_UPLOADS%%:*}://$INCOMING_KEY:$INCOMING_SECRET@127.0.0.1:9000" \
+    store mc --insecure mb --ignore-existing "own/${FILESACROSS_UPLOADS##*/}" >/dev/null 2>&1; do
+    waited=$((waited + 1))
+    [ "$waited" -lt 60 ] || fail "The store of files doesn't answer."
+    sleep 1
+  done
 }
 
 # Applies infra/database/create-roles.sh as it is now. A new database runs it by itself, but an

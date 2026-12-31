@@ -1,0 +1,668 @@
+package com.filesacross.server.visitor;
+
+import com.filesacross.core.files.AddedFile;
+import com.filesacross.core.files.IncomingFiles.NewUpload;
+import com.filesacross.core.files.IncomingState;
+import com.filesacross.core.files.Upload;
+import com.filesacross.core.gate.Action;
+import com.filesacross.server.access.Access;
+import com.filesacross.server.access.CurrentLinkVisitor;
+import com.filesacross.server.access.SignIn;
+import com.filesacross.server.web.Problem;
+import com.filesacross.server.web.ProblemCode;
+import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.Deliveries;
+import com.filesacross.transfers.requests.Deliveries.Visitor;
+import com.filesacross.transfers.requests.DeliveryKind;
+import com.filesacross.transfers.requests.ShownDelivery;
+import com.filesacross.transfers.requests.UploadResult;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
+import org.eclipse.microprofile.openapi.annotations.media.Content;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
+
+/**
+ * The files that an Old Practice sends. They never come here: the browser sends each part straight
+ * to the store, with an address that is good for this part alone and for a few minutes. No call
+ * gives a file back.
+ */
+@Path("/api/visitor/links")
+@Extension(name = "x-smallrye-profile-visitor", value = "")
+public class UploadResource {
+
+  /** As many as the longest file can have, and some more. */
+  private static final int MOST_PARTS = 1000;
+
+  /** SHA-256. */
+  private static final int CHECKSUM_LENGTH = 32;
+
+  /**
+   * @param press an ID made by the page before its first try, and sent again with each repeat
+   * @param size in bytes
+   * @param modified when the file was last changed, in milliseconds since 1970
+   */
+  @Schema(requiredProperties = {"press", "name", "size", "modified"})
+  public record AddFileRequest(UUID press, String name, Long size, Long modified) {
+
+    /** Never the name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "AddFileRequest " + press;
+    }
+  }
+
+  @Schema(name = "AddedFile", requiredProperties = "file")
+  public record AddedAnswer(UUID file) {}
+
+  /**
+   * @param number from 1 on
+   * @param checksum SHA-256 of its content, as 64 signs from 0 to 9 and a to f
+   */
+  @Schema(requiredProperties = {"number", "checksum"})
+  public record PartRequest(Integer number, String checksum) {}
+
+  /**
+   * @param parts those that were begun, of the file that was chosen again
+   */
+  @Schema(requiredProperties = "parts")
+  public record ContinueRequest(List<PartRequest> parts) {}
+
+  /**
+   * @param whole whether everything has arrived already
+   * @param arrived the parts that needn't be sent again. Each of them was compared
+   */
+  @Schema(
+      name = "ContinuedFile",
+      requiredProperties = {"whole", "arrived"})
+  public record ContinuedAnswer(boolean whole, List<Integer> arrived) {}
+
+  /**
+   * @param address a secret, for this part alone. It ends after a few minutes
+   */
+  @Schema(name = "PartAddress", requiredProperties = "address")
+  public record PartAnswer(String address) {
+
+    @Override
+    public String toString() {
+      return "PartAnswer";
+    }
+  }
+
+  /**
+   * @param press as above
+   * @param files all that the page shows
+   * @param name of whoever sends them
+   */
+  @Schema(requiredProperties = {"press", "files", "name", "kind"})
+  public record SendRequest(UUID press, List<UUID> files, String name, DeliveryKind kind) {
+
+    /** Never the name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "SendRequest " + press;
+    }
+  }
+
+  /** Where a file is. */
+  public enum FileState {
+    UPLOADING,
+    /** It has arrived whole. Whether anything is wrong with it, nobody knows yet. */
+    CHECKING
+  }
+
+  /**
+   * @param size in bytes
+   * @param modified in milliseconds since 1970
+   * @param partSize in bytes, of each part but the last
+   * @param begun the parts whose checksums must fit when somebody chooses the file again
+   */
+  @Schema(
+      name = "UploadedFile",
+      requiredProperties = {"id", "name", "size", "modified", "partSize", "state", "begun"})
+  public record FileAnswer(
+      UUID id,
+      String name,
+      long size,
+      long modified,
+      int partSize,
+      FileState state,
+      List<Integer> begun) {
+
+    private static FileAnswer of(Upload.Shown file) {
+      return new FileAnswer(
+          file.id(),
+          file.name(),
+          file.size(),
+          file.modified(),
+          file.partSize(),
+          file.state() == IncomingState.UPLOADING ? FileState.UPLOADING : FileState.CHECKING,
+          file.begun());
+    }
+
+    /** As above. */
+    @Override
+    public String toString() {
+      return "FileAnswer " + id;
+    }
+  }
+
+  /**
+   * @param size in bytes, of all files together
+   * @param endings of the names, without the dot
+   * @param partSize in bytes, of each part of a new file but the last
+   * @param unsentHours after so many hours, a new file is deleted unless somebody sent it
+   */
+  @Schema(
+      name = "UploadLimits",
+      requiredProperties = {"size", "files", "endings", "partSize", "unsentHours"})
+  public record LimitsAnswer(
+      long size, int files, List<String> endings, int partSize, int unsentHours) {}
+
+  @Schema(
+      name = "SentRecords",
+      requiredProperties = {"at", "name", "kind"})
+  public record SentAnswer(Instant at, String name, DeliveryKind kind) {
+
+    /** As above. */
+    @Override
+    public String toString() {
+      return "SentAnswer " + kind;
+    }
+  }
+
+  /**
+   * @param open whether files can be added, removed and sent now
+   * @param sent left out while nothing is sent
+   */
+  @Schema(
+      name = "UploadedFiles",
+      requiredProperties = {"open", "files", "limits"})
+  public record FilesAnswer(
+      boolean open, List<FileAnswer> files, SentAnswer sent, LimitsAnswer limits) {
+
+    private static FilesAnswer of(ShownDelivery delivery) {
+      var sent = delivery.sent();
+      var limits = delivery.limits();
+      return new FilesAnswer(
+          delivery.isOpen(),
+          delivery.files().stream().map(FileAnswer::of).toList(),
+          sent == null ? null : new SentAnswer(sent.at(), sent.senderName(), sent.kind()),
+          new LimitsAnswer(
+              limits.size(),
+              limits.files(),
+              limits.endings(),
+              limits.partSize(),
+              limits.unsentHours()));
+    }
+  }
+
+  /**
+   * A {@link Problem} with what the page says about it.
+   *
+   * @param why only for "file-refused"
+   * @param nextAt from when on it can go on. Only for "upload-limit"
+   * @param parts those that must be sent. Only for "parts-missing"
+   */
+  @Schema(requiredProperties = {"type", "status", "code"})
+  public record UploadProblem(
+      String type,
+      int status,
+      String code,
+      AddedFile.Why why,
+      Instant nextAt,
+      List<Integer> parts) {}
+
+  private final Deliveries deliveries;
+  private final CurrentLinkVisitor visitor;
+
+  UploadResource(Deliveries deliveries, CurrentLinkVisitor visitor) {
+    this.deliveries = deliveries;
+    this.visitor = visitor;
+  }
+
+  /** It doesn't count as activity, because the page also asks by itself. */
+  @POST
+  @Path("{link}/files")
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_UPLOADS, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "The files so far, or what was sent. It is the same for everybody who has this Request open",
+      content = @Content(schema = @Schema(implementation = FilesAnswer.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for what is no ID",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description = "uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response seeFiles(@PathParam("link") UUID link) {
+    return answer(deliveries.see(by()));
+  }
+
+  @POST
+  @Path("{link}/files/add")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.UPLOAD_FILE, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "It is written down, and can be sent part by part. A repeat gives the same file",
+      content = @Content(schema = @Schema(implementation = AddedAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description =
+          "not-found, for what is no ID, or when this press added a file that was removed since",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "422",
+      description = "file-refused, and why. Other files can still be added",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "429",
+      description =
+          "upload-limit, and when a file of this size can be added. Those that are there can still be sent",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable when it takes too long. The page tries again",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response addFile(@PathParam("link") UUID link, AddFileRequest request) {
+    var asked = ProblemException.unlessPresent(request);
+    var file =
+        new NewUpload(
+            ProblemException.unlessPresent(asked.press()),
+            ProblemException.unlessPresent(asked.name()),
+            ProblemException.unlessPresent(asked.size()),
+            ProblemException.unlessPresent(asked.modified()));
+    return answer(deliveries.add(by(), file));
+  }
+
+  /** For a file that somebody chose again, after its upload had stopped. */
+  @POST
+  @Path("{link}/files/{file}/continue")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.UPLOAD_FILE, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description = "No part that was compared differs, so it goes on",
+      content = @Content(schema = @Schema(implementation = ContinuedAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for a file that isn't one of this Request, or that was removed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "file-changed, when a part has another content than before, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable when it takes too long or the store doesn't answer. The page tries again",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response continueFile(
+      @PathParam("link") UUID link, @PathParam("file") UUID file, ContinueRequest request) {
+    var parts = ProblemException.unlessPresent(ProblemException.unlessPresent(request).parts());
+    return answer(deliveries.goOn(by(), file, checksums(parts)));
+  }
+
+  /** The address is an answer and never a redirect, so it is in no history of a browser. */
+  @POST
+  @Path("{link}/files/{file}/part")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.UPLOAD_FILE, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description = "Where to send this part, with exactly this content",
+      content = @Content(schema = @Schema(implementation = PartAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for a file that isn't one of this Request, or that was removed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "file-changed, when this part had another content before, file-stuck, when its parts were sent too often, files-closed, when the Request went on or the file is whole, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable when it takes too long or the store doesn't answer. The page tries again",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response addressOfPart(
+      @PathParam("link") UUID link, @PathParam("file") UUID file, PartRequest request) {
+    var asked = ProblemException.unlessPresent(request);
+    var number = ProblemException.unlessPresent(asked.number());
+    return answer(deliveries.sign(by(), file, number, checksum(asked.checksum())));
+  }
+
+  /** Only the store knows whether everything has arrived, so it is asked. */
+  @POST
+  @Path("{link}/files/{file}/finish")
+  @Access(action = Action.UPLOAD_FILE, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(responseCode = "204", description = "All of it has arrived, now or before")
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for a file that isn't one of this Request, or that was removed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "parts-missing, and which ones, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable when it takes too long or the store doesn't answer. The page tries again",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response finishFile(@PathParam("link") UUID link, @PathParam("file") UUID file) {
+    return answer(deliveries.finish(by(), file));
+  }
+
+  @POST
+  @Path("{link}/files/{file}/remove")
+  @Access(action = Action.REMOVE_UPLOAD, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(responseCode = "204", description = "It is given up, now or before")
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for a file that isn't one of this Request, or that was removed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response removeFile(@PathParam("link") UUID link, @PathParam("file") UUID file) {
+    return answer(deliveries.remove(by(), file));
+  }
+
+  @POST
+  @Path("{link}/send")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEND_RECORDS, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description = "They are sent, now or by this press before",
+      content = @Content(schema = @Schema(implementation = FilesAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for what is no ID",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "files-changed, when the page showed other files than there are, files-not-ready, when one hasn't arrived yet, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet. Nothing was sent",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "422",
+      description = "name-missing or name-too-long. Nothing was sent",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response sendRecords(@PathParam("link") UUID link, SendRequest request) {
+    var asked = ProblemException.unlessPresent(request);
+    var files = ProblemException.unlessPresent(asked.files());
+    files.forEach(ProblemException::unlessPresent);
+    return answer(
+        deliveries.send(
+            by(),
+            ProblemException.unlessPresent(asked.press()),
+            files,
+            ProblemException.unlessPresent(asked.name()),
+            ProblemException.unlessPresent(asked.kind())));
+  }
+
+  private Visitor by() {
+    return new Visitor(visitor.visit(), visitor.token());
+  }
+
+  private static Map<Integer, byte[]> checksums(List<PartRequest> parts) {
+    if (parts.size() > MOST_PARTS) {
+      throw new ProblemException(ProblemCode.BAD_REQUEST);
+    }
+    var found = new TreeMap<Integer, byte[]>();
+    for (var part : parts) {
+      var number = ProblemException.unlessPresent(ProblemException.unlessPresent(part).number());
+      found.put(number, checksum(part.checksum()));
+    }
+    return found;
+  }
+
+  private static byte[] checksum(String typed) {
+    var text = ProblemException.unlessPresent(typed);
+    if (text.length() == 2 * CHECKSUM_LENGTH) {
+      try {
+        return HexFormat.of().parseHex(text);
+      } catch (IllegalArgumentException _) {
+        // It is no checksum, as below.
+      }
+    }
+    throw new ProblemException(ProblemCode.BAD_REQUEST);
+  }
+
+  private static Response answer(UploadResult result) {
+    return switch (result) {
+      case UploadResult.Shown(var delivery) -> Response.ok(FilesAnswer.of(delivery)).build();
+      case UploadResult.Added(var file) -> Response.ok(new AddedAnswer(file)).build();
+      case UploadResult.Continued(var isWhole, var arrived) ->
+          Response.ok(new ContinuedAnswer(isWhole, arrived)).build();
+      case UploadResult.Signed(var address) -> Response.ok(new PartAnswer(address)).build();
+      case UploadResult.Done() -> Response.noContent().build();
+      case UploadResult.NotOpen() -> throw new ProblemException(ProblemCode.NOT_SIGNED_IN);
+      case UploadResult.NoSuchFile() -> throw new ProblemException(ProblemCode.NOT_FOUND);
+      case UploadResult.Off() -> problem(ProblemCode.UPLOADS_OFF, null, null, null);
+      case UploadResult.Closed() -> problem(ProblemCode.FILES_CLOSED, null, null, null);
+      case UploadResult.Refused(var why) -> problem(ProblemCode.FILE_REFUSED, why, null, null);
+      case UploadResult.Limit(var nextAt) -> problem(ProblemCode.UPLOAD_LIMIT, null, nextAt, null);
+      case UploadResult.TooOften() -> problem(ProblemCode.FILE_STUCK, null, null, null);
+      case UploadResult.OtherFile() -> problem(ProblemCode.FILE_CHANGED, null, null, null);
+      case UploadResult.PartsMissing(var numbers) ->
+          problem(ProblemCode.PARTS_MISSING, null, null, numbers);
+      case UploadResult.FilesChanged() -> problem(ProblemCode.FILES_CHANGED, null, null, null);
+      case UploadResult.NotReady() -> problem(ProblemCode.FILES_NOT_READY, null, null, null);
+      case UploadResult.NameMissing() -> problem(ProblemCode.NAME_MISSING, null, null, null);
+      case UploadResult.NameTooLong() -> problem(ProblemCode.NAME_TOO_LONG, null, null, null);
+    };
+  }
+
+  private static Response problem(
+      ProblemCode problem, AddedFile.Why why, Instant nextAt, List<Integer> parts) {
+    return Response.status(problem.status())
+        .type(Problem.MEDIA_TYPE)
+        .entity(
+            new UploadProblem("about:blank", problem.status(), problem.code(), why, nextAt, parts))
+        .build();
+  }
+}

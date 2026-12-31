@@ -8,6 +8,10 @@ It keeps what it gets in /run/invented, and the test puts there what it answers:
   files      a folder with each file of the store of signed forms
   changes    a folder with each entry of the log outside the database
   locks      a line "<name> <mode> <until>" for each lock that S3 gave a file
+  incoming   a folder with each upload that is finished in the store of incoming files
+  uploads    a folder with the parts of each upload that isn't: <name>/<number>
+  uploads-stay     while it is there, ending an upload changes nothing, although S3 says yes
+  uploads-hidden   while it is there, no list names an upload, although it takes and lists its parts
   files-problem   "<HTTP status> <name>" with which S3 refuses
 """
 
@@ -16,8 +20,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 HERE = Path("/run/invented")
 
@@ -29,6 +35,8 @@ def read(name):
 
 class Services(BaseHTTPRequestHandler):
     def do_POST(self):
+        if self.path.startswith("/invented-incoming/"):
+            return self.incoming()
         content = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         operation = self.headers.get("X-Amz-Target", self.path).split(".")[-1]
         known = {
@@ -58,6 +66,8 @@ class Services(BaseHTTPRequestHandler):
         return HERE / "changes" / entry[1]
 
     def do_PUT(self):
+        if self.path.startswith("/invented-incoming/"):
+            return self.incoming()
         content = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path.endswith("?retention"):
             return self.lock(content.decode())
@@ -84,6 +94,8 @@ class Services(BaseHTTPRequestHandler):
             self.send(200, b"")
 
     def do_GET(self):
+        if self.path.startswith("/invented-incoming/"):
+            return self.incoming()
         if file := self.file():
             last = int(re.fullmatch(r"bytes=0-(\d+)", self.headers["Range"])[1])
             if not file.exists():
@@ -96,9 +108,63 @@ class Services(BaseHTTPRequestHandler):
                 self.send(206, part, [("ETag", '"invented"'), ("Content-Range", told)])
 
     def do_DELETE(self):
+        if self.path.startswith("/invented-incoming/"):
+            return self.incoming()
         if file := self.file():
             file.unlink(missing_ok=True)
             self.send(204, b"")
+
+    # The store of incoming files. LocalUploadStoreTest uses a real one, so this one only shows that the
+    # question got here with the keys of the server's role, and what came of it.
+    def incoming(self):
+        content = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if refusal := read("files-problem"):
+            status, name = refusal.split()
+            return self.xml_problem(int(status), name)
+        address = urlsplit(self.path)
+        asked = {one: found[0] for one, found in parse_qs(address.query, keep_blank_values=True).items()}
+        if asked.get("X-Amz-Security-Token") != "invented-role-token" or "X-Amz-Signature" not in asked:
+            return self.xml_problem(403, "AccessDenied")
+        name = address.path.removeprefix("/invented-incoming/")
+        parts, file = HERE / "uploads" / name, HERE / "incoming" / name
+        what = f"{self.command} {'uploads' in asked} {'uploadId' in asked}"
+        answer = b""
+        if "uploadId" in asked and (asked["uploadId"] != f"invented-upload-{name}" or not parts.is_dir()):
+            return self.xml_problem(404, "NoSuchUpload")
+        if what == "POST True False":
+            parts.mkdir(parents=True)
+            answer = f"<R><UploadId>invented-upload-{name}</UploadId></R>".encode()
+        elif what == "PUT False True":
+            (parts / asked["partNumber"]).write_bytes(content)
+        elif what == "GET False True":
+            answer = "".join(
+                f"<Part><PartNumber>{part.name}</PartNumber><Size>{part.stat().st_size}</Size><ETag>\"invented\"</ETag>"
+                f"<ChecksumSHA256>{base64.b64encode(hashlib.sha256(part.read_bytes()).digest()).decode()}</ChecksumSHA256></Part>"
+                for part in sorted(parts.iterdir(), key=lambda part: int(part.name)))
+            answer = f"<R><IsTruncated>false</IsTruncated>{answer}</R>".encode()
+        elif what == "POST False True":
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(b"".join(
+                (parts / number).read_bytes() for number in re.findall(r"<PartNumber>(\d+)<", content.decode())))
+            shutil.rmtree(parts)
+            # As S3 does it for a large file, so that the connection stays.
+            answer = b"   \n  <?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<R/>"
+        elif what == "GET True False":
+            wanted = HERE / "uploads" / asked["prefix"]
+            answer = (f"<R><Upload><Key>{wanted.name}</Key><UploadId>invented-upload-{wanted.name}</UploadId></Upload></R>"
+                      if wanted.is_dir() and not (HERE / "uploads-hidden").exists() else "<R/>").encode()
+        elif what == "GET False False":
+            wanted = HERE / "incoming" / asked["prefix"]
+            answer = (f"<R><Contents><Key>{wanted.name}</Key><Size>{wanted.stat().st_size}</Size><ETag>\"invented\"</ETag></Contents></R>"
+                      if wanted.is_file() else "<R/>").encode()
+        elif what == "DELETE False True":
+            if not (HERE / "uploads-stay").exists():
+                shutil.rmtree(parts)
+        elif what == "DELETE False False":
+            file.unlink(missing_ok=True)
+        else:
+            return self.xml_problem(400, "InvalidRequest")
+        self.send(200, answer)
 
     def xml_problem(self, status, name):
         words = f"<Error><Code>{name}</Code><Message>About {self.path.split('/')[1]}</Message></Error>"

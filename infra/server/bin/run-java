@@ -6,6 +6,13 @@
 #   run-java account [--reset]   creates or resets the Super Admin: see filesacross-account
 set -euo pipefail
 
+# Otherwise practices would see that they can send files, and every file would fail. Without uploads,
+# the server starts with any address: see infra/README.md.
+if [[ $1 == server && -n ${UPLOADS:-} && ${INCOMING_ADDRESS:-} != https://?* ]]; then
+  echo "FAILED: UPLOADS is set, but INCOMING_ADDRESS doesn't begin with https://"
+  exit 1
+fi
+
 case $1 in
   # The real folder, not the link: a running server must never load parts of the next release.
   server) release=$(readlink -e /opt/filesacross/current) command=() ;;
@@ -42,6 +49,9 @@ export FILESACROSS_SENDING_ADDRESS="$SENDING_ADDRESS"
 # Files go to Amazon S3: see filesacross-files.socket. So does the log outside the database: see
 # filesacross-log.socket.
 export FILESACROSS_FILES=aws-s3
+# Practices can send files only when this is "aws-s3": see UPLOADS in infra/README.md. They go to the
+# store of incoming files: see filesacross-uploads.socket.
+export FILESACROSS_UPLOADS="${UPLOADS:-}"
 
 # A folder without settings files. The limits together stay below MemoryMax of the unit.
 cd "$release/server"
