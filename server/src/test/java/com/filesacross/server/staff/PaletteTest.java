@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 
 import com.filesacross.core.signin.Palette;
+import com.filesacross.server.testing.OwnFolder;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -19,7 +20,6 @@ import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -408,7 +408,7 @@ class PaletteTest {
           .containsExactlyInAnyOrderElementsOf(all);
     }
     assertThat(
-            JsonPath.from(Files.readString(Path.of("target/openapi/openapi-staff.json")))
+            JsonPath.from(Files.readString(OwnFolder.openApi("staff")))
                 .getList("components.schemas.Palette.enum", String.class))
         .containsExactlyElementsOf(all);
   }

@@ -9,7 +9,7 @@ import java.util.List;
 /** What lies in the folder that takes the place of Amazon S3. */
 public final class StoredFiles {
 
-  public static final Path FOLDER = Path.of("target/test-files");
+  public static final Path FOLDER = OwnFolder.of("test-files");
 
   private static final Path EVIDENCE = FOLDER.resolve("evidence");
 

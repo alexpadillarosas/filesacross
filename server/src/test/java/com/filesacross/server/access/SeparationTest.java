@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.server.access.EndpointRegistry.Names;
+import com.filesacross.server.testing.OwnFolder;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
@@ -15,7 +16,6 @@ import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -276,9 +276,7 @@ class SeparationTest {
 
   private static List<String> idsIn(Endpoints.Endpoint endpoint) throws IOException {
     var name = endpoint.path().startsWith("/api/staff/") ? "staff" : "visitor";
-    var document =
-        new ObjectMapper()
-            .readTree(Files.readString(Path.of("target/openapi/openapi-%s.json".formatted(name))));
+    var document = new ObjectMapper().readTree(Files.readString(OwnFolder.openApi(name)));
     var ofPath = document.path("paths").path(endpoint.path());
     var ids = new ArrayList<>(idsIn(document, ofPath));
     ids.addAll(idsIn(document, ofPath.path(endpoint.method().toLowerCase(Locale.ROOT))));

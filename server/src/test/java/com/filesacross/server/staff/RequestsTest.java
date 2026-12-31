@@ -19,6 +19,7 @@ import com.filesacross.core.email.Outbox;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.outside.OutsideLog;
+import com.filesacross.server.testing.OwnFolder;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
@@ -36,7 +37,6 @@ import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -1020,11 +1020,10 @@ class RequestsTest {
   /** APPOINTMENT: no answer outside the staff app has such a field. */
   @Test
   void visitorsNeverGetAnAppointment() throws IOException {
-    assertThat(Files.readString(Path.of("target/openapi/openapi-visitor.json")))
+    assertThat(Files.readString(OwnFolder.openApi("visitor")))
         .doesNotContainIgnoringCase("appointment")
         .doesNotContain("SigningPack");
-    assertThat(Files.readString(Path.of("target/openapi/openapi-staff.json")))
-        .contains("appointment");
+    assertThat(Files.readString(OwnFolder.openApi("staff"))).contains("appointment");
   }
 
   /** Nobody checked this practice yet (FR-1). */

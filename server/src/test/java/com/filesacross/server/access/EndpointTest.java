@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.not;
 
+import com.filesacross.server.testing.OwnFolder;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.web.Problem;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -160,10 +161,7 @@ class EndpointTest {
 
   /** The build writes the documents before the tests run. */
   private static JsonNode document(String name) throws IOException {
-    return new ObjectMapper()
-        .readTree(
-            Files.readString(
-                java.nio.file.Path.of("target/openapi/openapi-%s.json".formatted(name))));
+    return new ObjectMapper().readTree(Files.readString(OwnFolder.openApi(name)));
   }
 
   private static List<String> texts(JsonNode array) {

@@ -97,6 +97,21 @@
         </executions>
       </plugin>
       <plugin>
+        <!-- Most tests wait for the database, so several processes run them at the same time: three
+             on a computer with 16 threads, one on a small one. Each has its own server, database
+             and folders (OwnFolder), and every test still runs once. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <forkCount>0.2C</forkCount>
+          <reuseForks>true</reuseForks>
+          <systemPropertyVariables>
+            <filesacross.test-process>-${surefire.forkNumber}</filesacross.test-process>
+            <quarkus.smallrye-openapi.store-schemas-directory>target/openapi-${surefire.forkNumber}</quarkus.smallrye-openapi.store-schemas-directory>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
         <executions>

@@ -16,7 +16,7 @@ public final class SentEmails {
 
   public static final String FROM = "no-reply@filesacross.com";
 
-  static final Path FOLDER = Path.of("target/test-emails");
+  static final Path FOLDER = OwnFolder.of("test-emails");
 
   private static final Pattern FILE =
       Pattern.compile(

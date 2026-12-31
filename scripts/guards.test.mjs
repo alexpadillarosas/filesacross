@@ -560,6 +560,7 @@ describe('the search for known secrets in the logs of a test run', () => {
 
   it('accepts a clean log, also with longer numbers', () => {
     expect(check('01:02:03.123456789 started\n').status).toBe(0);
+    expect(check('_123456 1234567 x123456 robin@clinic.examples 12345').status).toBe(0);
   });
 
   it('refuses an empty log or list, which would prove nothing', () => {

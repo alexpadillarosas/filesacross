@@ -12,13 +12,29 @@ for file in "$secrets" "$@"; do
 done
 result=0
 for log in "$@"; do
-  # As whole words, because six digits can be a part of a longer number, such as a time.
-  # Not with grep, which takes a minute for the many thousand secrets of the Java tests.
+  # As whole words, because six digits can be a part of a longer number, such as a time. Each place
+  # in the log where a word can begin is looked up in the list. One pattern of all secrets took 23
+  # minutes for the hundreds of thousands of the Java tests.
   lines=$(perl -e '
-    open(my $list, "<", shift) or die; chomp(my @secrets = <$list>);
-    my $any = join("|", map { quotemeta } grep { length } @secrets);
+    open(my $list, "<", shift) or die;
+    my (%known, %lengths, %short);
+    while (<$list>) {
+      chomp;
+      next if !length || $known{$_}++;
+      if (length >= 4) { $lengths{substr($_, 0, 4)}{length $_} = 1 } else { $short{length $_} = 1 }
+    }
     open(my $log, "<", shift) or die;
-    while (<$log>) { print "$.\n" if /(?<!\w)(?:$any)(?!\w)/ }
+    LINE: while (<$log>) {
+      while (/(?<!\w)(?=(.{1,4}))/gs) {
+        my ($at, $start) = ($-[0], $1);
+        for my $length (keys %{ $lengths{$start} // {} }, keys %short) {
+          next if $at + $length > length || !$known{substr($_, $at, $length)};
+          next if substr($_, $at + $length, 1) =~ /\w/;
+          print "$.\n";
+          next LINE;
+        }
+      }
+    }
   ' "$secrets" "$log") || { echo "$log could not be checked" >&2; exit 1; }
   lines=$(printf '%s\n' "$lines" | head -n 20 | xargs)
   if [ -n "$lines" ]; then

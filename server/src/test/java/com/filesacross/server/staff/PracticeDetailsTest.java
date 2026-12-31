@@ -10,6 +10,7 @@ import static org.hamcrest.Matchers.nullValue;
 
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.details.TimeZones;
+import com.filesacross.server.testing.OwnFolder;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
@@ -20,7 +21,6 @@ import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -222,7 +222,7 @@ class PracticeDetailsTest {
     assertThat(allowedInDatabase("state")).containsExactlyInAnyOrderElementsOf(states);
 
     var schemas =
-        JsonPath.from(Files.readString(Path.of("target/openapi/openapi-staff.json")))
+        JsonPath.from(Files.readString(OwnFolder.openApi("staff")))
             .setRootPath("components.schemas");
     for (var name : List.of("PracticeDetails", "DetailsRequest")) {
       assertThat(schemas.getList(name + ".properties.timeZone.enum", String.class))
