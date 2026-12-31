@@ -927,7 +927,7 @@ class AnswerTest {
   @ValueSource(
       strings = {
         "UPDATE core.practice SET status = 'SUSPENDED'",
-        "UPDATE transfers.directory_entry SET needs_approval = true",
+        TwoPractices.MARKED,
         "UPDATE core.access_grant SET ended_at = now(), end_reason = 'REPLACED' WHERE purpose = 'UPLOAD'",
         "UPDATE core.access_grant SET locked_at = made_at WHERE purpose = 'UPLOAD'",
         "THE TIME OF THE LINK",

@@ -255,10 +255,21 @@ export function Row(props: {
       <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <Detail label={t('directory.entryTitle')}>
           {t('directory.place', { name, suburb, state })}
+          {request.namedAs && (
+            <span className="block font-normal">
+              {t('requests.onForm', { name: request.namedAs })}
+            </span>
+          )}
         </Detail>
         <Detail label={t('requests.status')}>
           {statusText(request)}
           {aboutToLeave && <span className="block">{t('requests.aboutToLeave')}</span>}
+          {isOpen && request.rejected && (
+            <span className="block text-need">{t('requests.entryRejected')}</span>
+          )}
+          {isOpen && request.twice && (
+            <span className="block text-need">{t('requests.entryTwice')}</span>
+          )}
           {request.locked && <span className="block text-need">{t('requests.linkLocked')}</span>}
           {request.onHold && <span className="block text-need">{t('requests.onHold')}</span>}
           {request.hasNotes && <span className="block">{t('requests.hasNotes')}</span>}

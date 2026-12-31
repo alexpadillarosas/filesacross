@@ -15,6 +15,7 @@ import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.SignedIn;
+import com.filesacross.transfers.directory.Addresses;
 import com.filesacross.transfers.directory.Directory;
 import com.filesacross.transfers.requests.SigningPack.State;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -83,13 +84,22 @@ public class SigningPacks {
           var earlier = PackRows.ofForm(connection, form);
           if (earlier.isPresent()) {
             var pack = PackRows.read(connection, earlier.get()).orElseThrow();
-            return pack.says(patient, checked.appointment(), chosen)
+            return pack.says(
+                    patient,
+                    checked.appointment(),
+                    chosen,
+                    Directory.standingOf(connection, chosen))
                 ? new PackResult.Done(pack)
                 : new PackResult.FormUsed(PackRows.allOf(connection, pack.id()));
           }
           var refused = refusalOfNew(connection, patient, chosen, chosen.size(), null, shown);
           if (refused.isPresent()) {
             return refused.get();
+          }
+          Addresses.holdAll(connection, chosen);
+          var decided = refusalOfDecided(connection, chosen);
+          if (decided.isPresent()) {
+            return decided.get();
           }
           var now = clock.instant();
           var id = Ids.next(now);
@@ -125,7 +135,7 @@ public class SigningPacks {
           if (PackRows.read(connection, id).isEmpty()) {
             return new PackResult.NotFound();
           }
-          var held = hold(connection, who, id);
+          var held = hold(connection, who, id, named);
           if (held.isEmpty()) {
             return new PackResult.NotFound();
           }
@@ -135,16 +145,22 @@ public class SigningPacks {
               Math.max(
                   SettingValues.count(connection, Setting.RECIPIENTS_PER_FORM),
                   before.chosen().size());
-          var chosen = before.withoutComplete(named);
+          var namedHere = before.asNamedHere(named);
+          var chosen = before.withoutComplete(namedHere);
           // The same one twice is still said.
-          var toCheck = new ArrayList<>(named);
+          var toCheck = new ArrayList<>(namedHere);
           toCheck.retainAll(chosen);
           var checked =
               PatientDetails.check(
                   connection, typed, toCheck, today(connection), most, before.appointment());
           var patient = checked.patient();
           // Saved already, by a try whose answer was lost or by somebody with the same idea.
-          if (checked.wrong().isEmpty() && before.says(patient, checked.appointment(), chosen)) {
+          if (checked.wrong().isEmpty()
+              && before.says(
+                  patient,
+                  checked.appointment(),
+                  chosen,
+                  Directory.standingOf(connection, chosen))) {
             return shownAgain(connection, who, before, page);
           }
           if (before.state() == State.SIGNED) {
@@ -162,6 +178,12 @@ public class SigningPacks {
           }
           var added = new ArrayList<>(chosen);
           added.removeAll(before.chosen());
+          // Only the new ones: everything else about one that it named before can still be changed.
+          var decided =
+              refusalOfDecided(connection, added).or(() -> refusalOfSame(before, chosen, added));
+          if (decided.isPresent()) {
+            return decided.get();
+          }
           var isAnotherName = !patient.name().equals(before.patient().name());
           var isAnotherBirth = !patient.dateOfBirth().equals(before.patient().dateOfBirth());
           // For somebody else, it is a new one, whatever it was before.
@@ -224,7 +246,7 @@ public class SigningPacks {
           if (PackRows.read(connection, id).isEmpty()) {
             return new PackResult.NotFound();
           }
-          var held = hold(connection, who, id);
+          var held = hold(connection, who, id, List.of());
           if (held.isEmpty()) {
             return new PackResult.NotFound();
           }
@@ -261,10 +283,25 @@ public class SigningPacks {
         .orElseGet(() -> new PackResult.Done(pack));
   }
 
-  /** The practice, then the pack. Nothing when it was deleted meanwhile. */
-  private Optional<SigningPack> hold(Connection connection, SignedIn who, UUID id)
+  /**
+   * The practice, the entries that the pack doesn't name yet, then the pack. Nobody can decide
+   * about those entries until this is saved. Nothing when it was deleted meanwhile.
+   *
+   * @param named by the form
+   */
+  private Optional<SigningPack> hold(Connection connection, SignedIn who, UUID id, List<UUID> named)
       throws SQLException {
     PracticeLock.hold(connection, clock, who, Action.CHANGE_REQUEST);
+    if (!named.isEmpty()) {
+      // Whoever changes what the pack names holds the practice too, so it stays like this.
+      var before = PackRows.read(connection, id);
+      if (before.isEmpty()) {
+        return before;
+      }
+      var added = new HashSet<>(before.get().asNamedHere(named));
+      added.removeAll(before.get().chosen());
+      Addresses.holdAll(connection, added);
+    }
     PackRows.hold(connection, id);
     return PackRows.read(connection, id);
   }
@@ -301,6 +338,32 @@ public class SigningPacks {
     return existing.stream().allMatch(one -> shown.contains(one.id()))
         ? Optional.empty()
         : Optional.of(new PackResult.Exists(existing));
+  }
+
+  /**
+   * Whether somebody chose an entry that can't be used any more. Nothing is replaced silently,
+   * because the person chose another name.
+   *
+   * @param added those that the form names newly. They are held
+   */
+  private static Optional<PackResult> refusalOfDecided(
+      Connection connection, Collection<UUID> added) throws SQLException {
+    return Directory.whyNotChosen(connection, added)
+        .map(one ->
+            one.staying() == null
+                ? new PackResult.Rejected(one.chosen())
+                : new PackResult.Merged(one.chosen(), one.staying()));
+  }
+
+  /** Nobody adds the entry that stays beside the one that was merged with it. */
+  private static Optional<PackResult> refusalOfSame(
+      SigningPack before, Collection<UUID> chosen, Collection<UUID> added) {
+    return before.requests().stream()
+        .filter(one ->
+            chosen.contains(one.oldPractice().id()) && !added.contains(one.oldPractice().id()))
+        .filter(one -> one.staying() != null && added.contains(one.staying().id()))
+        .<PackResult>map(one -> new PackResult.Merged(one.oldPractice(), one.staying()))
+        .findFirst();
   }
 
   private <T> T run(PracticeScope scope, Transactions.Work<T> work) {

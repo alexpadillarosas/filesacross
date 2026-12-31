@@ -9,6 +9,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -58,6 +59,10 @@ public record SigningPack(
    * @param status null when only a later release knows it. As far as we know, it hasn't ended
    * @param reason why it was closed, or null, also as above
    * @param choice what Staff chose as the reason, or null, also as above
+   * @param namedAs the entry that the Signed Form names, when it was merged with that of the Old
+   *     Practice afterwards, or null
+   * @param staying the entry that this one is going to, when its own was merged and it hasn't moved
+   *     yet, or null
    */
   public record Request(
       UUID id,
@@ -65,9 +70,11 @@ public record SigningPack(
       Status status,
       ClosedReason reason,
       CloseChoice choice,
-      DirectoryEntry oldPractice) {
+      DirectoryEntry oldPractice,
+      DirectoryEntry namedAs,
+      DirectoryEntry staying) {
 
-    private boolean isFinished() {
+    public boolean isFinished() {
       return status != null && status.isFinished();
     }
   }
@@ -161,9 +168,106 @@ public record SigningPack(
         .collect(Collectors.toSet());
   }
 
-  boolean says(PatientDetails otherPatient, LocalDate otherAppointment, Collection<UUID> entries) {
+  /**
+   * Whether it says the same as a form. An entry that was merged since is the same as the one that
+   * stays, so that a repeated form isn't taken for another one after its Request has moved. But two
+   * Old Practices are never the same as one, because then somebody takes one of them away.
+   *
+   * @param standing the entries of the form, with those that stay instead of those that were merged
+   */
+  boolean says(
+      PatientDetails otherPatient,
+      LocalDate otherAppointment,
+      Collection<UUID> entries,
+      Set<UUID> standing) {
+    var others = withoutComplete(entries);
     return patient.equals(otherPatient)
         && Objects.equals(appointment, otherAppointment)
-        && chosen().equals(withoutComplete(entries));
+        && (chosen().equals(others)
+            || chosen().size() == others.size()
+                && stillAsked().stream()
+                    .map(DirectoryEntry::standing)
+                    .collect(Collectors.toSet())
+                    .equals(withoutComplete(standing)));
+  }
+
+  /**
+   * The entries of a form as this pack has them: the one that stays means a Request of this pack
+   * whose own entry was merged with it and that hasn't moved yet. Otherwise a corrected form would
+   * ask the same Old Practice twice.
+   */
+  List<UUID> asNamedHere(List<UUID> entries) {
+    var here = chosen();
+    return entries.stream()
+        .map(entry ->
+            here.contains(entry)
+                ? entry
+                : stillAsked().stream()
+                    .filter(one -> entry.equals(one.sameAs()) && !entries.contains(one.id()))
+                    .map(DirectoryEntry::id)
+                    .findFirst()
+                    .orElse(entry))
+        .toList();
+  }
+
+  /** The first Old Practice that the form names and that FilesAcross didn't accept, or nothing. */
+  Optional<DirectoryEntry> rejected() {
+    return stillAsked().stream().filter(DirectoryEntry::isRejected).findFirst();
+  }
+
+  /**
+   * Two entries of the form that are the same Old Practice, or nothing. Staff must take one of them
+   * away.
+   *
+   * @param merged one that was merged
+   * @param other the one that stays, or another one that was merged with it
+   */
+  record SameTwo(DirectoryEntry merged, DirectoryEntry other) {}
+
+  /** The first two that the form names, or nothing. */
+  Optional<SameTwo> twice() {
+    var asked = stillAsked();
+    // Of two that are the same, at least one was merged.
+    return asked.stream()
+        .filter(one -> one.sameAs() != null)
+        .flatMap(one ->
+            asked.stream()
+                .filter(other -> !other.id().equals(one.id()))
+                .filter(other -> other.standing().equals(one.standing()))
+                .map(other -> new SameTwo(one, other)))
+        .findFirst();
+  }
+
+  /** How far the other Request for the same Old Practice is. */
+  public enum Twice {
+    OPEN,
+    COMPLETE
+  }
+
+  /**
+   * Whether another Request of it is for the same Old Practice, under another name. Null when there
+   * is none. One that was closed doesn't count, but one that is complete does, as in {@link
+   * SendingConditions#IS_TWICE}: nobody is asked again for what they have given.
+   */
+  public Twice twice(Request one) {
+    if (one.isFinished()) {
+      return null;
+    }
+    var others =
+        requests.stream()
+            .filter(other -> !other.id().equals(one.id()) && other.status() != Status.CLOSED)
+            .filter(other -> other.oldPractice().standing().equals(one.oldPractice().standing()))
+            .toList();
+    if (others.isEmpty()) {
+      return null;
+    }
+    return others.stream().anyMatch(other -> other.status() == Status.COMPLETE)
+        ? Twice.COMPLETE
+        : Twice.OPEN;
+  }
+
+  /** Whether somebody can sign it as it is. Otherwise Staff correct it first. */
+  boolean canBeSigned() {
+    return state() == State.WAITING_FOR_SIGNATURE && rejected().isEmpty() && twice().isEmpty();
   }
 }

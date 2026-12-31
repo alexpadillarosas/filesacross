@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { OldPractice } from '../../api/directory';
 import {
   changeRequests,
   findRequests,
@@ -26,6 +27,7 @@ import {
   formOf,
   isAboutOthers,
   merge,
+  withStaying,
   type Draft,
   type RequestForm,
 } from './form';
@@ -97,6 +99,8 @@ export function RequestForm(props: RequestFormProps) {
   /** Also whether the check of the Patient ended with it. */
   const [saved, setSaved] = useState<'saved' | 'savedCheckEnded'>();
   const [busy, setBusy] = useState(false);
+  /** What FilesAcross decided about a chosen Old Practice meanwhile. */
+  const [merged, setMerged] = useState<{ chosen: OldPractice; staying: OldPractice }>();
   const isUsed = exists?.why === 'form-used';
   /** What is typed stays, for when new ones are allowed again. One that is there can be changed. */
   const isOff = useNewRequestsStopped() && !base;
@@ -128,6 +132,7 @@ export function RequestForm(props: RequestFormProps) {
     setBusy(true);
     setSaid(undefined);
     setSaved(undefined);
+    setMerged(undefined);
     onDraft((before) => ({ ...before, wrong: [] }));
     const { oldPractices, ...details } = typed;
     const sent = {
@@ -164,6 +169,28 @@ export function RequestForm(props: RequestFormProps) {
           ...latest,
           exists: { why: answer.result, requests: answer.requests },
         }));
+        break;
+      case 'entry-merged':
+        setMerged(answer);
+        setSaid({
+          text: t('request.entry.merged', {
+            old: answer.chosen.name,
+            staying: answer.staying.name,
+          }),
+        });
+        break;
+      case 'entry-rejected':
+        // Its place on the page says it too.
+        onDraft((latest) => ({
+          ...latest,
+          typed: {
+            ...latest.typed,
+            oldPractices: latest.typed.oldPractices.map((one) =>
+              one.id === answer.chosen.id ? answer.chosen : one,
+            ),
+          },
+        }));
+        setSaid({ text: t('request.entry.notAccepted', { old: answer.chosen.name }) });
         break;
       case 'limit':
         setSaid({ text: limitText(answer) });
@@ -303,6 +330,22 @@ export function RequestForm(props: RequestFormProps) {
       />
       <Field kind="text" help={t('request.appointmentHelp')} {...field('appointment')} />
       <Problem takesFocus text={text} />
+      {merged && typed.oldPractices.some(({ id }) => id === merged.chosen.id) && (
+        <TextButton
+          label={t('directory.use', {
+            name: merged.staying.name,
+            suburb: merged.staying.suburb,
+            state: merged.staying.state,
+          })}
+          busy={busy}
+          onClick={() => {
+            const { chosen, staying } = merged;
+            change({ oldPractices: withStaying(typed.oldPractices, chosen, staying) });
+            setMerged(undefined);
+            setSaid({ text: t('request.entry.replaced', { staying: staying.name }) });
+          }}
+        />
+      )}
       {exists && <ExistingRequests requests={exists.requests} corrects={corrects} />}
       {isChecked && !isUsed && (
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t('request.checkEnds')}</p>

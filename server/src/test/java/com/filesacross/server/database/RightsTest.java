@@ -172,7 +172,7 @@ class RightsTest {
         "UPDATE core.set_up_link SET passkeys = false",
         "UPDATE core.session SET practice_id = NULL",
         "UPDATE transfers.directory_entry SET name = 'A'",
-        "UPDATE transfers.directory_entry SET needs_approval = false",
+        "UPDATE transfers.directory_entry SET phone = '0255501234'",
         "DELETE FROM transfers.directory_entry",
         "UPDATE transfers.directory_addition SET added_by = gen_random_uuid()",
         "DELETE FROM transfers.directory_addition",
@@ -200,7 +200,9 @@ class RightsTest {
         "DELETE FROM transfers.signing_pack",
         "UPDATE transfers.request SET reference = '222-222'",
         "UPDATE transfers.request SET pack_id = gen_random_uuid()",
-        "UPDATE transfers.request SET entry_id = gen_random_uuid()",
+        "ALTER TABLE transfers.directory_entry DISABLE TRIGGER check_entry_decision",
+        "ALTER TABLE transfers.request DISABLE TRIGGER check_moved_request",
+        "UPDATE transfers.signed_recipient SET entry_id = gen_random_uuid()",
         "UPDATE transfers.request SET created_at = now()",
         // What the deletion trusts.
         "UPDATE transfers.request SET closed_at = now()",
@@ -448,9 +450,11 @@ class RightsTest {
             "transfers.delivery kind press sender_name sent_at state",
             "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
+            "transfers.directory_entry is_rejected needs_approval same_as",
             "transfers.patient_check checked_at checked_by kind known_before state version",
-            "transfers.request address_noted closed_choice closed_note closed_reason delete_at is_urgent not_sent"
-                + " send_by sending_at sending_by sending_next sending_to sending_tries sending_version"
+            "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
+                + " is_urgent named_as not_sent send_by sending_at sending_by sending_next sending_to"
+                + " sending_tries sending_version"
                 + " sent_mark sent_to sent_urgent sign_by status status_since warned_at",
             "transfers.signer_check checked_at checked_by seen version",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"

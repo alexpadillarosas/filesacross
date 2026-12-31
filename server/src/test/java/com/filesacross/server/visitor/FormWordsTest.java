@@ -39,7 +39,9 @@ class FormWordsTest {
         AustralianState.NSW,
         "0255501234",
         "https://listing.example/invented",
-        null);
+        null,
+        null,
+        false);
   }
 
   private static FormText form(String phone, List<DirectoryEntry> oldPractices) {

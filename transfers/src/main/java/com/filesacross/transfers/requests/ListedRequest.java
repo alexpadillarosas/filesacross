@@ -10,6 +10,8 @@ import java.util.UUID;
  * One Request in short form.
  *
  * @param patient only the name
+ * @param namedAs the entry that the Signed Form names, when it was merged with that of the Old
+ *     Practice afterwards, or null
  * @param status null when only a later release knows it
  * @param reason why it was closed, or null, also as above
  * @param since when it got its status
@@ -24,12 +26,15 @@ import java.util.UUID;
  * @param addressNews what became of the address, or null when it is still right
  * @param isToSendAgain whether the address is right now, and only somebody must send it again.
  *     Never when something else is missing too
+ * @param isTwice whether another Request of the same form is for the same Old Practice, so that
+ *     Staff must close one of them
  */
 public record ListedRequest(
     UUID id,
     String reference,
     String patient,
     DirectoryEntry oldPractice,
+    DirectoryEntry namedAs,
     Status status,
     ClosedReason reason,
     Instant since,
@@ -41,4 +46,5 @@ public record ListedRequest(
     boolean isOnHold,
     boolean hasNotes,
     AddressNews addressNews,
-    boolean isToSendAgain) {}
+    boolean isToSendAgain,
+    boolean isTwice) {}

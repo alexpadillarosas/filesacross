@@ -15,13 +15,15 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** What is read of Requests for the lists and for the page of one. */
 final class RequestRows {
@@ -53,7 +55,8 @@ final class RequestRows {
       r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') AND EXISTS (
         SELECT FROM transfers.directory_address a JOIN transfers.directory_entry d ON d.id = a.entry_id
         WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark
-          AND (d.needs_approval OR a.entry_id IN (%s) AND %s))
+          AND (d.needs_approval AND d.same_as IS NULL AND NOT d.is_rejected
+            OR a.entry_id IN (%s) AND %s))
         AND EXISTS (SELECT FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
           WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
             AND g.locked_at IS NULL
@@ -102,12 +105,27 @@ final class RequestRows {
       """
       r.status <> 'BEING_CHECKED' AND r.sending_at IS NULL
         AND EXISTS (SELECT FROM transfers.signed_recipient n
-          WHERE (n.pack_id, n.entry_id) = (r.pack_id, r.entry_id))
+          WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id)))
         AND NOT EXISTS (SELECT FROM transfers.directory_entry d WHERE d.id = r.entry_id AND d.needs_approval)
         AND EXISTS (SELECT FROM transfers.patient_check k WHERE k.pack_id = p.id AND k.state = 'RECORDED')
         AND (NOT p.someone_else_signs
           OR EXISTS (SELECT FROM transfers.signer s JOIN transfers.signer_check k USING (pack_id)
             WHERE s.pack_id = p.id))\
+      """;
+
+  /**
+   * SQL: {@link SigningPack#twice(SigningPack.Request)} for the Request "r". It asks only for the
+   * entries of the same Old Practice, which an index finds, and never reads the whole form.
+   */
+  private static final String IS_TWICE =
+      """
+      r.status NOT IN ('COMPLETE', 'CLOSED') AND EXISTS (
+        SELECT FROM transfers.request o
+        WHERE o.pack_id = r.pack_id AND o.id <> r.id AND o.status <> 'CLOSED'
+          AND o.entry_id = ANY (ARRAY(
+            SELECT e.id FROM transfers.directory_entry d JOIN transfers.directory_entry e
+              ON e.id = coalesce(d.same_as, d.id) OR e.same_as = coalesce(d.same_as, d.id)
+            WHERE d.id = r.entry_id)))\
       """;
 
   private static final String SELECT =
@@ -118,10 +136,10 @@ final class RequestRows {
           WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED') END,
         (%s) IS NOT NULL, %s,
         EXISTS (SELECT FROM transfers.request_note n WHERE n.request_id = r.id), %s,
-        %s
+        %s, r.named_as, %s
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
       """
-          .formatted(EmailState.SQL, LOCKED_AT, ON_HOLD, ADDRESS_NEWS, HAS_THE_REST);
+          .formatted(EmailState.SQL, LOCKED_AT, ON_HOLD, ADDRESS_NEWS, HAS_THE_REST, IS_TWICE);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -263,9 +281,14 @@ final class RequestRows {
   }
 
   /**
-   * @param make with its Old Practice, which is read apart
+   * @param namedAs the entry that its form names, when that is another one, or null
+   * @param make with both, which are read apart
    */
-  private record Row(UUID entry, Place place, Function<DirectoryEntry, ListedRequest> make) {}
+  private record Row(
+      UUID entry,
+      UUID namedAs,
+      Place place,
+      BiFunction<DirectoryEntry, DirectoryEntry, ListedRequest> make) {}
 
   private static List<Row> rows(
       PreparedStatement question, ZoneId zone, LocalDate today, LocalDate day, boolean isOpen)
@@ -288,21 +311,24 @@ final class RequestRows {
         var addressNews = Known.of(AddressNews.class, answer.getString(15));
         var isToSendAgain =
             addressNews != null && addressNews.isAddressRight() && answer.getBoolean(16);
+        var isTwice = answer.getBoolean(18);
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
                 answer.getObject(4, UUID.class),
+                answer.getObject(17, UUID.class),
                 new Place(
                     day,
                     isComing ? appointment : null,
                     isOpen ? answer.getObject(9, OffsetDateTime.class).toInstant() : since,
                     id),
-                oldPractice ->
+                (oldPractice, namedAs) ->
                     new ListedRequest(
                         id,
                         reference,
                         patient,
                         oldPractice,
+                        namedAs,
                         status,
                         reason,
                         since,
@@ -314,7 +340,8 @@ final class RequestRows {
                         isOnHold,
                         hasNotes,
                         addressNews,
-                        isToSendAgain)));
+                        isToSendAgain,
+                        isTwice)));
       }
     }
     return rows;
@@ -337,8 +364,15 @@ final class RequestRows {
   private static List<ListedRequest> shown(Connection connection, List<Row> rows)
       throws SQLException {
     var entries =
-        Directory.entries(connection, new HashSet<>(rows.stream().map(Row::entry).toList()));
-    return rows.stream().map(row -> row.make().apply(entries.get(row.entry()))).toList();
+        Directory.entries(
+            connection,
+            rows.stream()
+                .flatMap(row -> Stream.of(row.entry(), row.namedAs()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+    return rows.stream()
+        .map(row -> row.make().apply(entries.get(row.entry()), entries.get(row.namedAs())))
+        .toList();
   }
 
   /**
@@ -359,7 +393,11 @@ final class RequestRows {
     }
   }
 
-  /** As above. The merge of two entries, when there is one, must hold both. */
+  /**
+   * As above, but it isn't for ever: {@link RequestLifecycle#moveTo} can give it another one. That
+   * holds the practice, so it stays the same for whoever does so too, and it never moves once it
+   * was sent.
+   */
   static Optional<UUID> entryOf(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT entry_id FROM transfers.request WHERE id = ?")) {
@@ -368,6 +406,16 @@ final class RequestRows {
         return answer.next() ? Optional.of(answer.getObject(1, UUID.class)) : Optional.empty();
       }
     }
+  }
+
+  /**
+   * The entry that its Signed Form names. It is another one than above when that was merged after
+   * the signature.
+   *
+   * @param request one of this practice
+   */
+  static UUID entryOnForm(Connection connection, UUID request) throws SQLException {
+    return UUID.fromString(textOf(connection, request, "coalesce(named_as, entry_id)"));
   }
 
   /**

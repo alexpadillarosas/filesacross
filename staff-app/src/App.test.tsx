@@ -4572,7 +4572,7 @@ describe('the Old Practices', () => {
 
   it('that look like the new one are shown first, and one can be chosen', async () => {
     await review([HILL]);
-    expect(screen.getByText('Is it one of these?')).toBeTruthy();
+    expect(screen.getByText('Is this the clinic you mean?')).toBeTruthy();
     // Another practice added one meanwhile.
     answers[ADD] = refused(409, 'entry-similar', { entries: [HARBOUR, HILL], more: false });
     await press('It is none of these: save it');
@@ -4712,6 +4712,34 @@ describe('the Old Practices', () => {
       answers[CALL_CHECK] = () => Response.json(CHECKED);
       await press('Check before saving');
     }
+
+    it('is not possible for one that was merged, and the other one is a press away', async () => {
+      const staying = { ...HARBOUR, id: 'bay', name: 'Harbour Bay' };
+      answers[ENTRY] = seen({
+        address: 'MERGED',
+        oldPractice: { ...HARBOUR, sameAs: 'bay' },
+        staying,
+      });
+      await openEntry();
+      expect(text()).toContain('is the same clinic as Harbour Bay, Nowra, NSW. Use that one.');
+      expect(button('Confirm its email address')).toBeNull();
+      expect(screen.queryByRole('link', { name: words.request.toThis })).toBeNull();
+      answers[ENTRY.replace('harbour', 'bay')] = seen({ oldPractice: staying });
+      await press('Open Harbour Bay, Nowra, NSW');
+      await pass(0);
+      expect(heading()).toBe('Old Practice');
+      expect(text()).not.toContain('is the same clinic as');
+      expect(button('Confirm its email address')).toBeTruthy();
+      expect(screen.getByRole('link', { name: words.request.toThis })).toBeTruthy();
+    });
+
+    it('is not possible for one that was rejected', async () => {
+      answers[ENTRY] = seen({ address: 'REJECTED', oldPractice: { ...HARBOUR, rejected: true } });
+      await openEntry();
+      expect(text()).toContain(words.call.REJECTED);
+      expect(button('Confirm its email address')).toBeNull();
+      expect(screen.queryByRole('link', { name: words.request.toThis })).toBeNull();
+    });
 
     it('is recorded after a look at exactly what is saved', async () => {
       await reviewCall();
@@ -6291,6 +6319,32 @@ describe('a Request', () => {
     expect(bodies(PREPARE).map(({ shown }) => shown)).toEqual([[], [], ['first']]);
   });
 
+  it('says when a chosen Old Practice is another one now, and replaces it when asked', async () => {
+    await fillIn();
+    await choose(HILL, false);
+    const staying = old('bay', 'Harbour Bay Medical');
+    answers[PREPARE] = refused(409, 'entry-merged', { requests: [], chosen: HARBOUR, staying });
+    await press('Prepare the Request');
+    expect(text()).toContain('Harbour Medical is the same clinic as Harbour Bay Medical');
+    answers[PREPARE] = saved();
+    answers[FIND] = saved();
+    await press('Use Harbour Bay Medical, Nowra, NSW');
+    expect(bodies(PREPARE)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Use Harbour Bay/ })).toBeNull();
+    await press('Prepare the Request');
+    expect(bodies(PREPARE)[1]?.oldPractices).toEqual(['bay', 'hill']);
+  });
+
+  it('says when a chosen Old Practice was not accepted', async () => {
+    await fillIn();
+    const chosen = { ...HARBOUR, rejected: true };
+    answers[PREPARE] = refused(409, 'entry-rejected', { requests: [], chosen });
+    await press('Prepare the Request');
+    expect(text()).toContain(words.request.entry.notAccepted.replace('{{old}}', 'Harbour Medical'));
+    expect(text()).toContain(words.request.entry.rejected);
+    expect(valueOf('Full name')).toBe('Zoë Invented');
+  });
+
   it('that an earlier try prepared is shown, and nothing typed is lost', async () => {
     await fillIn();
     answers[PREPARE] = conflict('form-used', [EXISTING]);
@@ -7361,6 +7415,22 @@ describe('the Requests', () => {
     await pass(3000);
     expect(heading()).toBe('Request');
     expect(text()).not.toMatch(/viewed by|Lee Invented/i);
+  });
+
+  it('are marked when their clinic was rejected, or is on the form twice', async () => {
+    answers[LIST] = list([
+      row('bad', { rejected: true }),
+      row('double', { twice: true, namedAs: 'Harbor Med' }),
+      row('usual'),
+    ]);
+    await open('/requests');
+    const [bad, double, usual] = rows();
+    expect(bad).toContain(words.requests.entryRejected);
+    expect(bad).not.toContain(words.requests.entryTwice);
+    expect(double).toContain(words.requests.entryTwice);
+    expect(double).toContain('On the form: Harbor Med');
+    expect(usual).not.toContain(words.requests.entryRejected);
+    expect(usual).not.toContain(words.requests.entryTwice);
   });
 
   describe('and the signed form', () => {
@@ -8630,6 +8700,10 @@ describe('the Requests', () => {
       });
     const focused = () => document.activeElement?.textContent;
     const button = (name: string) => screen.queryByRole('button', { name });
+    const REQUEST_ENTRY = {
+      ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
+      ...{ phone: '0255501234', listing: 'https://a.example/', emailState: 'NOT_CONFIRMED' },
+    };
 
     beforeEach(() => {
       answers[OPEN] = ready();
@@ -9122,6 +9196,7 @@ describe('the Requests', () => {
     it.each([
       ['request-changed', 409],
       ['address-changed', 409],
+      ['names-not-confirmed', 409],
       ['request-not-ready', 409],
       ['request-sent', 409],
       ['request-ended', 409],
@@ -9139,6 +9214,92 @@ describe('the Requests', () => {
       // What is there now can be something else.
       expect(times(OPEN) > before).toBe(code !== 'temporarily-unavailable');
       expect(text()).not.toContain(said.pending);
+    });
+
+    it('ask once whether somebody saw both names, when the form has another one', async () => {
+      const namedAs = { name: 'Harbor Med', suburb: 'Kiama', state: 'NSW' };
+      answers[OPEN] = ready({}, { namedAs });
+      await open('/requests/one');
+      expect(text()).toContain('Name on the signed formHarbor Med, Kiama, NSW');
+      expect(text()).toContain(
+        'The form names Harbor Med, Kiama, NSW. FilesAcross found that this is the same clinic as Harbour Medical, Nowra, NSW.',
+      );
+      await press(GO);
+      expect(text()).toContain(said.seenBothMissing);
+      expect(bodies(SEND)).toEqual([]);
+      fireEvent.click(screen.getByRole('checkbox', { name: /Harbour Medical/ }));
+      expect(text()).not.toContain(said.seenBothMissing);
+      await press(GO);
+      expect(bodies(SEND)).toEqual([
+        { pressedBy: EMAIL, address: ADDRESS, urgent: false, version: 0, staying: 'harbour' },
+      ]);
+    });
+
+    it.each([
+      ['MERGED', { staying: 'Harbour Bay' }],
+      ['TWICE_IN_FORM', { staying: 'Harbour Bay', twice: 'OPEN' }],
+      ['REJECTED', {}],
+    ] as const)('say why nothing can be sent to such an entry: %s', async (missing, more) => {
+      const staying = 'staying' in more && {
+        staying: { ...REQUEST_ENTRY, id: 'bay', name: more.staying },
+      };
+      answers[OPEN] = ready(
+        { missing: [missing] },
+        {
+          ...more,
+          ...staying,
+          oldPractice: { ...REQUEST_ENTRY, rejected: missing === 'REJECTED' },
+        },
+      );
+      await open('/requests/one');
+      const why = words.missing.why[missing]
+        .replace('{{old}}', 'Harbour Medical')
+        .replace('{{staying}}', 'Harbour Bay');
+      expect(text()).toContain(why);
+      expect(button(GO)).toBeNull();
+      expect(text().includes(words.missing.askSupport)).toBe(missing === 'REJECTED');
+      expect(screen.queryByRole('link', { name: words.missing.toBoth }) !== null).toBe(
+        missing === 'TWICE_IN_FORM',
+      );
+    });
+
+    it('say when the same clinic has completed the other one already', async () => {
+      const staying = { ...REQUEST_ENTRY, id: 'bay', name: 'Harbour Bay' };
+      answers[OPEN] = ready({ missing: ['TWICE_IN_FORM'] }, { staying, twice: 'COMPLETE' });
+      await open('/requests/one');
+      expect(text()).toContain(
+        'Harbour Bay has already completed a Request from this form. Close this one.',
+      );
+      expect(screen.queryByRole('link', { name: words.missing.toBoth })).toBeNull();
+    });
+
+    it.each(['MERGED', 'TWICE_IN_FORM'] as const)(
+      'name both when it was not sent because of them: %s',
+      async (notSent) => {
+        const staying = { ...REQUEST_ENTRY, id: 'bay', name: 'Harbour Bay' };
+        answers[OPEN] = ready({ notSent, missing: [notSent] }, { staying, twice: 'OPEN' });
+        await open('/requests/one');
+        const alerts = screen.getAllByRole('alert').map((alert) => alert.textContent);
+        expect(alerts.filter((alert) => alert.includes('Harbour Bay'))).toHaveLength(1);
+        expect(text()).not.toContain('{{');
+      },
+    );
+
+    it('say on the page of one that waits for its signature that its clinic was rejected', async () => {
+      const oldPractice = { ...REQUEST_ENTRY, rejected: true };
+      answers[OPEN] = one({ status: 'WAITING_FOR_SIGNATURE', oldPractice });
+      await open('/requests/one');
+      expect(text()).toContain(words.request.entry.rejected);
+      const correct = screen.getAllByRole('link', { name: words.signing.correct });
+      expect(correct[0]?.getAttribute('href')).toBe('/prepare/pack-of-one');
+    });
+
+    it('say after its end that its clinic was rejected', async () => {
+      const oldPractice = { ...REQUEST_ENTRY, rejected: true };
+      answers[OPEN] = one({ status: 'CLOSED', oldPractice });
+      await open('/requests/one');
+      expect(text()).toContain(words.requests.entryRejected);
+      expect(text()).not.toContain(words.request.entry.rejected);
     });
 
     it('say when it can be sent after too many times', async () => {
@@ -9773,6 +9934,17 @@ describe('the Requests', () => {
         stage('CODE_SHOWN', { secondsLeft: Math.floor((endsAt - Date.now()) / 1000) })();
       await press('Practice tablet');
     }
+
+    it.each(['entry-rejected', 'entry-twice'] as const)(
+      'has no code until Staff correct its Old Practices: %s',
+      async (why) => {
+        answers[CODE] = problem(409, why);
+        await open('/requests/one');
+        await press('Practice tablet');
+        expect(text()).toContain(words.signing.refused[why]);
+        expect(picture()).toBeUndefined();
+      },
+    );
 
     it('begins with a code that only this page has', async () => {
       await show();

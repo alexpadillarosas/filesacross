@@ -1346,7 +1346,7 @@
     "reviewHelp": "Nothing is saved yet. This is what will be saved. You can't change or remove it afterwards, so check it carefully.",
     "seenBy": "Every practice that uses FilesAcross will see it, except the email address. Only your practice and FilesAcross can see who added it.",
     "noEmail": "None",
-    "similar": "Is it one of these?",
+    "similar": "Is this the clinic you mean?",
     "similarHelp": "They are in the list already, and look like yours. Choose one if it is the same practice.",
     "similarMore": "More practices look like yours than these {{count}}. Search for its name too before you save it.",
     "use": "Use {{name}}, {{suburb}}, {{state}}",
@@ -1375,6 +1375,9 @@
     },
     "again": "Try again",
     "possibleDuplicate": "This Old Practice looks like another one in the list, or its name has unusual letters. FilesAcross decides about that first. Until then, nobody can confirm its address.",
+    "MERGED": "FilesAcross found that this is the same clinic as {{place}}. Use that one.",
+    "openStaying": "Open {{place}}",
+    "REJECTED": "FilesAcross couldn't accept this clinic's entry, so nobody can use it.",
     "stopped": "The confirmed email address of this Old Practice can't be used at the moment, because an email to it came back or was marked as spam. Phone the Old Practice. If they give you the same address, confirm it again. If it was marked as spam, FilesAcross must also look at your call. If they give you another address, propose that one.",
     "notChecked": "Your practice can't confirm an address yet, because FilesAcross must check your practice first. Still missing: {{list}}.",
     "missingCheck": {
@@ -1526,6 +1529,90 @@
       "entry-address-stopped": "Nothing was saved, because this isn't the address that was confirmed before, and a call isn't enough to replace that one. You can only drop the call.",
       "entry-email-stopped": "Nothing was saved, because this email address can't be used. You can only drop the call.",
       "entry-change-waits": "Nothing was saved, because an address change is proposed for this Old Practice, or for another one with the same address. That must be decided first. Until then, you can only drop the call."
+    }
+  },
+  "duplicates": {
+    "title": "Old Practices to decide",
+    "help": "These new entries look like another one, or have an unusual name. Practices can prepare Requests with them, but nothing is sent until you decide. The oldest is first.",
+    "loading": "Loading the entries",
+    "loadFailed": "This can't be shown, because the server didn't answer.",
+    "not-found": "This entry wasn't found, or it never waited for a decision.",
+    "none": "No entry waits for a decision.",
+    "more": "Show later ones",
+    "practice": "Added by the practice",
+    "addedBy": "Person",
+    "addedAt": "Added on",
+    "typedEmail": "Email typed then (not confirmed)",
+    "confirmedBy": "Address confirmed by the practice",
+    "onePractice": "One practice added this entry and also confirmed its address. Look at its web page carefully.",
+    "checkedByUs": "FilesAcross was the second person who confirmed its address.",
+    "decideTitle": "Decide about this entry",
+    "new": "The new entry",
+    "unusual": "Its name or suburb has unusual letters, so it can look like another one without being found below.",
+    "tooManyWords": "Its name or suburb is too long to compare. Search below too.",
+    "similar": "Entries that look like it",
+    "similarNone": "None was found.",
+    "similarHelp": "Open the web pages and compare the name, the suburb and the phone number.",
+    "similarMore": "More entries look like it than these {{count}}. Search for them too.",
+    "alike": {
+      "both": "Same phone number and a similar name",
+      "phone": "Same phone number",
+      "name": "Similar name and suburb"
+    },
+    "rejectedBefore": "The new entry looks like this one, which you rejected.",
+    "waitsToo": "This one waits for a decision itself. Decide that one first.",
+    "toOther": "Decide about {{place}}",
+    "same": "It is the same clinic as {{place}}",
+    "find": "Look for another entry",
+    "search": "Search",
+    "otherwise": "It is none of these",
+    "leaveIt": "If the entry that was there first looks false, don't decide now. Leave the new one waiting, because an entry that is in use can't be taken away yet.",
+    "different": "Different clinics",
+    "accept": "Accept this clinic",
+    "reject": "Reject the new entry",
+    "askTitle": {
+      "DIFFERENT": "Are they different clinics?",
+      "ACCEPT": "Accept this clinic?",
+      "SAME": "Are they the same clinic?",
+      "REJECTED": "Reject this entry?"
+    },
+    "stays": "The entry that stays",
+    "effect": {
+      "DIFFERENT": "The new entry becomes one like all others. A practice must still confirm its email address with a call.",
+      "SAME": "Nobody can choose the new entry any more. All Requests for it move to {{name}}, without a new signature. Staff see both names before they send.",
+      "REJECTED": "Nobody can use the new entry any more. Practices read on each Request for it that they must choose another one. They don't learn why."
+    },
+    "final": "This can't be undone.",
+    "onePlace": "Both web pages belong to one clinic",
+    "onePlaceHelp": "I opened both, and compared the name, the suburb and the phone number.",
+    "onePlaceMissing": "Open both web pages, and tick this only if they belong to one clinic.",
+    "confirm": {
+      "DIFFERENT": "Yes, different clinics",
+      "ACCEPT": "Yes, accept this clinic",
+      "SAME": "Yes, the same clinic",
+      "REJECTED": "Yes, reject it"
+    },
+    "busy": "Saving…",
+    "back": "Go back without deciding",
+    "done": {
+      "DIFFERENT": "Saved: they are different clinics.",
+      "ACCEPT": "Saved: the clinic is accepted.",
+      "SAME": "Saved: they are the same clinic. If there are Requests for the new entry, they are moving now.",
+      "REJECTED": "Saved: the entry is rejected."
+    },
+    "decided": {
+      "DIFFERENT": "This entry is decided: it is a clinic of its own.",
+      "SAME": "This entry is decided: it is the same clinic as {{name}}, {{suburb}}.",
+      "REJECTED": "This entry is decided: it was rejected."
+    },
+    "refused": {
+      "failed": "There is a problem, and it may have been saved although no answer came. Try again: it is never saved twice.",
+      "temporarily-unavailable": "Nothing was saved, because it took too long. Please try again.",
+      "entry-similar": "Nothing was saved, because another entry looks like this one, and you haven't seen it yet. Look at all of them first.",
+      "entry-decided": "Nothing was saved, because this entry was decided in another way already. This is how it stands.",
+      "entry-waits": "Nothing was saved, because the entry that should stay waits for a decision itself. Decide that one first.",
+      "entry-gone": "Nothing was saved, because the entry that should stay was itself rejected or merged. Look at the list again.",
+      "entry-in-use": "Nothing was saved. Both were used. Ask before you merge them."
     }
   },
   "change": {
@@ -1757,7 +1844,16 @@
       "NOT_SENT_IN_TIME": "Closed: not sent in time",
       "CLOSED_BY_STAFF": "Closed by your practice"
     },
-    "anotherHelp": "This form begins with the details of the patient. Choose the Old Practice that you want to ask now. It needs a new signature and a new check of the patient."
+    "anotherHelp": "This form begins with the details of the patient. Choose the Old Practice that you want to ask now. It needs a new signature and a new check of the patient.",
+    "entry": {
+      "rejected": "FilesAcross couldn't accept this clinic's entry. Choose another one.",
+      "twice": "{{old}} and {{staying}} are the same clinic. Remove one of them.",
+      "twiceHere": "The form names this clinic twice, under two names. Remove one of them.",
+      "twiceSigned": "The form names this clinic twice, under two names. Close one of the two Requests.",
+      "merged": "Nothing was saved. FilesAcross found that {{old}} is the same clinic as {{staying}}. Use {{staying}} on this form.",
+      "replaced": "The form names {{staying}} now. Nothing is saved yet.",
+      "notAccepted": "Nothing was saved, because FilesAcross couldn't accept the entry of {{old}}. Remove it and choose another one."
+    }
   },
   "passkeys": {
     "part": "Passkeys",
@@ -1885,7 +1981,11 @@
     "failed": "This can't be shown now, because the server didn't answer.",
     "not-found": "This Request wasn't found in your practice.",
     "practice-suspended": "This can't be shown, because your practice is suspended.",
-    "limit": "This Request can't be shown now, because you opened too many within 24 hours. You can open the next one at {{time}} on {{date}}."
+    "limit": "This Request can't be shown now, because you opened too many within 24 hours. You can open the next one at {{time}} on {{date}}.",
+    "namedAs": "Name on the signed form",
+    "onForm": "On the form: {{name}}",
+    "entryRejected": "FilesAcross couldn't accept this clinic's entry.",
+    "entryTwice": "The form names this clinic twice, under two names."
   },
   "signing": {
     "title": "Signature",
@@ -1937,7 +2037,9 @@
       "practice-suspended": "There is no code, because your practice is suspended.",
       "practice-not-checked": "There is no code yet, because nobody has checked your practice. The form names your practice, so we check it first.",
       "pack-signed": "This form is signed already.",
-      "pack-ended": "This Request has ended, so there is nothing to sign."
+      "pack-ended": "This Request has ended, so there is nothing to sign.",
+      "entry-rejected": "There is no code, because FilesAcross couldn't accept a clinic on this form. Choose another one first.",
+      "entry-twice": "There is no code, because the form names one clinic twice, under two names. Remove one of them first."
     }
   },
   "signedForm": {
@@ -2129,7 +2231,8 @@
       "ADDRESS_HOLD_ENDED": "The address of the Old Practice stays as it was. The link isn't on hold any more. If it still works, it works for longer by the time of the hold.",
       "ADDRESS_REPLACED": "The email address of the Old Practice was replaced. The link that was sent doesn't work any more.",
       "RECORDS_SENT": "The Old Practice sent files.",
-      "UNSENT_FILES_DELETED": "Files that the Old Practice had uploaded were deleted. Your practice never got them."
+      "UNSENT_FILES_DELETED": "Files that the Old Practice had uploaded were deleted. Your practice never got them.",
+      "RECIPIENT_MERGED": "FilesAcross found that the Old Practice is in the list under two names, and moved the Request to the entry that stays."
     },
     "recordsSent": {
       "FULL_one": "The Old Practice sent {{count}} file and called it the full record.",
@@ -2221,6 +2324,9 @@
       "ADDRESS": "Nobody has confirmed an email address of the Old Practice yet.",
       "SECOND_PERSON": "The email address of the Old Practice waits for a second person.",
       "POSSIBLE_DUPLICATE": "This Old Practice looks like another one in the list. FilesAcross decides about that first.",
+      "MERGED": "FilesAcross is moving this Request to {{staying}}. Try again in a minute.",
+      "TWICE_IN_FORM": "{{old}} and {{staying}} are the same clinic. Close one of the two Requests.",
+      "REJECTED": "FilesAcross couldn't accept this clinic's entry. Choose another one. This needs a new signature.",
       "ADDRESS_STOPPED": "The email address of the Old Practice can't be used at the moment, because an email to it came back or was marked as spam. Phone the Old Practice. If they give you the same address, record the call to confirm it again. If they give you another one, propose that one.",
       "CHANGE_PROPOSED": "An address change is proposed for this Old Practice. Nothing can be sent to it until that is decided.",
       "ADDRESS_CHANGED": "The Old Practice has another confirmed email address now.",
@@ -2233,7 +2339,10 @@
     "toCorrected": "Prepare a corrected form",
     "toOldPractice": "Open this Old Practice",
     "toPatientCheck": "Go to the check of the patient",
-    "toSignerCheck": "Go to the check of who signed"
+    "toSignerCheck": "Go to the check of who signed",
+    "askSupport": "If you think this is a mistake, contact FilesAcross.",
+    "toBoth": "See both Requests",
+    "completed": "{{staying}} has already completed a Request from this form. Close this one."
   },
   "addressNews": {
     "PROPOSED": "An address change is proposed.",
@@ -2316,6 +2425,7 @@
       "failed": "We can't say whether this worked, because the server didn't answer. This page asks again how it stands. A Request is never sent twice.",
       "request-changed": "Nothing was changed, because somebody sent this Request, undid that or changed something else meanwhile. This is how it stands now.",
       "address-changed": "Nothing was sent, because the Old Practice has another confirmed email address now. Look at it before you send.",
+      "names-not-confirmed": "Nothing was sent, because the form names this clinic under another name. Look at both names, and confirm them first.",
       "request-not-ready": "Nothing was sent, because something is missing now. Look at the reasons here.",
       "request-sent": "Nothing was changed, because this Request has been sent already.",
       "request-ended": "Nothing was changed, because this Request has ended. Its status says how.",
@@ -2330,7 +2440,10 @@
     "sendAgain": "Send the Request again",
     "earlier_one": "{{count}} earlier sending",
     "earlier_other": "{{count}} earlier sendings",
-    "sentOn": "Sent on"
+    "sentOn": "Sent on",
+    "otherName": "The form names {{old}}. FilesAcross found that this is the same clinic as {{staying}}.",
+    "seenBoth": "I have seen both names. Send it to {{staying}}, {{suburb}}.",
+    "seenBothMissing": "Tick this first. Nothing was sent."
   },
   "patientCheck": {
     "title": "Check of the patient",

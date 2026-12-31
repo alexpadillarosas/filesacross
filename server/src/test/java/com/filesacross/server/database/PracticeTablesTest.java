@@ -813,6 +813,7 @@ class PracticeTablesTest {
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_due_sendings(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.find_practices_to_move(uuid) -> TABLE(found_practice_id uuid)",
             "transfers.find_requests_to_tidy(timestamp with time zone,uuid)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_request(text) -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -828,6 +829,8 @@ class PracticeTablesTest {
                 + " found_practice_id uuid, found_requests bigint, found_practices bigint)",
             "transfers.list_directory_calls(boolean,uuid,integer)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.list_waiting_entries(uuid,uuid,integer)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.note_confirmed_again() -> trigger",
             "transfers.other_practice_waits_for(uuid,uuid,text) -> boolean",
             "transfers.practice_of_pending_change(uuid) -> uuid",
@@ -835,7 +838,10 @@ class PracticeTablesTest {
             "transfers.reject_what_waits() -> trigger",
             "transfers.remember_late_report(text,text) -> void",
             "transfers.remember_stopped_mailbox() -> trigger",
-            "transfers.was_added_by(uuid,uuid) -> boolean");
+            "transfers.was_added_by(uuid,uuid) -> boolean",
+            "transfers.was_sent_to(uuid) -> boolean",
+            "transfers.who_is_behind(uuid[]) -> TABLE(found_id uuid, found_added_by uuid,"
+                + " found_confirmed_by uuid, found_proof_id uuid)");
     assertThat(
             helper.asAdministrator(
                 FUNCTIONS.formatted(
@@ -886,6 +892,8 @@ class PracticeTablesTest {
             "transfers.check_address_change()",
             "transfers.check_address_problem()",
             "transfers.check_delivery()",
+            "transfers.check_entry_decision()",
+            "transfers.check_moved_request()",
             "transfers.check_note()",
             "transfers.check_note_deletion()",
             "transfers.check_signed_recipient()",
@@ -957,15 +965,18 @@ class PracticeTablesTest {
             "transfers.address_change SELECT decide_by ended_at entry_id id new_address new_mark"
                 + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
                 + " reversed_at second_by_platform state",
-            "transfers.directory_addition SELECT added_by entry_id",
+            "transfers.directory_addition SELECT added_at added_by entry_id practice_id",
             "transfers.directory_address SELECT address entry_id mark problem",
             "transfers.directory_call SELECT about_mark address called_at decided_by_platform"
                 + " ended_at entry_id id practice_id state",
+            "transfers.directory_entry SELECT id is_rejected needs_approval same_as",
             "transfers.past_hold SELECT began ended entry_id mark",
             "transfers.renewed_mark SELECT earlier_mark later_mark",
-            "transfers.request SELECT address_noted delete_at entry_id id practice_id reference"
+            "transfers.request SELECT address_noted delete_at entry_id id pack_id practice_id reference"
                 + " sending_next sent_mark status",
-            "transfers.request_sending SELECT entry_id mark practice_id request_id");
+            "transfers.request_sending SELECT entry_id mark practice_id request_id",
+            "transfers.signed_recipient SELECT entry_id pack_id",
+            "transfers.signing_pack SELECT id signed_at");
     assertThat(
             helper.asAdministrator(
                 """

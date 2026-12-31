@@ -5,6 +5,7 @@ import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.outside.OutsideWork;
 import com.filesacross.transfers.requests.ChangeWork;
+import com.filesacross.transfers.requests.EntryMoves;
 import com.filesacross.transfers.requests.ReferenceWork;
 import com.filesacross.transfers.requests.Sendings;
 import io.quarkus.runtime.LaunchMode;
@@ -50,6 +51,7 @@ public class Schedule {
   private final ChangeWork changes;
   private final ReferenceWork references;
   private final OutsideWork outside;
+  private final EntryMoves moves;
 
   Schedule(
       Sendings sendings,
@@ -57,7 +59,9 @@ public class Schedule {
       CleanUp cleanUp,
       ChangeWork changes,
       ReferenceWork references,
-      OutsideWork outside) {
+      OutsideWork outside,
+      EntryMoves moves) {
+    this.moves = moves;
     this.outside = outside;
     this.changes = changes;
     this.sendings = sendings;
@@ -72,6 +76,7 @@ public class Schedule {
       // Before the emails, so that what is sent here leaves at once.
       repeat("Sending Requests", sendings::runDue, Duration.ofSeconds(5));
       repeat("Sending emails", emails::sendDue, Duration.ofSeconds(5));
+      repeat("Moving Requests to another entry", moves::runDue, Duration.ofSeconds(5));
       repeat("Reading reports about emails", emails::readReports, Duration.ofMinutes(1));
       repeat("Looking at changed addresses", changes::runDue, Duration.ofMinutes(1));
       repeat("Cleaning up", cleanUp::runDue, Duration.ofMinutes(1));
@@ -115,6 +120,7 @@ public class Schedule {
     sendings.stop();
     emails.stop();
     changes.stop();
+    moves.stop();
     references.stop();
     outside.stop();
     thread.shutdown();

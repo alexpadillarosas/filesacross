@@ -34,12 +34,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import org.jboss.logging.Logger;
 
 /**
  * The only writer of Requests and their status (AD-5). A build test finds any other one. Everything
  * happens in the transaction of whoever asks, who has asked the gate. Locks are taken in the order
- * practice, entry of the Directory (only for sending), SigningPack, Request, and the form that is
- * open for the pack.
+ * practice, entry of the Directory (only for sending, moving and choosing), SigningPack, Request,
+ * and the form that is open for the pack.
  *
  * <p>The status table says what is possible at all. Two things depend on the signature too, which
  * is the moment when the first Request of a pack becomes ready to send: only what is signed is
@@ -52,6 +53,8 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class RequestLifecycle {
+
+  private static final Logger LOG = Logger.getLogger(RequestLifecycle.class);
 
   /** So many References in use one after the other can't be chance. */
   private static final int MOST_TRIES = 20;
@@ -465,6 +468,110 @@ public class RequestLifecycle {
     REPLACED
   }
 
+  /**
+   * The Super Admin said that both entries are the same Old Practice, so the Requests of one
+   * SigningPack go from the one that was merged to the one that stays. Nobody signs again. What was
+   * signed still names the old entry, so the Request keeps that. The database checks all of it.
+   *
+   * <p>One stays where it is when another open one of the same form goes there already: Staff
+   * decide which of the two they close. So do all of them when the form was signed, but doesn't say
+   * yet that it names the old entry, because Staff haven't accepted it from the website.
+   *
+   * <p>The practice and both entries are held. It can be repeated.
+   */
+  void moveTo(Connection connection, UUID pack, UUID from, UUID to) throws SQLException {
+    PackRows.hold(connection, pack);
+    var isSigned = isSigned(connection, pack);
+    if (isSigned && !isNamed(connection, pack, from)) {
+      return;
+    }
+    var changesForm = false;
+    for (var one : holdForMove(connection, pack, from)) {
+      if (one.wasSent()) {
+        // Nothing is ever sent to an entry that waits, and the database refuses to move it.
+        LOG.errorf("Request %s was sent to an entry that was merged, so it isn't moved", one.id());
+        continue;
+      }
+      if (one.isOpen() && isOpenFor(connection, pack, to)) {
+        continue;
+      }
+      try (var change =
+          connection.prepareStatement(
+              """
+              UPDATE transfers.request SET entry_id = ?, named_as = ?, not_sent = NULL,
+                sending_version = sending_version + 1
+              WHERE id = ?\
+              """)) {
+        change.setObject(1, to);
+        change.setObject(2, isSigned ? from : null, Types.OTHER);
+        change.setObject(3, one.id());
+        change.executeUpdate();
+      }
+      history.record(connection, HistoryEvent.RECIPIENT_MERGED, Actor.JOB, one.id());
+      // The form doesn't name one that was closed.
+      changesForm |= one.isOpen();
+    }
+    if (changesForm && !isSigned) {
+      // A form that is open names the old entry.
+      PackRows.raiseVersion(connection, pack);
+    }
+  }
+
+  private record ToMove(UUID id, boolean isOpen, boolean wasSent) {}
+
+  private static List<ToMove> holdForMove(Connection connection, UUID pack, UUID from)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id, status <> 'CLOSED', num_nonnulls(sent_to, sending_at) > 0
+            FROM transfers.request WHERE (pack_id, entry_id) = (?, ?)
+            ORDER BY id FOR NO KEY UPDATE\
+            """)) {
+      question.setObject(1, pack);
+      question.setObject(2, from);
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<ToMove>();
+        while (answer.next()) {
+          found.add(
+              new ToMove(
+                  answer.getObject(1, UUID.class), answer.getBoolean(2), answer.getBoolean(3)));
+        }
+        return found;
+      }
+    }
+  }
+
+  private static boolean isNamed(Connection connection, UUID pack, UUID entry) throws SQLException {
+    return hasRow(
+        connection,
+        "SELECT FROM transfers.signed_recipient WHERE (pack_id, entry_id) = (?, ?)",
+        pack,
+        entry);
+  }
+
+  private static boolean isOpenFor(Connection connection, UUID pack, UUID entry)
+      throws SQLException {
+    return hasRow(
+        connection,
+        """
+        SELECT FROM transfers.request WHERE (pack_id, entry_id) = (?, ?) AND status <> 'CLOSED'\
+        """,
+        pack,
+        entry);
+  }
+
+  private static boolean hasRow(Connection connection, String sql, UUID pack, UUID entry)
+      throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
+      question.setObject(1, pack);
+      question.setObject(2, entry);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
   /** Where it goes. Everything that it needs is held, and is asked here for the last time. */
   private String addressFor(Connection connection, UUID pack, UUID request) throws SQLException {
     var conditions =
@@ -482,7 +589,7 @@ public class RequestLifecycle {
   /**
    * The signature names its Old Practice: one that was just given, or the one on the website, which
    * Staff have checked. The database takes this only between the signature and the new status. When
-   * two entries of the Directory are merged, the one that stays must get the same.
+   * the entry is merged with another one later, this stays as it is: see {@link #moveTo}.
    */
   private static void nameOnForm(Connection connection, UUID request) throws SQLException {
     try (var change =

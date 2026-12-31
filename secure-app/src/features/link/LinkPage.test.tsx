@@ -759,6 +759,19 @@ describe('what was sent', () => {
   const pdf = () => new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } });
   const DOWNLOAD = 'Download signed form (PDF)';
 
+  it('says why the form has another name for the Old Practice', async () => {
+    const form = { oldPractice: 'Possum Rooms', lines: LINES, printable: true };
+    answers[REQUEST] = () => request({ form: { ...form, sameAs: 'Possum Street Clinic' } });
+    await opened();
+    expect(text()).toContain(
+      'The form has the name Possum Rooms. That is another name for Possum Street Clinic.',
+    );
+    cleanup();
+    answers[REQUEST] = () => request({ form });
+    await opened();
+    expect(text()).not.toContain('another name');
+  });
+
   it('is shown once the link is open, and not before', async () => {
     const slow = late();
     answers[REQUEST] = slow.answer;

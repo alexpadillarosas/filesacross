@@ -12,7 +12,22 @@ import { PATIENT_CHECK, SIGNER_CHECK } from './places';
 /** What keeps a signature from being used, for all of its Requests. */
 export function Missing({ missing }: { missing: MissingForSending[] }) {
   const { t } = useTranslation();
-  return <Reasons start={t('missing.start')} reasons={missing} />;
+  return (
+    <Reasons
+      start={t('missing.start')}
+      reasons={missing}
+      textOf={(one) => t(`missing.why.${one}`)}
+    />
+  );
+}
+
+/** Why one Request can't be sent, or wasn't. A few reasons name the Old Practice. */
+export function useReasonText({ oldPractice, staying, twice }: OpenedRequest) {
+  const { t } = useTranslation();
+  return (one: NotSent) =>
+    one === 'TWICE_IN_FORM' && twice === 'COMPLETE'
+      ? t('missing.completed', { staying: staying?.name })
+      : t(`missing.why.${one}`, { old: oldPractice.name, staying: staying?.name });
 }
 
 interface MissingForOneProps {
@@ -26,6 +41,7 @@ interface MissingForOneProps {
 /** What keeps one Request from being sent, and where somebody can do something about it. */
 export function MissingForOne({ practice, email, request, reasons }: MissingForOneProps) {
   const { t } = useTranslation();
+  const textOf = useReasonText(request);
   // It would prepare a new one.
   const isStopped = useNewRequestsStopped();
   const has = (...some: NotSent[]) => reasons.some((one) => some.includes(one));
@@ -33,17 +49,23 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
   const start: DirectoryStart = { entry: request.oldPractice, practice, email };
   return (
     <>
-      <Reasons start={t('missing.startOne')} reasons={reasons} />
+      <Reasons start={t('missing.startOne')} reasons={reasons} textOf={textOf} />
       {has('PATIENT_CHECK') && (
         <TextButton label={t('missing.toPatientCheck')} onClick={goTo(PATIENT_CHECK)} />
       )}
       {has('SIGNER_CHECK') && (
         <TextButton label={t('missing.toSignerCheck')} onClick={goTo(SIGNER_CHECK)} />
       )}
-      {has('SIGNATURE_TOO_OLD', 'NEW_SIGNATURE') && !isStopped && (
+      {has('SIGNATURE_TOO_OLD', 'NEW_SIGNATURE', 'REJECTED') && !isStopped && (
         // One that was sent before isn't corrected. It needs a new form.
         <Link to={`/prepare/${request.pack}/${wasSent ? 'another' : 'corrected'}`} className={LINK}>
           {t(wasSent ? 'answer.new' : 'missing.toCorrected')}
+        </Link>
+      )}
+      {has('REJECTED') && <p>{t('missing.askSupport')}</p>}
+      {has('TWICE_IN_FORM') && request.twice !== 'COMPLETE' && (
+        <Link to={`/prepare/${request.pack}`} className={LINK}>
+          {t('missing.toBoth')}
         </Link>
       )}
       {has('ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED', 'CHANGE_PROPOSED') && (
@@ -59,8 +81,14 @@ const goTo = (place: string) => () => {
   document.getElementById(place)?.focus();
 };
 
-function Reasons({ start, reasons }: { start: string; reasons: NotSent[] }) {
-  const { t, i18n } = useTranslation();
+interface ReasonsProps {
+  start: string;
+  reasons: NotSent[];
+  textOf: (one: NotSent) => string;
+}
+
+function Reasons({ start, reasons, textOf }: ReasonsProps) {
+  const { i18n } = useTranslation();
   // Never a code, also when only a later server knows one.
   const known = reasons.filter((one) => i18n.exists(`missing.why.${one}`));
   if (reasons.length === 0) {
@@ -71,7 +99,7 @@ function Reasons({ start, reasons }: { start: string; reasons: NotSent[] }) {
       <p className="font-semibold">{start}</p>
       <ul className="list-disc pl-5">
         {known.map((one) => (
-          <li key={one}>{t(`missing.why.${one}`)}</li>
+          <li key={one}>{textOf(one)}</li>
         ))}
       </ul>
     </div>

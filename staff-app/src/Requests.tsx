@@ -7,6 +7,7 @@ import { AnswerPart } from './features/requests/AnswerPart';
 import { LinkLock } from './features/requests/LinkLock';
 import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
+import { EntryNews } from './features/requests/EntryNews';
 import { FoundRequests } from './features/requests/FoundRequests';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
@@ -198,6 +199,7 @@ function Opened(props: OneRequestProps & { request: string }) {
       {found?.result === 'done' && (
         <>
           <RequestFacts request={found.shown} />
+          <EntryNews request={found.shown} />
           <Link to={`/prepare/${found.shown.pack}`} className={LINK}>
             {t('requests.toForm')}
           </Link>

@@ -104,9 +104,26 @@ for (const mode of MODES) {
     await field(page, 'Phone number').fill(phone);
     await field(page, 'Web page that shows the phone number').fill('https://listing.example/a');
     await button(page, 'Check before saving').press('Enter');
-    await expect(page.getByText('Is it one of these?')).toBeVisible();
+    await expect(page.getByText('Is this the clinic you mean?')).toBeVisible();
     await expectScreen(page, 'Save this Old Practice?', mode);
     await button(page, `Use ${place}`).press('Enter');
+    await expectScreen(page, 'Old Practice', mode);
+
+    // Or Staff say themselves that it is another clinic. Then it waits for the Super Admin.
+    await button(page, 'Back to the search').press('Enter');
+    await button(page, ADD).press('Enter');
+    const other = `${name} Annexe`;
+    await field(page, 'Name of the practice').fill(other);
+    await field(page, 'Suburb or town').fill(suburb);
+    await page.getByRole('combobox', { name: 'State or territory' }).selectOption('NSW');
+    await field(page, 'Phone number').fill(phone);
+    await field(page, 'Web page that shows the phone number').fill('https://listing.example/b');
+    await button(page, 'Check before saving').press('Enter');
+    await expect(button(page, `Use ${place}`)).toBeVisible();
+    await button(page, 'It is none of these: save it').press('Enter');
+    await expect(page.getByRole('status')).toHaveText(`${other} is in the list now.`);
+    await expect(page.getByText(/^This Old Practice looks like another one/)).toBeVisible();
+    await expect(button(page, 'Confirm its email address')).toHaveCount(0);
     await expectScreen(page, 'Old Practice', mode);
 
     expect(mistakes).toEqual([]);

@@ -12,7 +12,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
-import { EntryDetails } from './EntryDetails';
+import { EntryDetails } from '../../shared/EntryDetails';
 import { EntryList } from './EntryList';
 
 interface SaveOldPracticeProps {

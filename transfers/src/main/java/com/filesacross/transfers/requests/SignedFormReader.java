@@ -20,9 +20,9 @@ import java.util.UUID;
  * <p>The words come only from the file. The name of the practice or the words of the form can have
  * changed since the signature.
  *
- * <p>The paragraph is found by the entry of the Directory that it was written for. When two entries
- * become one (Story 3.11), a Request can have another entry than its paragraph. That story must
- * keep the match, or the Old Practice gets no copy.
+ * <p>The paragraph is found by the entry of the Directory that it was written for. When that one
+ * was merged with another one since, the Request still knows it: see {@link
+ * RequestRows#entryOnForm}.
  */
 final class SignedFormReader {
 

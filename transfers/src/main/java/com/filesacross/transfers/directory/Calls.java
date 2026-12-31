@@ -421,6 +421,8 @@ public class Calls {
     var now = clock.instant();
     return switch (Addresses.of(connection, entry, now)) {
       case SendingAddress.None.POSSIBLE_DUPLICATE -> Optional.of(new CallResult.Doubtful());
+      case SendingAddress.None.MERGED -> Optional.of(new CallResult.Merged());
+      case SendingAddress.None.REJECTED -> Optional.of(new CallResult.Rejected());
       case SendingAddress.None.RETURNED, SendingAddress.None.COMPLAINT -> {
         if (!ChangeRows.current(connection, entry).orElseThrow().email().equals(email)) {
           yield Optional.of(new CallResult.AddressStopped());
@@ -488,8 +490,10 @@ public class Calls {
             && call.state() == CallState.WAITING
             && onlySuperAdminConfirms(problemOf(connection, entry.id()));
     var change = ChangeRows.lastFor(connection, entry.id()).stream().toList();
+    var staying = entry.sameAs();
     return new OldPractice(
         entry,
+        staying == null ? null : DirectoryRows.withIds(connection, List.of(staying)).get(staying),
         Addresses.of(connection, entry.id(), now),
         Addresses.isOnHold(connection, entry.id(), now),
         PracticeStates.current(connection).missingChecks(),

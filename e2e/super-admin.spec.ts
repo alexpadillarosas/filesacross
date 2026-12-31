@@ -1,6 +1,7 @@
 import { expect, test, type Browser } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { decideAddresses } from './changing';
+import { decideEntries } from './deciding';
 import {
   checkCompletely,
   invite,
@@ -143,6 +144,14 @@ for (const mode of MODES) {
     test.setTimeout(480_000);
     const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
     await decideAddresses(browser, page, mode, labelOf(project, mode));
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+
+  test(`the Super Admin decides about entries in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(480_000);
+    const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
+    await decideEntries(browser, page, mode, labelOf(project, mode));
     expect(mistakes).toEqual([]);
     await context.close();
   });

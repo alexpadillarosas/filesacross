@@ -153,7 +153,9 @@ public final class EndpointRegistry {
           "statuses",
           "rank",
           "finished",
-          "rows");
+          "rows",
+          "decision",
+          "onePlace");
 
   private static final Separation NOTHING = new NamesNothing();
 
@@ -362,6 +364,22 @@ public final class EndpointRegistry {
                   List.of(
                       new Id("practice", Practice::id), new Id("call", Practice::directoryCall)),
                   403)),
+          // Only the role is proved in the next four. What the IDs do is in EntryDecisionsTest.
+          entry(
+              "GET",
+              "/api/staff/directory/waiting",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("after", Practice::directoryEntry)), 403)),
+          entry(
+              "GET",
+              "/api/staff/directory/waiting/{entry}",
+              SignIn.SUPER_ADMIN,
+              new Names(List.of(new Id("entry", Practice::directoryEntry)), 403)),
+          waitingEntry("search"),
+          waitingEntry(
+              "decision",
+              new Id("staying", Practice::directoryEntry),
+              new Id("shown", practice -> List.of(practice.directoryEntry()))),
           // In the own practice, an ID of the other one is tried in ReplyInboxTest.
           changeOfPractice("reply-inbox", new Id("seen", Practice::replyInbox)),
           changeOfPractice("reply-inbox/another-code", new Id("inbox", Practice::replyInbox)),
@@ -480,7 +498,8 @@ public final class EndpointRegistry {
               "POST",
               "requests/{request}/send",
               Work.SENDING,
-              new Id("request", Practice::request)),
+              new Id("request", Practice::request),
+              new Id("staying", Practice::directoryEntry)),
           openWorkOfPractice(
               "POST", "requests/{request}/undo", new Id("request", Practice::request)),
           // And of these two in AnswerTest.
@@ -488,7 +507,8 @@ public final class EndpointRegistry {
               "POST",
               "requests/{request}/send-again",
               Work.SENDING_AGAIN,
-              new Id("request", Practice::request)),
+              new Id("request", Practice::request),
+              new Id("staying", Practice::directoryEntry)),
           openWorkOfPractice(
               "POST",
               "requests/{request}/resume",
@@ -671,6 +691,16 @@ public final class EndpointRegistry {
         new Names(
             List.of(new Id("practice", Practice::id), new Id("change", Practice::addressChange)),
             403));
+  }
+
+  private static Entry waitingEntry(String path, Id... others) {
+    var ids = new ArrayList<>(List.of(new Id("entry", Practice::directoryEntry)));
+    ids.addAll(List.of(others));
+    return entry(
+        "POST",
+        "/api/staff/directory/waiting/{entry}/" + path,
+        SignIn.SUPER_ADMIN,
+        new Names(ids, 403));
   }
 
   private static Entry resetOfPracticeAdmin(String method, String path) {

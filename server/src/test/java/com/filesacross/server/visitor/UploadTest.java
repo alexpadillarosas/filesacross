@@ -1330,7 +1330,7 @@ class UploadTest {
     return Stream.of(
         "UPDATE core.practice SET status = 'SUSPENDED'",
         "UPDATE core.access_grant SET locked_at = made_at WHERE purpose = 'UPLOAD'",
-        "UPDATE transfers.directory_entry SET needs_approval = true",
+        TwoPractices.MARKED,
         "HOLD",
         "UPDATE core.access_grant SET ended_at = now(), end_reason = 'REPLACED' WHERE purpose = 'UPLOAD'",
         SignInHelper.endingLink());

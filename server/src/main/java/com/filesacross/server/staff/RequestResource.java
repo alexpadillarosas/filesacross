@@ -16,6 +16,7 @@ import com.filesacross.server.staff.SigningPackResource.RequestLimitProblem;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.AddressNews;
 import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.CloseChoice;
@@ -50,6 +51,7 @@ import com.filesacross.transfers.requests.SearchQuestion;
 import com.filesacross.transfers.requests.SearchQuestion.FoundPlace;
 import com.filesacross.transfers.requests.SignedBy;
 import com.filesacross.transfers.requests.SigningMethod;
+import com.filesacross.transfers.requests.SigningPack;
 import com.filesacross.transfers.requests.Status;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
@@ -128,11 +130,16 @@ public class RequestResource {
   @Schema(requiredProperties = {"list"})
   public record RequestListQuestion(OpenOrFinished list, PlaceInList after) {}
 
-  /** The Old Practice in a list. */
+  /** The Old Practice in a list, or as a form names it. */
   @Schema(
       name = "ListedOldPractice",
       requiredProperties = {"name", "suburb", "state"})
-  public record ListedOldPracticeAnswer(String name, String suburb, AustralianState state) {}
+  public record ListedOldPracticeAnswer(String name, String suburb, AustralianState state) {
+
+    static ListedOldPracticeAnswer of(DirectoryEntry entry) {
+      return new ListedOldPracticeAnswer(entry.name(), entry.suburb(), entry.state());
+    }
+  }
 
   /**
    * One Request in a list, with only what the list shows.
@@ -149,6 +156,11 @@ public class RequestResource {
    * @param hasNotes whether somebody of the practice wrote one that is still there
    * @param addressNews as on the page of the Request. Left out when the address is still right
    * @param toSendAgain whether the address is right now, and only somebody must send it again
+   * @param namedAs the name that the Signed Form has for the Old Practice, when FilesAcross found
+   *     that it is the same one under another name. Left out otherwise
+   * @param rejected whether FilesAcross didn't accept the Old Practice. Left out otherwise
+   * @param twice whether another Request of the same signature is for the same Old Practice under
+   *     another name, so that Staff must close one. Left out otherwise
    */
   @Schema(
       name = "ListedRequest",
@@ -181,7 +193,10 @@ public class RequestResource {
       boolean onHold,
       boolean hasNotes,
       AddressNews addressNews,
-      boolean toSendAgain) {
+      boolean toSendAgain,
+      String namedAs,
+      Boolean rejected,
+      Boolean twice) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -189,7 +204,7 @@ public class RequestResource {
           one.id(),
           one.reference(),
           one.patient(),
-          new ListedOldPracticeAnswer(old.name(), old.suburb(), old.state()),
+          ListedOldPracticeAnswer.of(old),
           one.status(),
           one.reason(),
           one.since(),
@@ -201,7 +216,10 @@ public class RequestResource {
           one.isOnHold(),
           one.hasNotes(),
           one.addressNews(),
-          one.isToSendAgain());
+          one.isToSendAgain(),
+          one.namedAs() == null ? null : one.namedAs().name(),
+          old.isRejected() ? true : null,
+          one.isTwice() ? true : null);
     }
   }
 
@@ -750,6 +768,13 @@ public class RequestResource {
    * @param sent left out when it was never sent
    * @param answers what the Old Practice answered, the newest first
    * @param resume left out unless Staff can let the Old Practice go on
+   * @param namedAs how the Signed Form names the Old Practice, when FilesAcross found that it is
+   *     the same one under another name. Left out otherwise
+   * @param staying the Old Practice that this Request is moving to, because FilesAcross found that
+   *     both are the same. Left out otherwise, and once it has ended, because then it can stay
+   *     where it is
+   * @param twice how far another Request of the same signature is that is for the same Old Practice
+   *     under another name, so that Staff must close this one, or one of both. Left out otherwise
    * @param patient the name
    * @param days since it got its status, by the calendar of the practice
    * @param patientCheck the last check of the Patient, also when it ended. Left out without one
@@ -808,6 +833,9 @@ public class RequestResource {
       Instant since,
       long days,
       OldPracticeAnswer oldPractice,
+      ListedOldPracticeAnswer namedAs,
+      OldPracticeAnswer staying,
+      SigningPack.Twice twice,
       String patient,
       LocalDate dateOfBirth,
       String previousName,
@@ -853,6 +881,11 @@ public class RequestResource {
           opened.since(),
           opened.days(),
           OldPracticeAnswer.of(request.oldPractice()),
+          request.namedAs() == null ? null : ListedOldPracticeAnswer.of(request.namedAs()),
+          request.staying() == null || request.isFinished()
+              ? null
+              : OldPracticeAnswer.of(request.staying()),
+          opened.pack().twice(request),
           patient.name(),
           patient.dateOfBirth(),
           patient.previousName(),

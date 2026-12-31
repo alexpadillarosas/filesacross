@@ -34,8 +34,10 @@ public record SentRequest(
   public record Shown(String software, PatientDetails patient, WhoSigns who, Form form) {}
 
   /**
-   * @param oldPractice whose copy it is
+   * @param oldPractice whose copy it is, by the name that was signed
    * @param isPrintable whether the PDF can show every letter. Otherwise it has a box for some
+   * @param sameAs the name in the Directory now, when FilesAcross found that this is the same Old
+   *     Practice under another name, or null
    */
-  public record Form(FormCopy copy, String oldPractice, boolean isPrintable) {}
+  public record Form(FormCopy copy, String oldPractice, boolean isPrintable, String sameAs) {}
 }

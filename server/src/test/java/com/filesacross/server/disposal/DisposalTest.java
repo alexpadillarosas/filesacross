@@ -24,6 +24,7 @@ import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.Disposal;
+import com.filesacross.transfers.requests.EntryMoves;
 import com.filesacross.transfers.requests.OpenRequests;
 import com.filesacross.transfers.requests.RequestEvent;
 import com.filesacross.transfers.requests.RequestLifecycle;
@@ -70,6 +71,7 @@ class DisposalTest {
   @Inject RequestLifecycle lifecycle;
   @Inject OpenRequests openRequests;
   @Inject CleanUp cleanUp;
+  @Inject EntryMoves moves;
 
   private Both both;
   private String pack;
@@ -446,6 +448,27 @@ class DisposalTest {
     assertThat(part.changed()).isEqualTo(1);
     var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
     assertThat(helper.asAdministrator(entries)).contains("REQUEST_DEADLINE_CHANGED");
+    closeWithWords();
+    after(30);
+    assertThat(dispose()).isTrue();
+
+    assertThat(left()).isEmpty();
+    assertThat(helper.asAdministrator(entries)).isEmpty();
+  }
+
+  /** DELETE: it was moved to another entry of the Directory before anybody signed (Story 3.11). */
+  @Test
+  void aRequestThatWasMovedGoesToo() {
+    helper.asAdministrator(
+        """
+        SET session_replication_role = replica;
+        UPDATE transfers.directory_entry SET needs_approval = true, same_as = '%s' WHERE id = '%s';
+        SET session_replication_role = DEFAULT\
+        """
+            .formatted(both.other().directoryEntry(), both.one().directoryEntry()));
+    moves.runDue();
+    var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
+    assertThat(helper.asAdministrator(entries)).contains("RECIPIENT_MERGED");
     closeWithWords();
     after(30);
     assertThat(dispose()).isTrue();

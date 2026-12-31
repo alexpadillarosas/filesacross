@@ -29,7 +29,19 @@ public enum MissingForSending {
   /**
    * Somebody wants to replace the address, and nobody has decided yet. Not whose proposal it is.
    */
-  CHANGE_PROPOSED;
+  CHANGE_PROPOSED,
+  /**
+   * The Old Practice is in the Directory under two entries, and a job moves the Request to the one
+   * that stays. That takes seconds.
+   */
+  MERGED,
+  /**
+   * The same, but another open Request of this form goes to the one that stays. The clinic would
+   * get two for one signature, so it doesn't move until Staff close one of the two.
+   */
+  TWICE_IN_FORM,
+  /** The Super Admin found that nobody may use this entry, so only another one helps. */
+  REJECTED;
 
   static MissingForSending of(SendingAddress.None address) {
     return switch (address) {
@@ -38,6 +50,8 @@ public enum MissingForSending {
       case POSSIBLE_DUPLICATE -> POSSIBLE_DUPLICATE;
       case RETURNED, COMPLAINT -> ADDRESS_STOPPED;
       case CHANGE_PROPOSED -> CHANGE_PROPOSED;
+      case MERGED -> MERGED;
+      case REJECTED -> REJECTED;
     };
   }
 }

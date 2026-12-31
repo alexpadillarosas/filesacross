@@ -50,6 +50,10 @@ public class DirectoryResource {
    *
    * @param listing the public web page that shows the phone number. Only a link for a person
    * @param email missing unless it is confirmed
+   * @param sameAs the entry to use instead, when FilesAcross found that both are the same Old
+   *     Practice. Missing otherwise
+   * @param rejected whether FilesAcross didn't accept it, so that nobody can use it. Missing
+   *     otherwise
    */
   @Schema(
       name = "OldPractice",
@@ -62,7 +66,9 @@ public class DirectoryResource {
       String phone,
       String listing,
       OldPracticeEmail emailState,
-      String email) {
+      String email,
+      UUID sameAs,
+      Boolean rejected) {
 
     static OldPracticeAnswer of(DirectoryEntry entry) {
       return new OldPracticeAnswer(
@@ -73,7 +79,9 @@ public class DirectoryResource {
           entry.phone(),
           entry.listing(),
           entry.email() == null ? OldPracticeEmail.NOT_CONFIRMED : OldPracticeEmail.CONFIRMED,
-          entry.email());
+          entry.email(),
+          entry.sameAs(),
+          entry.isRejected() ? true : null);
     }
 
     static List<OldPracticeAnswer> all(List<DirectoryEntry> entries) {

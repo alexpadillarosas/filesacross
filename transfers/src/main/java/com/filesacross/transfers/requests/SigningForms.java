@@ -104,6 +104,14 @@ public class SigningForms {
               // Below.
             }
           }
+          var rejected = held.get().rejected();
+          if (rejected.isPresent()) {
+            return new CodeResult.Rejected(rejected.get());
+          }
+          var twice = held.get().twice();
+          if (twice.isPresent()) {
+            return new CodeResult.SameTwice(twice.get().merged(), twice.get().other());
+          }
           var wait = grants.waitUntil(connection, purpose, pack);
           if (wait.isPresent()) {
             return new CodeResult.Limit(wait.get());
@@ -541,7 +549,7 @@ public class SigningForms {
           if (decision != Decision.ALLOWED) {
             throw new RefusedException(decision);
           }
-          if (current.get().state() != State.WAITING_FOR_SIGNATURE) {
+          if (!current.get().canBeSigned()) {
             grants.end(connection, held.get(), EndReason.NOT_POSSIBLE);
             return new FormAnswer.Closed();
           }
@@ -556,7 +564,7 @@ public class SigningForms {
   }
 
   private static boolean isWaiting(Optional<SigningPack> pack) {
-    return pack.isPresent() && pack.get().state() == State.WAITING_FOR_SIGNATURE;
+    return pack.isPresent() && pack.get().canBeSigned();
   }
 
   /** Whoever signs for the Patient hasn't said yet who that is. */

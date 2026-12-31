@@ -239,9 +239,9 @@ class DirectoryCallTest {
     assertAddressRefused();
 
     insertCall(both.one(), own, ADDRESS, staff, "CONFIRMED");
-    helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = true");
+    helper.asAdministrator(TwoPractices.MARKED);
     assertAddressRefused();
-    helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = false");
+    helper.asAdministrator(TwoPractices.UNMARKED);
     addAddress(both.one(), own, ADDRESS);
     assertThat(addresses()).containsExactly(own + " " + ADDRESS);
   }
@@ -1047,7 +1047,7 @@ class DirectoryCallTest {
     var call = waitingCall();
     var session = helper.signedIn(helper.account());
     waiting(asStaff, both.one()).then().body("calls.possibleDuplicate", contains(false));
-    helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = true");
+    helper.asAdministrator(TwoPractices.MARKED);
     waiting(asStaff, both.one()).then().body("calls.possibleDuplicate", contains(true));
     see(asStaff, both.one(), own).then().body("call.possibleDuplicate", equalTo(true));
     getIn(session, "/api/staff/directory/calls/waiting")
@@ -1093,6 +1093,7 @@ class DirectoryCallTest {
     return """
     DO $$ BEGIN
       PERFORM pg_advisory_xact_lock(hashtextextended('filesacross directory entry %s', 0));
+      PERFORM set_config('session_replication_role', 'replica', true);
       UPDATE transfers.directory_entry SET needs_approval = true WHERE id = '%s';
     END $$\
     """
@@ -1173,7 +1174,11 @@ class DirectoryCallTest {
     answers.put("the entry", see(asOtherStaff, practice, own).asString());
     var base = "/api/staff/practices/%s".formatted(practice.id());
     helper.asAdministrator(
-        "UPDATE transfers.request SET entry_id = '%s' WHERE id = '%s'"
+        """
+        SET session_replication_role = replica;
+        UPDATE transfers.request SET entry_id = '%s' WHERE id = '%s';
+        SET session_replication_role = DEFAULT\
+        """
             .formatted(own, practice.request()));
     var page = Map.of("page", form, "openedBy", otherStaff.email());
     answers.put(

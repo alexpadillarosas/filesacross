@@ -31,7 +31,13 @@ export function RequestFacts({ request }: { request: OpenedRequest }) {
       </Detail>
       <Detail label={t('directory.entryTitle')}>
         {t('directory.place', { name, suburb, state })}
+        {isFinished && oldPractice.rejected && (
+          <span className="block font-normal">{t('requests.entryRejected')}</span>
+        )}
       </Detail>
+      {request.namedAs && (
+        <Detail label={t('requests.namedAs')}>{t('directory.place', request.namedAs)}</Detail>
+      )}
       <Detail label={t('requests.oldPracticePhone')}>{groupPhone(oldPractice.phone)}</Detail>
       <Detail label={t('requests.reference')}>{request.reference}</Detail>
       <Detail label={t('requests.status')}>{statusText(request)}</Detail>

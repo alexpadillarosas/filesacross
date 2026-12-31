@@ -127,7 +127,8 @@ public class SigningFormResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "409",
-      description = "pack-signed or pack-ended. Nothing was changed",
+      description =
+          "pack-signed or pack-ended. Or entry-rejected or entry-twice, when Staff must correct an Old Practice first. Nothing was changed",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -167,6 +168,8 @@ public class SigningFormResource {
       case CodeResult.NotFound() -> throw new ProblemException(ProblemCode.NOT_FOUND);
       case CodeResult.Signed() -> throw new ProblemException(ProblemCode.PACK_SIGNED);
       case CodeResult.Ended() -> throw new ProblemException(ProblemCode.PACK_ENDED);
+      case CodeResult.Rejected _ -> throw new ProblemException(ProblemCode.ENTRY_REJECTED);
+      case CodeResult.SameTwice _ -> throw new ProblemException(ProblemCode.ENTRY_TWICE);
       case CodeResult.Limit(var nextAt) -> {
         var problem = ProblemCode.CODE_LIMIT;
         yield Response.status(problem.status())

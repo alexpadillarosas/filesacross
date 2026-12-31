@@ -39,7 +39,7 @@ final class Additions {
             """
                 + Addresses.IS_IN_USE
                 + """
-                )
+                ), e.same_as, e.is_rejected
                 FROM transfers.directory_addition d JOIN transfers.directory_entry e ON e.id = d.entry_id
                 WHERE d.form_id = ?\
                 """)) {
@@ -55,7 +55,9 @@ final class Additions {
                         AustralianState.valueOf(answer.getString(4)),
                         answer.getString(5),
                         answer.getString(6),
-                        answer.getString(8)),
+                        answer.getString(8),
+                        answer.getObject(9, UUID.class),
+                        answer.getBoolean(10)),
                     answer.getString(7)))
             : Optional.empty();
       }

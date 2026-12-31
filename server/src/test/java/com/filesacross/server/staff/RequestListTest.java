@@ -296,7 +296,13 @@ class RequestListTest {
             "onHold",
             "hasNotes",
             "addressNews",
-            "toSendAgain")
+            "toSendAgain",
+            "namedAs",
+            "rejected",
+            "twice")
+        .containsEntry("twice", null)
+        .containsEntry("namedAs", null)
+        .containsEntry("rejected", null)
         .containsEntry("toSendAgain", false)
         .containsEntry("addressNews", null)
         .containsEntry("hasNotes", false)
@@ -722,6 +728,9 @@ class RequestListTest {
             HistoryEvent.SHARED_ENTRY_CHANGE_TIMED_OUT,
             HistoryEvent.SHARED_ENTRY_CHANGE_CANCELLED,
             HistoryEvent.SHARED_ENTRY_CHANGE_REVERSED,
+            HistoryEvent.SHARED_ENTRY_APPROVED,
+            HistoryEvent.SHARED_ENTRY_MERGED,
+            HistoryEvent.SHARED_ENTRY_REJECTED,
             HistoryEvent.PRACTICE_SUSPENDED,
             HistoryEvent.PRACTICE_SUSPENSION_ENDED,
             HistoryEvent.NEW_REQUESTS_STOPPED,

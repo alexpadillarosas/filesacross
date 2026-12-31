@@ -260,6 +260,11 @@ public class OpenedRequests {
             Map.of("pressedBy", staff.email(), "address", address, "urgent", true, "version", 0))
         .then()
         .statusCode(204);
+    return openSent(asked, request);
+  }
+
+  /** The seconds to undo it pass, and the Old Practice opens it with the code of its email. */
+  public Opened openSent(Asked asked, String request) {
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
     var token = remember(SentEmails.tokenIn(newEmail()));

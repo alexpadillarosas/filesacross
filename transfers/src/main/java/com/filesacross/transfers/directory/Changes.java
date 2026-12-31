@@ -273,7 +273,14 @@ public class Changes implements WhenSuspended {
 
   private static boolean isDoubtful(Connection connection, UUID entry, Instant now)
       throws SQLException {
-    return Addresses.of(connection, entry, now) == SendingAddress.None.POSSIBLE_DUPLICATE;
+    return switch (Addresses.of(connection, entry, now)) {
+      // One of the last two never had an address that anybody could replace.
+      case SendingAddress.None.POSSIBLE_DUPLICATE,
+          SendingAddress.None.MERGED,
+          SendingAddress.None.REJECTED ->
+          true;
+      case SendingAddress _ -> false;
+    };
   }
 
   /**

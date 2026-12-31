@@ -18,11 +18,15 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.BiFunction;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** SigningPacks in the database, and what is read of Requests. Only the lifecycle writes those. */
 final class PackRows {
@@ -133,6 +137,7 @@ final class PackRows {
       String reference,
       Status status,
       UUID entry,
+      UUID namedAs,
       Instant at,
       ClosedReason reason,
       CloseChoice choice) {}
@@ -141,17 +146,26 @@ final class PackRows {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason, closed_choice
+            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason, closed_choice,
+              named_as
             FROM transfers.request WHERE pack_id = ?\
             """)) {
       question.setObject(1, pack);
       return withEntries(
           connection,
           rows(question),
-          row ->
-              entry ->
-                  new Request(
-                      row.id(), row.reference(), row.status(), row.reason(), row.choice(), entry),
+          (row, entries) -> {
+            var entry = entries.get(row.entry());
+            return new Request(
+                row.id(),
+                row.reference(),
+                row.status(),
+                row.reason(),
+                row.choice(),
+                entry,
+                entries.get(row.namedAs()),
+                entries.get(entry.sameAs()));
+          },
           Comparator.comparing((Request request) -> request.oldPractice().name())
               .thenComparing(request -> request.oldPractice().suburb())
               .thenComparing(Request::id));
@@ -160,7 +174,8 @@ final class PackRows {
 
   /**
    * Open Requests for the same Patient to one of these Old Practices, the newest first. A previous
-   * name of either is a name, too. Capitals, accents, signs and spaces don't matter.
+   * name of either is a name, too. Capitals, accents, signs and spaces don't matter. Two entries
+   * that were merged are the same Old Practice, also while a Request still has the other one.
    *
    * @param except a SigningPack that they don't belong to, or null
    */
@@ -170,20 +185,24 @@ final class PackRows {
     try (var question =
         connection.prepareStatement(
             """
+            WITH meant AS (SELECT coalesce(same_as, id) AS id FROM transfers.directory_entry
+              WHERE id = ANY (?))
             SELECT r.id, r.pack_id, r.reference, r.status, r.entry_id, r.created_at,
-              r.closed_reason, r.closed_choice
+              r.closed_reason, r.closed_choice, r.named_as
             FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
             WHERE p.date_of_birth = ?
               AND ARRAY[p.name_words, p.previous_name_words]
                 && ARRAY[transfers.words_of(?), transfers.words_of(?)]
-              AND r.entry_id = ANY (?) AND r.status NOT IN ('COMPLETE', 'CLOSED')
+              AND r.entry_id IN (SELECT id FROM meant UNION ALL SELECT d.id
+                FROM transfers.directory_entry d JOIN meant m ON d.same_as = m.id)
+              AND r.status NOT IN ('COMPLETE', 'CLOSED')
               AND p.id IS DISTINCT FROM ?::uuid
             ORDER BY r.created_at DESC, r.id DESC LIMIT ?\
             """)) {
-      question.setObject(1, patient.dateOfBirth());
-      question.setString(2, patient.name());
-      question.setString(3, patient.previousName());
-      question.setArray(4, connection.createArrayOf("uuid", chosen.toArray()));
+      question.setArray(1, connection.createArrayOf("uuid", chosen.toArray()));
+      question.setObject(2, patient.dateOfBirth());
+      question.setString(3, patient.name());
+      question.setString(4, patient.previousName());
       question.setObject(5, except, java.sql.Types.OTHER);
       question.setInt(6, MOST_EXISTING);
       return existingIn(connection, rows(question));
@@ -195,7 +214,8 @@ final class PackRows {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason, closed_choice
+            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason, closed_choice,
+              named_as
             FROM transfers.request WHERE pack_id = ?\
             """)) {
       question.setObject(1, pack);
@@ -208,7 +228,9 @@ final class PackRows {
     return withEntries(
         connection,
         rows,
-        row -> entry -> new ExistingRequest(row.id(), row.pack(), row.reference(), entry, row.at()),
+        (row, entries) ->
+            new ExistingRequest(
+                row.id(), row.pack(), row.reference(), entries.get(row.entry()), row.at()),
         Comparator.comparing(ExistingRequest::preparedAt)
             .reversed()
             .thenComparing(one -> one.oldPractice().name())
@@ -226,6 +248,7 @@ final class PackRows {
                 answer.getString(3),
                 Known.of(Status.class, answer.getString(4)),
                 answer.getObject(5, UUID.class),
+                answer.getObject(9, UUID.class),
                 answer.getObject(6, OffsetDateTime.class).toInstant(),
                 Known.of(ClosedReason.class, answer.getString(7)),
                 Known.of(CloseChoice.class, answer.getString(8))));
@@ -237,16 +260,24 @@ final class PackRows {
   private static <T> List<T> withEntries(
       Connection connection,
       List<Row> rows,
-      Function<Row, Function<DirectoryEntry, T>> make,
+      BiFunction<Row, Map<UUID, DirectoryEntry>, T> make,
       Comparator<T> order)
       throws SQLException {
-    var ids = new HashSet<UUID>();
-    rows.forEach(row -> ids.add(row.entry()));
-    var found = Directory.entries(connection, ids);
-    return rows.stream()
-        .map(row -> make.apply(row).apply(found.get(row.entry())))
-        .sorted(order)
-        .toList();
+    var ids =
+        rows.stream()
+            .flatMap(row -> Stream.of(row.entry(), row.namedAs()))
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    var found = new HashMap<>(Directory.entries(connection, ids));
+    var staying =
+        found.values().stream()
+            .map(DirectoryEntry::sameAs)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    if (!found.keySet().containsAll(staying)) {
+      found.putAll(Directory.entries(connection, staying));
+    }
+    return rows.stream().map(row -> make.apply(row, found)).sorted(order).toList();
   }
 
   static void add(

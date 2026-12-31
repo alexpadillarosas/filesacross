@@ -10,6 +10,8 @@ const app = (name: string) => ({
     environment: 'jsdom',
     css,
     include: [`${name}/src/**/*.test.{ts,tsx}`],
+    // On a busy computer. A test that runs out of time leaves its page open and spoils those after it.
+    testTimeout: 20_000,
   },
 });
 

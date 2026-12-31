@@ -25,6 +25,13 @@ public sealed interface SendingAddress {
      * It has one, but somebody wants to replace it, and nobody has decided yet. Everything to it is
      * on hold. No practice may learn whose proposal that is, unless it is its own.
      */
-    CHANGE_PROPOSED
+    CHANGE_PROPOSED,
+    /**
+     * The Super Admin found that another entry is the same Old Practice, and that one stays. Its
+     * address is the one to use, once a job has moved the Request there.
+     */
+    MERGED,
+    /** The Super Admin found that nobody may use this entry. */
+    REJECTED
   }
 }

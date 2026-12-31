@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { OldPractice } from '../../api/directory';
 import { decideCall, type OldPracticeOverview, type CallRefusal } from '../../api/oldPracticeCalls';
 import { TextButton } from '../../shared/TextButton';
 import { NoNewRequests, useNewRequestsStopped } from '../../shared/NoNewRequests';
@@ -26,6 +27,8 @@ interface WhatIsKnownProps {
   onDecided: (now: OldPracticeOverview) => void;
   /** The server knows something newer. */
   onOutdated: (why: CallRefusal) => void;
+  /** To see the entry to use instead. */
+  onOther: (entry: OldPractice) => void;
   onSessionChanged: () => void;
   /** The proposal, if this practice made one. */
   children?: ReactNode;
@@ -35,9 +38,9 @@ interface WhatIsKnownProps {
 export function WhatIsKnown(props: WhatIsKnownProps) {
   const { practice, email, overview, onStart, onDecided, onOutdated, onSessionChanged } = props;
   const { t } = useTranslation();
-  const { onStartChange, children } = props;
+  const { onStartChange, onOther, children } = props;
   const isOff = useNewRequestsStopped();
-  const { address, changeProposed, missingChecks, onlyFilesAcross, call } = overview;
+  const { address, changeProposed, missingChecks, onlyFilesAcross, call, staying } = overview;
 
   async function decide(id: string, listed: boolean) {
     const result = await decideCall(practice, id, listed, email).catch(() => 'failed' as const);
@@ -65,7 +68,19 @@ export function WhatIsKnown(props: WhatIsKnownProps) {
     </p>
   );
   const start =
-    address === 'POSSIBLE_DUPLICATE' ? (
+    address === 'REJECTED' ? (
+      <p>{t('call.REJECTED')}</p>
+    ) : staying ? (
+      <>
+        <p>{t('call.MERGED', { place: t('directory.place', staying) })}</p>
+        <TextButton
+          label={t('call.openStaying', { place: t('directory.place', staying) })}
+          onClick={() => {
+            onOther(staying);
+          }}
+        />
+      </>
+    ) : address === 'POSSIBLE_DUPLICATE' ? (
       <p>{t('call.possibleDuplicate')}</p>
     ) : changeProposed ? (
       <p>{t(address === 'STOPPED' ? 'change.proposedStopped' : 'change.proposed')}</p>

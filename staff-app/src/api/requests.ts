@@ -1,4 +1,5 @@
 import { api } from './client';
+import type { OldPractice } from './directory';
 import type { components } from './generated/staff';
 import { findSession } from './session';
 import { sessionChanged } from './sessionChanged';
@@ -34,6 +35,10 @@ export type SaveResult =
   | { result: 'request-exists'; requests: ExistingRequest[] }
   /** This form prepared these before, with other details. */
   | { result: 'form-used'; requests: ExistingRequest[] }
+  /** A chosen Old Practice is the same one as another entry, which stays. */
+  | { result: 'entry-merged'; chosen: OldPractice; staying: OldPractice }
+  /** FilesAcross didn't accept a chosen Old Practice. */
+  | { result: 'entry-rejected'; chosen: OldPractice }
   /** The practice can start more at this moment. */
   | { result: 'limit'; nextAt: string }
   /** It was saved already, and the person opened too many to see it. */
@@ -63,7 +68,13 @@ function resultOf({ data, error }: Answer): SaveResult {
     return { result: code === 'opening-limit' ? code : 'limit', nextAt };
   }
   if (error && 'requests' in error) {
-    const { code, requests } = error;
+    const { code, requests, chosen, staying } = error;
+    if (code === 'entry-merged' && chosen && staying) {
+      return { result: code, chosen, staying };
+    }
+    if (code === 'entry-rejected' && chosen) {
+      return { result: code, chosen };
+    }
     if (code === 'request-exists' || code === 'form-used') {
       return { result: code, requests };
     }

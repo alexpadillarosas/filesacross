@@ -201,6 +201,7 @@
       "phoneNumber": "Phone",
       "email": "Email",
       "form": "The signed form",
+      "namedAs": "The form has the name {{name}}. That is another name for {{now}}.",
       "notNow": "We can't show the signed form at the moment.",
       "again": {
         "coming": "Getting the signed form",

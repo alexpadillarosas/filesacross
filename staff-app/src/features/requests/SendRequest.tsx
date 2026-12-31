@@ -21,7 +21,7 @@ import { useDateText } from '../../shared/useDateText';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { AddressNews } from './AddressNews';
-import { MissingForOne } from './Missing';
+import { MissingForOne, useReasonText } from './Missing';
 import { useLeaving } from './useLeaving';
 import type { Reload } from './WhoSigned';
 
@@ -101,7 +101,7 @@ export function SendRequest(props: SendRequestProps) {
     return null;
   }
 
-  async function press(what: 'send' | 'undo', shown: RequestSending) {
+  async function press(what: 'send' | 'undo', shown: RequestSending, staying?: string) {
     const { version, address } = shown;
     setBusy(what);
     setOutcome(undefined);
@@ -114,7 +114,12 @@ export function SendRequest(props: SendRequestProps) {
             practice,
             request.id,
             email,
-            { address: address ?? '', urgent: chosen ?? shown.urgent, version },
+            {
+              address: address ?? '',
+              urgent: chosen ?? shown.urgent,
+              version,
+              ...(staying && { staying }),
+            },
             isAgain,
           )
     ).catch(() => ({ result: 'failed' }) as const);
@@ -184,7 +189,7 @@ export function SendRequest(props: SendRequestProps) {
           onUrgent={(urgent) => {
             setChoice({ about, urgent });
           }}
-          onSend={() => void press('send', sending)}
+          onSend={(staying) => void press('send', sending, staying)}
         />
       )}
       {sending && pending && phase === 'pending' && (
@@ -261,7 +266,8 @@ interface ReadyProps {
   urgent: boolean;
   busy: boolean;
   onUrgent: (urgent: boolean) => void;
-  onSend: () => void;
+  /** With the entry of the Old Practice, when somebody confirmed that the form has another name. */
+  onSend: (staying?: string) => void;
 }
 
 /** To whom it goes, before anything goes. */
@@ -269,6 +275,7 @@ function Ready(props: ReadyProps) {
   const { practice, email, request, sending, isAgain, urgent, busy, onUrgent, onSend } = props;
   const { t, i18n } = useTranslation();
   const dateText = useDateText();
+  const reasonText = useReasonText(request);
   const { address, confirmedOn, notSent, others } = sending;
   // The page can be older than that, and the line about it says more.
   const isNewStopped = useNewRequestsStopped();
@@ -277,16 +284,21 @@ function Ready(props: ReadyProps) {
   const missing = isStopped
     ? sending.missing.filter((one) => one !== 'PRODUCT_OFF')
     : sending.missing;
-  const { name, suburb, state } = request.oldPractice;
+  const { id, name, suburb } = request.oldPractice;
+  const place = t('directory.place', request.oldPractice);
+  /** That is D-88, open: before it is sent the first time. The server asks for it too. */
+  const onForm = isAgain ? undefined : request.namedAs;
+  const [hasSeenBoth, setHasSeenBoth] = useState(false);
+  const [asksForBoth, setAsksForBoth] = useState(false);
   return (
     <>
       {notSent && i18n.exists(`missing.why.${notSent}`) && (
         <p role="alert" className="rounded-xl bg-needbg px-4 py-3 text-need">
-          {t('sending.notSent', { why: t(`missing.why.${notSent}`) })}
+          {t('sending.notSent', { why: reasonText(notSent) })}
         </p>
       )}
       <dl className="grid gap-2">
-        <Detail label={t('sending.to')}>{t('directory.place', { name, suburb, state })}</Detail>
+        <Detail label={t('sending.to')}>{place}</Detail>
         {address && <Detail label={t('sending.address')}>{address}</Detail>}
         {confirmedOn && (
           <Detail label={t('sending.confirmedOn')}>{longDate(confirmedOn, i18n.language)}</Detail>
@@ -300,8 +312,13 @@ function Ready(props: ReadyProps) {
           className="grid w-full gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!busy) {
-              onSend();
+            if (busy) {
+              return;
+            }
+            if (onForm && !hasSeenBoth) {
+              setAsksForBoth(true);
+            } else {
+              onSend(onForm && id);
             }
           }}
         >
@@ -322,6 +339,18 @@ function Ready(props: ReadyProps) {
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+          {onForm && (
+            <div className="grid gap-3 rounded-xl border border-line px-4 py-3">
+              <p>{t('sending.otherName', { old: t('directory.place', onForm), staying: place })}</p>
+              <Tick
+                label={t('sending.seenBoth', { staying: name, suburb })}
+                checked={hasSeenBoth}
+                readOnly={busy}
+                problem={asksForBoth && !hasSeenBoth ? t('sending.seenBothMissing') : undefined}
+                onChange={setHasSeenBoth}
+              />
             </div>
           )}
           <p>{t(isAgain ? 'sending.helpAgain' : 'sending.help')}</p>

@@ -740,6 +740,67 @@
           }
         }
       },
+      "EntryDecision" : {
+        "type" : "string",
+        "enum" : [ "DIFFERENT", "SAME", "REJECTED" ]
+      },
+      "EntryDecisionProblem" : {
+        "required" : [ "type", "status", "code", "similar", "more" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "similar" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LookAlike"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          },
+          "decision" : {
+            "$ref" : "#/components/schemas/EntryDecision"
+          },
+          "staying" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          }
+        }
+      },
+      "EntryDecisionRequest" : {
+        "required" : [ "pressedBy", "decision", "shown" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "decision" : {
+            "$ref" : "#/components/schemas/EntryDecision"
+          },
+          "staying" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "onePlace" : {
+            "type" : "boolean"
+          },
+          "shown" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          }
+        }
+      },
       "EntryExistsProblem" : {
         "required" : [ "type", "status", "code", "entries", "more" ],
         "type" : "object",
@@ -929,6 +990,27 @@
           },
           "correction" : {
             "$ref" : "#/components/schemas/FormProblem"
+          }
+        }
+      },
+      "FoundLookAlikes" : {
+        "required" : [ "entries", "more", "tooShort", "tooLong" ],
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LookAlike"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          },
+          "tooShort" : {
+            "type" : "boolean"
+          },
+          "tooLong" : {
+            "type" : "boolean"
           }
         }
       },
@@ -1219,6 +1301,15 @@
           },
           "toSendAgain" : {
             "type" : "boolean"
+          },
+          "namedAs" : {
+            "type" : "string"
+          },
+          "rejected" : {
+            "type" : "boolean"
+          },
+          "twice" : {
+            "type" : "boolean"
           }
         }
       },
@@ -1247,6 +1338,36 @@
         "format" : "date",
         "examples" : [ "2022-03-10" ]
       },
+      "LookAlike" : {
+        "type" : "object",
+        "required" : [ "oldPractice", "samePhone", "similarName", "waiting" ],
+        "properties" : {
+          "oldPractice" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "samePhone" : {
+            "type" : "boolean"
+          },
+          "similarName" : {
+            "type" : "boolean"
+          },
+          "waiting" : {
+            "type" : "boolean"
+          },
+          "addedBy" : {
+            "type" : "string"
+          },
+          "confirmedBy" : {
+            "type" : "string"
+          },
+          "onePractice" : {
+            "type" : "boolean"
+          },
+          "checkedByUs" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "MadeRecoveryCodes" : {
         "required" : [ "set", "codes", "email", "madeAt" ],
         "type" : "object",
@@ -1270,7 +1391,7 @@
       },
       "MissingForSending" : {
         "type" : "string",
-        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED", "CHANGE_PROPOSED" ]
+        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED", "CHANGE_PROPOSED", "MERGED", "TWICE_IN_FORM", "REJECTED" ]
       },
       "Mode" : {
         "type" : "string",
@@ -1548,7 +1669,7 @@
       },
       "NotSent" : {
         "type" : "string",
-        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED", "CHANGE_PROPOSED", "ADDRESS_CHANGED", "PRACTICE_SUSPENDED", "PRACTICE_NOT_CHECKED", "PRODUCT_OFF", "SENDER_LEFT", "OUR_FAULT" ]
+        "enum" : [ "SIGNATURE_TOO_OLD", "NEW_SIGNATURE", "PATIENT_CHECK", "SIGNER_CHECK", "ADDRESS", "SECOND_PERSON", "POSSIBLE_DUPLICATE", "ADDRESS_STOPPED", "CHANGE_PROPOSED", "MERGED", "TWICE_IN_FORM", "REJECTED", "ADDRESS_CHANGED", "PRACTICE_SUSPENDED", "PRACTICE_NOT_CHECKED", "PRODUCT_OFF", "SENDER_LEFT", "OUR_FAULT" ]
       },
       "NoteProblem" : {
         "required" : [ "type", "status", "code", "why", "most" ],
@@ -1613,12 +1734,18 @@
           },
           "email" : {
             "type" : "string"
+          },
+          "sameAs" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "rejected" : {
+            "type" : "boolean"
           }
         }
       },
       "OldPracticeAddress" : {
         "type" : "string",
-        "enum" : [ "CONFIRMED", "NOT_CONFIRMED", "WAITS_FOR_SECOND_PERSON", "POSSIBLE_DUPLICATE", "STOPPED", "CHANGE_PROPOSED" ]
+        "enum" : [ "CONFIRMED", "NOT_CONFIRMED", "WAITS_FOR_SECOND_PERSON", "POSSIBLE_DUPLICATE", "MERGED", "REJECTED", "STOPPED", "CHANGE_PROPOSED" ]
       },
       "OldPracticeCall" : {
         "required" : [ "id", "oldPractice", "phone", "listing", "email", "calledAt", "own", "state", "possibleDuplicate", "decidedBySuperAdmin" ],
@@ -1797,6 +1924,9 @@
         "type" : "object",
         "properties" : {
           "oldPractice" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "staying" : {
             "$ref" : "#/components/schemas/OldPractice"
           },
           "address" : {
@@ -2016,6 +2146,15 @@
           "oldPractice" : {
             "$ref" : "#/components/schemas/OldPractice"
           },
+          "namedAs" : {
+            "$ref" : "#/components/schemas/ListedOldPractice"
+          },
+          "staying" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "twice" : {
+            "$ref" : "#/components/schemas/Twice"
+          },
           "patient" : {
             "type" : "string"
           },
@@ -2085,6 +2224,30 @@
           },
           "key" : {
             "type" : "string"
+          }
+        }
+      },
+      "OpenedWaitingEntry" : {
+        "required" : [ "similar", "more" ],
+        "type" : "object",
+        "properties" : {
+          "entry" : {
+            "$ref" : "#/components/schemas/WaitingEntry"
+          },
+          "similar" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LookAlike"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          },
+          "decision" : {
+            "$ref" : "#/components/schemas/EntryDecision"
+          },
+          "staying" : {
+            "$ref" : "#/components/schemas/OldPractice"
           }
         }
       },
@@ -2918,6 +3081,12 @@
             "items" : {
               "$ref" : "#/components/schemas/ExistingRequest"
             }
+          },
+          "chosen" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "staying" : {
+            "$ref" : "#/components/schemas/OldPractice"
           }
         }
       },
@@ -2950,7 +3119,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED", "RECORDS_SENT", "UNSENT_FILES_DELETED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "RECIPIENT_MERGED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED", "RECORDS_SENT", "UNSENT_FILES_DELETED" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -3314,6 +3483,9 @@
           "version" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "staying" : {
+            "$ref" : "#/components/schemas/UUID"
           }
         }
       },
@@ -4163,6 +4335,10 @@
         "type" : "string",
         "enum" : [ "WAITING", "EMAILED", "NOT_TOLD", "UNSURE" ]
       },
+      "Twice" : {
+        "type" : "string",
+        "enum" : [ "OPEN", "COMPLETE" ]
+      },
       "UUID" : {
         "type" : "string",
         "format" : "uuid",
@@ -4199,6 +4375,51 @@
             "items" : {
               "$ref" : "#/components/schemas/OldPracticeChange"
             }
+          }
+        }
+      },
+      "WaitingEntries" : {
+        "required" : [ "entries", "more" ],
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WaitingEntry"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "WaitingEntry" : {
+        "type" : "object",
+        "required" : [ "oldPractice", "practice", "practiceName", "addedAt", "unusual", "tooManyWords" ],
+        "properties" : {
+          "oldPractice" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "practice" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "practiceName" : {
+            "type" : "string"
+          },
+          "addedBy" : {
+            "type" : "string"
+          },
+          "addedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "typedEmail" : {
+            "type" : "string"
+          },
+          "unusual" : {
+            "type" : "boolean"
+          },
+          "tooManyWords" : {
+            "type" : "boolean"
           }
         }
       },
@@ -4985,6 +5206,314 @@
         },
         "summary" : "Reverse Change Of Practice",
         "tags" : [ "Directory Changes Of Practices Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/waiting" : {
+      "get" : {
+        "operationId" : "listWaitingEntries",
+        "parameters" : [ {
+          "name" : "after",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The entries that wait, of every practice. With the ID of one in after, those that came later",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WaitingEntries"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "List Waiting Entries",
+        "tags" : [ "Waiting Entries Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/waiting/{entry}" : {
+      "get" : {
+        "operationId" : "openWaitingEntry",
+        "parameters" : [ {
+          "name" : "entry",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The entry with those that look like it, or how it was decided",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenedWaitingEntry"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for an entry that never waited",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Open Waiting Entry",
+        "tags" : [ "Waiting Entries Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/waiting/{entry}/decision" : {
+      "post" : {
+        "operationId" : "decideWaitingEntry",
+        "parameters" : [ {
+          "name" : "entry",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EntryDecisionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It is decided. Also when the same was decided before"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for an entry that never waited, and when somebody else is signed in now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "entry-similar when an entry looks like it that this request does not name as shown, entry-decided when it was decided in another way, entry-waits when the entry that should stay waits itself, entry-gone when that one was merged or rejected itself, or entry-in-use when both were used. Nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EntryDecisionProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Decide Waiting Entry",
+        "tags" : [ "Waiting Entries Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/directory/waiting/{entry}/search" : {
+      "post" : {
+        "operationId" : "searchLookAlikes",
+        "parameters" : [ {
+          "name" : "entry",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldPracticeSearch"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Other entries that fit, compared with this one, the best first",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FoundLookAlikes"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for an entry that does not wait any more",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Search Look Alikes",
+        "tags" : [ "Waiting Entries Resource" ],
         "x-sign-in" : "SUPER_ADMIN",
         "x-roles" : [ ]
       }
@@ -7602,7 +8131,7 @@
             }
           },
           "409" : {
-            "description" : "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved",
+            "description" : "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-merged, entry-rejected, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -8283,7 +8812,7 @@
             }
           },
           "409" : {
-            "description" : "entry-doubtful, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved",
+            "description" : "entry-doubtful, entry-merged, entry-rejected, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -8409,7 +8938,7 @@
             }
           },
           "409" : {
-            "description" : "entry-doubtful, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved",
+            "description" : "entry-doubtful, entry-merged, entry-rejected, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -10905,7 +11434,7 @@
             }
           },
           "409" : {
-            "description" : "request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, request-not-ready, request-sent, or request-ended. Nothing was changed",
+            "description" : "request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, names-not-confirmed when the form names the Old Practice under another name and nobody said that they saw both, request-not-ready, request-sent, or request-ended. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -11876,7 +12405,7 @@
             }
           },
           "409" : {
-            "description" : "request-exists, when an open Request for the same Patient and Old Practice isn't named as shown, or form-used, with what this form prepared before with other details. Nothing was saved",
+            "description" : "request-exists, when an open Request for the same Patient and Old Practice isn't named as shown, or form-used, with what this form prepared before with other details. Or entry-merged with the entry to use instead, or entry-rejected, when FilesAcross decided about a chosen Old Practice. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -12002,7 +12531,7 @@
             }
           },
           "409" : {
-            "description" : "pack-changed, when somebody saved something since the page was loaded, pack-signed, pack-ended, or request-exists as for a new one. Nothing was saved",
+            "description" : "pack-changed, when somebody saved something since the page was loaded, pack-signed, pack-ended, or request-exists, entry-merged or entry-rejected as for a new one. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -12330,7 +12859,7 @@
             }
           },
           "409" : {
-            "description" : "pack-signed or pack-ended. Nothing was changed",
+            "description" : "pack-signed or pack-ended. Or entry-rejected or entry-twice, when Staff must correct an Old Practice first. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

@@ -11,6 +11,9 @@ import java.util.UUID;
  * @param listing the public web page that shows the phone number
  * @param email the confirmed address, or null. Whether something may be sent there is a question
  *     for {@link Addresses}
+ * @param sameAs the entry that stays, when the Super Admin found that both are the same Old
+ *     Practice, or null. One of these two can't be chosen any more
+ * @param isRejected whether the Super Admin found that nobody may use it
  */
 public record DirectoryEntry(
     UUID id,
@@ -19,4 +22,12 @@ public record DirectoryEntry(
     AustralianState state,
     String phone,
     String listing,
-    String email) {}
+    String email,
+    UUID sameAs,
+    boolean isRejected) {
+
+  /** The one to use instead of this, or this one itself. It is never more than one step. */
+  public UUID standing() {
+    return sameAs == null ? id : sameAs;
+  }
+}

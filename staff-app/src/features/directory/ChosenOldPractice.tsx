@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { OldPractice } from '../../api/directory';
 import { Detail } from '../../shared/Detail';
-import { EntryDetails } from './EntryDetails';
+import { EntryDetails } from '../../shared/EntryDetails';
 
 const LOOKS = {
   CONFIRMED: 'bg-okbg text-ok',

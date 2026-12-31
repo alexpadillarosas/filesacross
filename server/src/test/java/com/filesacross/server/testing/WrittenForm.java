@@ -35,7 +35,9 @@ final class WrittenForm {
             AustralianState.NSW,
             "0255501001",
             "https://listing.example/shared",
-            null);
+            null,
+            null,
+            false);
     var patient =
         new PatientDetails(
             "Invented Patient " + practice.signingPack(),

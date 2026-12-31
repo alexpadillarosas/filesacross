@@ -275,6 +275,9 @@ function Form({ request, view, store }: RequestProps & { request: SentRequest })
         });
   return (
     <>
+      {form.sameAs && (
+        <p>{t('link.request.namedAs', { name: form.oldPractice, now: form.sameAs })}</p>
+      )}
       <details ref={details} className="rounded-xl border border-line px-4 py-3">
         <summary className="cursor-pointer font-semibold text-act">
           {t('link.request.read')}

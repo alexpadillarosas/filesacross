@@ -1779,12 +1779,11 @@ class SendAgainTest {
         UPDATE transfers.directory_address SET problem = NULL WHERE entry_id = '%s'\
         """
             .formatted(clock.instant(), colleague.id(), ENTRY);
-    var doubtful = "UPDATE transfers.directory_entry SET needs_approval = %s";
-    helper.asAdministrator(doubtful.formatted(true));
+    helper.asAdministrator(TwoPractices.MARKED);
     assertThatThrownBy(() -> asApplication(one.practice(), confirming))
         .hasStackTraceContaining("only after a call of this practice about it");
     assertThat(problemNow()).isEqualTo("RETURNED");
-    helper.asAdministrator(doubtful.formatted(false));
+    helper.asAdministrator(TwoPractices.UNMARKED);
     asApplication(one.practice(), confirming);
     assertThat(problemNow()).isEqualTo("-");
   }

@@ -81,13 +81,26 @@ export const formOf = (pack: SigningPack): RequestForm => ({
 export const toCorrect = (pack: SigningPack) =>
   pack.requests.filter(({ status }) => status === 'READY_TO_SEND');
 
+const isThere = (all: OldPractice[], id: string | undefined) => all.some((one) => one.id === id);
+
+/** For one that was merged: another one on the form that is the same Old Practice, if there is one. */
+export const otherName = ({ id, sameAs }: OldPractice, all: OldPractice[]) =>
+  sameAs && all.find((one) => one.id !== id && (one.id === sameAs || one.sameAs === sameAs));
+
+/** The entry that stays in the place of one that was merged with it, once. */
+export const withStaying = (all: OldPractice[], merged: OldPractice, staying: OldPractice) =>
+  isThere(all, staying.id)
+    ? all.filter(({ id }) => id !== merged.id)
+    : all.map((one) => (one.id === merged.id ? staying : one));
+
 /** Whether there are any. */
 export const canCorrect = (pack: SigningPack): boolean => toCorrect(pack).length > 0;
 
 /**
  * For another one instead of what was signed or has ended. A corrected form is only for what it
  * corrects. When everything has ended, also with the Old Practices whose Requests were closed.
- * Never with one that refused, so that nobody asks it again by mistake.
+ * Never with one that refused, so that nobody asks it again by mistake, or with one that FilesAcross
+ * didn't accept. One that is there under two names comes once.
  */
 export const formAgain = (pack: SigningPack): RequestForm => ({
   ...formOf(pack),
@@ -99,7 +112,11 @@ export const formAgain = (pack: SigningPack): RequestForm => ({
   )
     .map(({ oldPractice }) => oldPractice)
     // One can have been closed, and then chosen again.
-    .filter(({ id }, place, all) => all.findIndex((one) => one.id === id) === place),
+    .filter(({ id }, place, all) => all.findIndex((one) => one.id === id) === place)
+    .filter(
+      (one, place, all) =>
+        !one.rejected && !isThere(all, one.sameAs) && !otherName(one, all.slice(0, place)),
+    ),
 });
 
 /** For another Old Practice, which nobody has chosen yet. */

@@ -9,7 +9,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /** The confirmed email addresses of Old Practices. Each has one at most. */
@@ -42,14 +44,23 @@ public final class Addresses {
    * it ends. Always taken after {@link com.filesacross.core.practices.PracticeLock}, and before a
    * SigningPack or a Request. Every practice waits for the same one, so it is held only shortly.
    *
-   * <p>Whatever marks an entry as a possible duplicate must take it too, or a call could confirm an
-   * address at the same moment. Today only a new entry is marked, which nobody can call yet.
+   * <p>Whatever marks an entry as a possible duplicate, or decides about one, must take it too, or
+   * a call could confirm an address at the same moment. Only a new entry is marked, which nobody
+   * can call yet. {@link EntryDecisions} decides. Whoever needs two takes them with the method
+   * below.
    */
   public static void hold(Connection connection, UUID entry) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
       question.setString(1, "filesacross directory entry " + entry);
       question.execute();
+    }
+  }
+
+  /** The same for several, always in the same order, so that nobody waits for each other. */
+  public static void holdAll(Connection connection, Collection<UUID> entries) throws SQLException {
+    for (var entry : new TreeSet<>(entries)) {
+      hold(connection, entry);
     }
   }
 
@@ -131,7 +142,7 @@ public final class Addresses {
                 SELECT address, problem FROM transfers.directory_address
                 UNION ALL SELECT address, problem FROM transfers.stopped_mailbox) b
                 WHERE b.address = a.address),
-              e.id IN (%s), a.mark, a.confirmed_on
+              e.id IN (%s), a.mark, a.confirmed_on, e.same_as IS NOT NULL, e.is_rejected
             FROM transfers.directory_entry e
               LEFT JOIN transfers.directory_address a ON a.entry_id = e.id
             WHERE e.id = ?\
@@ -149,6 +160,12 @@ public final class Addresses {
   }
 
   private static SendingAddress read(ResultSet answer) throws SQLException {
+    if (answer.getBoolean(8)) {
+      return SendingAddress.None.MERGED;
+    }
+    if (answer.getBoolean(9)) {
+      return SendingAddress.None.REJECTED;
+    }
     if (answer.getBoolean(1)) {
       return SendingAddress.None.POSSIBLE_DUPLICATE;
     }

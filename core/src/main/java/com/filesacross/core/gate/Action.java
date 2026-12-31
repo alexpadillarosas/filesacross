@@ -140,6 +140,10 @@ public enum Action implements Gate.Rule {
   REVERSE_SHARED_ENTRY_CHANGE(Who.SUPER_ADMIN),
   /** Which practice proposed which change, and what became of it. */
   SEE_SHARED_ENTRY_CHANGES(Who.SUPER_ADMIN),
+  /** New entries that look like earlier ones, with the practice that added each. */
+  SEE_WAITING_ENTRIES(Who.SUPER_ADMIN),
+  /** Whether such an entry is another one, the same one, or none that anybody may use. */
+  DECIDE_WAITING_ENTRY(Who.SUPER_ADMIN),
   /** Also for a practice that nobody has checked yet (FR-1). */
   PREPARE_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
   /** One that is there. While the practice is suspended, nobody sees whom it is about. */
@@ -260,6 +264,11 @@ public enum Action implements Gate.Rule {
   END_OVERDUE_CHANGES(Who.WORKER, Work.CLEAN_UP),
   /** What a proposal means for a Request: its History, and what doesn't work any more. */
   NOTE_ADDRESS_CHANGES(Who.WORKER, Work.CLEAN_UP),
+  /**
+   * After two shared entries were found to be one. Whatever the condition of the practice, because
+   * nothing is sent with it, and the entry that it names can't be used any more.
+   */
+  MOVE_REQUESTS_OF_ENTRY(Who.WORKER, Work.CLEAN_UP),
   /**
    * Whose time to be signed or sent is over, and the warning before. Not while the practice is
    * suspended, because then nobody of it can do anything about it.

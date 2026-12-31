@@ -119,6 +119,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/directory/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Waiting Entries */
+        get: operations["listWaitingEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/directory/waiting/{entry}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open Waiting Entry */
+        get: operations["openWaitingEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/directory/waiting/{entry}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Waiting Entry */
+        post: operations["decideWaitingEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/directory/waiting/{entry}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search Look Alikes */
+        post: operations["searchLookAlikes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/email-wordings": {
         parameters: {
             query?: never;
@@ -2243,6 +2311,25 @@ export interface components {
             count: number;
             signedUntil: components["schemas"]["Instant"];
         };
+        /** @enum {string} */
+        EntryDecision: "DIFFERENT" | "SAME" | "REJECTED";
+        EntryDecisionProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            similar: components["schemas"]["LookAlike"][];
+            more: boolean;
+            decision?: components["schemas"]["EntryDecision"];
+            staying?: components["schemas"]["OldPractice"];
+        };
+        EntryDecisionRequest: {
+            pressedBy: string;
+            decision: components["schemas"]["EntryDecision"];
+            staying?: components["schemas"]["UUID"];
+            onePlace?: boolean;
+            shown: string[];
+        };
         EntryExistsProblem: {
             type: string;
             /** Format: int32 */
@@ -2309,6 +2396,12 @@ export interface components {
             /** Format: int64 */
             secondsLeft?: number;
             correction?: components["schemas"]["FormProblem"];
+        };
+        FoundLookAlikes: {
+            entries: components["schemas"]["LookAlike"][];
+            more: boolean;
+            tooShort: boolean;
+            tooLong: boolean;
         };
         FoundOldPractices: {
             entries: components["schemas"]["OldPractice"][];
@@ -2412,6 +2505,9 @@ export interface components {
             hasNotes: boolean;
             addressNews?: components["schemas"]["AddressNews"];
             toSendAgain: boolean;
+            namedAs?: string;
+            rejected?: boolean;
+            twice?: boolean;
         };
         ListingRequest: {
             /** Format: int32 */
@@ -2426,6 +2522,16 @@ export interface components {
          * @example 2022-03-10
          */
         LocalDate: string;
+        LookAlike: {
+            oldPractice: components["schemas"]["OldPractice"];
+            samePhone: boolean;
+            similarName: boolean;
+            waiting: boolean;
+            addedBy?: string;
+            confirmedBy?: string;
+            onePractice?: boolean;
+            checkedByUs?: boolean;
+        };
         MadeRecoveryCodes: {
             set: components["schemas"]["UUID"];
             codes: string[];
@@ -2433,7 +2539,7 @@ export interface components {
             madeAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        MissingForSending: "SIGNATURE_TOO_OLD" | "NEW_SIGNATURE" | "PATIENT_CHECK" | "SIGNER_CHECK" | "ADDRESS" | "SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "ADDRESS_STOPPED" | "CHANGE_PROPOSED";
+        MissingForSending: "SIGNATURE_TOO_OLD" | "NEW_SIGNATURE" | "PATIENT_CHECK" | "SIGNER_CHECK" | "ADDRESS" | "SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "ADDRESS_STOPPED" | "CHANGE_PROPOSED" | "MERGED" | "TWICE_IN_FORM" | "REJECTED";
         /** @enum {string} */
         Mode: "SYSTEM" | "LIGHT" | "DARK";
         ModeRequest: {
@@ -2520,7 +2626,7 @@ export interface components {
             shown: string[];
         };
         /** @enum {string} */
-        NotSent: "SIGNATURE_TOO_OLD" | "NEW_SIGNATURE" | "PATIENT_CHECK" | "SIGNER_CHECK" | "ADDRESS" | "SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "ADDRESS_STOPPED" | "CHANGE_PROPOSED" | "ADDRESS_CHANGED" | "PRACTICE_SUSPENDED" | "PRACTICE_NOT_CHECKED" | "PRODUCT_OFF" | "SENDER_LEFT" | "OUR_FAULT";
+        NotSent: "SIGNATURE_TOO_OLD" | "NEW_SIGNATURE" | "PATIENT_CHECK" | "SIGNER_CHECK" | "ADDRESS" | "SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "ADDRESS_STOPPED" | "CHANGE_PROPOSED" | "MERGED" | "TWICE_IN_FORM" | "REJECTED" | "ADDRESS_CHANGED" | "PRACTICE_SUSPENDED" | "PRACTICE_NOT_CHECKED" | "PRODUCT_OFF" | "SENDER_LEFT" | "OUR_FAULT";
         NoteProblem: {
             type: string;
             /** Format: int32 */
@@ -2544,9 +2650,11 @@ export interface components {
             listing: string;
             emailState: components["schemas"]["OldPracticeEmail"];
             email?: string;
+            sameAs?: components["schemas"]["UUID"];
+            rejected?: boolean;
         };
         /** @enum {string} */
-        OldPracticeAddress: "CONFIRMED" | "NOT_CONFIRMED" | "WAITS_FOR_SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "STOPPED" | "CHANGE_PROPOSED";
+        OldPracticeAddress: "CONFIRMED" | "NOT_CONFIRMED" | "WAITS_FOR_SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "MERGED" | "REJECTED" | "STOPPED" | "CHANGE_PROPOSED";
         OldPracticeCall: {
             id: components["schemas"]["UUID"];
             oldPractice: components["schemas"]["OldPractice"];
@@ -2607,6 +2715,7 @@ export interface components {
         OldPracticeEmail: "CONFIRMED" | "NOT_CONFIRMED";
         OldPracticeOverview: {
             oldPractice: components["schemas"]["OldPractice"];
+            staying?: components["schemas"]["OldPractice"];
             address: components["schemas"]["OldPracticeAddress"];
             changeProposed: boolean;
             missingChecks: components["schemas"]["PracticeCheck"][];
@@ -2679,6 +2788,9 @@ export interface components {
             /** Format: int64 */
             days: number;
             oldPractice: components["schemas"]["OldPractice"];
+            namedAs?: components["schemas"]["ListedOldPractice"];
+            staying?: components["schemas"]["OldPractice"];
+            twice?: components["schemas"]["Twice"];
             patient: string;
             dateOfBirth: components["schemas"]["LocalDate"];
             previousName?: string;
@@ -2699,6 +2811,13 @@ export interface components {
         OpenedSetUp: {
             email: string;
             key?: string;
+        };
+        OpenedWaitingEntry: {
+            entry?: components["schemas"]["WaitingEntry"];
+            similar: components["schemas"]["LookAlike"][];
+            more: boolean;
+            decision?: components["schemas"]["EntryDecision"];
+            staying?: components["schemas"]["OldPractice"];
         };
         OtherRequest: {
             id: components["schemas"]["UUID"];
@@ -2979,6 +3098,8 @@ export interface components {
             status: number;
             code: string;
             requests: components["schemas"]["ExistingRequest"][];
+            chosen?: components["schemas"]["OldPractice"];
+            staying?: components["schemas"]["OldPractice"];
         };
         RequestDetails: {
             name: string;
@@ -2990,7 +3111,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -3110,6 +3231,7 @@ export interface components {
             urgent: boolean;
             /** Format: int32 */
             version: number;
+            staying?: components["schemas"]["UUID"];
         };
         RequestWithdrawal: {
             status: components["schemas"]["Status"];
@@ -3419,6 +3541,8 @@ export interface components {
         };
         /** @enum {string} */
         Told: "WAITING" | "EMAILED" | "NOT_TOLD" | "UNSURE";
+        /** @enum {string} */
+        Twice: "OPEN" | "COMPLETE";
         /** Format: uuid */
         UUID: string;
         /** @enum {string} */
@@ -3430,6 +3554,20 @@ export interface components {
         };
         WaitingChanges: {
             changes: components["schemas"]["OldPracticeChange"][];
+        };
+        WaitingEntries: {
+            entries: components["schemas"]["WaitingEntry"][];
+            more: boolean;
+        };
+        WaitingEntry: {
+            oldPractice: components["schemas"]["OldPractice"];
+            practice: components["schemas"]["UUID"];
+            practiceName: string;
+            addedBy?: string;
+            addedAt: components["schemas"]["Instant"];
+            typedEmail?: string;
+            unusual: boolean;
+            tooManyWords: boolean;
         };
         /** @enum {string} */
         What: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE" | "ROLE" | "NUMBER_CALLED" | "EMAIL";
@@ -3946,6 +4084,262 @@ export interface operations {
             };
             /** @description entry-change-not-last when it wasn't approved, or when the Old Practice has another address since. Then that change must be reversed first. Nothing was saved */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listWaitingEntries: {
+        parameters: {
+            query?: {
+                after?: components["schemas"]["UUID"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries that wait, of every practice. With the ID of one in after, those that came later */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingEntries"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openWaitingEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry with those that look like it, or how it was decided */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedWaitingEntry"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for an entry that never waited */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decideWaitingEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description It is decided. Also when the same was decided before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for an entry that never waited, and when somebody else is signed in now */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description entry-similar when an entry looks like it that this request does not name as shown, entry-decided when it was decided in another way, entry-waits when the entry that should stay waits itself, entry-gone when that one was merged or rejected itself, or entry-in-use when both were used. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["EntryDecisionProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchLookAlikes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OldPracticeSearch"];
+            };
+        };
+        responses: {
+            /** @description Other entries that fit, compared with this one, the best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundLookAlikes"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for an entry that does not wait any more */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6211,7 +6605,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved */
+            /** @description second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-merged, entry-rejected, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6749,7 +7143,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description entry-doubtful, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved */
+            /** @description entry-doubtful, entry-merged, entry-rejected, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6848,7 +7242,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description entry-doubtful, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved */
+            /** @description entry-doubtful, entry-merged, entry-rejected, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8841,7 +9235,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, request-not-ready, request-sent, or request-ended. Nothing was changed */
+            /** @description request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, names-not-confirmed when the form names the Old Practice under another name and nobody said that they saw both, request-not-ready, request-sent, or request-ended. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9623,7 +10017,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description request-exists, when an open Request for the same Patient and Old Practice isn't named as shown, or form-used, with what this form prepared before with other details. Nothing was saved */
+            /** @description request-exists, when an open Request for the same Patient and Old Practice isn't named as shown, or form-used, with what this form prepared before with other details. Or entry-merged with the entry to use instead, or entry-rejected, when FilesAcross decided about a chosen Old Practice. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9722,7 +10116,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description pack-changed, when somebody saved something since the page was loaded, pack-signed, pack-ended, or request-exists as for a new one. Nothing was saved */
+            /** @description pack-changed, when somebody saved something since the page was loaded, pack-signed, pack-ended, or request-exists, entry-merged or entry-rejected as for a new one. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9979,7 +10373,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description pack-signed or pack-ended. Nothing was changed */
+            /** @description pack-signed or pack-ended. Or entry-rejected or entry-twice, when Staff must correct an Old Practice first. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;

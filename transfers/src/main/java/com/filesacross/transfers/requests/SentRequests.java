@@ -23,6 +23,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -92,11 +93,19 @@ public class SentRequests {
   /**
    * What must be read, as the first transaction found it.
    *
+   * @param entry that the form names. Its name stands on the copy, because it is what was signed
+   * @param sameAs the name of the entry that it was sent to, when that is another one, or null
    * @param kept null when it isn't there
    * @param file null when it isn't there either, or is known to be another one
    */
   private record Asked(
-      UUID pack, UUID entry, String reference, String oldPractice, UUID kept, KeptFile file) {}
+      UUID pack,
+      UUID entry,
+      String reference,
+      String oldPractice,
+      String sameAs,
+      UUID kept,
+      KeptFile file) {}
 
   /** What the store said. */
   private enum Answer {
@@ -145,7 +154,10 @@ public class SentRequests {
         read.copy() == null
             ? null
             : new SentRequest.Form(
-                read.copy(), asked.oldPractice(), hasEveryLetter(read.copy(), asked.oldPractice()));
+                read.copy(),
+                asked.oldPractice(),
+                hasEveryLetter(read.copy(), asked.oldPractice()),
+                asked.sameAs());
     return run(
         visit.scope(),
         connection -> {
@@ -219,7 +231,9 @@ public class SentRequests {
 
   private Asked ask(Connection connection, Held held) throws SQLException {
     var pack = RequestRows.packOf(connection, held.request()).orElseThrow();
-    var entry = RequestRows.entryOf(connection, held.request()).orElseThrow();
+    var entry = RequestRows.entryOnForm(connection, held.request());
+    var now = RequestRows.entryOf(connection, held.request()).orElseThrow();
+    var entries = Directory.entries(connection, new HashSet<>(List.of(entry, now)));
     var kept = SignedFormRows.fileOf(connection, pack).orElse(null);
     if (kept == null && notReadable.add(pack)) {
       LOG.error("A Request was sent without a signed form");
@@ -228,7 +242,8 @@ public class SentRequests {
         pack,
         entry,
         facts(connection, held.request()).reference(),
-        Directory.entries(connection, Set.of(entry)).get(entry).name(),
+        entries.get(entry).name(),
+        entry.equals(now) ? null : entries.get(now).name(),
         kept,
         kept == null ? null : files.find(connection, kept).orElse(null));
   }

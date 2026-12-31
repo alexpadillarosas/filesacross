@@ -13,6 +13,7 @@ export type NotSent = Schemas['NotSent'];
 const REFUSALS = [
   'request-changed',
   'address-changed',
+  'names-not-confirmed',
   'request-not-ready',
   'request-sent',
   'request-ended',
@@ -49,7 +50,13 @@ export async function sendRequest(
   request: string,
   /** Of whoever pressed. */
   pressedBy: string,
-  shown: { address: string; urgent: boolean; version: number },
+  shown: {
+    address: string;
+    urgent: boolean;
+    version: number;
+    /** The entry of the Old Practice, when somebody confirmed that the form has another name for it. */
+    staying?: string;
+  },
   isAgain: boolean,
 ): Promise<SendingResult> {
   const signal = AbortSignal.timeout(20_000);

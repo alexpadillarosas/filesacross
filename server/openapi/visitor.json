@@ -530,6 +530,9 @@
           },
           "printable" : {
             "type" : "boolean"
+          },
+          "sameAs" : {
+            "type" : "string"
           }
         }
       },

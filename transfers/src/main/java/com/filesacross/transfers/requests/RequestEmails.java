@@ -197,7 +197,9 @@ public class RequestEmails implements ModuleEmails {
           case SendingAddress.None.NOT_CONFIRMED,
               SendingAddress.None.WAITS_FOR_SECOND_PERSON,
               SendingAddress.None.RETURNED,
-              SendingAddress.None.COMPLAINT ->
+              SendingAddress.None.COMPLAINT,
+              SendingAddress.None.MERGED,
+              SendingAddress.None.REJECTED ->
               Validity.NO;
         };
       }

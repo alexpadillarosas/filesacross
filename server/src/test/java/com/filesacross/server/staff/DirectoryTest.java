@@ -207,6 +207,8 @@ class DirectoryTest {
                 "listing", "https://harbour.example/contact",
                 "emailState", "NOT_CONFIRMED"));
     entry.put("email", null);
+    entry.put("sameAs", null);
+    entry.put("rejected", null);
     assertThat(answer.jsonPath().getList("entries")).isEqualTo(List.of(entry));
   }
 
@@ -817,7 +819,9 @@ class DirectoryTest {
             "needs_approval",
             "name_words",
             "suburb_words",
-            "search_words");
+            "search_words",
+            "same_as",
+            "is_rejected");
     assertThat(
             helper.asAdministrator(
                 """

@@ -87,7 +87,10 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
       case SendingAddress.None.NOT_CONFIRMED,
           SendingAddress.None.WAITS_FOR_SECOND_PERSON,
           SendingAddress.None.RETURNED,
-          SendingAddress.None.COMPLAINT ->
+          SendingAddress.None.COMPLAINT,
+          // Nothing was ever sent to one of these two.
+          SendingAddress.None.MERGED,
+          SendingAddress.None.REJECTED ->
           new LinkConditions(LinkState.ENDED, practice);
     };
   }

@@ -9,7 +9,9 @@ import {
   formOf,
   isAboutOthers,
   merge,
+  otherName,
   type RequestForm,
+  withStaying,
 } from './form';
 
 const old = (id: string): OldPractice => ({
@@ -114,6 +116,33 @@ describe('the form of a Request', () => {
     const typed = { ...before, oldPractices: [old('b'), old('c'), old('mine'), old('both')] };
     const now = { ...before, oldPractices: [old('a'), old('b'), old('both'), old('theirs')] };
     expect(ids(merge(typed, before, now))).toEqual(['b', 'both', 'theirs', 'mine']);
+  });
+
+  it('takes the entry that stays in the place of one that was merged, once', () => {
+    const merged = { ...old('a'), sameAs: 'c' };
+    const names = (all: OldPractice[]) => all.map(({ id }) => id);
+    expect(names(withStaying([merged, old('b')], merged, old('c')))).toEqual(['c', 'b']);
+    expect(names(withStaying([merged, old('c')], merged, old('c')))).toEqual(['c']);
+    expect(otherName(merged, [merged, old('b')])).toBeUndefined();
+    expect(otherName(merged, [merged, old('c')])).toEqual(old('c'));
+    expect(otherName(old('b'), [merged, old('b')])).toBeUndefined();
+    // Neither of these two is the one that stays.
+    const second = { ...old('b'), sameAs: 'c' };
+    expect(otherName(merged, [merged, second])).toEqual(second);
+  });
+
+  it('begins again without one that was not accepted, and with a clinic once', () => {
+    const request = (id: string, oldPractice: OldPractice) => ({
+      ...{ id, reference: '444-444', status: 'WAITING_FOR_SIGNATURE' as const, oldPractice },
+    });
+    const requests = [
+      request('1', { ...old('a'), rejected: true }),
+      request('2', { ...old('b'), sameAs: 'c' }),
+      request('3', old('c')),
+      request('4', { ...old('d'), sameAs: 'e' }),
+      request('5', { ...old('f'), sameAs: 'e' }),
+    ];
+    expect(ids(formAgain({ ...PACK, state: 'SIGNED', requests }))).toEqual(['c', 'd']);
   });
 
   it('knows what a warning about the same Patient depends on', () => {

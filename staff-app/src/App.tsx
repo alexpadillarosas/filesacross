@@ -43,6 +43,7 @@ import { HelpBar } from './layout/HelpBar';
 import { Helping } from './layout/helping';
 import { Page } from './layout/Page';
 import type { DirectoryStart } from './shared/directoryStart';
+import { Duplicate, Duplicates } from './Duplicates';
 import { OldPracticePage } from './OldPracticePage';
 import { OldPracticeSteps } from './OldPracticeSteps';
 import { PasskeySecurity } from './PasskeySecurity';
@@ -72,6 +73,8 @@ export function App() {
       <Route path="/practices" element={<Start screen="practices" />} />
       <Route path="/old-practices" element={<Start screen="directory" />} />
       <Route path="/old-practice-calls" element={<Start screen="calls" />} />
+      <Route path="/duplicates" element={<Start screen="duplicates" />} />
+      <Route path="/duplicates/:entry" element={<Start screen="duplicate" />} />
       <Route path="/prepare" element={<Start screen="prepare" />} />
       <Route path="/prepare/:pack" element={<Start screen="prepare" />} />
       <Route path="/prepare/:pack/corrected" element={<Start screen="corrected" />} />
@@ -111,6 +114,8 @@ type ScreenName =
   | 'stops'
   | 'directory'
   | 'calls'
+  | 'duplicates'
+  | 'duplicate'
   | 'prepare'
   | 'corrected'
   | 'another'
@@ -524,6 +529,12 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           </Page>
         );
       }
+      if (screen === 'duplicates' && isSuperAdmin) {
+        return <Duplicates status={status} onSessionChanged={checkAgain} />;
+      }
+      if (screen === 'duplicate' && isSuperAdmin && found.email) {
+        return <Duplicate email={found.email} status={status} onSessionChanged={checkAgain} />;
+      }
       return (
         <Page key="home" title={t('home.title')} {...status}>
           {isSuperAdmin ? (
@@ -533,6 +544,9 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
               </Link>
               <Link to="/old-practice-calls" className={LINK}>
                 {t('call.title')}
+              </Link>
+              <Link to="/duplicates" className={LINK}>
+                {t('duplicates.title')}
               </Link>
               <Link to="/settings" className={LINK}>
                 {t('limits.titleAll')}
@@ -696,10 +710,15 @@ function OldPractices({ practice, email, status, onSessionChanged }: OldPractice
   if (chosen) {
     return (
       <OldPracticePage
+        // Nothing of one stays on the page of another.
+        key={chosen.entry.id}
         {...chosen}
         practice={practice}
         email={email}
         status={status}
+        onOther={(entry) => {
+          setChosen({ entry, isNew: false });
+        }}
         onBack={() => {
           setChosen(undefined);
         }}

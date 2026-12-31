@@ -275,8 +275,7 @@ class AnsweredRequestTest {
       case LOCKED ->
           helper.asAdministrator(
               "UPDATE core.access_grant SET locked_at = made_at WHERE purpose = 'UPLOAD'");
-      case ON_HOLD ->
-          helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = true");
+      case ON_HOLD -> helper.asAdministrator(TwoPractices.MARKED);
       // Only together with the end of the Request, so there is nothing to resume.
       case STOPPED -> {
         close("CANNOT_UPLOAD").then().statusCode(204);

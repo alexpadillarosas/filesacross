@@ -296,7 +296,7 @@ class ReferenceTest {
             "UPDATE core.access_grant SET unlocked_at = made_at + interval '2 minutes'"
                 + " WHERE purpose = 'UPLOAD'",
             "UPDATE core.practice SET status = 'SUSPENDED'",
-            "UPDATE transfers.directory_entry SET needs_approval = true",
+            TwoPractices.MARKED,
             "DELETE FROM transfers.directory_address",
             "UPDATE core.access_grant SET expires_at = made_at + interval '1 minute'"
                 + " WHERE purpose = 'UPLOAD'",

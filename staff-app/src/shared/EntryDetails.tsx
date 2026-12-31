@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { OldPractice } from '../../api/directory';
-import { Detail } from '../../shared/Detail';
-import { groupPhone } from '../../shared/phone';
+import type { OldPractice } from '../api/directory';
+import { Detail } from './Detail';
+import { groupPhone } from './phone';
 
 const FIELDS = ['name', 'suburb', 'state', 'phone', 'listing'] as const;
 type Details = Pick<OldPractice, (typeof FIELDS)[number]>;

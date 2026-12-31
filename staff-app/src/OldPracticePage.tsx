@@ -49,6 +49,8 @@ interface OldPracticePageProps {
   practice: string;
   email: string;
   status: Status;
+  /** To see another one instead. */
+  onOther: (entry: OldPractice) => void;
   onBack: () => void;
   onSessionChanged: () => void;
 }
@@ -58,7 +60,7 @@ interface OldPracticePageProps {
  * steps.
  */
 export function OldPracticePage(props: OldPracticePageProps) {
-  const { entry, isNew, practice, email, status, onBack, onSessionChanged } = props;
+  const { entry, isNew, practice, email, status, onOther, onBack, onSessionChanged } = props;
   const { t } = useTranslation();
   const isStopped = useNewRequestsStopped();
   const [overview, setOverview] = useState<OldPracticeOverview>();
@@ -245,6 +247,7 @@ export function OldPracticePage(props: OldPracticePageProps) {
           onStartChange={() => {
             setOpen({ what: 'call', replaces: now.email ?? '' });
           }}
+          onOther={onOther}
           onSessionChanged={onSessionChanged}
         >
           {overview.change && (
@@ -262,7 +265,7 @@ export function OldPracticePage(props: OldPracticePageProps) {
           )}
         </WhatIsKnown>
       )}
-      {!isStopped && (
+      {!isStopped && !now.sameAs && !now.rejected && (
         <Link to="/prepare" state={start} className={LINK}>
           {t('request.toThis')}
         </Link>

@@ -6,6 +6,7 @@ import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.core.outside.OutsideWork;
 import com.filesacross.transfers.requests.ChangeWork;
+import com.filesacross.transfers.requests.EntryMoves;
 import com.filesacross.transfers.requests.ReferenceWork;
 import com.filesacross.transfers.requests.Sendings;
 import io.quarkus.runtime.LaunchMode;
@@ -42,6 +43,10 @@ class ScheduleTest {
     return new OutsideWork(null, null, Clock.systemUTC());
   }
 
+  private static EntryMoves noMoves() {
+    return new EntryMoves(null, null, null, Clock.systemUTC());
+  }
+
   private static EmailWorker noEmails() {
     return new EmailWorker(null, null, null, null, null, null, null, null, Clock.systemUTC());
   }
@@ -53,7 +58,8 @@ class ScheduleTest {
   @Test
   void workThatFailsIsTriedAgain() throws InterruptedException {
     var schedule =
-        new Schedule(noSendings(), noEmails(), null, noChanges(), noReferences(), noOutside());
+        new Schedule(
+            noSendings(), noEmails(), null, noChanges(), noReferences(), noOutside(), noMoves());
     var tries = new CountDownLatch(4);
     schedule.repeat(
         "Invented work",
@@ -72,7 +78,8 @@ class ScheduleTest {
   @Test
   void stoppingWaitsForTheWorkUnderWay() throws InterruptedException {
     var schedule =
-        new Schedule(noSendings(), noEmails(), null, noChanges(), noReferences(), noOutside());
+        new Schedule(
+            noSendings(), noEmails(), null, noChanges(), noReferences(), noOutside(), noMoves());
     var started = new CountDownLatch(1);
     var finished = new CountDownLatch(1);
     schedule.repeat(
@@ -98,7 +105,8 @@ class ScheduleTest {
   void theSecondThreadGoesOnWhileTheFirstIsBusyAndStoppingWaitsForBoth(boolean isFirstSlower)
       throws InterruptedException {
     var schedule =
-        new Schedule(noSendings(), noEmails(), null, noChanges(), noReferences(), noOutside());
+        new Schedule(
+            noSendings(), noEmails(), null, noChanges(), noReferences(), noOutside(), noMoves());
     var busy = new CountDownLatch(1);
     var beside = new CountDownLatch(3);
     var stopping = new CountDownLatch(1);
@@ -141,7 +149,7 @@ class ScheduleTest {
   void theLogOutsideTheDatabaseKeepsNothingElseBack() throws InterruptedException {
     // Each by its name, because some of them come again while the test waits.
     var others =
-        Stream.of("sendings", "emails", "reports", "references", "changes")
+        Stream.of("sendings", "emails", "reports", "references", "changes", "moves")
             .collect(Collectors.toMap(name -> name, _ -> new CountDownLatch(1)));
     var isWriting = new CountDownLatch(1);
     var finished = new AtomicBoolean();
@@ -207,7 +215,15 @@ class ScheduleTest {
             others.get("changes").countDown();
           }
         };
-    var schedule = new Schedule(sendings, emails, cleanUp, changes, references, outside);
+    var moves =
+        new EntryMoves(null, null, null, Clock.systemUTC()) {
+          @Override
+          public void runDue() {
+            await(isWriting);
+            others.get("moves").countDown();
+          }
+        };
+    var schedule = new Schedule(sendings, emails, cleanUp, changes, references, outside, moves);
     schedule.start(null, LaunchMode.NORMAL);
     for (var each : others.entrySet()) {
       assertThat(each.getValue().await(10, TimeUnit.SECONDS)).as(each.getKey()).isTrue();
@@ -267,7 +283,15 @@ class ScheduleTest {
             changesStopped.set(true);
           }
         };
-    var schedule = new Schedule(sendings, worker, null, changes, references, outside);
+    var movesStopped = new AtomicBoolean();
+    var moves =
+        new EntryMoves(null, null, null, Clock.systemUTC()) {
+          @Override
+          public void stop() {
+            movesStopped.set(true);
+          }
+        };
+    var schedule = new Schedule(sendings, worker, null, changes, references, outside, moves);
     var started = new CountDownLatch(1);
     schedule.repeat(
         "Invented work",
@@ -283,6 +307,7 @@ class ScheduleTest {
     assertThat(stopped).isTrue();
     assertThat(sendingsStopped).isTrue();
     assertThat(changesStopped).isTrue();
+    assertThat(movesStopped).isTrue();
     assertThat(referencesStopped).isTrue();
     assertThat(outsideStopped).isTrue();
   }

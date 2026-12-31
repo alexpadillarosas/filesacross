@@ -51,6 +51,10 @@ public class DirectoryCallResource {
     NOT_CONFIRMED,
     WAITS_FOR_SECOND_PERSON,
     POSSIBLE_DUPLICATE,
+    /** FilesAcross found that it is the same Old Practice as another entry. */
+    MERGED,
+    /** FilesAcross didn't accept it. */
+    REJECTED,
     /**
      * Emails to it came back, or somebody there marked one as spam. Nobody learns which, or whose.
      */
@@ -67,6 +71,8 @@ public class DirectoryCallResource {
         case SendingAddress.None.NOT_CONFIRMED -> NOT_CONFIRMED;
         case SendingAddress.None.WAITS_FOR_SECOND_PERSON -> WAITS_FOR_SECOND_PERSON;
         case SendingAddress.None.POSSIBLE_DUPLICATE -> POSSIBLE_DUPLICATE;
+        case SendingAddress.None.MERGED -> MERGED;
+        case SendingAddress.None.REJECTED -> REJECTED;
         case SendingAddress.None.RETURNED, SendingAddress.None.COMPLAINT -> STOPPED;
         case SendingAddress.None.CHANGE_PROPOSED -> CHANGE_PROPOSED;
       };
@@ -136,6 +142,8 @@ public class DirectoryCallResource {
   }
 
   /**
+   * @param staying the entry to use instead, when FilesAcross found that both are the same Old
+   *     Practice. Left out otherwise
    * @param changeProposed whether somebody wants to replace the address, in whatever practice. The
    *     address says that only when nothing worse is to say about it
    * @param missingChecks why the own practice can't confirm an address now
@@ -161,6 +169,7 @@ public class DirectoryCallResource {
       })
   public record OverviewAnswer(
       OldPracticeAnswer oldPractice,
+      OldPracticeAnswer staying,
       OldPracticeAddress address,
       boolean changeProposed,
       List<PracticeCheck> missingChecks,
@@ -173,6 +182,7 @@ public class DirectoryCallResource {
     static OverviewAnswer of(OldPractice found) {
       return new OverviewAnswer(
           OldPracticeAnswer.of(found.entry()),
+          found.staying() == null ? null : OldPracticeAnswer.of(found.staying()),
           OldPracticeAddress.of(found.address()),
           found.isChangeProposed(),
           found.missingChecks().stream().sorted().toList(),
@@ -382,7 +392,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "entry-doubtful, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved",
+          "entry-doubtful, entry-merged, entry-rejected, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -451,7 +461,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "entry-doubtful, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved",
+          "entry-doubtful, entry-merged, entry-rejected, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -537,7 +547,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved",
+          "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-merged, entry-rejected, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -589,6 +599,8 @@ public class DirectoryCallResource {
       }
       case CallResult.NotFound() -> throw new ProblemException(ProblemCode.NOT_FOUND);
       case CallResult.Doubtful() -> throw new ProblemException(ProblemCode.ENTRY_DOUBTFUL);
+      case CallResult.Merged() -> throw new ProblemException(ProblemCode.ENTRY_MERGED);
+      case CallResult.Rejected() -> throw new ProblemException(ProblemCode.ENTRY_REJECTED);
       case CallResult.AddressStopped() ->
           throw new ProblemException(ProblemCode.ENTRY_ADDRESS_STOPPED);
       case CallResult.ChangeProposed() ->

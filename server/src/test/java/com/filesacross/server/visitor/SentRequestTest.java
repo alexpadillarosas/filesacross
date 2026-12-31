@@ -639,7 +639,7 @@ class SentRequestTest {
         "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED' WHERE purpose = 'UPLOAD'",
         "UPDATE core.access_grant SET expires_at = made_at + interval '1 second' WHERE purpose = 'UPLOAD'",
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF'",
-        "UPDATE transfers.directory_entry SET needs_approval = true",
+        TwoPractices.MARKED,
         "UPDATE core.practice SET status = 'SUSPENDED'",
         "DELETE FROM transfers.directory_address",
         "DELETE FROM core.link_visit",

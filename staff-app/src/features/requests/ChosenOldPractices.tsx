@@ -6,6 +6,7 @@ import { News } from '../../shared/News';
 import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
+import { otherName } from './form';
 
 interface ChosenOldPracticesProps {
   chosen: OldPractice[];
@@ -45,6 +46,7 @@ export function ChosenOldPractices(props: ChosenOldPracticesProps) {
               ({ status, oldPractice }) => status !== 'CLOSED' && oldPractice.id === one.id,
             );
             const place = placeOf(one);
+            const other = otherName(one, chosen);
             return (
               <li
                 key={one.id}
@@ -55,6 +57,13 @@ export function ChosenOldPractices(props: ChosenOldPracticesProps) {
                 {request && (
                   <p className="text-sm">
                     {t('request.reference', { reference: request.reference })}
+                  </p>
+                )}
+                {(one.rejected ?? other) && (
+                  <p className="rounded-xl bg-needbg px-4 py-3 text-need">
+                    {other
+                      ? t('request.entry.twice', { old: one.name, staying: other.name })
+                      : t('request.entry.rejected')}
                   </p>
                 )}
                 <TextButton

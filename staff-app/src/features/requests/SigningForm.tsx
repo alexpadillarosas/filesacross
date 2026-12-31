@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { SigningDevice } from '../../api/signingForms';
+import { LINK } from '../../shared/link';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { QrCode } from '../../shared/QrCode';
@@ -107,6 +108,11 @@ export function SigningForm(props: SigningFormProps) {
           (problem.result === 'limit' ? limitText(problem) : t(`signing.refused.${problem.result}`))
         }
       />
+      {(problem?.result === 'entry-rejected' || problem?.result === 'entry-twice') && (
+        <Link to={`/prepare/${pack}`} className={LINK}>
+          {t('signing.correct')}
+        </Link>
+      )}
     </section>
   );
 }

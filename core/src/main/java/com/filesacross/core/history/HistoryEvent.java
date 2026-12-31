@@ -137,6 +137,16 @@ public enum HistoryEvent {
   SHARED_ENTRY_CHANGE_CANCELLED,
   /** By the Super Admin. The approval was wrong, so the entry has its earlier address again. */
   SHARED_ENTRY_CHANGE_REVERSED,
+  /**
+   * The Super Admin decided about an entry that looks like an earlier one: it is another one. Its
+   * subject is the entry, as in the next two. Only the History of the platform has these, so no
+   * practice learns more than what the entry itself says.
+   */
+  SHARED_ENTRY_APPROVED,
+  /** As above, but both are the same, and the earlier one stays. */
+  SHARED_ENTRY_MERGED,
+  /** As above, but nobody can use it. */
+  SHARED_ENTRY_REJECTED,
   /** What one signature is for, with its Requests. Its subject is the pack, as in the next one. */
   SIGNING_PACK_PREPARED,
   /** Which parts changed is a detail. What they say isn't in the History. */
@@ -234,6 +244,12 @@ public enum HistoryEvent {
   ADDRESS_HOLD_ENDED,
   /** The address was replaced, so nothing works any more that was sent to it. */
   ADDRESS_REPLACED,
+  /**
+   * The Super Admin said that whoever it is for is in the shared list twice, so it goes to the
+   * entry that stays. By the server, for each one that wasn't sent yet, before or after the
+   * signature. Its subject is the Request.
+   */
+  RECIPIENT_MERGED,
   /**
    * By the other business, with its link and the code from the email. Its subject is the Request,
    * as in the eight below.

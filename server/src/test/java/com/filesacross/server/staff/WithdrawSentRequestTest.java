@@ -670,7 +670,7 @@ class WithdrawSentRequestTest {
   /** The address is still the right one while somebody checks whether the entry is there twice. */
   @Test
   void duringAHoldTheOldPracticeIsTold() {
-    helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = true");
+    helper.asAdministrator(TwoPractices.MARKED);
     assertThat(page(opened).getString("stop.telling")).isEqualTo("EMAIL");
     withdraw().then().statusCode(204);
     emails.sendDue();

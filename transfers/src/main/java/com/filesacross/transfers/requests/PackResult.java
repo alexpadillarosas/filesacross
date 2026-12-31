@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.transfers.directory.DirectoryEntry;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +31,15 @@ public sealed interface PackResult {
 
   /** The Directory has no such entry. */
   record NoSuchOldPractice() implements PackResult {}
+
+  /**
+   * One that was chosen newly is the same Old Practice as another entry, which stays. Or it is that
+   * one, and the form names the other one already.
+   */
+  record Merged(DirectoryEntry chosen, DirectoryEntry staying) implements PackResult {}
+
+  /** FilesAcross didn't accept one that was chosen newly. */
+  record Rejected(DirectoryEntry chosen) implements PackResult {}
 
   /** Somebody, or another window, saved something since the page was loaded. */
   record ChangedMeanwhile() implements PackResult {}

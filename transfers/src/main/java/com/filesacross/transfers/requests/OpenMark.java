@@ -41,6 +41,10 @@ public record OpenMark(String value, Duration askAgain) {
               old.name(),
               old.suburb(),
               old.state(),
+              // What the Super Admin decided about it, which every practice sees.
+              old.sameAs(),
+              old.isRejected(),
+              one.namedAs() == null ? null : one.namedAs().name(),
               one.status(),
               one.since(),
               one.days(),
@@ -49,6 +53,7 @@ public record OpenMark(String value, Duration askAgain) {
               one.email(),
               one.isLocked(),
               one.isOnHold(),
+              one.isTwice(),
               // The Map doesn't show these three, so it loads once more than it has to.
               one.hasNotes(),
               one.addressNews(),

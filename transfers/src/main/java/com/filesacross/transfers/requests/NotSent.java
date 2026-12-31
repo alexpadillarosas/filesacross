@@ -16,6 +16,9 @@ public enum NotSent {
   POSSIBLE_DUPLICATE,
   ADDRESS_STOPPED,
   CHANGE_PROPOSED,
+  MERGED,
+  TWICE_IN_FORM,
+  REJECTED,
   /** The Old Practice has another confirmed address than the one that the person saw. */
   ADDRESS_CHANGED,
   PRACTICE_SUSPENDED,

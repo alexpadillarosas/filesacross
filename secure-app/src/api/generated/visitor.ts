@@ -705,6 +705,7 @@ export interface components {
             oldPractice: string;
             lines: components["schemas"]["SentFormLine"][];
             printable: boolean;
+            sameAs?: string;
         };
         SentFormLine: {
             kind: components["schemas"]["LineKind"];

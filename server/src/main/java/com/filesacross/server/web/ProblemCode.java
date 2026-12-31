@@ -122,6 +122,22 @@ public enum ProblemCode {
   ENTRY_SIMILAR(409, "entry-similar"),
   /** FilesAcross must first say whether the entry is there twice, so nobody can confirm it yet. */
   ENTRY_DOUBTFUL(409, "entry-doubtful"),
+  /** FilesAcross found that the entry is the same Old Practice as another one, which stays. */
+  ENTRY_MERGED(409, "entry-merged"),
+  /** FilesAcross didn't accept the entry, so nobody can use it. The answer never says why. */
+  ENTRY_REJECTED(409, "entry-rejected"),
+  /** A form names one Old Practice under two names, so nobody can sign it like this. */
+  ENTRY_TWICE(409, "entry-twice"),
+  /** For the Super Admin: the entry was decided in another way. The answer says how. */
+  ENTRY_DECIDED(409, "entry-decided"),
+  /** For the Super Admin: the entry that should stay waits itself. */
+  ENTRY_WAITS(409, "entry-waits"),
+  /** For the Super Admin: the entry that should stay was itself merged or rejected. */
+  ENTRY_GONE(409, "entry-gone"),
+  /** For the Super Admin: both entries were used, so they can't be merged. */
+  ENTRY_IN_USE(409, "entry-in-use"),
+  /** The form names the Old Practice under another name, and nobody said yet that they saw both. */
+  NAMES_NOT_CONFIRMED(409, "names-not-confirmed"),
   /** Emails to its address came back or were marked as spam, so nobody sends there any more. */
   ENTRY_ADDRESS_STOPPED(409, "entry-address-stopped"),
   /** Whoever called, and added the number, can't be the one who says that it is listed. */

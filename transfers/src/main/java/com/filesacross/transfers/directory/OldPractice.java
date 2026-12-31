@@ -6,6 +6,7 @@ import java.util.Set;
 /**
  * An entry of the Directory with what the own practice knows about it.
  *
+ * @param staying the entry to use instead, when this one was merged with it, or null
  * @param isChangeProposed whether somebody wants to replace the address, in whatever practice. The
  *     address itself says that only when nothing worse is to say about it
  * @param missingChecks why the own practice can't confirm an address now. Empty when it can
@@ -20,6 +21,7 @@ import java.util.Set;
  */
 public record OldPractice(
     DirectoryEntry entry,
+    DirectoryEntry staying,
     SendingAddress address,
     boolean isChangeProposed,
     Set<PracticeCheck> missingChecks,
@@ -32,6 +34,7 @@ public record OldPractice(
   OldPractice withChange(ProposedChange other) {
     return new OldPractice(
         entry,
+        staying,
         address,
         isChangeProposed,
         missingChecks,

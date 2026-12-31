@@ -716,10 +716,7 @@ class SendRequestTest {
             """,
             "SECOND_PERSON",
             "request-not-ready"),
-        List.of(
-            "UPDATE transfers.directory_entry SET needs_approval = true",
-            "POSSIBLE_DUPLICATE",
-            "request-not-ready"),
+        List.of(TwoPractices.MARKED, "POSSIBLE_DUPLICATE", "request-not-ready"),
         List.of(
             """
             ALTER TABLE transfers.directory_address DISABLE TRIGGER check_address_problem;
@@ -1305,12 +1302,12 @@ class SendRequestTest {
   @Test
   void whileTheOldPracticeMayBeThereTwiceTheEmailWaits() {
     sent(first, address);
-    helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = true");
+    helper.asAdministrator(TwoPractices.MARKED);
     emails.sendDue();
     assertThat(SentEmails.all()).isEmpty();
     assertThat(one("SELECT tries || ' ' || due_at FROM " + EMAILS))
         .isEqualTo("0 2026-12-24 01:15:10+00");
-    helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = false");
+    helper.asAdministrator(TwoPractices.UNMARKED);
     clock.forward(Duration.ofMinutes(15));
     emails.sendDue();
     assertThat(SentEmails.all()).hasSize(1);

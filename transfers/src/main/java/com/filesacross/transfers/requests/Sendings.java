@@ -92,6 +92,9 @@ public class Sendings {
    *     Action#SEND_REQUEST_AGAIN}. When the Request needs the other one, the page was an old one
    * @param address that the page showed
    * @param version as above, see {@link OpenedRequest.Sending}
+   * @param confirmed the entry of the Directory that stays, when the person confirmed that they saw
+   *     it beside the other one that the form names, or null. That is D-88, open: before it is sent
+   *     the first time, and never told to the Patient
    */
   public SendingResult send(
       PracticeScope scope,
@@ -100,7 +103,8 @@ public class Sendings {
       UUID request,
       String address,
       boolean isUrgent,
-      int version) {
+      int version,
+      UUID confirmed) {
     return LimitedTime.run(
         transactions,
         scope,
@@ -144,6 +148,11 @@ public class Sendings {
           }
           if (!conditions.address().equals(address)) {
             return new SendingResult.AddressChanged();
+          }
+          if (now.status() == Status.READY_TO_SEND
+              && !now.entry().equals(RequestRows.entryOnForm(connection, request))
+              && !now.entry().equals(confirmed)) {
+            return new SendingResult.NotConfirmed();
           }
           var wait = waitUntil(connection, request);
           if (wait.isPresent()) {
@@ -388,6 +397,7 @@ public class Sendings {
    * @param sentTo where it went the last time, or null. As with the next two
    */
   private record Held(
+      UUID entry,
       UUID pack,
       Status status,
       int version,
@@ -440,6 +450,7 @@ public class Sendings {
         var next = answer.getObject(9, OffsetDateTime.class);
         return Optional.of(
             new Held(
+                entry.get(),
                 answer.getObject(1, UUID.class),
                 Known.of(Status.class, answer.getString(2)),
                 answer.getInt(3),

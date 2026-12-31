@@ -11,6 +11,7 @@ import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.ExistingRequest;
 import com.filesacross.transfers.requests.MissingForSending;
@@ -238,11 +239,20 @@ public class SigningPackResource {
   /**
    * A {@link Problem} with the Requests that are the reason.
    *
-   * @param requests empty when it is about the one that was to be changed
+   * @param requests empty when it is about the one that was to be changed, or about a chosen Old
+   *     Practice
+   * @param chosen the Old Practice that can't be chosen any more. Left out when it is about
+   *     something else
+   * @param staying the one to use instead, when both are the same. Left out without one
    */
   @Schema(requiredProperties = {"type", "status", "code", "requests"})
   public record RequestConflictProblem(
-      String type, int status, String code, List<ExistingRequestAnswer> requests) {}
+      String type,
+      int status,
+      String code,
+      List<ExistingRequestAnswer> requests,
+      OldPracticeAnswer chosen,
+      OldPracticeAnswer staying) {}
 
   /** A {@link Problem} that says when the practice can start more Requests. */
   @Schema(requiredProperties = {"type", "status", "code", "nextAt"})
@@ -297,7 +307,7 @@ public class SigningPackResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "request-exists, when an open Request for the same Patient and Old Practice isn't named as shown, or form-used, with what this form prepared before with other details. Nothing was saved",
+          "request-exists, when an open Request for the same Patient and Old Practice isn't named as shown, or form-used, with what this form prepared before with other details. Or entry-merged with the entry to use instead, or entry-rejected, when FilesAcross decided about a chosen Old Practice. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -441,7 +451,7 @@ public class SigningPackResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "pack-changed, when somebody saved something since the page was loaded, pack-signed, pack-ended, or request-exists as for a new one. Nothing was saved",
+          "pack-changed, when somebody saved something since the page was loaded, pack-signed, pack-ended, or request-exists, entry-merged or entry-rejected as for a new one. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -584,6 +594,9 @@ public class SigningPackResource {
       }
       case PackResult.Exists(var requests) -> conflict(ProblemCode.REQUEST_EXISTS, requests);
       case PackResult.FormUsed(var requests) -> conflict(ProblemCode.FORM_USED, requests);
+      case PackResult.Merged(var chosen, var staying) ->
+          decided(ProblemCode.ENTRY_MERGED, chosen, OldPracticeAnswer.of(staying));
+      case PackResult.Rejected(var chosen) -> decided(ProblemCode.ENTRY_REJECTED, chosen, null);
       case PackResult.ChangedMeanwhile() -> conflict(ProblemCode.PACK_CHANGED, List.of());
       case PackResult.Signed() -> conflict(ProblemCode.PACK_SIGNED, List.of());
       case PackResult.Ended() -> conflict(ProblemCode.PACK_ENDED, List.of());
@@ -612,7 +625,22 @@ public class SigningPackResource {
             ABOUT,
             problem.status(),
             problem.code(),
-            requests.stream().map(ExistingRequestAnswer::of).toList()));
+            requests.stream().map(ExistingRequestAnswer::of).toList(),
+            null,
+            null));
+  }
+
+  private static Response decided(
+      ProblemCode problem, DirectoryEntry chosen, OldPracticeAnswer staying) {
+    return problem(
+        problem,
+        new RequestConflictProblem(
+            ABOUT,
+            problem.status(),
+            problem.code(),
+            List.of(),
+            OldPracticeAnswer.of(chosen),
+            staying));
   }
 
   private static Response problem(ProblemCode problem, Object body) {

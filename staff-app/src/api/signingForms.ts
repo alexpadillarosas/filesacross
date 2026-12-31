@@ -22,11 +22,17 @@ export interface FormCode {
 
 export type CodeResult =
   | OpenResult<FormCode>
-  | { result: 'practice-not-checked' | 'pack-signed' | 'pack-ended' }
+  | { result: (typeof REFUSALS)[number] }
   /** The server doesn't understand this page any more, because it is from before an update. */
   | { result: 'page-old' };
 
-const REFUSALS = ['practice-not-checked', 'pack-signed', 'pack-ended'] as const;
+const REFUSALS = [
+  'practice-not-checked',
+  'pack-signed',
+  'pack-ended',
+  'entry-rejected',
+  'entry-twice',
+] as const;
 
 /**
  * The last code, and the form that it opened, stop, whatever the device was. Rejects when the

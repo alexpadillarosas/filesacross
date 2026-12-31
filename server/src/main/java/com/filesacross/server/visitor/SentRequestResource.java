@@ -119,11 +119,14 @@ public class SentRequestResource {
    * @param oldPractice whose copy it is
    * @param printable whether the PDF can show every letter. Otherwise it has a box for some, or
    *     there is none at this moment
+   * @param sameAs the name that we have for this Old Practice, when the form has another one. Left
+   *     out otherwise
    */
   @Schema(
       name = "SentForm",
       requiredProperties = {"oldPractice", "lines", "printable"})
-  public record FormAnswer(String oldPractice, List<LineAnswer> lines, boolean printable) {
+  public record FormAnswer(
+      String oldPractice, List<LineAnswer> lines, boolean printable, String sameAs) {
 
     private static FormAnswer of(SentRequest.Form form) {
       return form == null
@@ -131,7 +134,8 @@ public class SentRequestResource {
           : new FormAnswer(
               form.oldPractice(),
               form.copy().lines().stream().map(LineAnswer::of).toList(),
-              form.isPrintable());
+              form.isPrintable(),
+              form.sameAs());
     }
   }
 

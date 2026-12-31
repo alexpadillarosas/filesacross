@@ -10,8 +10,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -23,7 +25,13 @@ final class DirectoryRows {
           + " (SELECT a.address FROM transfers.directory_address a"
           + " WHERE a.entry_id = directory_entry.id AND "
           + Addresses.IS_IN_USE
-          + ")";
+          + "), same_as, is_rejected";
+
+  /**
+   * SQL: whether somebody can choose it. One that waits for the Super Admin can be chosen and
+   * signed for, but nothing is sent to it.
+   */
+  private static final String CAN_BE_CHOSEN = "same_as IS NULL AND NOT is_rejected";
 
   /** Fewer letters and digits than this fit too many entries. */
   private static final int FEWEST = 3;
@@ -134,7 +142,14 @@ final class DirectoryRows {
     var found =
         read(
             connection,
-            "WHERE " + where.sql + " ORDER BY " + order.sql + " LIMIT " + (most + 1),
+            "WHERE "
+                + CAN_BE_CHOSEN
+                + " AND "
+                + where.sql
+                + " ORDER BY "
+                + order.sql
+                + " LIMIT "
+                + (most + 1),
             Stream.concat(where.values.stream(), order.values.stream()).toList());
     return new Directory.Found(
         found.stream().limit(most).toList(), found.size() > most, false, false);
@@ -205,7 +220,7 @@ final class DirectoryRows {
         while (answer.next()) {
           var one = entryIn(answer);
           if (one.phone().equals(entry.phone())
-              || likeness.isLike(Likeness.of(answer.getString(8), answer.getString(9)))) {
+              || likeness.isLike(Likeness.of(answer.getString(10), answer.getString(11)))) {
             found.add(one);
           }
         }
@@ -231,6 +246,105 @@ final class DirectoryRows {
       change.setString(6, entry.listing());
       change.setBoolean(7, needsApproval);
       change.executeUpdate();
+    }
+  }
+
+  /** The words of a saved entry, to find what looks like it. */
+  static Likeness likenessOf(Connection connection, UUID entry) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT name_words, suburb_words FROM transfers.directory_entry WHERE id = ?")) {
+      question.setObject(1, entry);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return Likeness.of(answer.getString(1), answer.getString(2));
+      }
+    }
+  }
+
+  /**
+   * Whether this entry waits for the Super Admin. Whoever wants it to stay so takes {@link
+   * Addresses#hold}.
+   */
+  static boolean isWaiting(Connection connection, UUID entry) throws SQLException {
+    return isTrue(
+        connection,
+        """
+        SELECT needs_approval AND same_as IS NULL AND NOT is_rejected
+        FROM transfers.directory_entry WHERE id = ?\
+        """,
+        entry);
+  }
+
+  /** Those of them that wait, as above. */
+  static Set<UUID> waitingOf(Connection connection, Collection<UUID> ids) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id FROM transfers.directory_entry
+            WHERE id = ANY (?) AND needs_approval AND same_as IS NULL AND NOT is_rejected\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", ids.toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new HashSet<UUID>();
+        while (answer.next()) {
+          found.add(answer.getObject(1, UUID.class));
+        }
+        return found;
+      }
+    }
+  }
+
+  /**
+   * Whether it was ever used for more than to prepare and sign: it has an address, or something was
+   * sent to it, by any practice. Only for the Super Admin.
+   */
+  static boolean wasUsed(Connection connection, UUID entry) throws SQLException {
+    return isTrue(
+        connection,
+        """
+        SELECT transfers.was_sent_to(e.id) OR EXISTS (
+          SELECT FROM transfers.directory_address a WHERE a.entry_id = e.id)
+        FROM transfers.directory_entry e WHERE e.id = ?\
+        """,
+        entry);
+  }
+
+  private static boolean isTrue(Connection connection, String sql, UUID entry) throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
+      question.setObject(1, entry);
+      try (var answer = question.executeQuery()) {
+        return answer.next() && answer.getBoolean(1);
+      }
+    }
+  }
+
+  /**
+   * The decision of the Super Admin, once. The database refuses a second one, and every other
+   * change of an entry.
+   *
+   * @param staying only for {@link EntryDecision#SAME}
+   */
+  static void decide(Connection connection, UUID entry, EntryDecision decision, UUID staying)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            switch (decision) {
+              case DIFFERENT ->
+                  "UPDATE transfers.directory_entry SET needs_approval = false WHERE id = ?";
+              case SAME -> "UPDATE transfers.directory_entry SET same_as = ? WHERE id = ?";
+              case REJECTED ->
+                  "UPDATE transfers.directory_entry SET is_rejected = true WHERE id = ?";
+            })) {
+      if (decision == EntryDecision.SAME) {
+        change.setObject(1, staying);
+        change.setObject(2, entry);
+      } else {
+        change.setObject(1, entry);
+      }
+      if (change.executeUpdate() != 1) {
+        throw new IllegalStateException("The decision about an entry wasn't saved");
+      }
     }
   }
 
@@ -281,6 +395,8 @@ final class DirectoryRows {
         AustralianState.valueOf(answer.getString(4)),
         answer.getString(5),
         answer.getString(6),
-        answer.getString(7));
+        answer.getString(7),
+        answer.getObject(8, UUID.class),
+        answer.getBoolean(9));
   }
 }

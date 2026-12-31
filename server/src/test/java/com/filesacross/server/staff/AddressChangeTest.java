@@ -537,8 +537,7 @@ class AddressChangeTest {
       case "entry-no-address" ->
           helper.asAdministrator(
               "DELETE FROM transfers.directory_address WHERE entry_id = '%s'".formatted(ENTRY));
-      case "entry-doubtful" ->
-          helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = true");
+      case "entry-doubtful" -> helper.asAdministrator(TwoPractices.MARKED);
       default -> practices.proposeAddress(third, ENTRY, NEWER);
     }
     var before = everything();
@@ -975,9 +974,9 @@ class AddressChangeTest {
   @Test
   void whatChangedMeanwhileStopsTheApproval() {
     var change = proposed(NEW);
-    helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = true");
+    helper.asAdministrator(TwoPractices.MARKED);
     assertRefused(decide(staff, change, true), 409, "entry-doubtful");
-    helper.asAdministrator("UPDATE transfers.directory_entry SET needs_approval = false");
+    helper.asAdministrator(TwoPractices.UNMARKED);
     helper.asAdministrator(
         "INSERT INTO transfers.stopped_mailbox VALUES ('%s', 'RETURNED')".formatted(NEW));
     assertRefused(decide(staff, change, true), 409, "entry-email-stopped");
@@ -3056,7 +3055,7 @@ class AddressChangeTest {
         switch (code) {
           case "entry-email-stopped" ->
               "INSERT INTO transfers.stopped_mailbox VALUES ('%s', 'RETURNED')".formatted(NEW);
-          case "entry-doubtful" -> "UPDATE transfers.directory_entry SET needs_approval = true";
+          case "entry-doubtful" -> TwoPractices.MARKED;
           default -> practices.replacementOf(third, ENTRY, NEWER);
         };
     var session = as(admin);

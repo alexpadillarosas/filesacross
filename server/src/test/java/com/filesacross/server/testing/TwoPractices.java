@@ -25,6 +25,19 @@ public class TwoPractices {
   public static final String OTHER_ABN = remember("28999999902");
 
   /**
+   * Every entry of the Directory may be there twice, also one that was used already. Only a new
+   * entry is ever marked, and a trigger refuses the rest, so it happens behind its back.
+   */
+  public static final String MARKED =
+      "SET session_replication_role = replica; UPDATE transfers.directory_entry"
+          + " SET needs_approval = true; SET session_replication_role = DEFAULT";
+
+  /** None of them may, any more. */
+  public static final String UNMARKED =
+      "SET session_replication_role = replica; UPDATE transfers.directory_entry"
+          + " SET needs_approval = false; SET session_replication_role = DEFAULT";
+
+  /**
    * @param invitation an open one, whose email was sent
    * @param replyInbox one that waits for its code, whose email was sent
    * @param practiceAdmin whom an old call confirmed. It counts for nothing now, and neither does an

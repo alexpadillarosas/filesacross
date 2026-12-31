@@ -2,6 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
 import { expectAccessible } from './apps';
 import { codeOf, untilCodeLasts } from './authenticator';
 import { decideAddresses } from './changing';
+import { decideEntries } from './deciding';
 import { helpPractices } from './helping';
 import {
   expectHeading,
@@ -724,7 +725,7 @@ for (const [colorScheme, option, abn] of [
     context,
     browser,
   }) => {
-    test.setTimeout(480_000);
+    test.setTimeout(540_000);
     const complaints: string[] = [];
     page.on('console', (message) => complaints.push(message.text()));
     page.on('pageerror', (error) => complaints.push(error.message));
@@ -868,6 +869,7 @@ for (const [colorScheme, option, abn] of [
     await addPractices(page, colorScheme, abn);
     await inviteAndJoin(page, browser, colorScheme);
     await decideAddresses(browser, page, colorScheme, `chromium ${colorScheme}`);
+    await decideEntries(browser, page, colorScheme, `chromium ${colorScheme}`);
     await helpPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
     await stopPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
 

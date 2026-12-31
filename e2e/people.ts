@@ -58,12 +58,22 @@ export function checkCompletely({ id }: Practice, { email }: Person) {
   );
 }
 
-/** One that somebody added to the Directory. */
-export function newOldPractice(practice: Practice, { email }: Person, name: string, phone: string) {
+/**
+ * One that somebody added to the Directory.
+ *
+ * @param waits whether it looked like an earlier one, so that the Super Admin decides about it
+ */
+export function newOldPractice(
+  practice: Practice,
+  { email }: Person,
+  name: string,
+  phone: string,
+  waits = false,
+) {
   const id = randomUUID();
   inDatabase(
     'INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing, needs_approval)' +
-      ` VALUES ('${id}', '${name}', 'Dubbo', 'NSW', '${phone}', 'https://listing.example/added', false);` +
+      ` VALUES ('${id}', '${name}', 'Dubbo', 'NSW', '${phone}', 'https://listing.example/added', ${String(waits)});` +
       ' INSERT INTO transfers.directory_addition (entry_id, practice_id, added_by, added_at, form_id)' +
       ` SELECT '${id}', '${practice.id}', id, now(), '${randomUUID()}'` +
       ` FROM core.person WHERE email = '${email}'`,

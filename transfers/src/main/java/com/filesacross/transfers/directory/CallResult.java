@@ -24,6 +24,12 @@ public sealed interface CallResult {
   /** The Super Admin must first decide whether the entry is there twice. */
   record Doubtful() implements CallResult {}
 
+  /** Another entry is the same Old Practice, and that one stays. */
+  record Merged() implements CallResult {}
+
+  /** The Super Admin found that nobody may use the entry. */
+  record Rejected() implements CallResult {}
+
   /**
    * It has another address already, and nothing is sent to that one any more, because emails came
    * back or were marked as spam. A call can only confirm that one again.

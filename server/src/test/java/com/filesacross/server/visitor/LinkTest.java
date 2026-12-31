@@ -1924,7 +1924,7 @@ class LinkTest {
         "UPDATE core.access_grant SET expires_at = '2026-12-24T01:00:30Z' WHERE purpose = 'UPLOAD' | ENDED | true",
         "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED' WHERE purpose = 'UPLOAD' | ENDED | true",
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF' | STOPPED | true",
-        "UPDATE transfers.directory_entry SET needs_approval = true | ON_HOLD | true",
+        TwoPractices.MARKED + " | ON_HOLD | true",
         "UPDATE core.practice SET status = 'SUSPENDED' | ON_HOLD | false"
       })
   void whatHasEndedOpensNothingAndSaysWhomToPhone(String what, String state, boolean says) {

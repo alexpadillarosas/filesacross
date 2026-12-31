@@ -37,9 +37,12 @@ public class RequestSendingResource {
    *     can belong to somebody else
    * @param address the confirmed one of the Old Practice. It is sent there and nowhere else
    * @param urgent whether the email says so
+   * @param staying the entry of the Old Practice, when its form names it under another name and the
+   *     person says that they saw both. Left out otherwise
    */
   @Schema(requiredProperties = {"pressedBy", "address", "urgent", "version"})
-  public record RequestToSend(String pressedBy, String address, Boolean urgent, Integer version) {}
+  public record RequestToSend(
+      String pressedBy, String address, Boolean urgent, Integer version, UUID staying) {}
 
   /**
    * As above.
@@ -95,7 +98,7 @@ public class RequestSendingResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, request-not-ready, request-sent, or request-ended. Nothing was changed",
+          "request-changed when somebody sent it, undid that or changed something else since the page was shown, address-changed, names-not-confirmed when the form names the Old Practice under another name and nobody said that they saw both, request-not-ready, request-sent, or request-ended. Nothing was changed",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -129,7 +132,8 @@ public class RequestSendingResource {
             request,
             ProblemException.unlessPresent(asked.address()),
             ProblemException.unlessPresent(asked.urgent()),
-            ProblemException.unlessPresent(asked.version())));
+            ProblemException.unlessPresent(asked.version()),
+            asked.staying()));
   }
 
   /**
@@ -209,7 +213,8 @@ public class RequestSendingResource {
             request,
             ProblemException.unlessPresent(asked.address()),
             ProblemException.unlessPresent(asked.urgent()),
-            ProblemException.unlessPresent(asked.version())));
+            ProblemException.unlessPresent(asked.version()),
+            asked.staying()));
   }
 
   /** Until it has really left, also when the seconds are over. */
@@ -292,6 +297,8 @@ public class RequestSendingResource {
           throw new ProblemException(ProblemCode.REQUEST_CHANGED);
       case SendingResult.AddressChanged() ->
           throw new ProblemException(ProblemCode.ADDRESS_CHANGED);
+      case SendingResult.NotConfirmed() ->
+          throw new ProblemException(ProblemCode.NAMES_NOT_CONFIRMED);
       case SendingResult.Missing _ -> throw new ProblemException(ProblemCode.REQUEST_NOT_READY);
       case SendingResult.Sent() -> throw new ProblemException(ProblemCode.REQUEST_SENT);
       case SendingResult.Ended() -> throw new ProblemException(ProblemCode.REQUEST_ENDED);

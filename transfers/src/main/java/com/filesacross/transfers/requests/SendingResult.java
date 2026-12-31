@@ -19,6 +19,12 @@ public sealed interface SendingResult {
   record AddressChanged() implements SendingResult {}
 
   /**
+   * Its form names another entry of the Directory, and whoever sends must say first that they saw
+   * both names.
+   */
+  record NotConfirmed() implements SendingResult {}
+
+  /**
    * It can't be sent like this.
    *
    * @param what never empty

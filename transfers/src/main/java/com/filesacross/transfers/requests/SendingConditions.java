@@ -18,6 +18,11 @@ import java.util.UUID;
  * the practice, the entry of the Directory, the pack and the Request, so nothing of this can
  * change.
  *
+ * <p>The form can name another entry than the one that it goes to now: the Super Admin said that
+ * both are the same Old Practice, and {@code named_as} is the one in the form. Only that decision
+ * writes it, which the database checks. It is the one exception to the rule that nothing is sent to
+ * an entry that the form doesn't name (Q-55).
+ *
  * @param missing everything at once, the first reason first. Empty doesn't mean that anybody has
  *     signed: only the status says so
  * @param address of the Old Practice, or null when it has none that can be used
@@ -26,6 +31,16 @@ import java.util.UUID;
  */
 record SendingConditions(
     Set<MissingForSending> missing, String address, UUID mark, LocalDate confirmedOn) {
+
+  /**
+   * SQL: whether another open Request of the same form goes to the entry that stays, after that of
+   * the Request "r" was merged. Then "r" stays where it is.
+   */
+  static final String IS_TWICE =
+      """
+      EXISTS (SELECT FROM transfers.request o JOIN transfers.directory_entry d ON d.id = r.entry_id
+        WHERE (o.pack_id, o.entry_id) = (r.pack_id, d.same_as) AND o.status <> 'CLOSED')\
+      """;
 
   /**
    * Whether it was sent to exactly this confirmation of the address, and the Old Practice still has
@@ -48,9 +63,10 @@ record SendingConditions(
             """
             SELECT r.entry_id, r.send_by, r.status = 'READY_TO_SEND', EXISTS (
               SELECT FROM transfers.signed_recipient n
-              WHERE (n.pack_id, n.entry_id) = (r.pack_id, r.entry_id))
+              WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id))), %s
             FROM transfers.request r WHERE r.id = ?\
-            """)) {
+            """
+                .formatted(IS_TWICE))) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         answer.next();
@@ -67,7 +83,10 @@ record SendingConditions(
           case SendingAddress.Confirmed(var email) ->
               new SendingConditions(missing, email, current.mark(), current.confirmedOn());
           case SendingAddress.None why -> {
-            missing.add(MissingForSending.of(why));
+            missing.add(
+                why == SendingAddress.None.MERGED && answer.getBoolean(5)
+                    ? MissingForSending.TWICE_IN_FORM
+                    : MissingForSending.of(why));
             yield new SendingConditions(missing, null, null, null);
           }
         };
