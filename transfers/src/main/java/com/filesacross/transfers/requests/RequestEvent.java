@@ -48,7 +48,12 @@ public enum RequestEvent {
   SIGNED_FORM_NOT_READABLE,
   NOTE_DELETED,
   RECORDS_SENT,
-  UNSENT_FILES_DELETED;
+  UNSENT_FILES_DELETED,
+  REMINDER_MADE,
+  REMINDER_NEVER_LEFT,
+  REMINDER_UNCLEAR,
+  REMINDERS_RAN_OUT,
+  ANSWER_TIME_OVER;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -92,7 +97,12 @@ public enum RequestEvent {
           SIGNED_FORM_NOT_READABLE,
           NOTE_DELETED,
           RECORDS_SENT,
-          UNSENT_FILES_DELETED ->
+          UNSENT_FILES_DELETED,
+          REMINDER_MADE,
+          REMINDER_NEVER_LEFT,
+          REMINDER_UNCLEAR,
+          REMINDERS_RAN_OUT,
+          ANSWER_TIME_OVER ->
           false;
     };
   }

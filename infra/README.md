@@ -366,6 +366,14 @@ The version is the number in `package.json` with the commit, such as `1.0.0-<com
 
 To go back by hand, or after a rebuild, run `sudo filesacross-release <version>` on the server. It remembers the SHA-256 of every version that was installed on this database. For another one, add it after the version. It is in the summary of that version's workflow run.
 
+**Go back to a release from before `V36` only when no reminder waits.** This must be 0:
+
+```
+sudo runuser -u postgres -- psql filesacross -c "SELECT count(*) FROM core.email WHERE template = 'REQUEST_REMINDER' AND state = 'WAITING'"
+```
+
+The older one doesn't know the email that reminds an old practice. It sends none, puts each one that waits back every minute, and says so in the log each time. It also can't read what the email service says about reminders that have left. So when one comes back, or is marked as spam, that address isn't stopped until a newer release runs.
+
 **Don't go back to a release from before Story 3.8 while something of it still waits.** The older one doesn't know the email that tells an old practice about the end of a request, and it writes nothing into the log of changes. The same holds for a release from before Story 5.5 **while the entry of a deleted note waits**: that one doesn't know this kind, so it refuses the entry, says so every 15 minutes, and keeps it until a newer release runs. Until then, a restored backup would bring the note back, and the log of changes wouldn't say so. Both numbers must be 0:
 
 ```
@@ -499,7 +507,13 @@ Do this when somebody may have seen it. The keys have numbers, and the server al
 
 1. In Parameter Store, add `/filesacross/production/link-key-2`, or the next number, with a new value as in [step 2](#2-the-passwords-and-the-key-of-the-links). **Never change the value of a number that was used:** emails that still wait with it couldn't leave.
 2. On the server, write that number into the line `LINK_KEY_VERSION=` of `/etc/filesacross/settings`, and run `sudo systemctl restart filesacross`. **The next time that you [rebuild the server](#rebuild-the-server), enter the same number as `LinkKeyVersion`.** Otherwise the new server uses the key that somebody may have seen. Don't change it in the stack before that: it would restart the server and change nothing else.
-3. When no email waits that needs the oldest key, delete that parameter. An email waits for hours at most, but for as long as its practice is suspended. The server also starts without the key before the newest one, and then says `WARNING: there is no link-key-` with its number.
+3. **Keep the oldest key until no link that was made with it is open any more**, because each reminder makes the link again. On the server, this says for how many the time isn't over, for each number:
+
+   ```
+   sudo runuser -u postgres -- psql filesacross -c "SELECT key_version, count(*) FROM core.access_grant WHERE purpose = 'UPLOAD' AND ended_at IS NULL AND core.end_with_stops(made_at, expires_at, now(), basis) > now() GROUP BY key_version ORDER BY key_version"
+   ```
+
+   When the oldest number isn't there any more, delete its parameter. An email that waits for a suspended practice belongs to such a link too. Don't replace the key again before that, unless somebody may have seen it: the server only knows the newest two. Then no reminder is sent for the oldest links, the log says `can't be reminded, because the key of its link is missing or wrong` once for each after a start, and the practice sees that it must phone. The server also starts without the key before the newest one, and then says `WARNING: there is no link-key-` with its number.
 
 **When a key is missing or isn't the one that made a link,** the emails that need it wait, and all others leave. The server looks at them again every 15 minutes, and each time `/var/log/filesacross/server.log` says `waits, because the key of its link is missing or wrong` with the ID of the email. Once the right key is back and the server is restarted, they leave. An email that can't leave until its link has less than 7 days left never leaves. The practice then sees that it never reached the old practice, and phones.
 

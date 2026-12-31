@@ -32,7 +32,9 @@ public final class LinkKeys {
   /**
    * @param version of the key for new links. The next key has the next number
    * @param key for new links
-   * @param before the key with the number before, for emails that still wait with it, or null
+   * @param before the key with the number before, or null. Links that were sent work without it.
+   *     But an email that still waits, and each reminder with such a link, needs it as long as the
+   *     link is open
    */
   public LinkKeys(int version, String key, String before) {
     if (version < 1 || key == null || key.isBlank()) {

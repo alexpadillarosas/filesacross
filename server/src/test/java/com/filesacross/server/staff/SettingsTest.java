@@ -167,7 +167,13 @@ class SettingsTest {
     answer.then().statusCode(200);
     assertThat(answer.jsonPath().getList("settings.setting", String.class))
         .containsExactlyInAnyOrder(
-            "SIGNING_CODE", "REQUEST_TO_SIGN", "TIME_TO_UNDO", "UPLOAD_LINK", "NO_USB_STICKS");
+            "SIGNING_CODE",
+            "REQUEST_TO_SIGN",
+            "TIME_TO_UNDO",
+            "UPLOAD_LINK",
+            "NO_USB_STICKS",
+            "REMINDER_INTERVAL",
+            "REMINDERS");
     assertThat(shown(admin, own(), Setting.UPLOAD_LINK))
         .containsEntry("value", 90)
         .containsEntry("source", "PLATFORM")
@@ -228,10 +234,12 @@ class SettingsTest {
     for (var value : new int[] {setting.lowest(), setting.highest()}) {
       if (value == 0) {
         // The Super Admin stays signed in, also without remembered computers. And an Old Practice
-        // needs a code each time then.
+        // needs a code each time then. Without reminders nothing is protected less.
         assertThat(setting.name())
             .matches(name ->
-                name.startsWith("REMEMBERED_COMPUTER") || name.equals("REMEMBERED_BROWSER"));
+                name.startsWith("REMEMBERED_COMPUTER")
+                    || name.equals("REMEMBERED_BROWSER")
+                    || name.equals("REMINDERS"));
       }
       change(setting, value, seen, source)
           .then()

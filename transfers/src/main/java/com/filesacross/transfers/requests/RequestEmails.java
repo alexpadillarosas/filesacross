@@ -28,6 +28,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -154,6 +155,10 @@ public class RequestEmails implements ModuleEmails {
 
   @Override
   public String wordsOf(Field field) {
+    return exampleOf(field);
+  }
+
+  static String exampleOf(Field field) {
     return switch (field) {
       case URGENT -> URGENT;
       case USB -> NO_USB;
@@ -209,7 +214,7 @@ public class RequestEmails implements ModuleEmails {
   /** Not when the Request ended meanwhile, because then nobody waits for it. */
   @Override
   public void neverLeft(Connection connection, Sent email) throws SQLException {
-    if (!isNewest(connection, email)) {
+    if (!isNewest(connection, email.grant())) {
       return;
     }
     try (var question =
@@ -240,7 +245,7 @@ public class RequestEmails implements ModuleEmails {
       Connection connection, Sent email, EmailReports.Kind before, EmailReports.Kind kind)
       throws SQLException {
     if (kind == EmailReports.Kind.NOT_TRIED) {
-      if (isNewest(connection, email)) {
+      if (isNewest(connection, email.grant())) {
         neverLeft(connection, email);
       } else {
         history.record(
@@ -252,21 +257,51 @@ public class RequestEmails implements ModuleEmails {
       }
       return;
     }
+    stop(
+        connection,
+        email.subject(),
+        email.grant(),
+        isNewest(connection, email.grant()),
+        null,
+        before,
+        kind);
+  }
+
+  /**
+   * What a report about an email with the link of a sending means for the address that it went to.
+   *
+   * @param isNewest whether that is the last sending of the Request
+   * @param reminder that the email is, or null for the one that brought the Request
+   */
+  void stop(
+      Connection connection,
+      UUID request,
+      UUID grant,
+      boolean isNewest,
+      ReminderRows.Reminder reminder,
+      EmailReports.Kind before,
+      EmailReports.Kind kind)
+      throws SQLException {
     var isComplaint = kind == EmailReports.Kind.COMPLAINT;
     // The provider can report first that it came back, and then that there is no such mailbox.
     var isNews = isComplaint || before == null || !Addresses.stopsAddress(before);
     if (!Addresses.stopsAddress(kind) || !isNews) {
       return;
     }
+    var details = new ArrayList<Detail>();
+    if (!isNewest) {
+      details.add(Detail.of(Detail.Name.CHOICE, WhichSending.EARLIER));
+    }
+    if (reminder != null) {
+      details.add(Detail.of(Detail.Name.NUMBER, reminder.number()));
+    }
     history.record(
         connection,
         isComplaint ? HistoryEvent.SENT_EMAIL_MARKED_AS_SPAM : HistoryEvent.SENT_EMAIL_CAME_BACK,
         Actor.JOB,
-        email.subject(),
-        isNewest(connection, email)
-            ? new Detail[0]
-            : new Detail[] {Detail.of(Detail.Name.CHOICE, WhichSending.EARLIER)});
-    var sending = sendingOf(connection, email.grant());
+        request,
+        details.toArray(Detail[]::new));
+    var sending = sendingOf(connection, grant, reminder == null ? null : reminder.madeAt());
     if (sending.isPresent()) {
       for (var stopped : Addresses.stop(connection, sending.get(), isComplaint)) {
         log.add(connection, OutsideEntry.Kind.ADDRESS_STOPPED, stopped.entry(), stopped.mark());
@@ -275,8 +310,8 @@ public class RequestEmails implements ModuleEmails {
   }
 
   /** Nothing for an old one of which nobody knows where it went. */
-  private static Optional<Addresses.Sending> sendingOf(Connection connection, UUID grant)
-      throws SQLException {
+  private static Optional<Addresses.Sending> sendingOf(
+      Connection connection, UUID grant, Instant at) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
@@ -291,21 +326,21 @@ public class RequestEmails implements ModuleEmails {
                     answer.getObject(1, UUID.class),
                     answer.getString(2),
                     answer.getObject(3, UUID.class),
-                    answer.getObject(4, OffsetDateTime.class).toInstant()))
+                    at == null ? answer.getObject(4, OffsetDateTime.class).toInstant() : at))
             : Optional.empty();
       }
     }
   }
 
-  private static boolean isNewest(Connection connection, Sent email) throws SQLException {
+  private static boolean isNewest(Connection connection, UUID grant) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
             SELECT NOT EXISTS (SELECT FROM core.email newer
               WHERE newer.about_id = e.about_id AND newer.template = e.template AND newer.id > e.id)
-            FROM core.email e WHERE e.grant_id = ?\
+            FROM core.email e WHERE e.grant_id = ? AND e.template = 'REQUEST'\
             """)) {
-      question.setObject(1, email.grant());
+      question.setObject(1, grant);
       try (var answer = question.executeQuery()) {
         return answer.next() && answer.getBoolean(1);
       }

@@ -570,8 +570,10 @@ for (const mode of MODES) {
       await expect(
         page.getByText('The status changed from "Ready to send" to "Sent".'),
       ).toBeVisible();
+      await expect(page.getByText('0 of 4', { exact: true })).toBeVisible();
+      await expect(page.getByText(/^The next reminder is due on the morning of /)).toBeVisible();
       await expectScreen(page, 'Request', mode);
-      await expectReadableOnPhone(page, [address]);
+      await expectReadableOnPhone(page, [address, 'Reminders sent']);
     });
 
     await test.step('the email says nothing about the patient', async () => {

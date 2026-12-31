@@ -16,6 +16,8 @@ public enum Field {
   URGENT(Audience.OUTSIDER),
   /** That the practice takes no USB sticks, in words of ours, or empty when it does. */
   USB(Audience.OUTSIDER),
+  /** How it stands with the request that the email reminds of, in words of ours. Never empty. */
+  SO_FAR(Audience.OUTSIDER),
   /** Who reset a sign-in, in words of ours. */
   RESET_BY(Audience.PEOPLE_OF_A_PRACTICE),
   /** Who can reset the sign-in of the reader, in words of ours. */
@@ -48,6 +50,11 @@ public enum Field {
   /** Whether it gives access to something. It never waits readable in the outbox. */
   boolean isSecret() {
     return this == LINK || this == UPLOAD_LINK || this == CODE;
+  }
+
+  /** Whether it must stand in the text exactly once, because the email is no use without it. */
+  boolean isNeededOnce() {
+    return isSecret() || this == SO_FAR;
   }
 
   /** Whether there is an email in which it says nothing. */

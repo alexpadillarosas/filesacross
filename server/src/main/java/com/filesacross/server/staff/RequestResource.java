@@ -33,6 +33,7 @@ import com.filesacross.transfers.requests.HistoryPart;
 import com.filesacross.transfers.requests.LinkState;
 import com.filesacross.transfers.requests.ListedRequest;
 import com.filesacross.transfers.requests.MissingForSending;
+import com.filesacross.transfers.requests.NoReminder;
 import com.filesacross.transfers.requests.NotSent;
 import com.filesacross.transfers.requests.OpenMark;
 import com.filesacross.transfers.requests.OpenRequestsNow;
@@ -512,6 +513,7 @@ public class RequestResource {
    * @param dayBefore the last day to sign or to send it, before that was changed. As above
    * @param dayAfter the last day since then. As above
    * @param changed only which parts, never what they say
+   * @param reminder which one with the same link it is about. As above
    * @param earlierSending whether it is about the email of a sending that wasn't the last one then
    */
   @Schema(
@@ -542,6 +544,7 @@ public class RequestResource {
       LocalDate dayBefore,
       LocalDate dayAfter,
       List<PackPart> changed,
+      Integer reminder,
       boolean earlierSending) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
@@ -570,6 +573,7 @@ public class RequestResource {
           entry.dayBefore(),
           entry.dayAfter(),
           entry.changed(),
+          entry.reminder(),
           entry.isEarlierSending());
     }
   }
@@ -671,11 +675,15 @@ public class RequestResource {
 
   /**
    * @param address that it went to
-   * @param emailState what is known of the newest email
+   * @param emailState what is known of the email that brought it, or of the reminder of the next
+   *     one
+   * @param remindedOn the day at the Old Practice of the newest reminder that has left, when the
+   *     email that brought the Request never arrived. Otherwise left out
    * @param lockedAt when its link was locked after too many wrong codes, to send back when somebody
    *     unlocks it. Left out unless it is locked
    * @param addressNews what became of the address. Never who wanted that, or whose email came back.
    *     Left out when it is still right
+   * @param reminders left out when none can come in this status
    * @param earlier every other time that it was sent, the newest first
    */
   @Schema(
@@ -685,8 +693,10 @@ public class RequestResource {
       String address,
       boolean urgent,
       EmailState emailState,
+      LocalDate remindedOn,
       Instant lockedAt,
       AddressNews addressNews,
+      RemindersAnswer reminders,
       List<EarlierSendingAnswer> earlier) {
 
     static SentAnswer of(OpenedRequest.Sent sent) {
@@ -696,11 +706,36 @@ public class RequestResource {
               sent.address(),
               sent.isUrgent(),
               sent.email(),
+              sent.remindedOn(),
               sent.lockedAt(),
               sent.news(),
+              RemindersAnswer.of(sent.reminders()),
               sent.earlier().stream()
                   .map(one -> new EarlierSendingAnswer(one.address(), one.at(), one.email()))
                   .toList());
+    }
+  }
+
+  /**
+   * How it stands with the reminders since it was sent the last time.
+   *
+   * @param sent so many have left
+   * @param most so many the practice wants
+   * @param lastAt when the last of these was made. It leaves on the same day. Left out without one
+   * @param nextOn the day at the Old Practice on which the next one is due, or on which they count
+   *     as run out after the last one. It can be later. Left out when it isn't known
+   * @param why no other one comes, or none now. Left out when the next one comes on that day
+   */
+  @Schema(
+      name = "RequestReminders",
+      requiredProperties = {"sent", "most"})
+  public record RemindersAnswer(
+      int sent, int most, Instant lastAt, LocalDate nextOn, NoReminder why) {
+
+    static RemindersAnswer of(OpenedRequest.Reminders one) {
+      return one == null
+          ? null
+          : new RemindersAnswer(one.sent(), one.most(), one.lastAt(), one.nextOn(), one.why());
     }
   }
 

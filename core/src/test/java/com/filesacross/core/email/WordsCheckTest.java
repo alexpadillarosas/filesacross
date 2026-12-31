@@ -73,6 +73,7 @@ class WordsCheckTest {
       mode = EnumSource.Mode.EXCLUDE,
       names = {
         "REQUEST",
+        "REQUEST_REMINDER",
         "REQUEST_ENDED",
         "CHANGE_WAITS",
         "CHANGE_WAITS_FOR_SUPER_ADMIN",
@@ -326,6 +327,7 @@ class WordsCheckTest {
       mode = EnumSource.Mode.EXCLUDE,
       names = {
         "REQUEST",
+        "REQUEST_REMINDER",
         "REQUEST_ENDED",
         "CHANGE_WAITS",
         "CHANGE_WAITS_FOR_SUPER_ADMIN",

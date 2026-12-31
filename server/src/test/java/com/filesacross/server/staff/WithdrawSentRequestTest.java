@@ -824,6 +824,39 @@ class WithdrawSentRequestTest {
     assertThat(page(opened).getString("told")).isEqualTo("EMAILED");
   }
 
+  /** The email with the Request never left, and a reminder with the same link did. */
+  @ParameterizedTest
+  @CsvSource({"SENT, EMAIL", "FAILED, NOBODY"})
+  void whoeverGotOnlyAReminderIsTold(String state, String telling) {
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request r SET status = 'SENT', sent_to = s.address, sent_mark = s.mark
+          FROM transfers.request_sending s WHERE s.request_id = r.id AND s.grant_id = '%1$s';
+        SET LOCAL session_replication_role = DEFAULT;
+        UPDATE core.email SET state = 'FAILED', tries = 1, refused_tries = 1, message_id = NULL,
+          report = NULL WHERE template = 'REQUEST';
+        INSERT INTO transfers.request_reminder (id, request_id, grant_id, number, was_opened, made_at, made_on,
+          practice_id)
+        SELECT gen_random_uuid(), request_id, grant_id, 1, false, sent_at, sent_at::date, practice_id
+        FROM transfers.request_sending WHERE grant_id = '%s';
+        INSERT INTO core.email (id, template, about_id, grant_id, state, message_id, tries,
+          refused_tries, valid_until, due_at, practice_id)
+        SELECT gen_random_uuid(), 'REQUEST_REMINDER', id, grant_id, '%s', %s, 1, %s, made_at, made_at,
+          practice_id FROM transfers.request_reminder WHERE grant_id = '%1$s'\
+        """
+            .formatted(
+                opened.link(),
+                state,
+                state.equals("SENT") ? "'invented-reminder'" : "NULL",
+                state.equals("SENT") ? 0 : 1));
+    assertThat(page(opened).getString("stop.telling")).isEqualTo(telling);
+    end(opened, "withdraw", "SENT", null, telling).then().statusCode(204);
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(state.equals("SENT") ? 1 : 0);
+  }
+
   /** What the page says about it is read from emails, which stay as long as the Request. */
   @Test
   void yearsLaterThePageStillSaysWhoWasTold() {

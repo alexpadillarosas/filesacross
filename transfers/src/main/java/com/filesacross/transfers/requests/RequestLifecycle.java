@@ -241,8 +241,7 @@ public class RequestLifecycle {
     }
     var address = to == Status.SENT ? addressFor(connection, pack, request) : null;
     // The entry is held, so the address stays. Its mark can still change, when somebody confirms
-    // the
-    // same mailbox again for another entry. Then the email is stopped before it leaves.
+    // the same mailbox again for another entry. Then the email is stopped before it leaves.
     var mark =
         to == Status.SENT
             ? Addresses.markOf(connection, RequestRows.entryOf(connection, request).orElseThrow())
@@ -265,6 +264,10 @@ public class RequestLifecycle {
     var stays = before.status() == to && to != Status.SENT;
     var since = stays ? before.since() : now.atOffset(ZoneOffset.UTC);
     var wasWaiting = before.status() == Status.WAITING_FOR_SIGNATURE;
+    // The first opening changes nothing for the reminders. Everything else after which the Old
+    // Practice has something to do gives it the whole time again.
+    var isFirstOpening = before.status() == Status.SENT && to == Status.OPENED;
+    var isRemindedAnew = to == Status.SENT || to == Status.OPENED && !isFirstOpening;
     try (var change =
         connection.prepareStatement(
             """
@@ -276,7 +279,10 @@ public class RequestLifecycle {
               sent_urgent = CASE WHEN ? = 'SENT' THEN is_urgent ELSE sent_urgent END,
               sending_version = sending_version + (sending_at IS NOT NULL)::int, sending_at = NULL,
               sending_by = NULL, sending_to = NULL, sending_next = NULL, sending_tries = 0,
-              not_sent = NULL
+              not_sent = NULL,
+              remind_from = CASE WHEN ? THEN ?::timestamptz
+                WHEN ? THEN coalesce(remind_from, status_since) END,
+              reminders_ran_out_at = CASE WHEN NOT ? THEN reminders_ran_out_at END
             WHERE id = ?\
             """)) {
       change.setString(1, to.name());
@@ -304,7 +310,11 @@ public class RequestLifecycle {
       change.setObject(11, mark, Types.OTHER);
       change.setString(12, to.name());
       change.setString(13, to.name());
-      change.setObject(14, request);
+      change.setBoolean(14, isRemindedAnew);
+      change.setObject(15, now.atOffset(ZoneOffset.UTC));
+      change.setBoolean(16, isFirstOpening);
+      change.setBoolean(17, isRemindedAnew);
+      change.setObject(18, request);
       change.executeUpdate();
     }
     if (before.status() == Status.READY_TO_SEND) {
@@ -318,6 +328,9 @@ public class RequestLifecycle {
     }
     if (to == Status.REFUSED || to == Status.SENT || to.isFinished()) {
       endLink(connection, request);
+    } else {
+      // It would come after an answer, or say that nobody has opened the link.
+      ReminderRows.removeWaiting(connection, outbox, history, clock.instant(), request);
     }
     if (isReopened || wasWaiting && to.isFinished()) {
       // A form that is open names other Old Practices.
@@ -374,6 +387,7 @@ public class RequestLifecycle {
     }
     links.endFor(connection, request);
     outbox.removeWaiting(connection, Outbox.Subject.request(request));
+    ReminderRows.removeWaiting(connection, outbox, history, clock.instant(), request);
   }
 
   /**
@@ -883,6 +897,26 @@ public class RequestLifecycle {
       change.setObject(2, request);
       change.executeUpdate();
     }
+  }
+
+  /**
+   * The time after the last reminder is over, and nobody answered. It is held already.
+   *
+   * @param areWanted whether the practice sends any
+   */
+  void noteRanOut(Connection connection, UUID request, boolean areWanted) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.request SET reminders_ran_out_at = ? WHERE id = ?")) {
+      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setObject(2, request);
+      change.executeUpdate();
+    }
+    history.record(
+        connection,
+        areWanted ? HistoryEvent.REMINDERS_RAN_OUT : HistoryEvent.ANSWER_TIME_OVER,
+        Actor.JOB,
+        request);
   }
 
   /**

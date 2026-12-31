@@ -137,6 +137,10 @@ function useSentence() {
         after: longDate(dayAfter, i18n.language),
       });
     }
+    const reminder = `history.${entry.earlierSending ? 'earlierReminder' : 'reminder'}.${event ?? ''}`;
+    if (entry.reminder && i18n.exists(reminder)) {
+      return t(reminder as 'history.reminder.REMINDER_MADE', { number: entry.reminder });
+    }
     if (event === 'SENDING_STOPPED' && notSent && i18n.exists(`missing.why.${notSent}`)) {
       return t('history.notSent', { why: t(`missing.why.${notSent}`) });
     }

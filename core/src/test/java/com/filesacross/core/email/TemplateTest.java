@@ -38,7 +38,7 @@ class TemplateTest {
    * same tests.
    */
   private static final String OF_A_MODULE =
-      "REQUEST|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED";
+      "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -268,6 +268,7 @@ class TemplateTest {
             Field.REFERENCE,
             Field.URGENT,
             Field.USB,
+            Field.SO_FAR,
             Field.UPLOAD_LINK,
             Field.CODE,
             Field.MINUTES);
@@ -275,6 +276,7 @@ class TemplateTest {
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactlyInAnyOrder(
             Template.REQUEST,
+            Template.REQUEST_REMINDER,
             Template.REQUEST_ENDED,
             Template.UPLOAD_CODE,
             Template.ADDRESS_REPLACED);
@@ -495,6 +497,7 @@ class TemplateTest {
                     || template == Template.REQUEST_ENDS_SOON
                     || template == Template.REQUEST_ANSWERED
                     || template == Template.REQUEST
+                    || template == Template.REQUEST_REMINDER
                     || template == Template.REQUEST_ENDED
                     || template == Template.UPLOAD_CODE
                 ? Decision.PRACTICE_SUSPENDED

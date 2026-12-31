@@ -95,6 +95,8 @@ class SuspendedActionsTest {
           TAKE_BACK_SHARED_ENTRY_CHANGE,
           EMAIL_REQUEST,
           EMAIL_REQUEST_ENDED,
+          EMAIL_REQUEST_REMINDER,
+          REMIND_OLD_PRACTICES,
           EMAIL_REQUEST_ENDS_SOON,
           EMAIL_REQUEST_ANSWERED,
           END_OVERDUE_REQUESTS ->

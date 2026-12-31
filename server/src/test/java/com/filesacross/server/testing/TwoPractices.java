@@ -510,6 +510,7 @@ public class TwoPractices {
         practice,
         "records." + practice.directoryEntry() + "@old.example",
         clock.instant().minus(Duration.ofDays(1)));
+    addReminder(practice);
     return practice;
   }
 
@@ -554,6 +555,24 @@ public class TwoPractices {
         practice.request(),
         practice.upload(),
         now,
+        practice.id());
+  }
+
+  /** One that never left, so that no test counts it. */
+  private void addReminder(Practice practice) {
+    var then = clock.instant().minus(Duration.ofDays(1)).atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO transfers.request_reminder (id, request_id, grant_id, number, was_opened, made_at,
+          made_on, never_left_at, practice_id)
+        VALUES (?, ?, ?, 1, false, ?, ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.request(),
+        practice.link(),
+        then,
+        then.toLocalDate(),
+        then,
         practice.id());
   }
 

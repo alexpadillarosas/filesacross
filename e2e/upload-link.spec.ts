@@ -867,6 +867,7 @@ for (const mode of MODES) {
     const other = `Wombat ${label}`;
     const sent = await newSent(browser, practice.id, staff, `Ended ${label}`, {
       others: [other],
+      days: 14,
     });
     emailLeft(practice.id, sent);
     inDatabase(
@@ -882,9 +883,31 @@ for (const mode of MODES) {
     const { page: desk } = clinic;
     await enter(page, sent);
 
-    await test.step('Staff read what it does before anything ends', async () => {
+    await test.step('Staff see that no reminder can be sent, or that they have run out', async () => {
       await signInAs(clinic.context, staff);
       await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(desk.getByText('0 of 4', { exact: true })).toBeVisible();
+      // The server didn't make this link, so it can't make it again.
+      await expect(desk.getByText('No reminder can be sent with this link. Phone')).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      // Now the time of the link is over before the first reminder would be due.
+      inDatabase(
+        'INSERT INTO core.practice_setting (practice_id, key, value)' +
+          ` VALUES ('${practice.id}', 'reminder.interval', 20)`,
+      );
+      await desk.reload();
+      await expect(desk.getByText('No more reminders are sent. Without an answer,')).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      inDatabase(
+        `UPDATE transfers.request SET reminders_ran_out_at = now() WHERE id = '${sent.request}'`,
+      );
+      await desk.reload();
+      await expect(desk.getByText('The reminders have run out. Phone the Old')).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+    });
+
+    await test.step('Staff read what it does before anything ends', async () => {
       await button(desk, 'Withdraw it, because the patient changed their mind').press('Enter');
       await expect(desk.getByRole('heading', { name: 'Withdraw this Request?' })).toBeFocused();
       const which = `${sent.patient}, ${possum}, ${sent.reference}`;

@@ -39,6 +39,8 @@ interface More {
   isUrgent?: boolean;
   /** The names of others that the same signature is for. */
   others?: string[];
+  /** So long the link works. One unless it says otherwise. */
+  days?: number;
 }
 
 /** A Request as it is after it was signed and sent, to an Old Practice of its own. */
@@ -89,7 +91,7 @@ export async function newSent(
       ` FROM transfers.directory_address a WHERE a.entry_id = r.entry_id AND r.id = '${request}';` +
       ` UPDATE transfers.request SET status = 'SENT' WHERE id = '${request}'`,
   );
-  const { grant, token } = newUploadLink(practice, request, staff.email);
+  const { grant, token } = newUploadLink(practice, request, staff.email, more.days);
   return {
     ...{ request, patient, oldPractice, address, grant, reference, pack },
     link: `${VISITOR}/upload#${token}`,

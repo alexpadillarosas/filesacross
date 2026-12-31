@@ -411,7 +411,23 @@ public enum Setting {
   ACCEPT_JPG("upload.accept-jpg", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   ACCEPT_TIFF("upload.accept-tiff", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   ACCEPT_XML("upload.accept-xml", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
-  ACCEPT_ZIP("upload.accept-zip", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
+  ACCEPT_ZIP("upload.accept-zip", Type.CHOICE, 1, 1, 2, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * After how long without an answer another business is reminded, by the calendar there. The clock
+   * starts when the request is sent, with each reminder, and when it goes on after an answer.
+   */
+  REMINDER_INTERVAL(
+      "reminder.interval", Type.DAYS, 5, 2, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /** For each sending. With 0, none is sent. It protects nobody. */
+  REMINDERS("reminder.number", Type.COUNT, 4, 0, 10, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /** The full hour, on weekdays, at the business that gets them. */
+  REMINDER_HOUR("reminder.hour", Type.COUNT, 9, 8, 11, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * To one mailbox, from all practices together. The others wait for the next weekday, and no
+   * practice learns why.
+   */
+  REMINDERS_PER_MORNING(
+      "reminder.per-morning", Type.COUNT, 10, 1, 50, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

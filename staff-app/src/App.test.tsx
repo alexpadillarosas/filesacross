@@ -7277,6 +7277,7 @@ describe('the Requests', () => {
     const known = (name: string) => components.schemas[name]?.enum?.toSorted();
     expect(Object.keys(words.history.event).toSorted()).toEqual(known('RequestEvent'));
     expect(Object.keys(words.history.part).toSorted()).toEqual(known('PackPart'));
+    expect(Object.keys(words.sending.reminders.why).toSorted()).toEqual(known('NoReminder'));
     expect(Object.keys(words.history.actor).toSorted()).toEqual(known('HistoryActor'));
     // The page that gives a form back records why with it, and a signature is an event of its own.
     expect(Object.keys(words.history.formEnded).toSorted()).toEqual(
@@ -8829,6 +8830,138 @@ describe('the Requests', () => {
         expect(text()).not.toContain(words.addressNews[addressNews]);
       },
     );
+
+    describe('reminders', () => {
+      const its = words.sending.reminders;
+      const reminded = (reminders: object | undefined, more: object = {}) =>
+        gone('DELIVERED', {
+          sent: {
+            ...{ address: ADDRESS, urgent: false, emailState: 'DELIVERED', earlier: [] },
+            ...{ reminders, ...more },
+          },
+        });
+
+      it('say how many were sent, the last one, and the day of the next one', async () => {
+        answers[OPEN] = reminded({
+          ...{ sent: 2, most: 4, lastAt: '2027-01-04T22:05:00Z', nextOn: '2027-01-11' },
+        });
+        await open('/requests/one');
+        expect(text()).toContain('Reminders sent2 of 4');
+        expect(text()).toMatch(/Last reminder made.*January 2027/);
+        expect(text()).toContain(
+          'The next reminder is due on the morning of Monday, 11 January 2027, at the Old Practice.',
+        );
+      });
+
+      it('say nothing about a last one that never was, or where none can come', async () => {
+        answers[OPEN] = reminded({ sent: 0, most: 4, nextOn: '2027-01-11' });
+        await open('/requests/one');
+        expect(text()).toContain('Reminders sent0 of 4');
+        expect(text()).not.toContain(its.last);
+        cleanup();
+        answers[OPEN] = reminded(undefined);
+        await open('/requests/one');
+        expect(text()).toContain(ADDRESS);
+        expect(text()).not.toContain(its.sent);
+      });
+
+      it.each(Object.keys(its.why) as (keyof typeof its.why)[])(
+        'say why none comes: %s',
+        async (why) => {
+          const nextOn = why === 'LAST_SENT' ? '2027-01-25' : undefined;
+          answers[OPEN] = reminded({ sent: 4, most: 4, nextOn, why });
+          await open('/requests/one');
+          expect(text()).toContain(
+            its.why[why]
+              .replace('{{day}}', 'Monday, 25 January 2027')
+              .replace('{{phone}}', '(02) 5550 1234'),
+          );
+          expect(text()).not.toContain('{{');
+          expect(text()).not.toContain('The next reminder');
+        },
+      );
+
+      it('say only the number when the practice wants fewer now, or none', async () => {
+        for (const [sent, most] of [
+          [2, 1],
+          [0, 0],
+        ]) {
+          answers[OPEN] = reminded({ sent, most, why: 'NONE_WANTED' });
+          await open('/requests/one');
+          expect(text()).toContain(`Reminders sent${String(sent)}`);
+          expect(text()).not.toContain(`${String(sent)} of `);
+          cleanup();
+        }
+      });
+
+      it('say nothing about a reason that this page does not know yet', async () => {
+        answers[OPEN] = reminded({ sent: 1, most: 4, nextOn: '2027-01-11', why: 'NEW_ONE' });
+        await open('/requests/one');
+        expect(text()).toContain('Reminders sent1 of 4');
+        expect(text()).not.toMatch(/NEW_ONE|next reminder/);
+      });
+
+      it('are in the History, each with its number', async () => {
+        answers[OPEN] = gone('DELIVERED', {
+          history: [
+            entry('6', { event: 'ANSWER_TIME_OVER' }),
+            entry('5', { event: 'REMINDER_UNCLEAR' }),
+            entry('4', { event: 'REMINDERS_RAN_OUT' }),
+            entry('3', { event: 'REMINDER_NEVER_LEFT' }),
+            entry('2', { event: 'REMINDER_MADE', reminder: 2 }),
+            entry('1', { event: 'REMINDER_MADE' }),
+          ],
+        });
+        await open('/requests/one');
+        for (const event of [
+          'ANSWER_TIME_OVER',
+          'REMINDER_UNCLEAR',
+          'REMINDERS_RAN_OUT',
+          'REMINDER_NEVER_LEFT',
+          'REMINDER_MADE',
+        ] as const) {
+          expect(text()).toContain(words.history.event[event]);
+        }
+        expect(text()).toContain('This is reminder 2 since the Request was sent.');
+      });
+
+      it.each([
+        ['REMINDER_NEVER_LEFT', false, "Reminder 3 never left, so it doesn't count."],
+        ['REMINDER_UNCLEAR', false, 'Nobody knows whether reminder 3 arrived. It counts.'],
+        ['SENT_EMAIL_CAME_BACK', false, 'Reminder 3 to the Old Practice came back.'],
+        ['SENT_EMAIL_MARKED_AS_SPAM', false, 'Reminder 3 to the Old Practice was marked as spam.'],
+        [
+          'SENT_EMAIL_CAME_BACK',
+          true,
+          'Reminder 3 of an earlier sending came back. The Request was sent again since then.',
+        ],
+        [
+          'SENT_EMAIL_MARKED_AS_SPAM',
+          true,
+          'Reminder 3 of an earlier sending was marked as spam. The Request was sent again since then.',
+        ],
+      ])('say in the History which one it was: %s, earlier: %s', async (event, isOld, sentence) => {
+        answers[OPEN] = gone('DELIVERED', {
+          history: [entry('1', { event, reminder: 3, earlierSending: isOld })],
+        });
+        await open('/requests/one');
+        expect(text()).toContain(sentence);
+        expect(text()).not.toContain('{{');
+      });
+
+      it('say that the first email never arrived, and that a reminder was sent', async () => {
+        answers[OPEN] = reminded(
+          { sent: 1, most: 4, nextOn: '2027-01-11' },
+          { emailState: 'SENT', remindedOn: '2027-01-04' },
+        );
+        await open('/requests/one');
+        expect(text()).toContain(
+          'The first email never reached the Old Practice. A reminder was sent on Monday, 4 January 2027.',
+        );
+        expect(text()).toContain(words.sending.email.SENT);
+        expect(text()).not.toContain(words.sending.email.FAILED);
+      });
+    });
 
     describe('again', () => {
       const AGAIN = `POST practices/${PRACTICE}/requests/one/send-again`;

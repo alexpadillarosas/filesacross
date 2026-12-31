@@ -258,6 +258,18 @@ public class UploadLinks {
         && MessageDigest.isEqual(hash, SecretToken.hash(keys.token(grant, version)));
   }
 
+  /** The same for a grant that is there. */
+  public boolean canMake(Connection connection, UUID grant) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT key_version, token_hash FROM core.access_grant WHERE id = ?")) {
+      question.setObject(1, grant);
+      try (var answer = question.executeQuery()) {
+        return answer.next() && canMake(grant, answer.getInt(1), answer.getBytes(2));
+      }
+    }
+  }
+
   /**
    * The link itself, only for the email that is sent at this moment. It belongs in no database and
    * no log.

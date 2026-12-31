@@ -56,6 +56,18 @@ public enum Template {
           Field.URGENT,
           Field.USB,
           Field.UPLOAD_LINK)),
+  /** To the same business, while it hasn't answered. It has the same link again. */
+  REQUEST_REMINDER(
+      Audience.OUTSIDER,
+      Action.EMAIL_REQUEST_REMINDER,
+      EnumSet.of(
+          Field.PRACTICE_NAME,
+          Field.PHONE,
+          Field.REFERENCE,
+          Field.URGENT,
+          Field.USB,
+          Field.SO_FAR,
+          Field.UPLOAD_LINK)),
   /**
    * To the same business, when what it was asked for isn't wanted any more. It doesn't say why, and
    * has no link.
@@ -137,7 +149,7 @@ public enum Template {
    * HTML.
    */
   boolean isFromPractice() {
-    return this == REQUEST || this == REQUEST_ENDED;
+    return this == REQUEST || this == REQUEST_REMINDER || this == REQUEST_ENDED;
   }
 
   /** What the gate is asked before each one is sent. */

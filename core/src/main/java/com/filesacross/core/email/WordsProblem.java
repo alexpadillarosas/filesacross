@@ -16,7 +16,7 @@ public enum WordsProblem {
   LONE_BRACE,
   FIELD_TOO_OFTEN,
   FIELD_MISSING,
-  /** The link or the code belongs in the text, and there only once. */
+  /** The link or the code belongs in the text, and there only once. So does how it stands. */
   SECRET_NOT_ONCE,
   /** Otherwise the characters beside it would become a part of it. */
   LINK_NOT_ALONE,

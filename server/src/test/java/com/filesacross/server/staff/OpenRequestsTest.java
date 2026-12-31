@@ -63,7 +63,7 @@ class OpenRequestsTest {
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
             + " transfers.delivery,"
             + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
-            + " transfers.request_sending, transfers.signed_form,"
+            + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check");
     number = 0;

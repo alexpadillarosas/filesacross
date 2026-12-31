@@ -173,7 +173,9 @@ class EmailWordsTest {
     answer.then().statusCode(200);
     var all = answer.jsonPath().getString("subject") + "\n" + answer.jsonPath().getString("body");
     assertThat(all).doesNotContain("{", "}", both.one().name(), both.other().name());
-    var link = List.of("INVITATION", "SIGN_IN_RESET", "REQUEST").contains(template.name());
+    var link =
+        List.of("INVITATION", "SIGN_IN_RESET", "REQUEST", "REQUEST_REMINDER")
+            .contains(template.name());
     assertThat(all.contains("#example")).isEqualTo(link);
     assertThat(stored()).isEmpty();
     assertThat(entries()).isEmpty();
@@ -355,6 +357,40 @@ class EmailWordsTest {
         .then()
         .statusCode(200)
         .body("body", containsString("**Good day**"));
+  }
+
+  /** The program says how it stands, once, and everything around it can be other words. */
+  @Test
+  void theReminderKeepsHowItStands() {
+    var standard = shown("REQUEST_REMINDER");
+    var body = standard.get("standardBody").toString();
+    assertThat((List<?>) standard.get("sentences"))
+        .map(Object::toString)
+        .containsExactly(
+            "**If you charge a fee, the patient pays it, not us.**",
+            "Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on"
+                + " {PHONE}. You can check that number on our website.");
+    for (var sentence : (List<?>) standard.get("sentences")) {
+      assertRefused(
+          preview("REQUEST_REMINDER", "Again", body.replace("" + sentence, "")),
+          422,
+          "email-words-wrong");
+    }
+    for (var wrong : List.of(body.replace("{SO_FAR}", ""), body + "\n\n{SO_FAR}")) {
+      var answer = preview("REQUEST_REMINDER", "Again", wrong);
+      assertRefused(answer, 422, "email-words-wrong");
+      assertThat(
+              answer.jsonPath().getList("wrong.findAll { it.problem == 'SECRET_NOT_ONCE' }.what"))
+          .hasSize(1)
+          .first()
+          .asString()
+          .contains("SO_FAR");
+    }
+    assertRefused(preview("REQUEST_REMINDER", "{SO_FAR}", body), 422, "email-words-wrong");
+    preview("REQUEST_REMINDER", "Again", body.replace("Hello,", "Good day,"))
+        .then()
+        .statusCode(200)
+        .body("body", containsString("it hasn't been opened yet"));
   }
 
   /**

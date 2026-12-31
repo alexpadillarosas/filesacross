@@ -7,6 +7,7 @@ import com.filesacross.core.outside.OutsideWork;
 import com.filesacross.transfers.requests.ChangeWork;
 import com.filesacross.transfers.requests.EntryMoves;
 import com.filesacross.transfers.requests.ReferenceWork;
+import com.filesacross.transfers.requests.Reminders;
 import com.filesacross.transfers.requests.Sendings;
 import io.quarkus.runtime.LaunchMode;
 import io.quarkus.runtime.ShutdownEvent;
@@ -26,7 +27,8 @@ import org.jboss.logging.Logger;
  *
  * <p>Typed References have a thread of their own, because somebody waits for that code, and many
  * emails can keep the other one for a minute. So has the log outside the database, because its
- * store can be slow, and no code may wait for that.
+ * store can be slow, and no code may wait for that. And so have the reminders of Requests, because
+ * on some mornings there are many.
  */
 @ApplicationScoped
 public class Schedule {
@@ -45,6 +47,9 @@ public class Schedule {
   private final ScheduledExecutorService outsideThread =
       Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("outside").factory());
 
+  private final ScheduledExecutorService reminderThread =
+      Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("reminders").factory());
+
   private final Sendings sendings;
   private final EmailWorker emails;
   private final CleanUp cleanUp;
@@ -52,6 +57,7 @@ public class Schedule {
   private final ReferenceWork references;
   private final OutsideWork outside;
   private final EntryMoves moves;
+  private final Reminders reminders;
 
   Schedule(
       Sendings sendings,
@@ -60,8 +66,10 @@ public class Schedule {
       ChangeWork changes,
       ReferenceWork references,
       OutsideWork outside,
-      EntryMoves moves) {
+      EntryMoves moves,
+      Reminders reminders) {
     this.moves = moves;
+    this.reminders = reminders;
     this.outside = outside;
     this.changes = changes;
     this.sendings = sendings;
@@ -83,6 +91,7 @@ public class Schedule {
       repeatBeside("Looking at References", references::runDue, Duration.ofSeconds(2));
       repeatOutside(
           "Writing the log outside the database", outside::runDue, Duration.ofSeconds(10));
+      repeatReminders("Reminding Old Practices", reminders::runDue, Duration.ofMinutes(1));
     }
   }
 
@@ -98,6 +107,11 @@ public class Schedule {
   /** In the third one. */
   void repeatOutside(String name, Runnable work, Duration pause) {
     repeat(outsideThread, name, work, pause);
+  }
+
+  /** In the fourth one. */
+  void repeatReminders(String name, Runnable work, Duration pause) {
+    repeat(reminderThread, name, work, pause);
   }
 
   private static void repeat(
@@ -123,12 +137,14 @@ public class Schedule {
     moves.stop();
     references.stop();
     outside.stop();
+    reminders.stop();
     thread.shutdown();
     referenceThread.shutdown();
     outsideThread.shutdown();
+    reminderThread.shutdown();
     // All have been told already, so they end at the same time, and this waits for the latest one.
     var end = System.nanoTime() + LONGEST_STOP.toNanos();
-    for (var one : List.of(thread, referenceThread, outsideThread)) {
+    for (var one : List.of(thread, referenceThread, outsideThread, reminderThread)) {
       if (!one.awaitTermination(end - System.nanoTime(), TimeUnit.NANOSECONDS)) {
         one.shutdownNow();
       }

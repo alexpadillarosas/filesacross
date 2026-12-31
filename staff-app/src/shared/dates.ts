@@ -10,6 +10,10 @@ export function writtenDate(day: string): string {
 export const longDate = (day: string, language: string): string =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { dateStyle: 'long', timeZone: 'UTC' });
 
+/** Such as "Sunday, 23 April 1961". */
+export const longDateWithWeekday = (day: string, language: string): string =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString(language, { dateStyle: 'full', timeZone: 'UTC' });
+
 /** The same text for the same day, in each way that the server understands. */
 export function dayOf(typed: string): string {
   const plain = typed

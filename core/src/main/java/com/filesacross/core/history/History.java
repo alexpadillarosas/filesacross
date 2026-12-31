@@ -237,7 +237,9 @@ public class History {
               h.details #>> '{PRIVATE_PERSON_CHECK,OLD}', h.details #>> '{PRIVATE_PERSON_CHECK,NEW}',
               (h.details #>> '{DEADLINE,OLD}')::date, (h.details #>> '{DEADLINE,NEW}')::date,
               CASE jsonb_typeof(h.details -> 'FILES') WHEN 'number'
-                THEN (h.details ->> 'FILES')::integer END
+                THEN (h.details ->> 'FILES')::integer END,
+              CASE jsonb_typeof(h.details -> 'NUMBER') WHEN 'number'
+                THEN (h.details ->> 'NUMBER')::integer END
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -276,6 +278,7 @@ public class History {
                   answer.getObject(20, Integer.class),
                   answer.getObject(18, LocalDate.class),
                   answer.getObject(19, LocalDate.class),
+                  answer.getObject(21, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }
         return entries;

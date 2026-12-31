@@ -66,9 +66,10 @@ public final class Addresses {
 
   /**
    * Lets only one transaction at a time confirm this address or stop it, for whichever entry. Two
-   * entries can have the same mailbox. Always taken last, after {@link #hold}.
+   * entries can have the same mailbox. Whoever counts what goes to it takes it too. Always taken
+   * last, after {@link #hold}.
    */
-  static void holdMailbox(Connection connection, String email) throws SQLException {
+  public static void holdMailbox(Connection connection, String email) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
       question.setString(1, "filesacross mailbox " + email);

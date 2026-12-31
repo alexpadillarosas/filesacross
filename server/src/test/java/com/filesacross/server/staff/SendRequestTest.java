@@ -43,6 +43,7 @@ import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
+import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.RequestEmails;
 import com.filesacross.transfers.requests.RequestHistoryEntry;
@@ -106,6 +107,7 @@ class SendRequestTest {
   @Inject DataSource dataSource;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
+  @Inject ReminderPlans reminders;
 
   private final List<EmailReports.Report> reports = new ArrayList<>();
 
@@ -330,7 +332,7 @@ class SendRequestTest {
                   });
             });
     var opened =
-        new Requests(new Transactions(between), requestAnswers, notices, gate, clock)
+        new Requests(new Transactions(between), requestAnswers, notices, reminders, gate, clock)
             .open(
                 PracticeScope.of(both.one().id()),
                 SignedIn.with(staff.id(), session),
@@ -1070,6 +1072,7 @@ class SendRequestTest {
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactly(
             Template.REQUEST,
+            Template.REQUEST_REMINDER,
             Template.REQUEST_ENDED,
             Template.UPLOAD_CODE,
             Template.ADDRESS_REPLACED);

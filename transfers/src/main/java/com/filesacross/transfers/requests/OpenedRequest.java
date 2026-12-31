@@ -91,18 +91,33 @@ public record OpenedRequest(
    * @param address that it went to
    * @param isUrgent whether the last one that left was. Never what somebody chose for a sending
    *     that was undone or stopped
-   * @param email what is known of the newest email about it
+   * @param email what is known of the email that brought it, or of the reminder of the next one
+   * @param remindedOn the day at the Old Practice of the newest reminder that has left, when the
+   *     email that brought the Request never arrived. Otherwise null
    * @param lockedAt when its link was locked after too many wrong codes, or null
    * @param news what became of the address, or null when it is still right
+   * @param reminders how it stands with them, or null when none can come in this status
    * @param earlier every other time that it was sent, the newest first
    */
   public record Sent(
       String address,
       boolean isUrgent,
       EmailState email,
+      LocalDate remindedOn,
       Instant lockedAt,
       AddressNews news,
+      Reminders reminders,
       List<EarlierSending> earlier) {}
+
+  /**
+   * @param sent so many have left since it was sent the last time
+   * @param most so many the practice wants
+   * @param lastAt when the last of these was made, or null. It leaves on the same day, or never
+   * @param nextOn the day at the Old Practice of the next one, or on which they count as run out.
+   *     Null when that isn't known. It can be later, and nobody learns why
+   * @param why no other one comes, or none now. Null when the next one comes on that day
+   */
+  public record Reminders(int sent, int most, Instant lastAt, LocalDate nextOn, NoReminder why) {}
 
   /**
    * @param email what is known of its email now. Reports about it can still come. Null when the

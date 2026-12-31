@@ -8,7 +8,7 @@ import {
   type RequestSending,
   type SendingResult,
 } from '../../api/sendings';
-import { longDate } from '../../shared/dates';
+import { longDate, longDateWithWeekday } from '../../shared/dates';
 import { Detail } from '../../shared/Detail';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
@@ -22,6 +22,7 @@ import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { AddressNews } from './AddressNews';
 import { MissingForOne, useReasonText } from './Missing';
+import { RemindersSoFar } from './RemindersSoFar';
 import { useLeaving } from './useLeaving';
 import type { Reload } from './WhoSigned';
 
@@ -391,7 +392,7 @@ function SentFacts({ request }: { request: OpenedRequest }) {
   if (!sent) {
     return null;
   }
-  const { address, urgent, emailState, addressNews } = sent;
+  const { address, urgent, emailState, remindedOn, addressNews } = sent;
   const isStopped = addressNews === 'STOPPED';
   // Once the address is another one, or confirmed again, the old email is no reason to phone.
   const why = status === 'SENT' && emailState in TO_PHONE && (!addressNews || isStopped);
@@ -404,6 +405,11 @@ function SentFacts({ request }: { request: OpenedRequest }) {
           <Detail label={t('sending.emailIs')}>{t(`sending.email.${emailState}`)}</Detail>
         )}
       </dl>
+      {remindedOn && (
+        <p>
+          {t('sending.firstNeverArrived', { day: longDateWithWeekday(remindedOn, i18n.language) })}
+        </p>
+      )}
       {why && (
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">
           {t(`sending.phone.${TO_PHONE[emailState as keyof typeof TO_PHONE]}`, {
@@ -412,6 +418,7 @@ function SentFacts({ request }: { request: OpenedRequest }) {
         </p>
       )}
       {!(why && isStopped && STOPPING.includes(emailState)) && <AddressNews request={request} />}
+      <RemindersSoFar request={request} />
     </>
   );
 }

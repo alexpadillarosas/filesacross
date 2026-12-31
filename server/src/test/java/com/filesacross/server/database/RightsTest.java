@@ -189,6 +189,13 @@ class RightsTest {
         "SELECT * FROM transfers.renewed_mark",
         "UPDATE transfers.request_sending SET mark = gen_random_uuid()",
         "DELETE FROM transfers.request_sending",
+        "UPDATE transfers.request_reminder SET made_at = now()",
+        "UPDATE transfers.request_reminder SET made_on = '2027-01-04'",
+        "UPDATE transfers.request_reminder SET was_opened = true",
+        "UPDATE transfers.request_reminder SET number = 2",
+        "UPDATE transfers.request_reminder SET grant_id = gen_random_uuid()",
+        "DELETE FROM transfers.request_reminder",
+        "ALTER TABLE transfers.request_reminder DISABLE TRIGGER keep_never_left",
         "UPDATE transfers.directory_call SET about_mark = gen_random_uuid()",
         "DELETE FROM transfers.directory_address",
         "UPDATE transfers.directory_call SET address = 'a@b.example'",
@@ -398,6 +405,7 @@ class RightsTest {
             "transfers.request_note DELETE INSERT SELECT",
             "transfers.request_note_deletion INSERT SELECT",
             "transfers.request_opening INSERT SELECT",
+            "transfers.request_reminder INSERT SELECT",
             "transfers.request_sending INSERT SELECT",
             "transfers.signed_form INSERT SELECT",
             "transfers.signed_recipient INSERT SELECT",
@@ -453,9 +461,10 @@ class RightsTest {
             "transfers.directory_entry is_rejected needs_approval same_as",
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
-                + " is_urgent named_as not_sent send_by sending_at sending_by sending_next sending_to"
-                + " sending_tries sending_version"
+                + " is_urgent named_as not_sent remind_from reminders_ran_out_at send_by sending_at sending_by"
+                + " sending_next sending_to sending_tries sending_version"
                 + " sent_mark sent_to sent_urgent sign_by status status_since warned_at",
+            "transfers.request_reminder never_left_at",
             "transfers.signer_check checked_at checked_by seen version",
             "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
@@ -1018,6 +1027,7 @@ class RightsTest {
         "request | sending_at = now() | request_sending_only_ready_check",
         "request | not_sent = 'ADDRESS' | request_sending_only_ready_check",
         "request | sent_to = 'Not one' | request_sent_to_check",
+        "request_reminder | never_left_at = now() | request_reminder_never_left",
         "request_answer | kind = 'OTHER' | request_answer_kind_check",
         "request_answer | reason = '' | request_answer_reason_check",
         "request_answer | reason = ' A' | request_answer_reason_check",

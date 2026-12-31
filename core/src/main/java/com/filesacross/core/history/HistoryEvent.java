@@ -230,6 +230,19 @@ public enum HistoryEvent {
    */
   SENT_EMAIL_NEVER_LEFT,
   /**
+   * The other business gets a reminder on this day. Which one it is since the last sending is a
+   * detail. Its subject is the Request, as in the four below.
+   */
+  REMINDER_MADE,
+  /** It wasn't right any more, or couldn't leave in time. So it doesn't count. */
+  REMINDER_NEVER_LEFT,
+  /** Nothing sends it any more, and it can have arrived. So it counts. */
+  REMINDER_UNCLEAR,
+  /** Nobody answered in time after the last one. */
+  REMINDERS_RAN_OUT,
+  /** Nobody answered in time, and the practice sends no reminders. */
+  ANSWER_TIME_OVER,
+  /**
    * The other business had got a request that ended since, and the email that says so couldn't be
    * delivered. So only a call can tell it.
    */

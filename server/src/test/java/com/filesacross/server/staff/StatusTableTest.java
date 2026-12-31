@@ -302,6 +302,43 @@ class StatusTableTest {
     assertThat(stored()).isEqualTo(now(from, reason));
   }
 
+  /**
+   * From when a reminder is counted (Story 5.1), written by hand once more: from now, from before,
+   * or from nothing, because none can come. "It ran out" stays only when nothing begins again.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "READY_TO_SEND, SENT, NOW, false",
+    "SENT, SENT, NOW, false",
+    "SENT, OPENED, BEFORE, true",
+    "OPENED, SENT, NOW, false",
+    "CANNOT_UPLOAD, OPENED, NOW, false",
+    "BEING_CHECKED, OPENED, NOW, false",
+    "REFUSED, SENT, NOW, false",
+    "COMPLETE, SENT, NOW, false",
+    "OPENED, CANNOT_UPLOAD, NOTHING, true",
+    "OPENED, REFUSED, NOTHING, true",
+    "OPENED, BEING_CHECKED, NOTHING, true",
+    "SENT, COMPLETE, NOTHING, true"
+  })
+  void whenRemindersAreCountedAnew(Status from, Status to, String since, boolean staysRunOut) {
+    startAt(from, null, to);
+    var before = clock.instant().minus(Duration.ofDays(3));
+    helper.asAdministrator(
+        "UPDATE transfers.request SET remind_from = '%1$s', reminders_ran_out_at = '%1$s' WHERE id = '%2$s'"
+            .formatted(before, practice.request()));
+    assertThat(changesInTheLifecycle(to, null)).isTrue();
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT CASE remind_from WHEN '%s' THEN 'NOW' WHEN '%s' THEN 'BEFORE' ELSE
+                  coalesce(remind_from::text, 'NOTHING') END || ' ' || (reminders_ran_out_at IS NOT NULL)
+                FROM transfers.request WHERE id = '%s'\
+                """
+                    .formatted(clock.instant(), before, practice.request())))
+        .containsExactly(since + " " + staysRunOut);
+  }
+
   /** Files were added, and it has been there since the first time. Each sending begins again. */
   @ParameterizedTest
   @EnumSource(

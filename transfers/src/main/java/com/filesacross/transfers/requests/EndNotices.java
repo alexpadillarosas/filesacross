@@ -135,13 +135,13 @@ public class EndNotices implements ModuleEmails {
     if (isKnown || wasOpened(RequestRows.statusOf(connection, request))) {
       return Reach.NEWEST;
     }
-    var subject = Subject.request(request);
-    return switch (outbox.departureOf(connection, subject, newest.get().id())) {
+    // A reminder brings the same link, so it can be the one that arrived.
+    return switch (outbox.departureOf(connection, request, newest.get().id())) {
       case LEFT -> Reach.NEWEST;
       case PERHAPS -> Reach.PERHAPS;
       case UNKNOWN -> Reach.UNKNOWN;
       case NONE ->
-          outbox.departureOf(connection, subject, null) == Departure.NONE
+          outbox.departureOf(connection, request, null) == Departure.NONE
               ? Reach.NOTHING
               : Reach.ONLY_EARLIER;
     };

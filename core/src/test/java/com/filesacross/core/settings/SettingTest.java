@@ -118,6 +118,11 @@ class SettingTest {
     // 2 leaves out a sentence, which protects nothing.
     assertRange(Setting.NO_USB_STICKS, 1, 1, 2);
     assertThat(Setting.NO_USB_STICKS.type()).isEqualTo(Setting.Type.CHOICE);
+    assertRange(Setting.REMINDER_INTERVAL, 5, 2, 30);
+    assertRange(Setting.REMINDERS, 4, 0, 10);
+    assertRange(Setting.REMINDER_HOUR, 9, 8, 11);
+    assertRange(Setting.REMINDERS_PER_MORNING, 10, 1, 50);
+    assertThat(Setting.REMINDER_INTERVAL.type()).isEqualTo(Setting.Type.DAYS);
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {
@@ -131,7 +136,13 @@ class SettingTest {
   @EnumSource(
       value = Setting.class,
       mode = EnumSource.Mode.EXCLUDE,
-      names = {"REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "REMEMBERED_BROWSER"})
+      names = {
+        "REMEMBERED_COMPUTER",
+        "REMEMBERED_COMPUTER_OF_SUPER_ADMIN",
+        "REMEMBERED_BROWSER",
+        // A practice may prefer to phone.
+        "REMINDERS"
+      })
   void noneCanSwitchAProtectionOff(Setting setting) {
     assertThat(setting.lowest()).isPositive();
     assertThat(setting.allows(0)).isFalse();
@@ -173,7 +184,9 @@ class SettingTest {
             Setting.REQUEST_TO_SIGN,
             Setting.TIME_TO_UNDO,
             Setting.UPLOAD_LINK,
-            Setting.NO_USB_STICKS);
+            Setting.NO_USB_STICKS,
+            Setting.REMINDER_INTERVAL,
+            Setting.REMINDERS);
   }
 
   /** Written by hand, because a wrong kind would leave something open for too long. */

@@ -37,8 +37,8 @@ public interface ModuleEmails {
   }
 
   /**
-   * What a field that can be empty says when it isn't, or nothing when no kind of this module has
-   * it.
+   * What a field says whose words are those of a module, as an example, or nothing when no kind of
+   * this module has it. For one that can be empty, what it says when it isn't.
    */
   default String wordsOf(Field field) {
     return "";

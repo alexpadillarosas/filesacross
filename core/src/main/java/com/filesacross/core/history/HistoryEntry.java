@@ -25,6 +25,7 @@ import java.util.UUID;
  * @param files how many, or null
  * @param oldDeadline the last day for something, or null
  * @param newDeadline the last day since then, or null
+ * @param number which one of several that come one after the other, or null
  * @param changed which parts, or empty
  */
 public record HistoryEntry(
@@ -47,4 +48,5 @@ public record HistoryEntry(
     Integer files,
     LocalDate oldDeadline,
     LocalDate newDeadline,
+    Integer number,
     List<String> changed) {}

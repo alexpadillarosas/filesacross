@@ -11,11 +11,14 @@ import com.filesacross.core.email.Template;
 import com.filesacross.core.email.Wordings;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -128,7 +131,12 @@ class RequestEmailTest {
         "https\uFF1A\uFF0F\uFF0Fevil"
       })
   void whatWasTypedIsNeverALinkOrBold(String typed) {
-    var letter = letter(typed, true);
+    for (var letter : List.of(letter(typed, true), reminder(typed, true, "so-far.sent"))) {
+      assertOnlyOurs(letter, typed);
+    }
+  }
+
+  private static void assertOnlyOurs(Letter letter, String typed) {
     var all = letter.subject() + "\n" + sent(letter) + "\n" + RequestEmails.senderOf(typed);
     // As a mail program may read it, with every wide or foreign dot as a plain one.
     var read = Normalizer.normalize(all, Normalizer.Form.NFKC).replace('\u3002', '.');
@@ -160,16 +168,93 @@ class RequestEmailTest {
   }
 
   /** Q-12: there is no field that says whom it is about. */
-  @Test
-  void noFieldSaysWhomItIsAbout() {
-    assertThat(Template.REQUEST.fields())
-        .containsExactlyInAnyOrder(
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"REQUEST", "REQUEST_REMINDER"})
+  void noFieldSaysWhomItIsAbout(Template template) {
+    var fields =
+        EnumSet.of(
             Field.PRACTICE_NAME,
             Field.PHONE,
             Field.REFERENCE,
             Field.URGENT,
             Field.USB,
             Field.UPLOAD_LINK);
+    if (template == Template.REQUEST_REMINDER) {
+      fields.add(Field.SO_FAR);
+    }
+    assertThat(template.fields()).isEqualTo(fields);
+  }
+
+  // The email that reminds of a Request
+
+  private static Letter reminder(String practice, boolean isUrgent, String soFar) {
+    return reminder(practice, isUrgent, true, soFar);
+  }
+
+  private static Letter reminder(
+      String practice, boolean isUrgent, boolean isUsbRefused, String soFar) {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.putAll(RequestEmails.values(practice, "0255501199", "7KQ-4TX", isUrgent, isUsbRefused));
+    values.put(Field.SO_FAR, RequestEmails.WORDS.line(soFar));
+    return Wordings.example(
+        Template.REQUEST_REMINDER, values, RequestEmails.WORDS.text(Template.REQUEST_REMINDER));
+  }
+
+  /** Word for word, and the same around both sentences. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "so-far.sent | We sent you a signed request for a patient's records, and it hasn't been"
+            + " opened yet. The patient has moved to our practice and asked for their records to be"
+            + " sent to us.",
+        "so-far.opened | You have opened our signed request for a patient's records. You can upload"
+            + " the record with this link, and you can wait until any fee is paid."
+      },
+      quoteCharacter = '`')
+  void theReminderReadsAsAgreed(String soFar, String sentence) {
+    var letter = reminder("Invented Harbour Practice", false, soFar);
+    assertThat(letter.subject())
+        .isEqualTo("Reminder: records request from Invented Harbour Practice (ref 7KQ-4TX)");
+    assertThat(sent(letter))
+        .isEqualTo(
+            """
+            Hello,
+
+            %s
+
+            https://secure.filesacross.com/upload#token
+            This is the same link as before. You don't need an account.
+
+            Please don't post a USB stick. For security reasons we can't use them.
+
+            **If you charge a fee, the patient pays it, not us.**
+
+            If something is stopping you, phone us on (02) 5550 1199.
+
+            Not sure this is genuine? Go to filesacross.com and type 7KQ-4TX, or phone us on \
+            (02) 5550 1199. You can check that number on our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """
+                .formatted(sentence));
+    var urgent = reminder("Invented Harbour Practice", true, soFar);
+    assertThat(urgent.subject()).isEqualTo("Urgent: " + letter.subject());
+    assertThat(urgent.body()).isEqualTo(letter.body().replace("Hello,\n\n", "Hello,\n\nUrgent: "));
+  }
+
+  /** USB_OFF: the paragraph goes with its sentence, and leaves no gap. */
+  @Test
+  void theReminderCanLeaveOutTheSentenceAboutUsbSticks() {
+    var with = reminder("Invented Harbour Practice", false, true, "so-far.sent").body();
+    var without = reminder("Invented Harbour Practice", false, false, "so-far.sent").body();
+    assertThat(without)
+        .isEqualTo(with.replace(USB + "\n\n", ""))
+        .contains("You don't need an account.\n\n**If you charge")
+        .doesNotContainIgnoringCase("USB");
   }
 
   // The email that says that a Request has ended

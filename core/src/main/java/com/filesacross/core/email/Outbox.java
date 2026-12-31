@@ -43,6 +43,7 @@ public class Outbox {
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
       ANSWER(Template.REQUEST_ANSWERED, "about_id"),
       REQUEST(Template.REQUEST, "about_id"),
+      REMINDER(Template.REQUEST_REMINDER, "about_id"),
       ENDED_REQUEST(Template.REQUEST_ENDED, "about_id"),
       SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
       WAITING_CHANGE(Template.CHANGE_WAITS, "about_id"),
@@ -95,6 +96,11 @@ public class Outbox {
     /** A request to another business, which this email brings. */
     public static Subject request(UUID id) {
       return new Subject(Kind.REQUEST, id);
+    }
+
+    /** One reminder of such a request, and not the request itself: each has its own email. */
+    public static Subject reminder(UUID id) {
+      return new Subject(Kind.REMINDER, id);
     }
 
     /** A request to another business that ended. */
@@ -260,8 +266,9 @@ public class Outbox {
   public record FromPractice(EmailSender.Sender sender, UUID grant) {}
 
   /**
-   * To another business. When it has a link, nothing in the outbox tells it, and there is one at
-   * most for each grant. The database sees to that.
+   * To another business. When it has a link, nothing in the outbox tells it. One email at most
+   * brings the request itself with a grant, and one at most is for each reminder. The database sees
+   * to that.
    *
    * @param validUntil after it, the email isn't sent any more
    */
@@ -428,35 +435,58 @@ public class Outbox {
   }
 
   /**
-   * Of the emails about it. Whether one arrived is another question.
+   * Of the emails with a link for this, also those that only remind of it. Whether one arrived is
+   * another question.
    *
+   * @param subject what the links are for
    * @param grant only those with the link of this one, or null for all
    */
-  public Departure departureOf(Connection connection, Subject subject, UUID grant)
+  public Departure departureOf(Connection connection, UUID subject, UUID grant)
       throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
             SELECT coalesce(bool_or(state = 'SENT'), false), coalesce(bool_or(%s), false),
               coalesce(bool_or(%s), false)
-            FROM core.email WHERE %s = ? AND template = ? AND (?::uuid IS NULL OR grant_id = ?)\
+            FROM core.email WHERE grant_id IN (SELECT g.id FROM core.access_grant g
+              WHERE g.subject_id = ? AND (?::uuid IS NULL OR g.id = ?))\
+            """
+                .formatted(IS_TAKEN, IS_UNCLEAR))) {
+      setNow(question, 1);
+      question.setObject(3, subject);
+      question.setObject(4, grant, Types.OTHER);
+      question.setObject(5, grant, Types.OTHER);
+      return departureOf(question);
+    }
+  }
+
+  /** The same for one of them alone. */
+  public Departure departureOf(Connection connection, Subject subject) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT coalesce(bool_or(state = 'SENT'), false), coalesce(bool_or(%s), false),
+              coalesce(bool_or(%s), false)
+            FROM core.email WHERE %s = ? AND template = ?\
             """
                 .formatted(IS_TAKEN, IS_UNCLEAR, subject.kind().column))) {
       setNow(question, 1);
       question.setObject(3, subject.id());
       question.setString(4, subject.kind().template.name());
-      question.setObject(5, grant, Types.OTHER);
-      question.setObject(6, grant, Types.OTHER);
-      try (var answer = question.executeQuery()) {
-        answer.next();
-        if (answer.getBoolean(1)) {
-          return Departure.LEFT;
-        }
-        if (answer.getBoolean(2)) {
-          return Departure.PERHAPS;
-        }
-        return answer.getBoolean(3) ? Departure.UNKNOWN : Departure.NONE;
+      return departureOf(question);
+    }
+  }
+
+  private static Departure departureOf(PreparedStatement question) throws SQLException {
+    try (var answer = question.executeQuery()) {
+      answer.next();
+      if (answer.getBoolean(1)) {
+        return Departure.LEFT;
       }
+      if (answer.getBoolean(2)) {
+        return Departure.PERHAPS;
+      }
+      return answer.getBoolean(3) ? Departure.UNKNOWN : Departure.NONE;
     }
   }
 

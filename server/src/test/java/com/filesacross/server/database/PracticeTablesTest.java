@@ -806,6 +806,8 @@ class PracticeTablesTest {
                 + " found_ended_by uuid)",
             // Not a way across practices: its role sees only the practice of the transaction.
             "core.number_outside_entry() -> trigger",
+            // A number without any name. The program tells nobody.
+            "transfers.count_reminders(text,timestamp with time zone) -> bigint",
             "transfers.entries_on_hold(timestamp with time zone) -> TABLE(found_entry_id uuid)",
             "transfers.find_due_changes(timestamp with time zone,uuid,uuid)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -814,6 +816,9 @@ class PracticeTablesTest {
             "transfers.find_due_sendings(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_practices_to_move(uuid) -> TABLE(found_practice_id uuid)",
+            "transfers.find_requests_to_remind(text[],date[],integer[],integer,"
+                + "timestamp with time zone,uuid[],integer)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_requests_to_tidy(timestamp with time zone,uuid)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_request(text) -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -900,6 +905,7 @@ class PracticeTablesTest {
             "transfers.check_status()",
             "transfers.has_report(text,text)",
             "transfers.keep_ended_call()",
+            "transfers.keep_never_left()",
             "transfers.keep_sending()",
             "transfers.keep_signed()",
             "transfers.may_be_forgotten(uuid)",
@@ -969,12 +975,14 @@ class PracticeTablesTest {
             "transfers.directory_address SELECT address entry_id mark problem",
             "transfers.directory_call SELECT about_mark address called_at decided_by_platform"
                 + " ended_at entry_id id practice_id state",
-            "transfers.directory_entry SELECT id is_rejected needs_approval same_as",
+            "transfers.directory_entry SELECT id is_rejected needs_approval same_as state",
             "transfers.past_hold SELECT began ended entry_id mark",
             "transfers.renewed_mark SELECT earlier_mark later_mark",
-            "transfers.request SELECT address_noted delete_at entry_id id pack_id practice_id reference"
-                + " sending_next sent_mark status",
-            "transfers.request_sending SELECT entry_id mark practice_id request_id",
+            "transfers.request SELECT address_noted delete_at entry_id id is_urgent pack_id practice_id reference"
+                + " remind_from reminders_ran_out_at sending_next sent_mark sent_urgent status status_since",
+            "transfers.request_reminder SELECT grant_id made_at made_on never_left_at request_id",
+            "transfers.request_sending SELECT address entry_id grant_id mark practice_id request_id"
+                + " sent_at",
             "transfers.signed_recipient SELECT entry_id pack_id",
             "transfers.signing_pack SELECT id signed_at");
     assertThat(

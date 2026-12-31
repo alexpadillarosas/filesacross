@@ -142,13 +142,13 @@ export function linkFor(email: string, page: 'reset' | 'set-up'): string {
 }
 
 /** The Upload Link of a Request that was sent. */
-export function newUploadLink(practice: string, request: string, sender: string) {
+export function newUploadLink(practice: string, request: string, sender: string, days = 1) {
   const { token, hash } = newToken();
   const grant = randomUUID();
   inDatabase(
     'INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by, made_at,' +
       ` expires_at, practice_id, basis) SELECT '${grant}', 'UPLOAD', '${request}', ${hash}, 1, p.id, now(),` +
-      ` now() + interval '1 day', '${practice}', r.sent_mark FROM core.person p, transfers.request r` +
+      ` now() + interval '${String(days)} days', '${practice}', r.sent_mark FROM core.person p, transfers.request r` +
       ` WHERE p.email = '${sender}' AND r.id = '${request}'`,
   );
   return { grant, token };

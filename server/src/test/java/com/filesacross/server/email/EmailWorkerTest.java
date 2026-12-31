@@ -500,7 +500,7 @@ class EmailWorkerTest {
           CHANGE_WAITS_FOR_SUPER_ADMIN,
           ADDRESS_REPLACED ->
           columns.put("about_id", "gen_random_uuid()");
-      case REQUEST -> {
+      case REQUEST, REQUEST_REMINDER -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("grant_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");

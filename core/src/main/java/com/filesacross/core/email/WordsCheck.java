@@ -114,7 +114,7 @@ final class WordsCheck {
     var all = new ArrayList<>(List.of(text));
     for (var field : Field.values()) {
       if (field.canBeEmpty()) {
-        all.addAll(all.stream().map(one -> one.replace("{" + field + "}", "")).toList());
+        all.addAll(all.stream().map(one -> Letter.without(one, field)).toList());
       }
     }
     return all;
@@ -272,7 +272,7 @@ final class WordsCheck {
   private void whole(EmailText wanted) {
     for (var field : template.fields().stream().sorted().toList()) {
       var isInSubject = inSubject.containsKey(field);
-      if (field.isSecret()) {
+      if (field.isNeededOnce()) {
         if (isInSubject || inBody.getOrDefault(field, 0) != 1) {
           add(WordsProblem.SECRET_NOT_ONCE, EmailPart.BODY, field.name());
         }

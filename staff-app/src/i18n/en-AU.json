@@ -1094,7 +1094,11 @@
       "ACCEPT_JPG": "Accept JPG files",
       "ACCEPT_TIFF": "Accept TIFF files",
       "ACCEPT_XML": "Accept XML files",
-      "ACCEPT_ZIP": "Accept ZIP files"
+      "ACCEPT_ZIP": "Accept ZIP files",
+      "REMINDER_INTERVAL": "Time between reminders to an Old Practice",
+      "REMINDERS": "How many reminders an Old Practice gets",
+      "REMINDER_HOUR": "Hour when reminders begin to leave",
+      "REMINDERS_PER_MORNING": "Reminders to one email address each morning"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1161,7 +1165,11 @@
       "ACCEPT_JPG": "Whether a file is a JPG is decided by the end of its name, also \".jpeg\". With \"No\", such files can't be added any more. Files that are there already stay.",
       "ACCEPT_TIFF": "Whether a file is a TIFF is decided by the end of its name, also \".tif\". With \"No\", such files can't be added any more. Files that are there already stay.",
       "ACCEPT_XML": "Whether a file is XML is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay.",
-      "ACCEPT_ZIP": "Whether a file is a ZIP is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay."
+      "ACCEPT_ZIP": "Whether a file is a ZIP is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay.",
+      "REMINDER_INTERVAL": "An Old Practice that hasn't answered gets a reminder this long after the Request was sent, and again this long after each reminder. Reminders leave on weekday mornings at the Old Practice.",
+      "REMINDERS": "They are counted again each time that the Request is sent. When the time after the last one is over without an answer, the reminders have run out. With 0, no reminder is sent. Requests whose time is over meanwhile get none later.",
+      "REMINDER_HOUR": "On weekdays, by the clock at the Old Practice: 9 means 9 am. They are spread over the morning, and none leaves after noon.",
+      "REMINDERS_PER_MORNING": "From all practices together. Urgent Requests come first, then those that have waited longest. The others wait for the next weekday, and no practice is told why."
     }
   },
   "emailWords": {
@@ -1198,7 +1206,8 @@
       "REQUEST_ANSWERED": "There is an answer to a Request",
       "CHANGE_WAITS": "A new address of an Old Practice waits, for the practice",
       "CHANGE_WAITS_FOR_SUPER_ADMIN": "A new address of an Old Practice waits, for the Super Admin",
-      "ADDRESS_REPLACED": "The address was replaced, for the old address"
+      "ADDRESS_REPLACED": "The address was replaced, for the old address",
+      "REQUEST_REMINDER": "Reminder of a Request, for the Old Practice"
     },
     "audience": {
       "PEOPLE_OF_A_PRACTICE": "People of a practice, or whoever is invited",
@@ -1230,7 +1239,8 @@
       "LINK": "The link. It stands once in the text, on a line of its own",
       "UPLOAD_LINK": "The link for the Old Practice. It stands once in the text, on a line of its own",
       "CODE": "The code. It stands once in the text",
-      "USB": "\"Please don't post a USB stick. For security reasons we can't use them.\" when the practice has that setting on, otherwise nothing"
+      "USB": "\"Please don't post a USB stick. For security reasons we can't use them.\" when the practice has that setting on, otherwise nothing",
+      "SO_FAR": "How it stands: the Request hasn't been opened yet, or it has. It stands once in the text"
     },
     "sentences": "Sentences that must stay",
     "sentencesHelp": "They keep the readers safe, so each one must stay in the text word for word.",
@@ -2234,7 +2244,12 @@
       "ADDRESS_REPLACED": "The email address of the Old Practice was replaced. The link that was sent doesn't work any more.",
       "RECORDS_SENT": "The Old Practice sent files.",
       "UNSENT_FILES_DELETED": "Files that the Old Practice had uploaded were deleted. Your practice never got them.",
-      "RECIPIENT_MERGED": "FilesAcross found that the Old Practice is in the list under two names, and moved the Request to the entry that stays."
+      "RECIPIENT_MERGED": "FilesAcross found that the Old Practice is in the list under two names, and moved the Request to the entry that stays.",
+      "REMINDER_MADE": "The Old Practice is reminded by email.",
+      "REMINDER_NEVER_LEFT": "The last reminder never left, so it doesn't count.",
+      "REMINDER_UNCLEAR": "Nobody knows whether the last reminder arrived. It counts.",
+      "REMINDERS_RAN_OUT": "The reminders have run out, and the Old Practice hasn't answered.",
+      "ANSWER_TIME_OVER": "The time for an answer is over. Your practice sends no reminders."
     },
     "recordsSent": {
       "FULL_one": "The Old Practice sent {{count}} file and called it the full record.",
@@ -2266,6 +2281,17 @@
     "closed": "The Request ended. {{reason}}.",
     "closedFor": "The Request ended. {{reason}}: {{choice}}.",
     "deadline": "The deadline of the Request was changed from {{before}} to {{after}}, because a setting was changed.",
+    "reminder": {
+      "REMINDER_MADE": "The Old Practice is reminded by email. This is reminder {{number}} since the Request was sent.",
+      "REMINDER_NEVER_LEFT": "Reminder {{number}} never left, so it doesn't count.",
+      "REMINDER_UNCLEAR": "Nobody knows whether reminder {{number}} arrived. It counts.",
+      "SENT_EMAIL_CAME_BACK": "Reminder {{number}} to the Old Practice came back.",
+      "SENT_EMAIL_MARKED_AS_SPAM": "Reminder {{number}} to the Old Practice was marked as spam."
+    },
+    "earlierReminder": {
+      "SENT_EMAIL_CAME_BACK": "Reminder {{number}} of an earlier sending came back. The Request was sent again since then.",
+      "SENT_EMAIL_MARKED_AS_SPAM": "Reminder {{number}} of an earlier sending was marked as spam. The Request was sent again since then."
+    },
     "notSent": "The Request wasn't sent. {{why}}",
     "partsChanged": "These details were changed: {{list}}.",
     "part": {
@@ -2445,7 +2471,26 @@
     "sentOn": "Sent on",
     "otherName": "The form names {{old}}. FilesAcross found that this is the same clinic as {{staying}}.",
     "seenBoth": "I have seen both names. Send it to {{staying}}, {{suburb}}.",
-    "seenBothMissing": "Tick this first. Nothing was sent."
+    "seenBothMissing": "Tick this first. Nothing was sent.",
+    "firstNeverArrived": "The first email never reached the Old Practice. A reminder was sent on {{day}}.",
+    "reminders": {
+      "sent": "Reminders sent",
+      "ofMost": "{{sent}} of {{most}}",
+      "last": "Last reminder made",
+      "next": "The next reminder is due on the morning of {{day}}, at the Old Practice. It can be later.",
+      "why": {
+        "LEAVING": "A reminder is about to leave.",
+        "LAST_SENT": "No more reminders are sent. Without an answer, they count as run out on {{day}}.",
+        "RAN_OUT": "The reminders have run out. Phone the Old Practice: {{phone}}.",
+        "NONE_WANTED": "Your practice sends no reminders.",
+        "TIME_OVER": "Your practice sends no reminders, and the time for an answer is over. Phone the Old Practice: {{phone}}.",
+        "LOCKED": "No reminder is sent now, because the link is locked.",
+        "ON_HOLD": "No reminder is sent now, because the link is on hold.",
+        "SUSPENDED": "No reminder is sent now, because your practice is suspended.",
+        "ADDRESS": "No reminder is sent, because the link that was sent doesn't work any more.",
+        "NOT_POSSIBLE": "No reminder can be sent with this link. Phone the Old Practice: {{phone}}."
+      }
+    }
   },
   "patientCheck": {
     "title": "Check of the patient",

@@ -258,7 +258,8 @@ public class EmailWorker {
         var grant = answer.getObject(9, UUID.class);
         // A code for a link belongs to the same grant, but the link isn't in its email.
         var isWithLink = answer.getBoolean(14);
-        var about = answer.getObject(grant == null ? 16 : 8, UUID.class);
+        // What it says itself comes first: one with a link can be about less than the link is for.
+        var about = answer.getObject(answer.getObject(16) == null ? 8 : 16, UUID.class);
         var email =
             isOfModule(template, grant)
                 ? new ModuleEmails.Sent(about, grant, answer.getObject(15, UUID.class))
@@ -599,13 +600,14 @@ public class EmailWorker {
               var grant = answer.getObject(3, UUID.class);
               if (isOfModule(template, grant)) {
                 var before = answer.getString(2);
+                var about = answer.getObject(5, UUID.class);
                 moduleOf(template)
                     .reported(
                         connection,
                         new ModuleEmails.Sent(
-                            grant == null
-                                ? answer.getObject(5, UUID.class)
-                                : links.find(connection, grant).orElseThrow().subject(),
+                            about == null
+                                ? links.find(connection, grant).orElseThrow().subject()
+                                : about,
                             grant,
                             answer.getObject(4, UUID.class)),
                         before == null ? null : EmailReports.Kind.valueOf(before),

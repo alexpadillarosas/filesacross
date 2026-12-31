@@ -130,7 +130,7 @@ public class EmailWords {
       case PRACTICE_NAME -> "Example Practice";
       case BUSINESS_NAME -> "Example Business";
       case PHONE -> "(02) 5550 1234";
-      case URGENT, USB ->
+      case URGENT, USB, SO_FAR ->
           modules.stream()
               .filter(module -> module.isFor(template))
               .findFirst()

@@ -54,7 +54,15 @@ public enum SettingGroup {
           OPEN_LIST_REFRESH,
           NOTES_PER_DAY ->
           REQUESTS;
-      case TIME_TO_UNDO, SENDINGS_PER_DAY, UPLOAD_LINK, NO_USB_STICKS -> SENDING;
+      case TIME_TO_UNDO,
+          SENDINGS_PER_DAY,
+          UPLOAD_LINK,
+          NO_USB_STICKS,
+          REMINDER_INTERVAL,
+          REMINDERS,
+          REMINDER_HOUR,
+          REMINDERS_PER_MORNING ->
+          SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,
           LINK_CODE_BLOCK,
           WRONG_LINK_CODES_UNTIL_LOCK,

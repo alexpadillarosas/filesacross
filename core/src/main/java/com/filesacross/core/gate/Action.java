@@ -244,6 +244,8 @@ public enum Action implements Gate.Rule {
   EMAIL_REQUEST(Who.WORKER, Work.OPEN),
   /** It names the practice, so it waits for the end of a suspension until it is too old. */
   EMAIL_REQUEST_ENDED(Who.WORKER, Work.OPEN),
+  /** As above. A check of the practice that is missing doesn't stop it. */
+  EMAIL_REQUEST_REMINDER(Who.WORKER, Work.OPEN),
   /** Somebody waits for it on a page that says nothing while the practice is suspended. */
   EMAIL_LINK_CODE(Who.WORKER, Work.SHOWN_TO_VISITORS),
   /** About a proposal that also holds up other practices, whatever the condition of this one. */
@@ -274,6 +276,8 @@ public enum Action implements Gate.Rule {
    * suspended, because then nobody of it can do anything about it.
    */
   END_OVERDUE_REQUESTS(Who.WORKER, Work.OPEN),
+  /** Of a Request that is sent and has no answer. Nothing is made for a suspended practice. */
+  REMIND_OLD_PRACTICES(Who.WORKER, Work.OPEN),
   /** For good, some time after they were closed, whatever the condition of the practice. */
   DELETE_UNSIGNED_REQUESTS(Who.SERVER_COMMAND),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),

@@ -138,6 +138,7 @@ class OldPracticeSeesOnlyItselfTest {
             .statusCode(200);
       }
     }
+    remindTheOthers(own);
     var press = UUID.randomUUID();
     var pdf = new byte[1][];
     var answers = new ArrayList<String>();
@@ -182,6 +183,19 @@ class OldPracticeSeesOnlyItselfTest {
       }
     }
     return new Seen(answers, pdf[0]);
+  }
+
+  /** One of them got a reminder, and the reminders of another one have run out. */
+  private void remindTheOthers(Opened own) {
+    helper.asAdministrator(
+        """
+        INSERT INTO transfers.request_reminder (id, request_id, grant_id, number, was_opened, made_at,
+          made_on, practice_id)
+        SELECT gen_random_uuid(), request_id, grant_id, 1, true, sent_at, sent_at::date, practice_id
+          FROM transfers.request_sending WHERE request_id <> '%1$s';
+        UPDATE transfers.request SET reminders_ran_out_at = now() WHERE id <> '%1$s'\
+        """
+            .formatted(own.request()));
   }
 
   /** Before anybody answers, because a Request that was refused takes no files. */

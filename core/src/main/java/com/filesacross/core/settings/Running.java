@@ -83,7 +83,12 @@ public enum Running {
           ACCEPT_JPG,
           ACCEPT_TIFF,
           ACCEPT_XML,
-          ACCEPT_ZIP ->
+          ACCEPT_ZIP,
+          // When the next one is due is never stored.
+          REMINDER_INTERVAL,
+          REMINDERS,
+          REMINDER_HOUR,
+          REMINDERS_PER_MORNING ->
           NOTHING;
     };
   }

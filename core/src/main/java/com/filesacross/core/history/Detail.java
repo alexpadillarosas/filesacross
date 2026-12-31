@@ -55,7 +55,9 @@ public final class Detail {
     /** Of a practice that the Super Admin acts in. */
     PAGE,
     /** How many, and never which. */
-    FILES
+    FILES,
+    /** Which one of several that come one after the other. */
+    NUMBER
   }
 
   /**

@@ -20,6 +20,7 @@ import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.Requests;
 import com.filesacross.transfers.requests.SearchQuestion;
@@ -79,6 +80,7 @@ class RequestSearchTest {
   @Inject DataSource dataSource;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
+  @Inject ReminderPlans reminders;
   @Inject Gate gate;
 
   private final List<LogRecord> logged = new ArrayList<>();
@@ -114,7 +116,7 @@ class RequestSearchTest {
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
             + " transfers.delivery,"
             + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
-            + " transfers.request_sending, transfers.signed_form,"
+            + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check");
     number = 0;
@@ -933,7 +935,7 @@ class RequestSearchTest {
                   });
             });
     var found =
-        new Requests(new Transactions(changing), requestAnswers, notices, gate, clock)
+        new Requests(new Transactions(changing), requestAnswers, notices, reminders, gate, clock)
             .search(
                 PracticeScope.of(both.one().id()),
                 SignedIn.with(staff.id(), session),
@@ -994,7 +996,13 @@ class RequestSearchTest {
       var reads = new ArrayList<Reads>();
       // The real statements, as PostgreSQL counted what they read.
       var found =
-          new Requests(new Transactions(countingReads(reads)), requestAnswers, notices, gate, clock)
+          new Requests(
+                  new Transactions(countingReads(reads)),
+                  requestAnswers,
+                  notices,
+                  reminders,
+                  gate,
+                  clock)
               .search(scope, who, new SearchQuestion(typed, Set.of(), null, PART));
       counts.put(typed, found.count());
       assertThat(reads).as(typed).hasSize(1);

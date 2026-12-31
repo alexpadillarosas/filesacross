@@ -5,7 +5,6 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.EmailState;
-import com.filesacross.core.email.Outbox;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.History;
@@ -68,6 +67,7 @@ public class Requests {
   private final Transactions transactions;
   private final RequestAnswers answers;
   private final EndNotices notices;
+  private final ReminderPlans reminders;
   private final Gate gate;
   private final Clock clock;
 
@@ -75,9 +75,11 @@ public class Requests {
       Transactions transactions,
       RequestAnswers answers,
       EndNotices notices,
+      ReminderPlans reminders,
       Gate gate,
       Clock clock) {
     this.notices = notices;
+    this.reminders = reminders;
     this.answers = answers;
     this.transactions = transactions;
     this.gate = gate;
@@ -313,6 +315,10 @@ public class Requests {
                 + RequestRows.LOCKED_AT
                 + ", "
                 + RequestRows.ADDRESS_NEWS
+                + ", "
+                + RequestRows.EMAIL_STATE
+                + ", "
+                + RequestRows.REMINDED_ON
                 + " FROM transfers.request r WHERE id = ? AND sent_to IS NOT NULL")) {
       question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       question.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
@@ -322,13 +328,14 @@ public class Requests {
           return null;
         }
         var lockedAt = answer.getObject(3, OffsetDateTime.class);
-        // The email is gone when something about the Request changed before it could leave.
         return new OpenedRequest.Sent(
             answer.getString(1),
             answer.getBoolean(2),
-            Outbox.stateOf(connection, Outbox.Subject.request(request)).orElse(EmailState.FAILED),
+            EmailState.valueOf(answer.getString(5)),
+            answer.getObject(6, LocalDate.class),
             lockedAt == null ? null : lockedAt.toInstant(),
             Known.of(AddressNews.class, answer.getString(4)),
+            reminders.of(connection, request).map(ReminderPlan::shown).orElse(null),
             earlier(connection, request));
       }
     }

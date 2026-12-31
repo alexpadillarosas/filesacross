@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -183,17 +184,31 @@ public record Letter(Template template, String subject, String body) {
     return OURS.line(name);
   }
 
+  /** These words when a field says nothing. A paragraph that was only this field goes with it. */
+  static String without(String words, Field field) {
+    var place = placeOf(field);
+    return words.replace("\n\n" + place + "\n\n", "\n\n").replace(place, "");
+  }
+
   private static String fill(String words, Map<Field, String> values) {
+    var all = words;
+    for (var one : values.entrySet()) {
+      if (one.getValue().isEmpty()) {
+        all = without(all, one.getKey());
+      }
+    }
+    var whole = all;
     // One pass, so that nothing in a value is taken for a field.
     var filled =
         PLACE
-            .matcher(words)
+            .matcher(whole)
             .replaceAll(place -> {
               var value = values.get(Field.valueOf(place.group(1)));
               if (value == null) {
                 throw new IllegalStateException(place.group() + " is not declared");
               }
-              return java.util.regex.Matcher.quoteReplacement(value);
+              var isLast = place.end() == whole.length() || whole.charAt(place.end()) == '\n';
+              return Matcher.quoteReplacement(isLast ? value.stripTrailing() : value);
             });
     // A name that ends with one sign, before the other one in the words.
     return filled.replace(ENCODED_START, "= ?");

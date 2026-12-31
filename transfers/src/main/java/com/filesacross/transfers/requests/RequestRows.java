@@ -128,18 +128,62 @@ final class RequestRows {
             WHERE d.id = r.entry_id)))\
       """;
 
+  /**
+   * SQL: the newest reminder that left with the last link of the Request "r", when nothing says
+   * that it didn't arrive. {@link ReminderRows} has those that never left.
+   */
+  private static final String REMINDED =
+      """
+      SELECT CASE WHEN n.state IN ('SENT', 'DELIVERED', 'DELAYED') THEN n.%%s END FROM (
+        SELECT e.id, %s AS state, m.made_on FROM transfers.request_reminder m
+          JOIN core.email e ON e.about_id = m.id AND e.template = 'REQUEST_REMINDER' AND e.state = 'SENT'
+        WHERE m.grant_id = (SELECT g.id FROM core.access_grant g
+          WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' ORDER BY g.made_at DESC, g.id DESC LIMIT 1)) n
+      WHERE n.state <> 'NOT_TRIED' ORDER BY n.id DESC LIMIT 1\
+      """
+          .formatted(EmailState.SQL);
+
+  /**
+   * SQL: the {@link EmailState} of the email that brought the Request "r". It is gone when
+   * something about the Request changed before it could leave.
+   */
+  private static final String FIRST_EMAIL =
+      """
+      coalesce((SELECT %s FROM core.email e
+        WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED')\
+      """
+          .formatted(EmailState.SQL);
+
+  /**
+   * SQL: what the lists and the page say about the emails of the Request "r". When the first one
+   * never arrived and a reminder has left with the same link, it is the state of that reminder.
+   * Without the OFFSET, PostgreSQL looks for the first email twice in each row.
+   */
+  static final String EMAIL_STATE =
+      """
+      (SELECT CASE WHEN f.state IN ('FAILED', 'NOT_TRIED') THEN coalesce((%s), f.state) ELSE f.state END
+        FROM (SELECT %s AS state OFFSET 0) f)\
+      """
+          .formatted(REMINDED.formatted("state"), FIRST_EMAIL);
+
+  /** SQL: the day of that reminder, or null when the state is that of the first email. */
+  static final String REMINDED_ON =
+      """
+      (SELECT CASE WHEN f.state IN ('FAILED', 'NOT_TRIED') THEN (%s) END FROM (SELECT %s AS state OFFSET 0) f)\
+      """
+          .formatted(REMINDED.formatted("made_on"), FIRST_EMAIL);
+
   private static final String SELECT =
       """
       SELECT r.id, r.reference, p.patient_name, r.entry_id, r.status, r.closed_reason,
         r.status_since, p.appointment_date, r.created_at, r.sending_at IS NOT NULL,
-        CASE WHEN r.status = 'SENT' THEN coalesce((SELECT %s FROM core.email e
-          WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED') END,
+        CASE WHEN r.status = 'SENT' THEN %s END,
         (%s) IS NOT NULL, %s,
         EXISTS (SELECT FROM transfers.request_note n WHERE n.request_id = r.id), %s,
         %s, r.named_as, %s
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
       """
-          .formatted(EmailState.SQL, LOCKED_AT, ON_HOLD, ADDRESS_NEWS, HAS_THE_REST, IS_TWICE);
+          .formatted(EMAIL_STATE, LOCKED_AT, ON_HOLD, ADDRESS_NEWS, HAS_THE_REST, IS_TWICE);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =

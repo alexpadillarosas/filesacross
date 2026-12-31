@@ -129,7 +129,12 @@ class ChangeKindsTest {
               "SIGNED_FORM_NOT_READABLE",
               "NOTE_DELETED",
               "RECORDS_SENT",
-              "UNSENT_FILES_DELETED"));
+              "UNSENT_FILES_DELETED",
+              "REMINDER_MADE",
+              "REMINDER_NEVER_LEFT",
+              "REMINDERS_RAN_OUT",
+              "REMINDER_UNCLEAR",
+              "ANSWER_TIME_OVER"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

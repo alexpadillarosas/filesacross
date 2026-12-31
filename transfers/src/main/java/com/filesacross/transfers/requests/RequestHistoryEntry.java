@@ -32,6 +32,7 @@ import java.util.UUID;
  * @param notSent why it wasn't sent after somebody had pressed "Send", or null
  * @param dayBefore the last day to sign or to send it before, or null
  * @param dayAfter the last day since then, or null
+ * @param reminder which one with the same link it is about, or null
  * @param isEarlierSending whether it is about the email of a sending that wasn't the last one then
  */
 public record RequestHistoryEntry(
@@ -59,6 +60,7 @@ public record RequestHistoryEntry(
     LocalDate dayBefore,
     LocalDate dayAfter,
     List<PackPart> changed,
+    Integer reminder,
     boolean isEarlierSending) {
 
   static RequestHistoryEntry of(HistoryEntry entry) {
@@ -100,6 +102,7 @@ public record RequestHistoryEntry(
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)
             .toList(),
+        entry.number(),
         RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()));
   }
 
