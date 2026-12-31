@@ -30,6 +30,7 @@ import java.util.UUID;
  * @param notSent why it wasn't sent after somebody had pressed "Send", or null
  * @param dayBefore the last day to sign or to send it before, or null
  * @param dayAfter the last day since then, or null
+ * @param isEarlierSending whether it is about the email of a sending that wasn't the last one then
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -53,7 +54,8 @@ public record RequestHistoryEntry(
     NotSent notSent,
     LocalDate dayBefore,
     LocalDate dayAfter,
-    List<PackPart> changed) {
+    List<PackPart> changed,
+    boolean isEarlierSending) {
 
   static RequestHistoryEntry of(HistoryEntry entry) {
     var event = Known.of(RequestEvent.class, entry.type());
@@ -91,7 +93,8 @@ public record RequestHistoryEntry(
         entry.changed().stream()
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)
-            .toList());
+            .toList(),
+        RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()));
   }
 
   /** At first only Patients could sign, without help, and the entries didn't say so. */

@@ -146,6 +146,8 @@ public class RequestResource {
    * @param locked whether its link was locked after too many wrong codes
    * @param onHold whether its link waits for a decision about the Old Practice
    * @param hasNotes whether somebody of the practice wrote one that is still there
+   * @param addressNews as on the page of the Request. Left out when the address is still right
+   * @param toSendAgain whether the address is right now, and only somebody must send it again
    */
   @Schema(
       name = "ListedRequest",
@@ -159,7 +161,8 @@ public class RequestResource {
         "aboutToLeave",
         "locked",
         "onHold",
-        "hasNotes"
+        "hasNotes",
+        "toSendAgain"
       })
   public record ListedRequestAnswer(
       UUID id,
@@ -175,7 +178,9 @@ public class RequestResource {
       EmailState emailState,
       boolean locked,
       boolean onHold,
-      boolean hasNotes) {
+      boolean hasNotes,
+      AddressNews addressNews,
+      boolean toSendAgain) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -193,7 +198,9 @@ public class RequestResource {
           one.email(),
           one.isLocked(),
           one.isOnHold(),
-          one.hasNotes());
+          one.hasNotes(),
+          one.addressNews(),
+          one.isToSendAgain());
     }
   }
 
@@ -306,6 +313,8 @@ public class RequestResource {
    *     first. Only at the beginning of a list, and empty otherwise
    * @param now only at the beginning of the list of open ones, and not when there are too many.
    *     Left out otherwise
+   * @param toSendAgain how many of all open ones only wait for somebody to send them again. As
+   *     above
    */
   @Schema(
       name = "RequestList",
@@ -314,14 +323,16 @@ public class RequestResource {
       List<ListedRequestAnswer> requests,
       PlaceInList next,
       List<EndedMeanwhileAnswer> endedMeanwhile,
-      OpenMarkAnswer now) {
+      OpenMarkAnswer now,
+      Integer toSendAgain) {
 
     static RequestListAnswer of(RequestPage page) {
       return new RequestListAnswer(
           page.requests().stream().map(ListedRequestAnswer::of).toList(),
           PlaceInList.of(page.next()),
           page.endedMeanwhile().stream().map(EndedMeanwhileAnswer::of).toList(),
-          OpenMarkAnswer.of(page.refresh()));
+          OpenMarkAnswer.of(page.refresh()),
+          page.toSendAgain());
     }
   }
 
@@ -480,10 +491,11 @@ public class RequestResource {
    * @param dayBefore the last day to sign or to send it, before that was changed. As above
    * @param dayAfter the last day since then. As above
    * @param changed only which parts, never what they say
+   * @param earlierSending whether it is about the email of a sending that wasn't the last one then
    */
   @Schema(
       name = "RequestHistoryEntry",
-      requiredProperties = {"id", "at", "changed"})
+      requiredProperties = {"id", "at", "changed", "earlierSending"})
   public record HistoryEntryAnswer(
       UUID id,
       RequestEvent event,
@@ -506,7 +518,8 @@ public class RequestResource {
       NotSent notSent,
       LocalDate dayBefore,
       LocalDate dayAfter,
-      List<PackPart> changed) {
+      List<PackPart> changed,
+      boolean earlierSending) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
       return new HistoryEntryAnswer(
@@ -531,7 +544,8 @@ public class RequestResource {
           entry.notSent(),
           entry.dayBefore(),
           entry.dayAfter(),
-          entry.changed());
+          entry.changed(),
+          entry.isEarlierSending());
     }
   }
 
@@ -582,13 +596,16 @@ public class RequestResource {
   public record PendingAnswer(String by, String address, long millisecondsLeft) {}
 
   /**
-   * What sending it needs, as long as it is ready to be sent, or was refused and can go again.
+   * What sending it needs, as long as it is ready to be sent, or can go again: after a refusal, or
+   * when what was sent isn't to the address of the Old Practice any more.
    *
    * @param version to send back with "Send" and "Undo"
    * @param address the confirmed one, which goes back with "Send". Left out when there is none that
    *     can be used
+   * @param confirmedOn the day on which somebody confirmed it on the phone. Never who, or in which
+   *     practice. Left out when it isn't known
    * @param missing why it can't be sent now. Empty when it can
-   * @param urgent what was chosen the last time. Always false for one that was refused, until
+   * @param urgent what was chosen the last time. Always false for one that was sent before, until
    *     somebody presses "Send" again
    * @param notSent why it wasn't sent after somebody had pressed "Send". Left out without a reason
    * @param others open ones, the newest first
@@ -599,6 +616,7 @@ public class RequestResource {
   public record SendingAnswer(
       int version,
       String address,
+      LocalDate confirmedOn,
       List<NotSent> missing,
       boolean urgent,
       PendingAnswer pending,
@@ -613,6 +631,7 @@ public class RequestResource {
       return new SendingAnswer(
           sending.version(),
           sending.address(),
+          sending.confirmedOn(),
           sending.missing(),
           sending.isUrgent(),
           pending == null
@@ -630,26 +649,44 @@ public class RequestResource {
    * @param emailState what is known of the newest email
    * @param lockedAt when its link was locked after too many wrong codes, to send back when somebody
    *     unlocks it. Left out unless it is locked
-   * @param addressNews whether somebody wants to replace the address, or it was replaced. Never who
-   *     wanted that. Left out when it is still right
+   * @param addressNews what became of the address. Never who wanted that, or whose email came back.
+   *     Left out when it is still right
+   * @param earlier every other time that it was sent, the newest first
    */
   @Schema(
       name = "SentRequest",
-      requiredProperties = {"address", "urgent", "emailState"})
+      requiredProperties = {"address", "urgent", "emailState", "earlier"})
   public record SentAnswer(
       String address,
       boolean urgent,
       EmailState emailState,
       Instant lockedAt,
-      AddressNews addressNews) {
+      AddressNews addressNews,
+      List<EarlierSendingAnswer> earlier) {
 
     static SentAnswer of(OpenedRequest.Sent sent) {
       return sent == null
           ? null
           : new SentAnswer(
-              sent.address(), sent.isUrgent(), sent.email(), sent.lockedAt(), sent.news());
+              sent.address(),
+              sent.isUrgent(),
+              sent.email(),
+              sent.lockedAt(),
+              sent.news(),
+              sent.earlier().stream()
+                  .map(one -> new EarlierSendingAnswer(one.address(), one.at(), one.email()))
+                  .toList());
     }
   }
+
+  /**
+   * @param emailState what is known of its email now. Left out when it hadn't left before the
+   *     Request was sent again
+   */
+  @Schema(
+      name = "EarlierSending",
+      requiredProperties = {"address", "at"})
+  public record EarlierSendingAnswer(String address, Instant at, EmailState emailState) {}
 
   /**
    * What the Old Practice answered instead of sending the Record.

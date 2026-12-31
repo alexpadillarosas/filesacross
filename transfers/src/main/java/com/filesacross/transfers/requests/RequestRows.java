@@ -77,18 +77,38 @@ final class RequestRows {
   }
 
   /**
-   * SQL: the {@link AddressNews} about the Request "r" at the moment of the parameter. A stopped
-   * address has no hold, because the link has ended then.
+   * SQL: the {@link AddressNews} about the Request "r" at the moment of the parameter, asked of the
+   * address each time and never copied. What comes first says why nobody can send now. Also for one
+   * that was refused, because it can be sent again.
    */
   static final String ADDRESS_NEWS =
       """
-      CASE WHEN r.status NOT IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') THEN NULL
-        WHEN NOT EXISTS (SELECT FROM transfers.directory_address a
-          WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark) THEN 'REPLACED'
-        WHEN r.entry_id IN (%s) AND EXISTS (SELECT FROM transfers.directory_address a
-          WHERE a.entry_id = r.entry_id AND %s) THEN 'PROPOSED' END\
+      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'REFUSED', 'BEING_CHECKED') THEN (
+        SELECT CASE WHEN NOT (%s) THEN 'STOPPED'
+          WHEN a.entry_id IN (%s) THEN 'PROPOSED'
+          WHEN a.mark = r.sent_mark THEN NULL
+          WHEN transfers.is_confirmed_again(r.sent_mark, a.mark) THEN 'CONFIRMED_AGAIN'
+          ELSE 'REPLACED' END
+        FROM transfers.directory_address a WHERE a.entry_id = r.entry_id) END\
       """
-          .formatted(Addresses.ON_HOLD, Addresses.IS_IN_USE);
+          .formatted(Addresses.IS_IN_USE, Addresses.ON_HOLD);
+
+  /**
+   * SQL: whether nothing but its address kept the Request "r" of the pack "p" from being sent
+   * again. As {@link SendingConditions} and {@link SigningPack#missing}, for a whole list at once.
+   * What the gate asks of the practice isn't in it, because that is so for all of them.
+   */
+  private static final String HAS_THE_REST =
+      """
+      r.status <> 'BEING_CHECKED' AND r.sending_at IS NULL
+        AND EXISTS (SELECT FROM transfers.signed_recipient n
+          WHERE (n.pack_id, n.entry_id) = (r.pack_id, r.entry_id))
+        AND NOT EXISTS (SELECT FROM transfers.directory_entry d WHERE d.id = r.entry_id AND d.needs_approval)
+        AND EXISTS (SELECT FROM transfers.patient_check k WHERE k.pack_id = p.id AND k.state = 'RECORDED')
+        AND (NOT p.someone_else_signs
+          OR EXISTS (SELECT FROM transfers.signer s JOIN transfers.signer_check k USING (pack_id)
+            WHERE s.pack_id = p.id))\
+      """;
 
   private static final String SELECT =
       """
@@ -97,10 +117,11 @@ final class RequestRows {
         CASE WHEN r.status = 'SENT' THEN coalesce((SELECT %s FROM core.email e
           WHERE e.about_id = r.id AND e.template = 'REQUEST' ORDER BY e.id DESC LIMIT 1), 'FAILED') END,
         (%s) IS NOT NULL, %s,
-        EXISTS (SELECT FROM transfers.request_note n WHERE n.request_id = r.id)
+        EXISTS (SELECT FROM transfers.request_note n WHERE n.request_id = r.id), %s,
+        %s
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
       """
-          .formatted(EmailState.SQL, LOCKED_AT, ON_HOLD);
+          .formatted(EmailState.SQL, LOCKED_AT, ON_HOLD, ADDRESS_NEWS, HAS_THE_REST);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -167,6 +188,7 @@ final class RequestRows {
             all.subList(0, Math.min(all.size(), most)),
             rows.size() > most ? rows.get(most - 1).place() : null,
             List.of(),
+            null,
             null),
         all,
         false);
@@ -185,12 +207,13 @@ final class RequestRows {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
       question.setObject(2, now.atOffset(ZoneOffset.UTC));
       question.setObject(3, now.atOffset(ZoneOffset.UTC));
-      question.setObject(4, day);
-      question.setObject(5, idOf(after), java.sql.Types.OTHER);
-      question.setObject(6, after == null ? null : after.appointment(), java.sql.Types.DATE);
-      question.setObject(7, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(8, idOf(after), java.sql.Types.OTHER);
-      question.setInt(9, most);
+      question.setObject(4, now.atOffset(ZoneOffset.UTC));
+      question.setObject(5, day);
+      question.setObject(6, idOf(after), java.sql.Types.OTHER);
+      question.setObject(7, after == null ? null : after.appointment(), java.sql.Types.DATE);
+      question.setObject(8, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(9, idOf(after), java.sql.Types.OTHER);
+      question.setInt(10, most);
       return rows(question, zone, today, day, true);
     }
   }
@@ -203,10 +226,11 @@ final class RequestRows {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
       question.setObject(2, now.atOffset(ZoneOffset.UTC));
       question.setObject(3, now.atOffset(ZoneOffset.UTC));
-      question.setObject(4, idOf(after), java.sql.Types.OTHER);
-      question.setObject(5, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(6, idOf(after), java.sql.Types.OTHER);
-      question.setInt(7, most + 1);
+      question.setObject(4, now.atOffset(ZoneOffset.UTC));
+      question.setObject(5, idOf(after), java.sql.Types.OTHER);
+      question.setObject(6, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(7, idOf(after), java.sql.Types.OTHER);
+      question.setInt(8, most + 1);
       return page(connection, rows(question, zone, today, today, false), most);
     }
   }
@@ -223,7 +247,8 @@ final class RequestRows {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
       question.setObject(2, now.atOffset(ZoneOffset.UTC));
       question.setObject(3, now.atOffset(ZoneOffset.UTC));
-      question.setArray(4, connection.createArrayOf("uuid", ids.toArray()));
+      question.setObject(4, now.atOffset(ZoneOffset.UTC));
+      question.setArray(5, connection.createArrayOf("uuid", ids.toArray()));
       return shown(connection, rows(question, zone, today, today, true)).stream()
           .collect(Collectors.toMap(ListedRequest::id, Function.identity()));
     }
@@ -260,6 +285,9 @@ final class RequestRows {
         var isLocked = answer.getBoolean(12);
         var isOnHold = answer.getBoolean(13);
         var hasNotes = answer.getBoolean(14);
+        var addressNews = Known.of(AddressNews.class, answer.getString(15));
+        var isToSendAgain =
+            addressNews != null && addressNews.isAddressRight() && answer.getBoolean(16);
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
@@ -284,7 +312,9 @@ final class RequestRows {
                         email,
                         isLocked,
                         isOnHold,
-                        hasNotes)));
+                        hasNotes,
+                        addressNews,
+                        isToSendAgain)));
       }
     }
     return rows;
@@ -300,6 +330,7 @@ final class RequestRows {
         shown(connection, shown),
         rows.size() > most ? shown.getLast().place() : null,
         List.of(),
+        null,
         null);
   }
 
@@ -348,6 +379,13 @@ final class RequestRows {
     return Known.of(Status.class, textOf(connection, request, "status"));
   }
 
+  /**
+   * Whether somebody pressed "Send" and it hasn't left. Whoever wants it to stay so holds the pack.
+   */
+  static boolean isAboutToLeave(Connection connection, UUID request) throws SQLException {
+    return textOf(connection, request, "sending_at") != null;
+  }
+
   /** For people, such as 7KQ-4TX. It never changes. */
   static String referenceOf(Connection connection, UUID request) throws SQLException {
     return textOf(connection, request, "reference");
@@ -380,15 +418,16 @@ final class RequestRows {
   /**
    * @param since when it got its status
    * @param why what Staff said when they closed it, or null
+   * @param version another one after each change of its row
    */
-  record Found(UUID pack, Instant since, Instant createdAt, StaffClosing why) {}
+  record Found(UUID pack, Instant since, Instant createdAt, StaffClosing why, String version) {}
 
   /** It stays there until the transaction ends, and everything about it can change meanwhile. */
   static Optional<Found> hold(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT pack_id, status_since, created_at, closed_choice, closed_note
+            SELECT pack_id, status_since, created_at, closed_choice, closed_note, xmin::text
             FROM transfers.request WHERE id = ? FOR KEY SHARE\
             """)) {
       question.setObject(1, request);
@@ -401,7 +440,8 @@ final class RequestRows {
                 answer.getObject(1, UUID.class),
                 answer.getObject(2, OffsetDateTime.class).toInstant(),
                 answer.getObject(3, OffsetDateTime.class).toInstant(),
-                closing(answer.getString(4), answer.getString(5))));
+                closing(answer.getString(4), answer.getString(5)),
+                answer.getString(6)));
       }
     }
   }

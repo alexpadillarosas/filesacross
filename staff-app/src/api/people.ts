@@ -12,6 +12,7 @@ export type EmailState =
   | 'SENT'
   | 'DELIVERED'
   | 'DELAYED'
+  | 'NOT_TRIED'
   | 'RETURNED'
   | 'NO_MAILBOX'
   | 'COMPLAINT'

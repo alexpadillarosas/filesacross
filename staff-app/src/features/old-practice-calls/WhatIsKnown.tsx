@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { decideCall, type OldPracticeOverview, type CallRefusal } from '../../api/oldPracticeCalls';
 import { TextButton } from '../../shared/TextButton';
+import { NoNewRequests, useNewRequestsStopped } from '../../shared/NoNewRequests';
 import { CallFacts } from './CallFacts';
 import { CallQuestion } from './CallQuestion';
 
@@ -35,6 +36,7 @@ export function WhatIsKnown(props: WhatIsKnownProps) {
   const { practice, email, overview, onStart, onDecided, onOutdated, onSessionChanged } = props;
   const { t } = useTranslation();
   const { onStartChange, children } = props;
+  const isOff = useNewRequestsStopped();
   const { address, changeProposed, missingChecks, onlyFilesAcross, call } = overview;
 
   async function decide(id: string, listed: boolean) {
@@ -71,8 +73,18 @@ export function WhatIsKnown(props: WhatIsKnownProps) {
       <>
         {address === 'STOPPED' && <p>{t('call.stopped')}</p>}
         {address === 'STOPPED' && notChecked}
-        {!notChecked && <TextButton label={t('change.start')} onClick={onStartChange} />}
+        {address === 'STOPPED' && !notChecked && (
+          // Open Requests go on, also when no new ones are allowed, and they wait for this.
+          <TextButton
+            label={t(isWaiting ? 'call.startAgain' : 'call.startStopped')}
+            onClick={onStart}
+          />
+        )}
+        {isOff && <NoNewRequests />}
+        {!isOff && !notChecked && <TextButton label={t('change.start')} onClick={onStartChange} />}
       </>
+    ) : isOff ? (
+      <NoNewRequests />
     ) : (
       notChecked || (
         <>

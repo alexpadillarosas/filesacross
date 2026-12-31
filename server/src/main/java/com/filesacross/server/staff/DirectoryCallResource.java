@@ -248,7 +248,7 @@ public class DirectoryCallResource {
   @GET
   @Path("entries/{entry}")
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.FIND_SHARED_ENTRY, signIn = SignIn.PERSON_OF_PRACTICE)
+  @Access(action = Action.SEE_SHARED_ENTRY, signIn = SignIn.PERSON_OF_PRACTICE)
   @APIResponse(
       responseCode = "200",
       description = "The Old Practice",
@@ -262,7 +262,7 @@ public class DirectoryCallResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "403",
-      description = "not-allowed, product-off or practice-suspended",
+      description = "not-allowed or practice-suspended",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -345,7 +345,7 @@ public class DirectoryCallResource {
   @Path("entries/{entry}/calls/check")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.RECORD_SHARED_ENTRY_CALL, signIn = SignIn.PERSON_OF_PRACTICE)
+  @Access(action = Action.CONFIRM_ADDRESS_AGAIN, signIn = SignIn.PERSON_OF_PRACTICE)
   @APIResponse(
       responseCode = "200",
       description = "It can be recorded like this. Nothing was saved yet",
@@ -366,7 +366,8 @@ public class DirectoryCallResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "403",
-      description = "not-allowed, product-off or practice-suspended, or practice-not-checked",
+      description =
+          "not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -381,7 +382,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
+          "entry-doubtful, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -405,14 +406,14 @@ public class DirectoryCallResource {
       @PathParam("practice") UUID practice, @PathParam("entry") UUID entry, CallDetails request) {
     onlyOwn(practice);
     var typed = ProblemException.unlessPresent(request).typed();
-    return answer(calls.check(caller.scope(), entry, typed));
+    return answer(calls.check(caller.scope(), caller.signedIn(), entry, typed));
   }
 
   @POST
   @Path("entries/{entry}/calls")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.RECORD_SHARED_ENTRY_CALL, signIn = SignIn.PERSON_OF_PRACTICE)
+  @Access(action = Action.CONFIRM_ADDRESS_AGAIN, signIn = SignIn.PERSON_OF_PRACTICE)
   @APIResponse(
       responseCode = "200",
       description =
@@ -434,7 +435,8 @@ public class DirectoryCallResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "403",
-      description = "not-allowed, product-off or practice-suspended, or practice-not-checked",
+      description =
+          "not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -449,7 +451,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "entry-doubtful, entry-address-stopped, entry-email-stopped, or form-used when this form recorded a call with other details before. Nothing was saved",
+          "entry-doubtful, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -497,7 +499,7 @@ public class DirectoryCallResource {
   @Path("calls/{call}/decide")
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.DECIDE_SHARED_ENTRY_CALL, signIn = SignIn.PERSON_OF_PRACTICE)
+  @Access(action = Action.DECIDE_ADDRESS_AGAIN, signIn = SignIn.PERSON_OF_PRACTICE)
   @APIResponse(
       responseCode = "200",
       description =
@@ -519,7 +521,8 @@ public class DirectoryCallResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "403",
-      description = "not-allowed, product-off or practice-suspended, or practice-not-checked",
+      description =
+          "not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -534,7 +537,7 @@ public class DirectoryCallResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
+          "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -588,6 +591,8 @@ public class DirectoryCallResource {
       case CallResult.Doubtful() -> throw new ProblemException(ProblemCode.ENTRY_DOUBTFUL);
       case CallResult.AddressStopped() ->
           throw new ProblemException(ProblemCode.ENTRY_ADDRESS_STOPPED);
+      case CallResult.ChangeProposed() ->
+          throw new ProblemException(ProblemCode.ENTRY_CHANGE_WAITS);
       case CallResult.EmailStopped() -> throw new ProblemException(ProblemCode.ENTRY_EMAIL_STOPPED);
       case CallResult.FormUsed() -> throw new ProblemException(ProblemCode.FORM_USED);
       case CallResult.SecondPersonNeeded() ->

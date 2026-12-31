@@ -285,7 +285,7 @@ public final class EndpointRegistry {
           workOfPractice(
               "GET",
               "directory/entries/{entry}",
-              Work.NEW,
+              Work.OPEN,
               new Id("entry", Practice::directoryEntry)),
           workOfPractice(
               "GET",
@@ -295,17 +295,17 @@ public final class EndpointRegistry {
           workOfPractice(
               "POST",
               "directory/entries/{entry}/calls/check",
-              Work.SENDING,
+              Work.SENDING_AGAIN,
               new Id("entry", Practice::directoryEntry)),
           workOfPractice(
               "POST",
               "directory/entries/{entry}/calls",
-              Work.SENDING,
+              Work.SENDING_AGAIN,
               new Id("entry", Practice::directoryEntry),
               new Id("form", Practice::callForm)),
           // In the own practice, a call of the other one is tried in DirectoryCallTest.
-          newWorkOfPractice(
-              "directory/calls/{call}/decide", new Id("call", Practice::directoryCall)),
+          openWorkOfPractice(
+              "POST", "directory/calls/{call}/decide", new Id("call", Practice::directoryCall)),
           workOfPractice("GET", "directory/changes/waiting", Work.NEW),
           workOfPractice(
               "POST",

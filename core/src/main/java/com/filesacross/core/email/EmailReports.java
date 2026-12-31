@@ -11,6 +11,11 @@ public interface EmailReports {
     DELAYED,
     DELIVERED,
     /**
+     * Accepted, and then never tried: because of something in our email, or because the address is
+     * on a list that the provider keeps itself. That is no proof that the address is wrong.
+     */
+    NOT_TRIED,
+    /**
      * Given up, also some time after it seemed to be delivered: a full mailbox, a blocked address
      * or a refused message.
      */

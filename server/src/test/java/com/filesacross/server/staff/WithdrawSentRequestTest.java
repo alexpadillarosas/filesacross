@@ -695,7 +695,7 @@ class WithdrawSentRequestTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"RETURNED", "NO_MAILBOX"})
+  @ValueSource(strings = {"RETURNED", "NO_MAILBOX", "NOT_TRIED"})
   void whenItComesBackThePageSaysToPhone(String kind) {
     withdraw().then().statusCode(204);
     emails.sendDue();
@@ -718,7 +718,7 @@ class WithdrawSentRequestTest {
     assertThat(one("SELECT mark FROM core.outside_entry WHERE kind = 'ADDRESS_STOPPED'"))
         .isEqualTo(confirmed)
         .isEqualTo(one(mark));
-    // It is stopped already, so this is no news for the log.
+    // Spam says more, and a restored database must know that too.
     report(opened, "REQUEST", EmailReports.Kind.COMPLAINT);
     assertThat(
             one(
@@ -727,7 +727,9 @@ class WithdrawSentRequestTest {
         .isEqualTo("COMPLAINT");
     assertThat(outside())
         .containsExactly(
-            "1 REQUEST_WITHDRAWN " + opened.request(), "2 ADDRESS_STOPPED " + CLINIC.entry());
+            "1 REQUEST_WITHDRAWN " + opened.request(),
+            "2 ADDRESS_STOPPED " + CLINIC.entry(),
+            "3 ADDRESS_STOPPED " + CLINIC.entry());
   }
 
   /** The provider refuses it, or doesn't answer for hours. Then only a call can tell them. */

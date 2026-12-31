@@ -90,6 +90,7 @@ public class LinkCodeEmails implements ModuleEmails {
     var event =
         switch (kind) {
           case DELAYED, DELIVERED -> null;
+          case NOT_TRIED -> HistoryEvent.LINK_CODE_NEVER_LEFT;
           case RETURNED, NO_MAILBOX -> HistoryEvent.LINK_CODE_CAME_BACK;
           case COMPLAINT -> HistoryEvent.LINK_CODE_MARKED_AS_SPAM;
         };

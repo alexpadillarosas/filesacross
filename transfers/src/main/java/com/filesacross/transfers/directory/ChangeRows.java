@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -241,8 +242,8 @@ final class ChangeRows {
   }
 
   /**
-   * Whether another practice still waits for something from the old address, with whichever
-   * confirmation of it, or a change of this entry was reversed before.
+   * Whether another practice still waits for something from this entry or can send it again,
+   * whatever address it went to, or a change of this entry was reversed before.
    */
   static boolean isRisky(Connection connection, Row change) throws SQLException {
     return isTrue(
@@ -388,17 +389,22 @@ final class ChangeRows {
 
   /**
    * The entry has another address from now on. The database takes that only for a proposal that was
-   * approved, or reversed, just before. A mailbox that was stopped comes back as that.
+   * approved, or reversed, just before. A mailbox that was stopped, or is for another entry that
+   * has it, comes back as that.
    *
+   * @param day when somebody phoned, or null for an earlier address, of which nobody kept it
    * @return the new mark
    */
-  static UUID replace(Connection connection, UUID entry, UUID mark, String email)
+  static UUID replace(Connection connection, UUID entry, UUID mark, String email, LocalDate day)
       throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             UPDATE transfers.directory_address SET address = ?,
-              problem = (SELECT s.problem FROM transfers.stopped_mailbox s WHERE s.address = ?)
+              problem = (SELECT min(b.problem) FROM (
+                SELECT address, problem FROM transfers.directory_address
+                UNION ALL SELECT address, problem FROM transfers.stopped_mailbox) b
+                WHERE b.address = ?)
             WHERE entry_id = ? AND mark = ? RETURNING mark\
             """)) {
       change.setString(1, email);
@@ -409,8 +415,26 @@ final class ChangeRows {
         if (!answer.next()) {
           throw new IllegalStateException("The address is another one");
         }
-        return answer.getObject(1, UUID.class);
+        var changed = answer.getObject(1, UUID.class);
+        if (day != null) {
+          noteDay(connection, entry, day);
+        }
+        return changed;
       }
+    }
+  }
+
+  /**
+   * The database forgets the day with the address, because a release from before doesn't say it.
+   */
+  private static void noteDay(Connection connection, UUID entry, LocalDate day)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.directory_address SET confirmed_on = ? WHERE entry_id = ?")) {
+      change.setObject(1, day);
+      change.setObject(2, entry);
+      onlyOne(change);
     }
   }
 

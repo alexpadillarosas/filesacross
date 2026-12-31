@@ -26,6 +26,7 @@ import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -969,6 +970,39 @@ class DirectoryCallTest {
         .then()
         .statusCode(200)
         .body("state", equalTo("NOT_LISTED"));
+  }
+
+  /** Nobody of the practice decides about new work, and that is asked for a yes and for a no. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void withoutTheProductNobodyDecidesAFirstCall(boolean listed) {
+    var call = waitingCall();
+    practices.switchOff(both.one());
+    var before = history();
+    assertRefused(staffDecide(call, listed), 403, "product-off");
+    assertThat(calls()).containsExactly("WAITING %s %s".formatted(ADDRESS, admin.id()));
+    assertThat(addresses()).isEmpty();
+    assertThat(history()).isEqualTo(before);
+  }
+
+  /** The day of the call where the practice is, and not of the decision about it. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theDayOfTheCallIsKept(boolean needsSecond) {
+    // In Sydney it is the next day already.
+    clock.stopAt(Instant.parse("2026-12-24T13:30:00Z"));
+    asAdmin = practices.sessionOf(admin);
+    asStaff = practices.sessionOf(staff);
+    if (needsSecond) {
+      var call = waitingCall();
+      clock.forward(Duration.ofDays(1));
+      asStaff = practices.sessionOf(staff);
+      staffDecide(call, true).then().statusCode(200);
+    } else {
+      staffCalls(theirs, ADDRESS).then().statusCode(200);
+    }
+    assertThat(helper.asAdministrator("SELECT confirmed_on::text FROM transfers.directory_address"))
+        .containsExactly("2026-12-25");
   }
 
   /** The oldest first, and the last one can be reached. */

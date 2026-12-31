@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.jboss.logging.Logger;
 
 /**
  * Reads what Amazon SES says about sent emails, from the queue in infra/email.yaml. The queue gets
@@ -18,13 +19,19 @@ import java.util.regex.Pattern;
  *   done &lt;receipt&gt;   →   ok
  * </pre>
  *
- * <p>An email that came back has its reason in the kind, such as "Bounce/Permanent/NoEmail".
+ * <p>An email that came back has its reason in the kind, such as "Bounce/Permanent/NoEmail". What
+ * Amazon didn't even try to deliver is no proof against the address: it has a list of its own,
+ * where emails of anybody can put an address. infra/email.yaml switches that list off for ours.
  *
  * <p>Tested with the real AWS command and a stand-in for SQS, and not yet with AWS itself.
  */
 public class SqsEmailReports implements EmailReports {
 
   private static final Pattern REPORT = Pattern.compile("(\\S+) (\\S+) (\\S+)");
+  private static final Pattern NEVER_TRIED =
+      Pattern.compile(
+          "Reject|(Bounce/[^/]+|Complaint)/(Suppressed|EmailValidationSuppressed|OnAccountSuppressionList|OnTenantSuppressionList)");
+  private static final Logger LOG = Logger.getLogger(SqsEmailReports.class);
 
   private final HelperSocket service;
 
@@ -53,8 +60,10 @@ public class SqsEmailReports implements EmailReports {
             case "Complaint" -> Kind.COMPLAINT;
             case "DeliveryDelay" -> Kind.DELAYED;
             case "Delivery" -> Kind.DELIVERED;
-            case "Reject" -> Kind.RETURNED;
+            case String other when NEVER_TRIED.matcher(other).matches() ->
+                notTried(other, parts.group(2));
             case String other when other.startsWith("Bounce/") -> Kind.RETURNED;
+            case String other when other.startsWith("Complaint/") -> Kind.COMPLAINT;
             default -> null;
           };
       if (kind == null) {
@@ -64,6 +73,15 @@ public class SqsEmailReports implements EmailReports {
       }
     }
     return reports;
+  }
+
+  /**
+   * Nobody of a practice can do anything about it, so whoever runs FilesAcross must hear it. With
+   * the ID they find the email in the database, and here is nothing about anybody.
+   */
+  private static Kind notTried(String why, String messageId) {
+    LOG.errorf("Amazon SES did not try to deliver the email %s: %s", messageId, why);
+    return Kind.NOT_TRIED;
   }
 
   @Override

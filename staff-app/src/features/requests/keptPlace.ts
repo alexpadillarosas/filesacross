@@ -5,8 +5,11 @@
 interface KeptPlace {
   /** The practice, the person and the list. */
   whose: string;
+  /** How many of the whole list, also when it showed only some of them. */
   rows: number;
   id: string;
+  /** Whether it showed only those that must be sent again. */
+  onlyThose: boolean;
 }
 
 let kept: KeptPlace | undefined;

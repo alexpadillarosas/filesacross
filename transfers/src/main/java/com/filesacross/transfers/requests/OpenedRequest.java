@@ -3,6 +3,7 @@ package com.filesacross.transfers.requests;
 import com.filesacross.core.email.EmailState;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -55,6 +56,7 @@ public record OpenedRequest(
    * @param version goes up with each "Send", each "Undo" and when it wasn't sent after all, so that
    *     an older page is noticed
    * @param address the confirmed one of the Old Practice, or null when it has none that can be used
+   * @param confirmedOn the day of that, or null when it isn't known. Never who or which practice
    * @param missing why it can't be sent now, what to do first at the beginning. Empty when it can
    * @param isUrgent what was chosen the last time, but not for one that was sent already, where
    *     somebody must choose it again
@@ -66,6 +68,7 @@ public record OpenedRequest(
   public record Sending(
       int version,
       String address,
+      LocalDate confirmedOn,
       List<NotSent> missing,
       boolean isUrgent,
       Pending pending,
@@ -91,7 +94,19 @@ public record OpenedRequest(
    * @param email what is known of the newest email about it
    * @param lockedAt when its link was locked after too many wrong codes, or null
    * @param news what became of the address, or null when it is still right
+   * @param earlier every other time that it was sent, the newest first
    */
   public record Sent(
-      String address, boolean isUrgent, EmailState email, Instant lockedAt, AddressNews news) {}
+      String address,
+      boolean isUrgent,
+      EmailState email,
+      Instant lockedAt,
+      AddressNews news,
+      List<EarlierSending> earlier) {}
+
+  /**
+   * @param email what is known of its email now. Reports about it can still come. Null when the
+   *     email never left before the Request was sent again
+   */
+  public record EarlierSending(String address, Instant at, EmailState email) {}
 }

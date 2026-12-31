@@ -557,7 +557,8 @@
       "RETURNED": "Email: came back",
       "NO_MAILBOX": "Email: came back, no such mailbox",
       "COMPLAINT": "Email: marked as spam",
-      "FAILED": "Email: could not be sent"
+      "FAILED": "Email: could not be sent",
+      "NOT_TRIED": "Email: not delivered"
     },
     "change": "Send again or cancel: {{name}}",
     "invite": "Invite a Practice Admin",
@@ -601,7 +602,8 @@
       "NO_MAILBOX": "The email came back, because there is no such mailbox. Correct the address, and send it again.",
       "COMPLAINT": "The person marked the email as spam. Talk to them before you send another one.",
       "FAILED": "The email could not be sent. Check the address, and send it again.",
-      "EXPIRED": "The link in the email doesn't work any more. Send a new one."
+      "EXPIRED": "The link in the email doesn't work any more. Send a new one.",
+      "NOT_TRIED": "The email service didn't try to deliver this email. Check the address, and send it again or use another one."
     },
     "emailHelp": "Correct it here if it was wrong. The person gets a new link, and the earlier one stops working at once.",
     "becomesYours": "If you send it again, it counts as sent by you.",
@@ -691,7 +693,9 @@
       "NO_MAILBOX": "The email with the link came back, because there is no such mailbox, so no other link can be sent there. If the person has another address, remove them and invite them with that one.",
       "COMPLAINT": "The email with the link was marked as spam, so no other link can be sent to this address. Talk to the person. If they have another address, remove them and invite them with that one.",
       "FAILED": "The email with the link could not be sent. Send another one.",
-      "EXPIRED": "The link doesn't work any more. Send another one."
+      "EXPIRED": "The link doesn't work any more. Send another one.",
+      "NOT_TRIED": "The email service didn't try to deliver the email with the link. Check the address with the person, then send another link.",
+      "NOT_TRIED_EXPIRED": "The email service didn't try to deliver the email with the link, and the link doesn't work any more. Check the address with the person, then send another one."
     },
     "whyCall": {
       "NO_MAILBOX": "The email with the link came back, because there is no such mailbox, so no other link can be sent there. Invite another Practice Admin at the right address, who can then remove this one.",
@@ -863,7 +867,8 @@
       "RETURNED": "The email came back. Check the address.",
       "NO_MAILBOX": "The email came back, because there is no such mailbox. No other code can be sent to this address, so use another one.",
       "COMPLAINT": "The email was marked as spam. No other code can be sent to this address, so use another one.",
-      "FAILED": "The email couldn't be sent. Send another code."
+      "FAILED": "The email couldn't be sent. Send another code.",
+      "NOT_TRIED": "The email service didn't try to deliver this email. Check the address. If it is right, send another code, or use another address."
     }
   },
   "limits": {
@@ -1319,7 +1324,7 @@
     },
     "again": "Try again",
     "possibleDuplicate": "This Old Practice looks like another one in the list, or its name has unusual letters. FilesAcross decides about that first. Until then, nobody can confirm its address.",
-    "stopped": "The confirmed email address of this Old Practice can't be used any more, because an email to it came back or was marked as spam. Phone the Old Practice. If it has another address, propose that one here.",
+    "stopped": "The confirmed email address of this Old Practice can't be used at the moment, because an email to it came back or was marked as spam. Phone the Old Practice. If they give you the same address, confirm it again. If it was marked as spam, FilesAcross must also look at your call. If they give you another address, propose that one.",
     "notChecked": "Your practice can't confirm an address yet, because FilesAcross must check your practice first. Still missing: {{list}}.",
     "missingCheck": {
       "ABN": "the ABN check",
@@ -1329,6 +1334,7 @@
     "start": "Confirm its email address",
     "startAgain": "Record another call",
     "startAgainHelp": "If the address is wrong, record another call. It takes the place of this one.",
+    "startStopped": "Confirm this address again",
     "you": "You",
     "place": "{{name}} in {{suburb}}",
     "somebody": "Somebody in your practice",
@@ -1400,8 +1406,9 @@
       "second-person-needed": "Nothing was changed, because you made this call yourself. Somebody else must look at the web page.",
       "only-filesacross-confirms": "Nothing was changed, because only FilesAcross confirms addresses now.",
       "entry-call-decided": "Nothing was changed, because this call was decided already, or another one took its place. This is how it stands.",
-      "entry-address-stopped": "Nothing was saved, because the confirmed address of this Old Practice can't be used any more, and a call isn't enough to replace it. Open this Old Practice and propose the new address.",
-      "entry-email-stopped": "Nothing was saved, because this email address can't be used. Ask the Old Practice for another one."
+      "entry-address-stopped": "Nothing was saved, because this isn't the address that was confirmed before. To replace that one, open this Old Practice and choose \"The address has changed\".",
+      "entry-email-stopped": "Nothing was saved, because this email address can't be used. Ask the Old Practice for another one.",
+      "entry-change-waits": "Nothing was saved, because an address change is proposed for this Old Practice, or for another one with the same address. That must be decided first."
     },
     "waiting": "Waiting for a second person",
     "waitingHelp": "Somebody called these Old Practices. Somebody else must look at the web page before the address is used.",
@@ -1465,8 +1472,9 @@
       "practice-suspended": "Nothing was saved, because the practice that called is suspended. You can only drop the call.",
       "product-off": "Nothing was saved, because FilesAcross has stopped new requests for the practice that called. You can only drop the call.",
       "entry-doubtful": "Nothing was saved, because this Old Practice may be in the list twice. That must be decided first. Until then, you can only drop the call.",
-      "entry-address-stopped": "Nothing was saved, because the confirmed address of this Old Practice can't be used any more, and a call isn't enough to replace it. You can only drop the call.",
-      "entry-email-stopped": "Nothing was saved, because this email address can't be used. You can only drop the call."
+      "entry-address-stopped": "Nothing was saved, because this isn't the address that was confirmed before, and a call isn't enough to replace that one. You can only drop the call.",
+      "entry-email-stopped": "Nothing was saved, because this email address can't be used. You can only drop the call.",
+      "entry-change-waits": "Nothing was saved, because an address change is proposed for this Old Practice, or for another one with the same address. That must be decided first. Until then, you can only drop the call."
     }
   },
   "change": {
@@ -1490,7 +1498,7 @@
       "sharedEmail": "Another Old Practice in the list has this address too."
     },
     "proposed": "An address change is proposed. All open requests to this Old Practice are on hold until it is decided.",
-    "proposedStopped": "The confirmed email address of this Old Practice can't be used any more, because an email to it came back or was marked as spam. An address change is proposed. Until it is decided, nobody can propose another one.",
+    "proposedStopped": "The confirmed email address of this Old Practice can't be used at the moment, because an email to it came back or was marked as spam. An address change is proposed. Until it is decided, nobody can propose another one.",
     "waitingTitle": "Is this the new address of {{place}}?",
     "of": "Proposed address of {{place}}",
     "reverseQuestion": "Go back to the earlier address of {{place}}?",
@@ -1798,8 +1806,21 @@
       "COMPLAINT": "The email was marked as spam",
       "FAILED": "The email couldn't be sent",
       "DELAYED": "The email is delayed",
-      "TRYING_AGAIN": "The email hasn't left yet"
+      "TRYING_AGAIN": "The email hasn't left yet",
+      "NOT_TRIED": "The email wasn't delivered"
     },
+    "addressNews": {
+      "PROPOSED": "An address change is proposed",
+      "REPLACED": "The email address has changed. Send again",
+      "CONFIRMED_AGAIN": "The address is confirmed again. Send again",
+      "STOPPED": "The email address can't be used now. Phone the Old Practice"
+    },
+    "addressNewsOnly": {
+      "REPLACED": "The email address has changed",
+      "CONFIRMED_AGAIN": "The address is confirmed again"
+    },
+    "toSendAgain": "To send again ({{count}})",
+    "noneToSendAgain": "There is no Request to send again.",
     "waiting": "Waiting",
     "ended": "Ended on",
     "closedReason": "Reason",
@@ -2057,6 +2078,11 @@
       "ADDRESS_HOLD_ENDED": "The address of the Old Practice stays as it was. The link isn't on hold any more. If it still works, it works for longer by the time of the hold.",
       "ADDRESS_REPLACED": "The email address of the Old Practice was replaced. The link that was sent doesn't work any more."
     },
+    "earlierSending": {
+      "SENT_EMAIL_CAME_BACK": "An earlier email to the Old Practice came back. The Request was sent again since then.",
+      "SENT_EMAIL_MARKED_AS_SPAM": "An earlier email to the Old Practice was marked as spam. The Request was sent again since then.",
+      "SENT_EMAIL_NEVER_LEFT": "An earlier email never reached the Old Practice. The Request was sent again since then."
+    },
     "signed": {
       "PATIENT": {
         "DRAWN": "The patient signed the form on {{device}}, with a drawn signature.",
@@ -2136,7 +2162,7 @@
       "ADDRESS": "Nobody has confirmed an email address of the Old Practice yet.",
       "SECOND_PERSON": "The email address of the Old Practice waits for a second person.",
       "POSSIBLE_DUPLICATE": "This Old Practice looks like another one in the list. FilesAcross decides about that first.",
-      "ADDRESS_STOPPED": "The email address of the Old Practice can't be used any more, because an email to it came back or was marked as spam. Phone the Old Practice. If it has another address, propose that one.",
+      "ADDRESS_STOPPED": "The email address of the Old Practice can't be used at the moment, because an email to it came back or was marked as spam. Phone the Old Practice. If they give you the same address, record the call to confirm it again. If they give you another one, propose that one.",
       "CHANGE_PROPOSED": "An address change is proposed for this Old Practice. Nothing can be sent to it until that is decided.",
       "ADDRESS_CHANGED": "The Old Practice has another confirmed email address now.",
       "PRACTICE_SUSPENDED": "Your practice was suspended.",
@@ -2151,10 +2177,14 @@
     "toSignerCheck": "Go to the check of who signed"
   },
   "addressNews": {
-    "PROPOSED": "An address change is proposed. The link is on hold.",
-    "proposedHelp": "Until that is decided, the Old Practice can't open the Request. If the address stays, the same link works again, and for longer by the time of the hold.",
+    "PROPOSED": "An address change is proposed.",
+    "proposedHelp": "Until it is decided, the Old Practice can't open the Request, and nobody can send it again. If the address stays, a link that worked before works again, and for longer by the time of the hold.",
     "REPLACED": "The email address of this Old Practice was replaced. The link that was sent doesn't work any more.",
-    "replacedHelp": "Nothing was sent to the new address. Phone the Old Practice: {{phone}}. To ask at the new address, withdraw this Request and prepare a new one."
+    "replacedHelp": "Nothing is sent to the new address by itself.",
+    "CONFIRMED_AGAIN": "The email address of this Old Practice couldn't be used for a time, and is confirmed again now. The link that was sent doesn't work any more.",
+    "confirmedAgainHelp": "Nothing is sent again by itself.",
+    "STOPPED": "The email address of this Old Practice can't be used at the moment. The link that was sent doesn't work any more.",
+    "stoppedHelp": "Phone the Old Practice: {{phone}}."
   },
   "linkLock": {
     "title": "The link is locked",
@@ -2178,6 +2208,8 @@
     "to": "Goes to",
     "sentTo": "Sent to",
     "address": "Confirmed email address",
+    "confirmedOn": "Confirmed by phone on",
+    "notLeft": "It didn't leave before the Request was sent again",
     "help": "The Old Practice gets an email with the name and phone number of your practice, the reference and a link. It says nothing about the patient.",
     "urgent": "Mark it as urgent",
     "urgentHelp": "The email then starts with \"Urgent\". It doesn't say why.",
@@ -2196,7 +2228,7 @@
       "undone": "It wasn't sent. The Request is still ready to send.",
       "sent": "The Request is sent.",
       "ended": "It wasn't sent, because somebody ended this Request before it left. Its status says how.",
-      "undoneAgain": "It wasn't sent again. The Request is still refused."
+      "undoneAgain": "Nothing was sent. The old link still doesn't work."
     },
     "notSent": "This Request wasn't sent after somebody pressed \"Send\". {{why}}",
     "emailIs": "Email",
@@ -2206,15 +2238,17 @@
       "SENT": "Has left",
       "DELIVERED": "Delivered",
       "DELAYED": "Delayed. The mail service of the Old Practice hasn't accepted it yet",
+      "NOT_TRIED": "Not delivered. The email service didn't try",
       "RETURNED": "Came back",
       "NO_MAILBOX": "Came back, because there is no such mailbox",
       "COMPLAINT": "Marked as spam by somebody at the Old Practice",
       "FAILED": "Couldn't be sent"
     },
     "phone": {
-      "RETURNED": "The email came back. No practice can send a Request to this address any more. Phone the Old Practice: {{phone}}.",
-      "COMPLAINT": "The email was marked as spam. No practice can send a Request to this address any more. Phone the Old Practice: {{phone}}.",
-      "FAILED": "The email never reached the Old Practice, and nothing tries it again. Phone the Old Practice: {{phone}}."
+      "RETURNED": "The email came back. No practice can send a Request to this address until somebody confirms it by phone again. Phone the Old Practice: {{phone}}.",
+      "COMPLAINT": "The email was marked as spam. No practice can send a Request to this address until somebody confirms it by phone again. Phone the Old Practice: {{phone}}.",
+      "FAILED": "The email never reached the Old Practice, and nothing tries it again. Phone the Old Practice: {{phone}}.",
+      "NOT_TRIED": "The email service didn't try to deliver this email, and this Request can't be sent again to the same address. Phone the Old Practice: {{phone}}. Or withdraw this Request and prepare a new one."
     },
     "limit": "Nothing was sent, because \"Send\" was pressed too many times for this Request within 24 hours. You can send it at {{time}} on {{date}}.",
     "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
@@ -2234,7 +2268,10 @@
     },
     "titleAgain": "Send this Request again",
     "helpAgain": "The Old Practice gets a new email with a new link, which works for the full time again. The link that it had stays closed. The email says nothing about the patient.",
-    "sendAgain": "Send the Request again"
+    "sendAgain": "Send the Request again",
+    "earlier_one": "{{count}} earlier sending",
+    "earlier_other": "{{count}} earlier sendings",
+    "sentOn": "Sent on"
   },
   "patientCheck": {
     "title": "Check of the patient",

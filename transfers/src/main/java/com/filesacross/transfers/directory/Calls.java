@@ -4,6 +4,7 @@ import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -14,6 +15,8 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
 import com.filesacross.core.ids.Ids;
+import com.filesacross.core.outside.OutsideEntry;
+import com.filesacross.core.outside.OutsideLog;
 import com.filesacross.core.people.SamePerson;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.practices.PracticeStates;
@@ -27,6 +30,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
@@ -37,8 +41,12 @@ import java.util.stream.Stream;
 /**
  * How the address of an Old Practice is confirmed: somebody of a checked practice calls its listed
  * number. Whoever added that number needs a second person, who finds it on the web page. The gate
- * has already said that this is allowed. Another practice learns only the address, and never who
- * confirmed it.
+ * has already said that this is allowed. Another practice learns only the address and the day, and
+ * never who confirmed it.
+ *
+ * <p>When emails to the address came back, a call can confirm the same one again. That goes on when
+ * the practice can start nothing new, because it is for what is open. So whether a call is one of
+ * these is asked here, and then the gate again for every other one.
  */
 @ApplicationScoped
 public class Calls {
@@ -66,9 +74,11 @@ public class Calls {
   private final Transactions transactions;
   private final Gate gate;
   private final History history;
+  private final OutsideLog log;
   private final Clock clock;
 
-  public Calls(Transactions transactions, Gate gate, History history, Clock clock) {
+  public Calls(Transactions transactions, Gate gate, History history, OutsideLog log, Clock clock) {
+    this.log = log;
     this.transactions = transactions;
     this.gate = gate;
     this.history = history;
@@ -110,7 +120,7 @@ public class Calls {
   }
 
   /** What would be saved. It saves nothing. */
-  public CallResult check(PracticeScope scope, UUID entry, NewCall.Typed typed) {
+  public CallResult check(PracticeScope scope, SignedIn who, UUID entry, NewCall.Typed typed) {
     var checked = NewCall.check(typed);
     if (!checked.wrong().isEmpty()) {
       return new CallResult.Wrong(checked.wrong());
@@ -121,6 +131,7 @@ public class Calls {
           if (DirectoryRows.withIds(connection, List.of(entry)).isEmpty()) {
             return new CallResult.NotFound();
           }
+          PracticeLock.check(connection, clock, who, recording(problemOf(connection, entry)));
           return refusal(connection, entry, checked.call().email())
               .orElseGet(() -> new CallResult.CanBeRecorded(checked.call()));
         });
@@ -145,7 +156,7 @@ public class Calls {
   private CallResult record(
       Connection connection, SignedIn who, UUID form, UUID wanted, NewCall call)
       throws SQLException {
-    PracticeLock.hold(connection, clock, who, Action.RECORD_SHARED_ENTRY_CALL);
+    PracticeLock.hold(connection, clock, who, Action.CONFIRM_ADDRESS_AGAIN);
     var entry = DirectoryRows.withIds(connection, List.of(wanted)).get(wanted);
     if (entry == null) {
       return new CallResult.NotFound();
@@ -156,6 +167,7 @@ public class Calls {
           ? done(connection, earlier.get().id(), who.person())
           : new CallResult.FormUsed();
     }
+    PracticeLock.check(connection, clock, who, recording(problemOf(connection, wanted)));
     var refusal = refusal(connection, wanted, call.email());
     if (refusal.isPresent()) {
       return refusal.get();
@@ -169,27 +181,70 @@ public class Calls {
     Additions.holdPerson(connection, who.person());
     Addresses.hold(connection, wanted);
     Addresses.holdMailbox(connection, call.email());
-    PracticeLock.check(connection, clock, who, Action.RECORD_SHARED_ENTRY_CALL);
-    // It can have been marked while this waited.
+    // All of it can have changed while this waited.
+    var problem = problemOf(connection, wanted);
+    PracticeLock.check(connection, clock, who, recording(problem));
     var refusalNow = refusal(connection, wanted, call.email());
     if (refusalNow.isPresent()) {
       return refusalNow.get();
     }
-    var needsSecond = isByCaller || onlySuperAdminConfirms(connection);
+    var needsSecond =
+        isByCaller || onlySuperAdminConfirms(connection) || onlySuperAdminConfirms(problem);
     var now = clock.instant();
     if (before.isPresent()) {
       CallRows.end(connection, before.get().id(), CallState.OVERTAKEN, now, null, null);
       record(connection, HistoryEvent.SHARED_ENTRY_CALL_OVERTAKEN, who, wanted);
     }
+    var mark = Addresses.markOf(connection, wanted);
+    var isAgain = problem.isPresent();
     var state = CallState.OVERTAKEN;
-    if (Addresses.markOf(connection, wanted) == null) {
-      state = needsSecond ? CallState.WAITING : confirm(connection, wanted, call);
+    if (isAgain) {
+      state = needsSecond ? CallState.WAITING : CallState.CONFIRMED;
+    } else if (mark == null) {
+      state = needsSecond ? CallState.WAITING : confirm(connection, wanted, call, now);
     }
     var id = Ids.next(now);
-    CallRows.add(connection, id, form, entry, call, who.person(), now, needsSecond, state);
+    CallRows.add(
+        connection,
+        id,
+        form,
+        entry,
+        call,
+        who.person(),
+        now,
+        needsSecond,
+        isAgain ? mark : null,
+        state);
+    if (isAgain && state == CallState.CONFIRMED) {
+      confirmAgain(connection, wanted, call, now);
+    }
     record(connection, HistoryEvent.SHARED_ENTRY_CALLED, who, wanted);
     recordEnd(connection, state, who, wanted);
     return done(connection, id, who.person());
+  }
+
+  /** What recording a call is for the gate, for an entry with or without this problem. */
+  private static Action recording(Optional<SendingAddress.None> problem) {
+    return problem.isPresent() ? Action.CONFIRM_ADDRESS_AGAIN : Action.RECORD_SHARED_ENTRY_CALL;
+  }
+
+  /** Why nothing is sent to the address of an entry any more, or nothing. */
+  private Optional<SendingAddress.None> problemOf(Connection connection, UUID entry)
+      throws SQLException {
+    return switch (Addresses.of(connection, entry, clock.instant())) {
+      case SendingAddress.None.RETURNED -> Optional.of(SendingAddress.None.RETURNED);
+      case SendingAddress.None.COMPLAINT -> Optional.of(SendingAddress.None.COMPLAINT);
+      case SendingAddress _ -> Optional.empty();
+    };
+  }
+
+  /**
+   * Whether a call is never enough to confirm such an address again. Somebody at the Old Practice
+   * didn't want our emails, so the Super Admin looks at it too. This is D-84, open. The database
+   * has the same rule.
+   */
+  private static boolean onlySuperAdminConfirms(Optional<SendingAddress.None> problem) {
+    return problem.filter(SendingAddress.None.COMPLAINT::equals).isPresent();
   }
 
   /**
@@ -200,8 +255,7 @@ public class Calls {
   public CallResult decide(PracticeScope scope, SignedIn who, UUID call, boolean isListed) {
     return run(
         scope,
-        connection ->
-            decide(connection, who, Action.DECIDE_SHARED_ENTRY_CALL, false, call, isListed));
+        connection -> decide(connection, who, Action.DECIDE_ADDRESS_AGAIN, false, call, isListed));
   }
 
   /** The same by the Super Admin, for a call of any practice. */
@@ -238,8 +292,14 @@ public class Calls {
       return new CallResult.NotFound();
     }
     var call = found.get();
+    var isAgain = call.aboutMark() != null;
+    if (!isSuperAdmin && !isAgain) {
+      PracticeLock.check(connection, clock, who, Action.DECIDE_SHARED_ENTRY_CALL);
+    }
     // One that was decided before, perhaps by a try whose answer was lost, stays so.
-    if (call.state() == CallState.WAITING && !isSuperAdmin && onlySuperAdminConfirms(connection)) {
+    if (call.state() == CallState.WAITING
+        && !isSuperAdmin
+        && onlySuperAdminDecides(connection, call)) {
       return new CallResult.OnlySuperAdmin();
     }
     if (SamePerson.is(connection, call.calledBy(), who.person())) {
@@ -251,8 +311,8 @@ public class Calls {
           : new CallResult.DecidedBefore();
     }
     if (isListed) {
-      onlyWhenPracticeMayConfirm(connection);
-      var refusal = refusal(connection, call.entry(), call.call().email());
+      onlyWhenPracticeMayConfirm(connection, isAgain);
+      var refusal = refusal(connection, call);
       if (refusal.isPresent()) {
         return refusal.get();
       }
@@ -262,19 +322,25 @@ public class Calls {
     }
     Addresses.hold(connection, call.entry());
     Addresses.holdMailbox(connection, call.call().email());
-    PracticeLock.check(connection, clock, who, action);
+    PracticeLock.check(
+        connection, clock, who, isSuperAdmin || isAgain ? action : Action.DECIDE_SHARED_ENTRY_CALL);
     // It can have been changed while this waited.
-    if (!isSuperAdmin && onlySuperAdminConfirms(connection)) {
+    if (!isSuperAdmin && onlySuperAdminDecides(connection, call)) {
       return new CallResult.OnlySuperAdmin();
     }
     var state = CallState.NOT_LISTED;
     if (isListed) {
-      onlyWhenPracticeMayConfirm(connection);
-      var refusal = refusal(connection, call.entry(), call.call().email());
+      onlyWhenPracticeMayConfirm(connection, isAgain);
+      var refusal = refusal(connection, call);
       if (refusal.isPresent()) {
         return refusal.get();
       }
-      state = confirm(connection, call.entry(), call.call());
+      if (!isAgain) {
+        state = confirm(connection, call.entry(), call.call(), call.calledAt());
+      } else {
+        var isOver = CallRows.withId(connection, wanted).orElseThrow().isOver();
+        state = isOver ? CallState.OVERTAKEN : CallState.CONFIRMED;
+      }
     }
     CallRows.end(
         connection,
@@ -283,8 +349,31 @@ public class Calls {
         clock.instant(),
         isSuperAdmin ? null : who.person(),
         isSuperAdmin ? who.person() : null);
+    if (isAgain && state == CallState.CONFIRMED) {
+      confirmAgain(connection, call.entry(), call.call(), call.calledAt());
+    }
     recordEnd(connection, state, who, call.entry());
     return done(connection, wanted, who.person());
+  }
+
+  /** Whether nobody of the practice can decide about it now. */
+  private boolean onlySuperAdminDecides(Connection connection, Row call) throws SQLException {
+    return onlySuperAdminConfirms(connection)
+        || call.aboutMark() != null && onlySuperAdminConfirms(problemOf(connection, call.entry()));
+  }
+
+  /** Why nobody can confirm it now, or nothing. As below, for one that was recorded before. */
+  private Optional<CallResult> refusal(Connection connection, Row call) throws SQLException {
+    if (call.aboutMark() == null) {
+      // It isn't about what happened to the address since, whichever it is.
+      return problemOf(connection, call.entry()).isPresent()
+          ? Optional.of(new CallResult.AddressStopped())
+          : refusal(connection, call.entry(), call.call().email());
+    }
+    // One that is over ends as overtaken instead.
+    return CallRows.withId(connection, call.id()).orElseThrow().isOver()
+        ? Optional.empty()
+        : refusal(connection, call.entry(), call.call().email());
   }
 
   /** By a try whose answer was lost, or in another window. */
@@ -294,20 +383,33 @@ public class Calls {
   }
 
   /** The checks of the practice can have ended since the call, whoever decides about it. */
-  void onlyWhenPracticeMayConfirm(Connection connection) throws SQLException {
+  void onlyWhenPracticeMayConfirm(Connection connection, boolean isAgain) throws SQLException {
     var decision =
         gate.decide(
-            new Caller.Worker(PracticeStates.current(connection)), Action.CONFIRM_SHARED_ENTRY);
+            new Caller.Worker(PracticeStates.current(connection)),
+            isAgain ? Action.TAKE_ADDRESS_AGAIN : Action.CONFIRM_SHARED_ENTRY);
     if (decision != Decision.ALLOWED) {
       throw new RefusedException(decision);
     }
   }
 
-  private static CallState confirm(Connection connection, UUID entry, NewCall call)
-      throws SQLException {
-    return Addresses.confirm(connection, entry, call.email())
+  /**
+   * @param calledAt what everybody sees of it is the day, and not that of a decision
+   */
+  private static CallState confirm(
+      Connection connection, UUID entry, NewCall call, Instant calledAt) throws SQLException {
+    return Addresses.confirm(connection, entry, call.email(), TimeZones.today(connection, calledAt))
         ? CallState.CONFIRMED
         : CallState.OVERTAKEN;
+  }
+
+  /** After the call was written down, because it is the proof. As above. */
+  private void confirmAgain(Connection connection, UUID entry, NewCall call, Instant calledAt)
+      throws SQLException {
+    var day = TimeZones.today(connection, calledAt);
+    for (var one : Addresses.confirmAgain(connection, entry, call.email(), day)) {
+      log.add(connection, OutsideEntry.Kind.ADDRESS_CONFIRMED_AGAIN, one.entry(), one.mark());
+    }
   }
 
   /**
@@ -316,24 +418,32 @@ public class Calls {
    */
   private Optional<CallResult> refusal(Connection connection, UUID entry, String email)
       throws SQLException {
-    var ofEntry = refusal(connection, entry);
-    return ofEntry.isEmpty() && Addresses.isStopped(connection, email)
-        ? Optional.of(new CallResult.EmailStopped())
-        : ofEntry;
-  }
-
-  private Optional<CallResult> refusal(Connection connection, UUID entry) throws SQLException {
-    return switch (Addresses.of(connection, entry, clock.instant())) {
+    var now = clock.instant();
+    return switch (Addresses.of(connection, entry, now)) {
       case SendingAddress.None.POSSIBLE_DUPLICATE -> Optional.of(new CallResult.Doubtful());
-      case SendingAddress.None.RETURNED, SendingAddress.None.COMPLAINT ->
-          Optional.of(new CallResult.AddressStopped());
+      case SendingAddress.None.RETURNED, SendingAddress.None.COMPLAINT -> {
+        if (!ChangeRows.current(connection, entry).orElseThrow().email().equals(email)) {
+          yield Optional.of(new CallResult.AddressStopped());
+        }
+        // Its proof would be gone, because the address gets another mark.
+        yield Addresses.isMailboxOnHold(connection, email, now)
+            ? Optional.of(new CallResult.ChangeProposed())
+            : Optional.empty();
+      }
       // An address that somebody wants to replace is still the one of the entry.
       case SendingAddress.None.NOT_CONFIRMED,
           SendingAddress.None.WAITS_FOR_SECOND_PERSON,
           SendingAddress.None.CHANGE_PROPOSED ->
-          Optional.empty();
-      case SendingAddress.Confirmed _ -> Optional.empty();
+          stoppedElsewhere(connection, email);
+      case SendingAddress.Confirmed _ -> stoppedElsewhere(connection, email);
     };
+  }
+
+  private static Optional<CallResult> stoppedElsewhere(Connection connection, String email)
+      throws SQLException {
+    return Addresses.isStopped(connection, email)
+        ? Optional.of(new CallResult.EmailStopped())
+        : Optional.empty();
   }
 
   private void recordEnd(Connection connection, CallState state, SignedIn who, UUID entry)
@@ -372,6 +482,11 @@ public class Calls {
       throws SQLException {
     var now = clock.instant();
     var isOnlySuperAdmin = onlySuperAdminConfirms(connection);
+    // Only a call that waits says so, because it says more about what happened to the address.
+    var waitsForSuperAdmin =
+        call != null
+            && call.state() == CallState.WAITING
+            && onlySuperAdminConfirms(problemOf(connection, entry.id()));
     var change = ChangeRows.lastFor(connection, entry.id()).stream().toList();
     return new OldPractice(
         entry,
@@ -380,7 +495,7 @@ public class Calls {
         PracticeStates.current(connection).missingChecks(),
         Additions.typedEmail(connection, entry.id()).orElse(null),
         Additions.isBy(connection, entry.id(), person),
-        isOnlySuperAdmin,
+        isOnlySuperAdmin || waitsForSuperAdmin,
         call,
         ChangeRows.shown(connection, change, person, now, isOnlySuperAdmin).stream()
             .findFirst()

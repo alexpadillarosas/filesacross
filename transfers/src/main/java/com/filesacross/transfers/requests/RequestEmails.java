@@ -10,6 +10,7 @@ import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Template;
 import com.filesacross.core.email.Wordings;
 import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
@@ -26,7 +27,9 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -68,8 +71,9 @@ public class RequestEmails implements ModuleEmails {
   }
 
   /**
-   * In the transaction that sent the Request. The practice is what was checked last, never what
-   * somebody typed since.
+   * In the transaction that sent the Request, with where it goes. The practice is what was checked
+   * last, never what somebody typed since. The database kept where this link goes when it was made,
+   * so that a report about this email is about the right address, also after a later sending.
    *
    * @param grant of its Upload Link, which works until then
    */
@@ -219,44 +223,76 @@ public class RequestEmails implements ModuleEmails {
     }
   }
 
+  /** What the History says about the email of a sending that isn't the last one. */
+  enum WhichSending {
+    EARLIER
+  }
+
   /**
-   * When it came back or was marked as spam, nobody sends anything to that address any more. Only
-   * for the newest email of the Request, because only of that one is it known where it went.
+   * When it came back or was marked as spam, nobody sends anything to that address any more. It is
+   * the one that this email went to, whatever was sent since. When somebody confirmed it again
+   * meanwhile, or the Old Practice has another one, the address of now stays as it is.
    */
   @Override
   public void reported(
       Connection connection, Sent email, EmailReports.Kind before, EmailReports.Kind kind)
       throws SQLException {
+    if (kind == EmailReports.Kind.NOT_TRIED) {
+      if (isNewest(connection, email)) {
+        neverLeft(connection, email);
+      } else {
+        history.record(
+            connection,
+            HistoryEvent.SENT_EMAIL_NEVER_LEFT,
+            Actor.JOB,
+            email.subject(),
+            Detail.of(Detail.Name.CHOICE, WhichSending.EARLIER));
+      }
+      return;
+    }
     var isComplaint = kind == EmailReports.Kind.COMPLAINT;
     // The provider can report first that it came back, and then that there is no such mailbox.
-    var isReturned = isReturn(kind) && !isReturn(before);
-    if (!isComplaint && !isReturned || !isNewest(connection, email)) {
+    var isNews = isComplaint || before == null || !Addresses.stopsAddress(before);
+    if (!Addresses.stopsAddress(kind) || !isNews) {
       return;
     }
     history.record(
         connection,
         isComplaint ? HistoryEvent.SENT_EMAIL_MARKED_AS_SPAM : HistoryEvent.SENT_EMAIL_CAME_BACK,
         Actor.JOB,
-        email.subject());
-    try (var question =
-        connection.prepareStatement(
-            "SELECT entry_id, sent_to FROM transfers.request WHERE id = ?")) {
-      question.setObject(1, email.subject());
-      try (var answer = question.executeQuery()) {
-        if (!answer.next()) {
-          return;
-        }
-        var entry = answer.getObject(1, UUID.class);
-        var mark = Addresses.stop(connection, entry, answer.getString(2), isComplaint);
-        if (mark.isPresent()) {
-          log.add(connection, OutsideEntry.Kind.ADDRESS_STOPPED, entry, mark.get());
-        }
+        email.subject(),
+        isNewest(connection, email)
+            ? new Detail[0]
+            : new Detail[] {Detail.of(Detail.Name.CHOICE, WhichSending.EARLIER)});
+    var sending = sendingOf(connection, email.grant());
+    if (sending.isPresent()) {
+      for (var stopped : Addresses.stop(connection, sending.get(), isComplaint)) {
+        log.add(connection, OutsideEntry.Kind.ADDRESS_STOPPED, stopped.entry(), stopped.mark());
       }
     }
   }
 
-  private static boolean isReturn(EmailReports.Kind kind) {
-    return kind == EmailReports.Kind.RETURNED || kind == EmailReports.Kind.NO_MAILBOX;
+  /** Nothing for an old one of which nobody knows where it went. */
+  private static Optional<Addresses.Sending> sendingOf(Connection connection, UUID grant)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT entry_id, address, mark, sent_at FROM transfers.request_sending
+            WHERE grant_id = ?\
+            """)) {
+      question.setObject(1, grant);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Addresses.Sending(
+                    answer.getObject(1, UUID.class),
+                    answer.getString(2),
+                    answer.getObject(3, UUID.class),
+                    answer.getObject(4, OffsetDateTime.class).toInstant()))
+            : Optional.empty();
+      }
+    }
   }
 
   private static boolean isNewest(Connection connection, Sent email) throws SQLException {

@@ -61,6 +61,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -700,6 +701,25 @@ class AddressChangeTest {
     assertRefused(superAdminDecides(change, false), 409, "entry-change-decided");
   }
 
+  /** Of the call, not of the approval. That of the earlier address isn't kept. */
+  @Test
+  void theDayOfTheCallIsKept() {
+    var day =
+        "SELECT coalesce(confirmed_on::text, '-') FROM transfers.directory_address"
+            + " WHERE entry_id = '"
+            + ENTRY
+            + "'";
+    var midnight = clock.instant().truncatedTo(ChronoUnit.DAYS);
+    // In Sydney it is the next day already.
+    clock.stopAt(midnight.plus(Duration.ofMinutes(13 * 60 + 30)));
+    var change = proposed(NEW);
+    clock.forward(DAY);
+    decide(staff, change, true).then().statusCode(200);
+    assertThat(one(day)).isEqualTo(midnight.plus(DAY).toString().substring(0, 10));
+    reverse(change).then().statusCode(200);
+    assertThat(one(day)).isEqualTo("-");
+  }
+
   /** Before any job has run, everything that was sent is dead, in every practice. */
   @Test
   void theEffectEndsAllOldAccessAtOnce() {
@@ -794,17 +814,21 @@ class AddressChangeTest {
                 status, status == Status.CLOSED ? "'CLOSED_BY_STAFF'" : "NULL", theirs.request()));
     var isOpen =
         switch (status) {
-          case SENT, OPENED, CANNOT_UPLOAD, BEING_CHECKED -> true;
+          // A refused one can be sent again, and then it goes to the new address.
+          case SENT, OPENED, CANNOT_UPLOAD, BEING_CHECKED, REFUSED -> true;
           case NEW_FROM_WEBSITE,
               WAITING_FOR_SIGNATURE,
               READY_TO_SEND,
-              REFUSED,
               RECEIVED,
               NOT_COLLECTED,
               COMPLETE,
               CLOSED ->
               false;
         };
+    getIn(asSuperAdmin(), CHANGES + "waiting")
+        .then()
+        .body("changes.requests", contains(isOpen ? 2 : 1))
+        .body("changes.practices", contains(isOpen ? 2 : 1));
     decide(staff, change, true)
         .then()
         .statusCode(200)
@@ -1771,6 +1795,29 @@ class AddressChangeTest {
     assertNeedsTheSuperAdmin(change);
   }
 
+  /** Two changes in a row: whoever has sent nothing since the first one waits all the same. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Status.class,
+      names = {"OPENED", "REFUSED"})
+  void whoNeverSentItAgainStillCounts(Status status) {
+    var theirs = otherHasOne();
+    superAdminDecides(proposed(NEW), true).then().statusCode(200);
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET status = '%s' WHERE id = '%s'\
+        """
+            .formatted(status, theirs.request()));
+    clock.forward(Duration.ofMinutes(1));
+    var second = proposed(NEWER);
+    getIn(asSuperAdmin(), CHANGES + "waiting")
+        .then()
+        .body("changes.requests", contains(2))
+        .body("changes.practices", contains(2));
+    assertNeedsTheSuperAdmin(second);
+  }
+
   /** Nobody else waits for anything, but two people of a practice were wrong about it once. */
   @Test
   void afterAReversalTwoPeopleAreNeverEnough() {
@@ -1780,6 +1827,7 @@ class AddressChangeTest {
   }
 
   private void assertNeedsTheSuperAdmin(String change) {
+    var before = addressNow();
     assertThatThrownBy(() ->
             asApplication(
                 practice,
@@ -1790,7 +1838,7 @@ class AddressChangeTest {
         .then()
         .statusCode(200)
         .body("change.state", equalTo("WAITS_FOR_SUPER_ADMIN"));
-    assertThat(addressNow()).isEqualTo(address);
+    assertThat(addressNow()).isEqualTo(before);
   }
 
   // A report that comes after the replacement (4)
@@ -1807,7 +1855,8 @@ class AddressChangeTest {
         .containsExactly(address + kind);
     // The new one stays as it is.
     assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("0");
-    assertThat(count("core.outside_entry WHERE kind = 'ADDRESS_STOPPED'")).isEqualTo("0");
+    // A restored database must know that mailbox as stopped.
+    assertThat(count("core.outside_entry WHERE kind = 'ADDRESS_STOPPED'")).isEqualTo("1");
     assertRefused(propose(practice, admin, address), 409, "entry-email-stopped");
     var there = "directory/entries/%s/calls".formatted(both.other().directoryEntry());
     assertRefused(
@@ -2838,7 +2887,8 @@ class AddressChangeTest {
         .then()
         .statusCode(200)
         .body("address", equalTo("CONFIRMED"));
-    assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("0");
+    // The entry with the new address is right again, and the other one still says that it isn't.
+    assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("1");
     getIn(as(staff), there).then().body("address", equalTo("STOPPED"));
     helper.asAdministrator(
         """
@@ -3110,7 +3160,7 @@ class AddressChangeTest {
         .body("address", equalTo("STOPPED"))
         .body("changeProposed", equalTo(true))
         .body("change", nullValue());
-    assertThat(page().getString("sent.addressNews")).isNull();
+    assertThat(page().getString("sent.addressNews")).isEqualTo("STOPPED");
     assertThat(shownIn(practice, staff, own, "onHold")).containsExactly(false, false);
     assertThat(shownIn(both.other(), otherStaff, theirs, "onHold")).containsExactly(false, false);
   }

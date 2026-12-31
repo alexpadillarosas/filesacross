@@ -8,6 +8,7 @@ import {
   type RequestSending,
   type SendingResult,
 } from '../../api/sendings';
+import { longDate } from '../../shared/dates';
 import { Detail } from '../../shared/Detail';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
@@ -18,6 +19,7 @@ import { TextButton } from '../../shared/TextButton';
 import { Tick } from '../../shared/Tick';
 import { useDateText } from '../../shared/useDateText';
 import { useLimitText } from '../../shared/useLimitText';
+import { useMomentText } from '../../shared/useMomentText';
 import { AddressNews } from './AddressNews';
 import { MissingForOne } from './Missing';
 import { useLeaving } from './useLeaving';
@@ -46,10 +48,11 @@ export function SendRequest(props: SendRequestProps) {
   const { t } = useTranslation();
   const limitText = useLimitText('sending.limit');
   /**
-   * Which sending the page is about: the first one, or the one after this answer. What was done for
+   * Which sending the page is about: the first one, the next one, or the one after this answer. What was done for
    * another one says nothing about it, also when the page stays open.
    */
-  const about = `${request.status ?? ''} ${request.answers[0]?.id ?? ''}`;
+  const times = request.sent ? request.sent.earlier.length + 1 : 0;
+  const about = `${request.status ?? ''} ${request.answers[0]?.id ?? ''} ${times}`;
   /** What this person chose for it. Until then, it is what somebody chose the last time. */
   const [choice, setChoice] = useState<{ about: string; urgent: boolean }>();
   const chosen = choice?.about === about ? choice.urgent : undefined;
@@ -63,8 +66,9 @@ export function SendRequest(props: SendRequestProps) {
   const seconds = useLeaving(request, reload, onChanged);
   const { sending, sent } = request;
   const pending = sending?.pending;
-  /** The Old Practice refused it, so what it had before is over. */
-  const isAgain = request.status === 'REFUSED';
+  /** What the Old Practice had before is over: it refused, or its address isn't the same now. */
+  const isAgain = request.status !== 'READY_TO_SEND';
+  const canBeSentNow = sending?.missing.length === 0;
   /** The page doesn't know yet that it was undone. */
   const isUndone = pending !== undefined && sending?.version === undone;
   const [wasPending, setWasPending] = useState(false);
@@ -144,9 +148,11 @@ export function SendRequest(props: SendRequestProps) {
         {t(
           phase !== 'ready'
             ? 'sending.sentTitle'
-            : isAgain
-              ? 'sending.titleAgain'
-              : 'sending.title',
+            : !isAgain
+              ? 'sending.title'
+              : canBeSentNow || request.status === 'REFUSED'
+                ? 'sending.titleAgain'
+                : 'sending.sentTitle',
         )}
       </h2>
       <News
@@ -169,6 +175,7 @@ export function SendRequest(props: SendRequestProps) {
           <TextButton label={t('sending.again')} onClick={onChanged} />
         </>
       )}
+      {phase === 'ready' && sent?.addressNews && <SentFacts request={request} />}
       {sending && phase === 'ready' && (
         <Ready
           {...{ practice, email, request, sending, isAgain }}
@@ -201,6 +208,7 @@ export function SendRequest(props: SendRequestProps) {
         </>
       )}
       {phase === 'sent' && <SentFacts request={request} />}
+      {(phase === 'sent' || phase === 'ready') && <Earlier sendings={sent?.earlier ?? []} />}
     </section>
   );
 }
@@ -261,10 +269,10 @@ function Ready(props: ReadyProps) {
   const { practice, email, request, sending, isAgain, urgent, busy, onUrgent, onSend } = props;
   const { t, i18n } = useTranslation();
   const dateText = useDateText();
-  const { address, notSent, others } = sending;
+  const { address, confirmedOn, notSent, others } = sending;
   // The page can be older than that, and the line about it says more.
   const isNewStopped = useNewRequestsStopped();
-  // One that was refused is open already, so it can still be sent again.
+  // One that was sent before is open already, so it can still be sent again.
   const isStopped = isNewStopped && !isAgain;
   const missing = isStopped
     ? sending.missing.filter((one) => one !== 'PRODUCT_OFF')
@@ -280,6 +288,9 @@ function Ready(props: ReadyProps) {
       <dl className="grid gap-2">
         <Detail label={t('sending.to')}>{t('directory.place', { name, suburb, state })}</Detail>
         {address && <Detail label={t('sending.address')}>{address}</Detail>}
+        {confirmedOn && (
+          <Detail label={t('sending.confirmedOn')}>{longDate(confirmedOn, i18n.language)}</Detail>
+        )}
       </dl>
       {isStopped && <NoNewRequests />}
       <MissingForOne practice={practice} email={email} request={request} reasons={missing} />
@@ -338,8 +349,12 @@ const TO_PHONE = {
   RETURNED: 'RETURNED',
   NO_MAILBOX: 'RETURNED',
   COMPLAINT: 'COMPLAINT',
+  NOT_TRIED: 'NOT_TRIED',
   FAILED: 'FAILED',
 } as const;
+
+/** These say themselves that nobody can send to the address. */
+const STOPPING: readonly string[] = ['RETURNED', 'NO_MAILBOX', 'COMPLAINT'];
 
 function SentFacts({ request }: { request: OpenedRequest }) {
   const { t, i18n } = useTranslation();
@@ -347,8 +362,10 @@ function SentFacts({ request }: { request: OpenedRequest }) {
   if (!sent) {
     return null;
   }
-  const { address, urgent, emailState } = sent;
-  const why = status === 'SENT' && emailState in TO_PHONE;
+  const { address, urgent, emailState, addressNews } = sent;
+  const isStopped = addressNews === 'STOPPED';
+  // Once the address is another one, or confirmed again, the old email is no reason to phone.
+  const why = status === 'SENT' && emailState in TO_PHONE && (!addressNews || isStopped);
   return (
     <>
       <dl className="grid gap-2">
@@ -365,7 +382,38 @@ function SentFacts({ request }: { request: OpenedRequest }) {
           })}
         </p>
       )}
-      <AddressNews request={request} />
+      {!(why && isStopped && STOPPING.includes(emailState)) && <AddressNews request={request} />}
     </>
+  );
+}
+
+/** Where it went the other times, and what became of each email. The newest is first. */
+function Earlier({ sendings }: { sendings: NonNullable<OpenedRequest['sent']>['earlier'] }) {
+  const { t, i18n } = useTranslation();
+  const momentText = useMomentText();
+  if (sendings.length === 0) {
+    return null;
+  }
+  return (
+    <details className="w-full">
+      <summary className="cursor-pointer rounded font-semibold">
+        {t('sending.earlier', { count: sendings.length })}
+      </summary>
+      <ul className="grid gap-3 pt-3">
+        {sendings.map(({ address, at, emailState }) => (
+          <li key={at} className="rounded-xl border border-line px-4 py-3">
+            <dl className="grid gap-2">
+              <Detail label={t('sending.sentTo')}>{address}</Detail>
+              <Detail label={t('sending.sentOn')}>{momentText(at)}</Detail>
+              {(!emailState || i18n.exists(`sending.email.${emailState}`)) && (
+                <Detail label={t('sending.emailIs')}>
+                  {t(emailState ? `sending.email.${emailState}` : 'sending.notLeft')}
+                </Detail>
+              )}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

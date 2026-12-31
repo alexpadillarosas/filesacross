@@ -300,7 +300,7 @@ class StatusTableTest {
     assertThat(stored()).isEqualTo(now(from, reason));
   }
 
-  /** Files were added, or it was sent again. It has been there since the first time. */
+  /** Files were added, and it has been there since the first time. Each sending begins again. */
   @ParameterizedTest
   @EnumSource(
       value = Status.class,
@@ -311,7 +311,8 @@ class StatusTableTest {
     var before = helper.asAdministrator(since.formatted(practice.request()));
     clock.forward(Duration.ofMinutes(5));
     assertThat(changesInTheLifecycle(status, null)).isTrue();
-    assertThat(helper.asAdministrator(since.formatted(practice.request()))).isEqualTo(before);
+    var stays = helper.asAdministrator(since.formatted(practice.request())).equals(before);
+    assertThat(stays).isEqualTo(status != Status.SENT);
     assertThat(changesInTheLifecycle(status == Status.SENT ? Status.OPENED : Status.SENT, null))
         .isTrue();
     assertThat(helper.asAdministrator(since.formatted(practice.request()))).isNotEqualTo(before);

@@ -741,6 +741,7 @@ describe('the people of a practice', () => {
     ['EXPIRED', 'SENT', /doesn't work any more/],
     ['EXPIRED', undefined, /doesn't work any more/],
     ['EXPIRED', 'NO_MAILBOX', /Correct the address/],
+    ['EXPIRED', 'NOT_TRIED', /didn't try to deliver this email. Check the address/],
   ])('have advice that fits the state %s and the email %s', async (state, emailState, words) => {
     answers[LIST] = people(person(state, emailState));
     await open('/people/1');
@@ -1606,6 +1607,8 @@ describe('the people of the own practice', () => {
     ['RESET_EXPIRED', 'TRYING_AGAIN', /The link doesn't work any more/],
     ['RESET_EXPIRED', 'RETURNED', /came back. The mailbox may be full/],
     ['RESET_EXPIRED', 'FAILED', /could not be sent/],
+    ['RESET', 'NOT_TRIED', /didn't try to deliver the email with the link\. Check/],
+    ['RESET_EXPIRED', 'NOT_TRIED', /didn't try to .*, and the link doesn't work any more\. Check/],
   ])('get another link after a reset: %s, %s', async (state, emailState, words) => {
     answers[LIST] = team(leeReset(state, emailState), you);
     await open('/people');
@@ -4779,8 +4782,9 @@ describe('the Old Practices', () => {
       ['practice-suspended', 403, /your practice is suspended/],
       ['product-off', 403, /has stopped new requests/],
       ['entry-doubtful', 409, /in the list twice/],
-      ['entry-address-stopped', 409, /the confirmed address of this Old Practice can't be used/],
+      ['entry-address-stopped', 409, /this isn't the address that was confirmed before/],
       ['entry-email-stopped', 409, /this email address can't be used\. Ask the Old Practice/],
+      ['entry-change-waits', 409, /an address change is proposed/],
       ['temporarily-unavailable', 503, /it took too long/],
     ])('says why it is refused: %s', async (code, number, why) => {
       await reviewCall();
@@ -4888,8 +4892,9 @@ describe('the Old Practices', () => {
       ['second-person-needed', /you made this call yourself/],
       ['entry-call-decided', /this call was decided already/],
       ['entry-doubtful', /in the list twice/],
-      ['entry-address-stopped', /the confirmed address of this Old Practice can't be used/],
+      ['entry-address-stopped', /this isn't the address that was confirmed before/],
       ['entry-email-stopped', /this email address can't be used\. Ask the Old Practice/],
+      ['entry-change-waits', /an address change is proposed/],
     ])('shows how it stands when nothing can be decided: %s', async (code, why) => {
       answers[ENTRY] = waits();
       await openEntry();
@@ -4977,6 +4982,22 @@ describe('the Old Practices', () => {
       await openEntry();
       expect(text()).toContain('Still missing: the ABN check, the call to your listed number.');
       expect(button('Confirm its email address')).toBeNull();
+    });
+
+    it('confirms an address again that was stopped, or proposes another one', async () => {
+      const stopped = (more: object = {}) =>
+        seen({ oldPractice: HARBOUR, address: 'STOPPED', ...more });
+      answers[ENTRY] = stopped();
+      await openEntry();
+      expect(text()).toContain(words.call.stopped);
+      expect(button('The address has changed')).not.toBeNull();
+      await press('Confirm this address again');
+      expect(heading()).toBe('Confirm an email address');
+      cleanup();
+      answers[ENTRY] = stopped({ missingChecks: ['ABN'] });
+      await openEntry();
+      expect(text()).toContain('Still missing: the ABN check.');
+      expect(button('Confirm this address again')).toBeNull();
     });
 
     it('offers no call to one that may be in the list twice', async () => {
@@ -5242,15 +5263,16 @@ describe('the Old Practices', () => {
       });
 
       it.each([
-        ['entry-address-stopped', /the confirmed address of this Old Practice can't be used/],
+        ['entry-address-stopped', /this isn't the address that was confirmed before/],
         ['entry-email-stopped', /this email address can't be used/],
+        ['entry-change-waits', /an address change is proposed.*That must be decided first/],
       ])('can only drop a call whose address was stopped: %s', async (code, why) => {
         await open('/old-practice-calls');
         await press(YES);
         answers[DECIDE_ANY] = problem(409, code);
         await press(YES_NOW);
         expect(reason()).toMatch(why);
-        expect(reason()).toMatch(/You can only drop the call\.$/);
+        expect(reason()).toMatch(/ou can only drop the call\.$/);
       });
 
       it('says that a call is gone, and loads the list again', async () => {
@@ -8575,7 +8597,7 @@ describe('the Requests', () => {
     const gone = (emailState = 'NOT_SENT', more: object = {}) =>
       one({
         ...{ status: 'SENT', signedForm: SIGNED_FORM },
-        sent: { address: ADDRESS, urgent: false, emailState },
+        sent: { address: ADDRESS, urgent: false, emailState, earlier: [] },
         ...more,
       });
     const focused = () => document.activeElement?.textContent;
@@ -8689,22 +8711,253 @@ describe('the Requests', () => {
       expect(text()).not.toContain(said.done.ended);
     });
 
-    it.each(['PROPOSED', 'REPLACED'] as const)(
+    it.each(['PROPOSED', 'REPLACED', 'CONFIRMED_AGAIN', 'STOPPED'] as const)(
       'say what became of the address, never who wanted it: %s',
       async (addressNews) => {
-        const sent = { address: ADDRESS, urgent: false, emailState: 'SENT' };
-        answers[OPEN] = gone('SENT', { sent: { ...sent, addressNews } });
+        const sent = { address: ADDRESS, urgent: false, emailState: 'DELIVERED', earlier: [] };
+        answers[OPEN] = gone('DELIVERED', { sent: { ...sent, addressNews } });
         await open('/requests/one');
         expect(text()).toContain(words.addressNews[addressNews]);
         expect(text().includes('Phone the Old Practice: (02) 5550 1234.')).toBe(
-          addressNews === 'REPLACED',
+          addressNews === 'STOPPED',
         );
         cleanup();
-        answers[OPEN] = gone('SENT');
+        answers[OPEN] = gone('DELIVERED');
         await open('/requests/one');
         expect(text()).not.toContain(words.addressNews[addressNews]);
       },
     );
+
+    describe('again', () => {
+      const AGAIN = `POST practices/${PRACTICE}/requests/one/send-again`;
+      const NEW = 'desk@harbour.example';
+      const old = {
+        ...{ address: ADDRESS, urgent: true, emailState: 'DELIVERED' },
+        ...{ addressNews: 'REPLACED', earlier: [] as object[] },
+      };
+      const again = (more: object = {}, sent: object = {}, status = 'SENT') =>
+        ready(
+          { version: 4, address: NEW, confirmedOn: '2026-12-20', ...more },
+          { status, sent: { ...old, ...sent } },
+        );
+
+      it('show the address of now, its day, and send to that one', async () => {
+        answers[OPEN] = again();
+        answers[AGAIN] = () => {
+          answers[OPEN] = again({
+            version: 5,
+            pending: { by: 'Kim Invented', address: NEW, millisecondsLeft: 1_000 },
+          });
+          return nothing();
+        };
+        await open('/requests/one');
+        expect(text()).toContain(`Sent to${ADDRESS}`);
+        expect(text()).toContain(words.addressNews.REPLACED);
+        expect(text()).toContain(`Confirmed email address${NEW}`);
+        expect(text()).toContain('Confirmed by phone on20 December 2026');
+        // Whatever it was the last time, somebody chooses it again.
+        expect(
+          screen.getByRole<HTMLInputElement>('checkbox', { name: 'Mark it as urgent' }),
+        ).toHaveProperty('checked', false);
+        expect(button(GO)).toBeNull();
+        screen.getByRole('button', { name: said.sendAgain }).focus();
+        await press(said.sendAgain);
+        expect(bodies(AGAIN)).toEqual([
+          { pressedBy: EMAIL, address: NEW, urgent: false, version: 4 },
+        ]);
+        expect(times(SEND)).toBe(0);
+        expect(focused()).toBe('Sending');
+        answers[OPEN] = gone('SENT', {
+          sent: {
+            ...{ address: NEW, urgent: false, emailState: 'SENT' },
+            earlier: [{ address: ADDRESS, at: '2026-12-01T01:02:03Z', emailState: 'DELIVERED' }],
+          },
+        });
+        await pass(1_000);
+        await pass(2_000);
+        expect(text()).toContain(said.done.sent);
+        expect(text()).toContain(`Sent to${NEW}`);
+        const earlier = screen.getByText('1 earlier sending').closest('details');
+        expect(earlier?.open).toBe(false);
+        expect(earlier?.textContent).toMatch(new RegExp(`${ADDRESS}.*December 2026.*Delivered`));
+        expect(button(said.sendAgain)).toBeNull();
+      });
+
+      it('say after an undo that the old link stays dead', async () => {
+        answers[OPEN] = again({
+          version: 5,
+          pending: { by: 'Kim Invented', address: NEW, millisecondsLeft: 9_000 },
+        });
+        answers[UNDO] = () => {
+          answers[OPEN] = again({ version: 6 });
+          return nothing();
+        };
+        await open('/requests/one');
+        await press('Undo');
+        expect(text()).toContain("Nothing was sent. The old link still doesn't work.");
+        expect(text()).not.toContain(said.done.sent);
+        expect(button(said.sendAgain)).not.toBeNull();
+      });
+
+      it.each(['SENT', 'OPENED', 'CANNOT_UPLOAD'])('are possible at %s', async (status) => {
+        answers[OPEN] = again({}, { addressNews: 'CONFIRMED_AGAIN' }, status);
+        await open('/requests/one');
+        expect(text()).toContain(words.addressNews.CONFIRMED_AGAIN);
+        expect(button(said.sendAgain)).not.toBeNull();
+      });
+
+      it.each([
+        ['CHANGE_PROPOSED', 'PROPOSED'],
+        ['ADDRESS_STOPPED', 'STOPPED'],
+        ['SECOND_PERSON', 'REPLACED'],
+      ] as const)('say why nobody can: %s', async (why, addressNews) => {
+        answers[OPEN] = again(
+          { missing: [why], address: undefined, confirmedOn: undefined },
+          { addressNews },
+        );
+        await open('/requests/one');
+        expect(text()).toContain(words.addressNews[addressNews]);
+        expect(text()).toContain(words.missing.why[why]);
+        expect(screen.getByRole('link', { name: words.missing.toOldPractice })).toBeTruthy();
+        expect(button(said.sendAgain)).toBeNull();
+      });
+
+      it('name the reason of the own email once, and none for an old address', async () => {
+        const none = { missing: ['ADDRESS_STOPPED'], address: undefined };
+        answers[OPEN] = again(none, { emailState: 'NO_MAILBOX', addressNews: 'STOPPED' });
+        await open('/requests/one');
+        expect(text()).toContain('No practice can send a Request to this address until');
+        expect(text()).not.toContain(words.addressNews.STOPPED);
+        cleanup();
+        answers[OPEN] = again({}, { emailState: 'NO_MAILBOX' });
+        await open('/requests/one');
+        expect(text()).toContain(`Email${said.email.NO_MAILBOX}`);
+        expect(text()).not.toContain('Phone the Old Practice: ');
+      });
+
+      it('are named in the list, and can be shown alone', async () => {
+        const changed = [
+          row('a'),
+          row('b', { addressNews: 'REPLACED', emailState: 'RETURNED', toSendAgain: true }),
+          row('c', { addressNews: 'STOPPED', emailState: 'RETURNED' }),
+          row('d', { addressNews: 'PROPOSED', onHold: true }),
+          row('e', { addressNews: 'REPLACED', emailState: 'RETURNED', aboutToLeave: true }),
+          row('g', { addressNews: 'REPLACED', status: 'BEING_CHECKED' }),
+          row('h', { addressNews: 'CONFIRMED_AGAIN', emailState: 'RETURNED' }),
+        ];
+        const later = row('f', { addressNews: 'CONFIRMED_AGAIN', toSendAgain: true });
+        const place = { id: 'e', since: '2026-12-01T01:02:03Z' };
+        answers[LIST] = () =>
+          Response.json(
+            (bodies(LIST).at(-1) as { after?: object } | undefined)?.after
+              ? { requests: [later] }
+              : { requests: changed, next: place, toSendAgain: 2 },
+          );
+        await open('/requests');
+        expect(rows()[0]).not.toMatch(/address/);
+        expect(rows()[1]).toContain('The email address has changed. Send again');
+        expect(rows()[1]).not.toContain('came back');
+        expect(rows()[2]).toContain(
+          "The email came backThe email address can't be used now. Phone the Old Practice",
+        );
+        expect(rows()[3]).toContain('On holdAn address change is proposed');
+        // In the seconds before it leaves, neither the address nor the old email matters.
+        expect(rows()[4]).not.toMatch(/Send again|came back/);
+        // Nobody can send these now, and the page says why.
+        expect(rows()[5]).toContain('The email address has changed');
+        expect(rows()[6]).toContain('The address is confirmed again');
+        expect(rows().slice(5).join()).not.toMatch(/Send again|came back/);
+        await press('To send again (2)');
+        expect(rows()).toHaveLength(2);
+        expect(rows()[1]).toContain('The address is confirmed again. Send again');
+        expect(button('Show more Requests')).toBeNull();
+        expect(button('To send again (2)')?.getAttribute('aria-pressed')).toBe('true');
+        await press('To send again (2)');
+        expect(rows()).toHaveLength(7);
+        cleanup();
+        answers[LIST] = list([row('a')]);
+        await open('/requests');
+        expect(text()).not.toContain('To send again');
+      });
+
+      it('are still shown alone, at the same place, after one was opened', async () => {
+        const last = row('c', { addressNews: 'REPLACED', toSendAgain: true });
+        const isRest = () =>
+          Boolean((bodies(LIST).at(-1) as { after?: object } | undefined)?.after);
+        answers[LIST] = () =>
+          Response.json(
+            isRest()
+              ? { requests: [last] }
+              : { requests: [row('a'), row('b')], next: NEXT, toSendAgain: 1 },
+          );
+        answers[`POST practices/${PRACTICE}/requests/c/open`] = one();
+        await open('/requests');
+        await press('To send again (1)');
+        expect(rows()).toHaveLength(1);
+        await follow('Zoë c');
+        expect(heading()).toBe('Request');
+        await follow('All requests');
+        await pass(0);
+        expect(button('To send again (1)')?.getAttribute('aria-pressed')).toBe('true');
+        expect(rows()).toHaveLength(1);
+        expect(focused()).toBe('Zoë c');
+        await press('To send again (1)');
+        expect(rows()).toHaveLength(3);
+      });
+
+      it('say of an earlier email that it never left', async () => {
+        const earlier = [{ address: ADDRESS, at: '2026-12-01T01:02:03Z' }];
+        answers[OPEN] = gone('SENT', {
+          sent: { address: NEW, urgent: false, emailState: 'SENT', earlier },
+        });
+        await open('/requests/one');
+        const details = screen.getByText('1 earlier sending').closest('details');
+        expect(details?.textContent).toContain(said.notLeft);
+      });
+
+      it.each(['NOT_TRIED', 'FAILED'])(
+        'say that the address is stopped, also when the own email is %s',
+        async (emailState) => {
+          answers[OPEN] = again(
+            { missing: ['ADDRESS_STOPPED'], address: undefined },
+            { emailState, addressNews: 'STOPPED' },
+          );
+          await open('/requests/one');
+          expect(text()).toContain(words.addressNews.STOPPED);
+        },
+      );
+
+      it('say of a refused one that its address was replaced', async () => {
+        answers[OPEN] = again({}, {}, 'REFUSED');
+        await open('/requests/one');
+        expect(text()).toContain(words.addressNews.REPLACED);
+        expect(button(said.sendAgain)).not.toBeNull();
+      });
+
+      it('need a new form and no corrected one without a signature for this Old Practice', async () => {
+        answers[OPEN] = again({ missing: ['NEW_SIGNATURE'] });
+        await open('/requests/one');
+        expect(screen.queryByRole('link', { name: words.missing.toCorrected })).toBeNull();
+        const link = screen.getByRole('link', { name: words.answer.new });
+        expect(link.getAttribute('href')).toBe('/prepare/pack-of-one/another');
+      });
+
+      it('are told apart in the History', async () => {
+        answers[OPEN] = gone('SENT', {
+          history: [
+            entry('3', { event: 'SENT_EMAIL_NEVER_LEFT', earlierSending: true }),
+            entry('2', { event: 'SENT_EMAIL_CAME_BACK', earlierSending: true }),
+            entry('1', { event: 'SENT_EMAIL_MARKED_AS_SPAM', earlierSending: true }),
+          ],
+        });
+        await open('/requests/one');
+        expect(text()).toContain(words.history.earlierSending.SENT_EMAIL_CAME_BACK);
+        expect(text()).toContain(words.history.earlierSending.SENT_EMAIL_MARKED_AS_SPAM);
+        expect(text()).toContain(words.history.earlierSending.SENT_EMAIL_NEVER_LEFT);
+        expect(text()).not.toContain(words.history.event.SENT_EMAIL_CAME_BACK);
+        expect(text()).not.toContain(words.history.event.SENT_EMAIL_NEVER_LEFT);
+      });
+    });
 
     it('say that an email is delayed, and ask for nothing', async () => {
       answers[OPEN] = gone('DELAYED');
@@ -8898,6 +9151,10 @@ describe('the Requests', () => {
       ['RETURNED', 'The email came back.'],
       ['NO_MAILBOX', 'The email came back.'],
       ['COMPLAINT', 'The email was marked as spam.'],
+      [
+        'NOT_TRIED',
+        "The email service didn't try to deliver this email, and this Request can't be",
+      ],
       ['FAILED', 'The email never reached the Old Practice'],
     ])('ask Staff to phone: %s', async (state, start) => {
       answers[OPEN] = gone(state);
@@ -8955,7 +9212,10 @@ describe('the Requests', () => {
     const sent = (lockedAt: string | null = null, more: object = {}) =>
       one({
         status: 'OPENED',
-        sent: { address: 'records@harbour.example', urgent: false, emailState: 'SENT', lockedAt },
+        sent: {
+          ...{ address: 'records@harbour.example', urgent: false, emailState: 'SENT', lockedAt },
+          earlier: [],
+        },
         ...more,
       });
 
@@ -9072,7 +9332,10 @@ describe('the Requests', () => {
       ...{ id, kind, at: '2026-12-23T01:02:03Z' },
       ...(reason !== undefined && { reason }),
     });
-    const sent = { address: 'records@harbour.example', urgent: true, emailState: 'DELIVERED' };
+    const sent = {
+      ...{ address: 'records@harbour.example', urgent: true, emailState: 'DELIVERED' },
+      earlier: [],
+    };
     const cannotUpload = (more: object = {}) =>
       one({
         ...{ status: 'CANNOT_UPLOAD', sent, signedForm: SIGNED_FORM },
@@ -9228,6 +9491,18 @@ describe('the Requests', () => {
       expect(screen.getByRole('link', { name: said.new }).getAttribute('href')).toBe(
         '/prepare/pack-of-one/another',
       );
+    });
+
+    it('leads to no other form when it can be sent again to another address', async () => {
+      answers[OPEN] = cannotUpload({
+        sent: { ...sent, addressNews: 'REPLACED' },
+        resume: { until: '2026-12-01T01:02:03Z', link: 'ENDED' },
+        sending,
+      });
+      await open('/requests/one');
+      expect(text()).toContain(said.over);
+      expect(text()).not.toContain(said.overNew);
+      expect(has(words.sending.sendAgain)).toBe(true);
     });
 
     it('leads to the sign-in when the session has ended', async () => {

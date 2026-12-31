@@ -778,7 +778,8 @@ class LinkTest {
   @CsvSource({
     "RETURNED, LINK_CODE_CAME_BACK",
     "NO_MAILBOX, LINK_CODE_CAME_BACK",
-    "COMPLAINT, LINK_CODE_MARKED_AS_SPAM"
+    "COMPLAINT, LINK_CODE_MARKED_AS_SPAM",
+    "NOT_TRIED, LINK_CODE_NEVER_LEFT"
   })
   void aReportAboutACodeStopsNoAddress(EmailReports.Kind kind, String event) {
     var browser = new Browser();

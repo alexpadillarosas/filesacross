@@ -35,10 +35,10 @@ import java.util.UUID;
 import org.jboss.logging.Logger;
 
 /**
- * Sends a Request to its Old Practice (FR-9), for the first time or again after it was refused.
- * "Send" only writes down when it leaves, so that anybody of the practice can undo it. When the
- * seconds are over, {@link #runDue} believes nothing from before: it asks every condition again,
- * and sends in the same transaction, or says why not.
+ * Sends a Request to its Old Practice (FR-9), for the first time, or again after it was refused or
+ * the address changed. "Send" only writes down when it leaves, so that anybody of the practice can
+ * undo it. When the seconds are over, {@link #runDue} believes nothing from before: it asks every
+ * condition again, and sends in the same transaction, or says why not.
  *
  * <p>Locks are taken in the order practice, entry of the Directory, SigningPack, Request.
  */
@@ -121,21 +121,24 @@ public class Sendings {
             return new SendingResult.Ended();
           }
           if (!now.status().canBeSent()) {
-            return now.status() == Status.SENT && now.isLike(now.sentTo(), address, isUrgent)
+            return new SendingResult.Sent();
+          }
+          var pack = PackRows.read(connection, now.pack()).orElseThrow();
+          var conditions = SendingConditions.of(connection, pack, request, clock.instant());
+          if (conditions.isDone(now.status(), now.sentMark())) {
+            return now.status() == Status.SENT && now.wasSentLike(address, isUrgent)
                 ? new SendingResult.Done()
                 : new SendingResult.Sent();
           }
           if (action != actionAt(now.status())) {
             return new SendingResult.ChangedMeanwhile();
           }
-          if (now.isPending() && now.isLike(now.to(), address, isUrgent)) {
+          if (now.isPending() && now.isLike(address, isUrgent)) {
             return new SendingResult.Done();
           }
           if (now.isPending() || now.version() != version) {
             return new SendingResult.ChangedMeanwhile();
           }
-          var pack = PackRows.read(connection, now.pack()).orElseThrow();
-          var conditions = SendingConditions.of(connection, pack, request, clock.instant());
           if (!conditions.missing().isEmpty()) {
             return new SendingResult.Missing(conditions.missing());
           }
@@ -154,12 +157,12 @@ public class Sendings {
 
   /**
    * What sending it is for the gate. The first time is new work, which can be stopped without
-   * stopping what is open.
+   * stopping what is open. Only the status says which it is, and never whoever asks.
    *
    * @param status one that {@link Status#canBeSent}
    */
   static Action actionAt(Status status) {
-    return status == Status.REFUSED ? Action.SEND_REQUEST_AGAIN : Action.SEND_REQUEST;
+    return status == Status.READY_TO_SEND ? Action.SEND_REQUEST : Action.SEND_REQUEST_AGAIN;
   }
 
   private Optional<Instant> waitUntil(Connection connection, UUID request) throws SQLException {
@@ -189,14 +192,17 @@ public class Sendings {
             return new SendingResult.NotFound();
           }
           var now = found.get();
+          if (now.status() != null && now.status().isFinished()) {
+            return new SendingResult.Ended();
+          }
           if (now.status() == null || !now.status().canBeSent()) {
-            return now.status() != null && now.status().isFinished()
-                ? new SendingResult.Ended()
-                : new SendingResult.Sent();
+            return new SendingResult.Sent();
           }
           if (!now.isPending()) {
-            // Again, because the answer was lost, or a colleague did it.
-            return new SendingResult.Done();
+            // Again, because the answer was lost, or a colleague did it. Or it has left.
+            return now.status().isWaitingForAnswer() && hasLeftSince(connection, request)
+                ? new SendingResult.Sent()
+                : new SendingResult.Done();
           }
           if (now.version() != version) {
             return new SendingResult.ChangedMeanwhile();
@@ -204,6 +210,25 @@ public class Sendings {
           lifecycle.undoSending(connection, who.person(), request);
           return new SendingResult.Done();
         });
+  }
+
+  /**
+   * Whether the last thing that came of "Send" is that it left, and not that it didn't. Each time
+   * that it leaves, it gets another link.
+   */
+  private static boolean hasLeftSince(Connection connection, UUID request) throws SQLException {
+    var ended = List.of(HistoryEvent.SENDING_UNDONE, HistoryEvent.SENDING_STOPPED);
+    var stopped = History.nthLast(connection, request, ended, 1);
+    try (var question =
+        connection.prepareStatement(
+            "SELECT max(made_at) FROM core.access_grant WHERE subject_id = ? AND purpose = 'UPLOAD'")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        var left = answer.getObject(1, OffsetDateTime.class);
+        return stopped.isEmpty() || left != null && stopped.get().isBefore(left.toInstant());
+      }
+    }
   }
 
   /** The one under way is finished, and no other one begins. */
@@ -360,6 +385,7 @@ public class Sendings {
    * @param status null when only a later release knows it
    * @param at when it leaves, or null when nobody has pressed. As with the next three
    * @param next when it is tried. Later than that, after a try that failed
+   * @param sentTo where it went the last time, or null. As with the next two
    */
   private record Held(
       UUID pack,
@@ -371,14 +397,22 @@ public class Sendings {
       String to,
       boolean isUrgent,
       String sentTo,
+      UUID sentMark,
+      boolean wasUrgent,
       int tries) {
 
     private boolean isPending() {
       return at != null;
     }
 
-    private boolean isLike(String address, String wanted, boolean urgent) {
-      return wanted.equals(address) && isUrgent == urgent;
+    /** What waits to leave. */
+    private boolean isLike(String address, boolean urgent) {
+      return address.equals(to) && isUrgent == urgent;
+    }
+
+    /** What left the last time. Whether to the same confirmation, somebody else must ask. */
+    private boolean wasSentLike(String address, boolean urgent) {
+      return address.equals(sentTo) && wasUrgent == urgent;
     }
   }
 
@@ -394,7 +428,7 @@ public class Sendings {
         connection.prepareStatement(
             """
             SELECT pack_id, status, sending_version, sending_at, sending_by, sending_to, is_urgent,
-              sent_to, sending_next, sending_tries
+              sent_to, sending_next, sending_tries, sent_mark, coalesce(sent_urgent, is_urgent)
             FROM transfers.request WHERE id = ? FOR NO KEY UPDATE\
             """)) {
       question.setObject(1, request);
@@ -415,6 +449,8 @@ public class Sendings {
                 answer.getString(6),
                 answer.getBoolean(7),
                 answer.getString(8),
+                answer.getObject(11, UUID.class),
+                answer.getBoolean(12),
                 answer.getInt(10)));
       }
     }

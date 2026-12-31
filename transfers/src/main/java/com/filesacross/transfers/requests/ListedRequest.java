@@ -21,6 +21,9 @@ import java.util.UUID;
  * @param isLocked whether its link was locked after too many wrong codes
  * @param isOnHold whether its link waits for a decision about the Old Practice. Never whose
  * @param hasNotes whether somebody of the practice wrote one that is still there
+ * @param addressNews what became of the address, or null when it is still right
+ * @param isToSendAgain whether the address is right now, and only somebody must send it again.
+ *     Never when something else is missing too
  */
 public record ListedRequest(
     UUID id,
@@ -36,4 +39,6 @@ public record ListedRequest(
     EmailState email,
     boolean isLocked,
     boolean isOnHold,
-    boolean hasNotes) {}
+    boolean hasNotes,
+    AddressNews addressNews,
+    boolean isToSendAgain) {}

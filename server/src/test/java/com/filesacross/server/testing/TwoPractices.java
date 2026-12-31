@@ -7,6 +7,7 @@ import com.filesacross.transfers.requests.References;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -482,6 +483,11 @@ public class TwoPractices {
     openForm(practice);
     addChange(practice);
     addLink(practice);
+    // Of yesterday, so that whatever a test sends comes after it.
+    addSending(
+        practice,
+        "records." + practice.directoryEntry() + "@old.example",
+        clock.instant().minus(Duration.ofDays(1)));
     return practice;
   }
 
@@ -600,7 +606,10 @@ public class TwoPractices {
           FROM transfers.directory_address a
           WHERE a.entry_id = '%1$s' AND c.new_mark = a.mark;
         UPDATE transfers.directory_address a SET address = c.old_address, problem = (
-              SELECT problem FROM transfers.stopped_mailbox WHERE address = c.old_address)
+              SELECT min(s.problem) FROM (
+                SELECT address, problem FROM transfers.stopped_mailbox
+                UNION ALL SELECT address, problem FROM transfers.directory_address) s
+              WHERE s.address = c.old_address)
           FROM transfers.address_change c WHERE a.entry_id = '%1$s' AND c.new_mark = a.mark;
         UPDATE transfers.address_change c SET restored_mark = a.mark
           FROM transfers.directory_address a WHERE a.entry_id = '%1$s' AND c.entry_id = a.entry_id
@@ -671,6 +680,25 @@ public class TwoPractices {
         practice.id());
   }
 
+  /** Where the link went. The database knows it already when the Request had an address before. */
+  private void addSending(Practice practice, String address, Instant at) {
+    run(
+        """
+        INSERT INTO transfers.request_sending (grant_id, request_id, entry_id, address, mark,
+          is_urgent, sent_at, practice_id)
+        SELECT ?, ?, ?, ?, coalesce((SELECT mark FROM transfers.directory_address
+          WHERE entry_id = ?), gen_random_uuid()), false, ?, ?
+        ON CONFLICT (grant_id) DO UPDATE SET sent_at = excluded.sent_at\
+        """,
+        practice.link(),
+        practice.request(),
+        practice.directoryEntry(),
+        remember(address),
+        practice.directoryEntry(),
+        at.atOffset(ZoneOffset.UTC),
+        practice.id());
+  }
+
   /** What stands in the address of the link. */
   public String linkTokenOf(Practice practice) {
     return remember("invented-upload-" + practice.link());
@@ -708,6 +736,7 @@ public class TwoPractices {
     helper.asAdministrator(
         "DELETE FROM core.access_grant WHERE id = '%s'".formatted(practice.link()));
     addLink(practice);
+    addSending(practice, address, clock.instant());
     run(
         "UPDATE core.access_grant SET ended_at = NULL, end_reason = NULL, basis = ("
             + "SELECT mark FROM transfers.directory_address WHERE entry_id = ?) WHERE id = ?",

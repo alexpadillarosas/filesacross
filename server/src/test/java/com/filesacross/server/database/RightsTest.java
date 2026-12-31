@@ -186,6 +186,10 @@ class RightsTest {
         "SELECT transfers.practice_of_pending_change(gen_random_uuid())",
         "INSERT INTO transfers.stopped_mailbox VALUES ('a@b.example', 'RETURNED')",
         "DELETE FROM transfers.stopped_mailbox",
+        "SELECT * FROM transfers.renewed_mark",
+        "UPDATE transfers.request_sending SET mark = gen_random_uuid()",
+        "DELETE FROM transfers.request_sending",
+        "UPDATE transfers.directory_call SET about_mark = gen_random_uuid()",
         "DELETE FROM transfers.directory_address",
         "UPDATE transfers.directory_call SET address = 'a@b.example'",
         "UPDATE transfers.directory_call SET called_by = gen_random_uuid()",
@@ -388,6 +392,7 @@ class RightsTest {
             "transfers.request_note DELETE INSERT SELECT",
             "transfers.request_note_deletion INSERT SELECT",
             "transfers.request_opening INSERT SELECT",
+            "transfers.request_sending INSERT SELECT",
             "transfers.signed_form INSERT SELECT",
             "transfers.signed_recipient INSERT SELECT",
             "transfers.signer INSERT SELECT",
@@ -434,7 +439,7 @@ class RightsTest {
             "core.visitor_session ends_at",
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
-            "transfers.directory_address address problem",
+            "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request address_noted closed_choice closed_note closed_reason delete_at is_urgent not_sent"

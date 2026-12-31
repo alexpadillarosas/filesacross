@@ -1998,7 +1998,7 @@ export interface components {
             id: components["schemas"]["UUID"];
         };
         /** @enum {string} */
-        AddressNews: "PROPOSED" | "REPLACED";
+        AddressNews: "PROPOSED" | "REPLACED" | "CONFIRMED_AGAIN" | "STOPPED";
         AllowNewRequestsRequest: {
             stop: components["schemas"]["UUID"];
         };
@@ -2170,6 +2170,11 @@ export interface components {
             openedBy: string;
             before: components["schemas"]["UUID"];
         };
+        EarlierSending: {
+            address: string;
+            at: components["schemas"]["Instant"];
+            emailState?: components["schemas"]["EmailState"];
+        };
         EmailHistoryRequest: {
             template: components["schemas"]["Template"];
         };
@@ -2185,7 +2190,7 @@ export interface components {
             body: string;
         };
         /** @enum {string} */
-        EmailState: "NOT_SENT" | "TRYING_AGAIN" | "SENT" | "DELIVERED" | "DELAYED" | "RETURNED" | "NO_MAILBOX" | "COMPLAINT" | "FAILED";
+        EmailState: "NOT_SENT" | "TRYING_AGAIN" | "SENT" | "DELIVERED" | "DELAYED" | "NOT_TRIED" | "RETURNED" | "NO_MAILBOX" | "COMPLAINT" | "FAILED";
         EmailWording: {
             template: components["schemas"]["Template"];
             audience: components["schemas"]["Audience"];
@@ -2403,6 +2408,8 @@ export interface components {
             locked: boolean;
             onHold: boolean;
             hasNotes: boolean;
+            addressNews?: components["schemas"]["AddressNews"];
+            toSendAgain: boolean;
         };
         ListingRequest: {
             /** Format: int32 */
@@ -3006,6 +3013,7 @@ export interface components {
             dayBefore?: components["schemas"]["LocalDate"];
             dayAfter?: components["schemas"]["LocalDate"];
             changed: components["schemas"]["PackPart"][];
+            earlierSending: boolean;
         };
         RequestLimitProblem: {
             type: string;
@@ -3019,6 +3027,8 @@ export interface components {
             next?: components["schemas"]["RequestPlace"];
             endedMeanwhile?: components["schemas"]["EndedMeanwhile"][];
             now?: components["schemas"]["OpenRequestsMark"];
+            /** Format: int32 */
+            toSendAgain?: number;
         };
         RequestListQuestion: {
             list: components["schemas"]["OpenOrFinished"];
@@ -3070,6 +3080,7 @@ export interface components {
             /** Format: int32 */
             version: number;
             address?: string;
+            confirmedOn?: components["schemas"]["LocalDate"];
             missing: components["schemas"]["NotSent"][];
             urgent: boolean;
             pending?: components["schemas"]["PendingSending"];
@@ -3152,6 +3163,7 @@ export interface components {
             emailState: components["schemas"]["EmailState"];
             lockedAt?: components["schemas"]["Instant"];
             addressNews?: components["schemas"]["AddressNews"];
+            earlier: components["schemas"]["EarlierSending"][];
         };
         Session: {
             role: components["schemas"]["Role"];
@@ -3667,7 +3679,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved */
+            /** @description entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6176,7 +6188,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not-allowed, product-off or practice-suspended, or practice-not-checked */
+            /** @description not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6194,7 +6206,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved */
+            /** @description second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6642,7 +6654,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not-allowed, product-off or practice-suspended */
+            /** @description not-allowed or practice-suspended */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6714,7 +6726,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not-allowed, product-off or practice-suspended, or practice-not-checked */
+            /** @description not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6732,7 +6744,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description entry-doubtful, entry-address-stopped, entry-email-stopped, or form-used when this form recorded a call with other details before. Nothing was saved */
+            /** @description entry-doubtful, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6813,7 +6825,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not-allowed, product-off or practice-suspended, or practice-not-checked */
+            /** @description not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6831,7 +6843,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved */
+            /** @description entry-doubtful, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved */
             409: {
                 headers: {
                     [name: string]: unknown;

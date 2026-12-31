@@ -796,7 +796,7 @@ class DirectoryTest {
     assertThat(countAs(PracticeScope.of(both.other().id()), history)).isZero();
   }
 
-  /** The table that everybody sees has no column for it, and its ID holds no time. */
+  /** The tables that everybody sees have no column for it, and no ID there holds a time. */
   @Test
   void theSharedTableDoesNotSayWhoOrWhen() {
     var id = UUID.fromString(added(harbour()));
@@ -824,8 +824,10 @@ class DirectoryTest {
                 SELECT attname FROM pg_attribute WHERE attrelid = 'transfers.directory_address'::regclass
                   AND attnum > 0 AND NOT attisdropped ORDER BY attnum\
                 """))
-        // Nor whose email came back. The mark is only made by chance.
-        .containsExactly("entry_id", "address", "problem", "mark");
+        // Nor whose email came back. The mark is only made by chance. Of the confirmation,
+        // everybody may
+        // see the day (D-85), which has no time and names nobody.
+        .containsExactly("entry_id", "address", "problem", "mark", "confirmed_on");
     assertThat(
             helper.asAdministrator(
                 "SELECT count(*) FROM transfers.directory_address"

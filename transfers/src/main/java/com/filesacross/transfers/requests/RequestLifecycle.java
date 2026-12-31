@@ -234,7 +234,9 @@ public class RequestLifecycle {
       throw new StatusRefusedException(before.status(), to);
     }
     var address = to == Status.SENT ? addressFor(connection, pack, request) : null;
-    // The entry is held, so both belong together.
+    // The entry is held, so the address stays. Its mark can still change, when somebody confirms
+    // the
+    // same mailbox again for another entry. Then the email is stopped before it leaves.
     var mark =
         to == Status.SENT
             ? Addresses.markOf(connection, RequestRows.entryOf(connection, request).orElseThrow())
@@ -252,9 +254,10 @@ public class RequestLifecycle {
             || before.status() == Status.NEW_FROM_WEBSITE)) {
       nameOnForm(connection, request);
     }
-    // One that stays where it is has been there since then.
+    // One that stays where it is has been there since then, but each sending begins again.
     var now = clock.instant();
-    var since = before.status() == to ? before.since() : now.atOffset(ZoneOffset.UTC);
+    var stays = before.status() == to && to != Status.SENT;
+    var since = stays ? before.since() : now.atOffset(ZoneOffset.UTC);
     var wasWaiting = before.status() == Status.WAITING_FOR_SIGNATURE;
     try (var change =
         connection.prepareStatement(
@@ -307,7 +310,7 @@ public class RequestLifecycle {
         outbox.removeWaiting(connection, Outbox.Subject.answer(given.id()));
       }
     }
-    if (to == Status.REFUSED || to.isFinished()) {
+    if (to == Status.REFUSED || to == Status.SENT || to.isFinished()) {
       endLink(connection, request);
     }
     if (isReopened || wasWaiting && to.isFinished()) {
@@ -349,7 +352,8 @@ public class RequestLifecycle {
   /**
    * Nobody can send files for it any more. So nothing opens it from now on: no code, also one that
    * is on its way, no browser that has it open or is remembered, and no typed Reference. An email
-   * that hasn't left would bring a dead link. The next sending makes a new one.
+   * that hasn't left would bring a dead link. Each sending makes a new one, after what was there
+   * ended here.
    */
   private void endLink(Connection connection, UUID request) throws SQLException {
     // Before it ends, because afterwards nobody finds it. Whoever makes another one holds the pack.
@@ -385,8 +389,9 @@ public class RequestLifecycle {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT r.address_noted, r.sent_mark IS DISTINCT FROM (
-                SELECT a.mark FROM transfers.directory_address a WHERE a.entry_id = r.entry_id),
+            SELECT r.address_noted, NOT EXISTS (
+                SELECT FROM transfers.directory_address a WHERE a.entry_id = r.entry_id
+                  AND (a.mark = r.sent_mark OR transfers.is_confirmed_again(r.sent_mark, a.mark))),
               r.entry_id IN (%s)
             FROM transfers.request r WHERE r.id = ?
               AND r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED')

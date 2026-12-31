@@ -171,7 +171,7 @@ public class EndNotices implements ModuleEmails {
       case NOT_SENT, TRYING_AGAIN -> Told.WAITING;
       // Whoever marked it as spam has got it.
       case SENT, DELIVERED, DELAYED, COMPLAINT -> Told.EMAILED;
-      case RETURNED, NO_MAILBOX, FAILED -> Told.NOT_TOLD;
+      case NOT_TRIED, RETURNED, NO_MAILBOX, FAILED -> Told.NOT_TOLD;
     };
   }
 
@@ -235,7 +235,7 @@ public class EndNotices implements ModuleEmails {
   public void reported(
       Connection connection, Sent email, EmailReports.Kind before, EmailReports.Kind kind)
       throws SQLException {
-    if (isReturn(kind) && !isReturn(before)) {
+    if (isNotDelivered(kind) && !isNotDelivered(before)) {
       recordNotDelivered(connection, email);
     }
   }
@@ -244,7 +244,9 @@ public class EndNotices implements ModuleEmails {
     history.record(connection, HistoryEvent.ENDED_EMAIL_NOT_DELIVERED, Actor.JOB, email.subject());
   }
 
-  private static boolean isReturn(EmailReports.Kind kind) {
-    return kind == EmailReports.Kind.RETURNED || kind == EmailReports.Kind.NO_MAILBOX;
+  private static boolean isNotDelivered(EmailReports.Kind kind) {
+    return kind == EmailReports.Kind.NOT_TRIED
+        || kind == EmailReports.Kind.RETURNED
+        || kind == EmailReports.Kind.NO_MAILBOX;
   }
 }

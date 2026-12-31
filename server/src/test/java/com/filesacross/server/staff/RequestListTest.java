@@ -81,7 +81,8 @@ class RequestListTest {
     signInAgain();
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request, transfers.signed_form,"
+            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.request_sending, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check");
   }
@@ -292,7 +293,11 @@ class RequestListTest {
             "emailState",
             "locked",
             "onHold",
-            "hasNotes")
+            "hasNotes",
+            "addressNews",
+            "toSendAgain")
+        .containsEntry("toSendAgain", false)
+        .containsEntry("addressNews", null)
         .containsEntry("hasNotes", false)
         .containsEntry("onHold", false)
         .containsEntry("locked", false)
@@ -1213,7 +1218,8 @@ class RequestListTest {
     } finally {
       helper.asAdministrator(
           "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-              + " transfers.request_note, transfers.request_note_deletion, transfers.request");
+              + " transfers.request_note, transfers.request_note_deletion,"
+              + " transfers.request_sending, transfers.request");
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER USER");
       dropped.forEach(helper::asAdministrator);
     }

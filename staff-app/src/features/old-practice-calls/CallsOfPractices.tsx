@@ -26,6 +26,7 @@ const OF_THE_PRACTICE = [
   'entry-doubtful',
   'entry-address-stopped',
   'entry-email-stopped',
+  'entry-change-waits',
 ] as const;
 
 type List = 'waiting' | 'others';

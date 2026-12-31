@@ -4,6 +4,7 @@ import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
@@ -355,7 +356,7 @@ public class Changes implements WhenSuspended {
       end(connection, change, Stored.REJECTED, now, decider, by(who));
       return done(connection, wanted, who.person(), now);
     }
-    calls.onlyWhenPracticeMayConfirm(connection);
+    calls.onlyWhenPracticeMayConfirm(connection, false);
     if (isDoubtful(connection, entry, now)) {
       return new ChangeResult.Doubtful();
     }
@@ -426,7 +427,12 @@ public class Changes implements WhenSuspended {
     var isOldStopped = Addresses.isStopped(connection, before.email());
     ChangeRows.decide(connection, change.id(), Stored.APPROVED, now, decider);
     var mark =
-        ChangeRows.replace(connection, change.entry(), change.oldMark(), change.call().email());
+        ChangeRows.replace(
+            connection,
+            change.entry(),
+            change.oldMark(),
+            change.call().email(),
+            TimeZones.today(connection, change.proposedAt()));
     ChangeRows.noteNewMark(connection, change.id(), mark);
     emails.stopReminding(connection, change.id(), true);
     if (!isOldStopped) {
@@ -501,7 +507,9 @@ public class Changes implements WhenSuspended {
           }
           ChangeRows.reverse(connection, wanted, superAdmin.person(), now);
           ChangeRows.noteRestoredMark(
-              connection, wanted, ChangeRows.replace(connection, entry, mark, change.oldEmail()));
+              connection,
+              wanted,
+              ChangeRows.replace(connection, entry, mark, change.oldEmail(), null));
           emails.forgetOldAddress(connection, wanted);
           log.add(connection, OutsideEntry.Kind.ADDRESS_REVERSED, entry, mark);
           record(connection, HistoryEvent.SHARED_ENTRY_CHANGE_REVERSED, by(superAdmin), entry);

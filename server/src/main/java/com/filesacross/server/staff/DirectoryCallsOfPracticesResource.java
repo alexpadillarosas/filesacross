@@ -184,7 +184,7 @@ public class DirectoryCallsOfPracticesResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
+          "entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,

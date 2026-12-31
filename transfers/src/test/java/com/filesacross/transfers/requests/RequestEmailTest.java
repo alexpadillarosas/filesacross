@@ -249,7 +249,7 @@ class RequestEmailTest {
             switch (state) {
               case NOT_SENT, TRYING_AGAIN -> EndNotices.Told.WAITING;
               case SENT, DELIVERED, DELAYED, COMPLAINT -> EndNotices.Told.EMAILED;
-              case RETURNED, NO_MAILBOX, FAILED -> EndNotices.Told.NOT_TOLD;
+              case NOT_TRIED, RETURNED, NO_MAILBOX, FAILED -> EndNotices.Told.NOT_TOLD;
             });
   }
 

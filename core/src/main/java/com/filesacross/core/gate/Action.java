@@ -93,6 +93,8 @@ public enum Action implements Gate.Rule {
   RESET_STAFF(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
   /** In a list that all practices share, whichever product has one. */
   FIND_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /** One of them that is known already, for example because something open is about it. */
+  SEE_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** For everybody, although only the own practice and the Super Admin may know who did it. */
   ADD_SHARED_ENTRY(Who.PERSON_OF_PRACTICE, Work.NEW),
   /**
@@ -100,9 +102,19 @@ public enum Action implements Gate.Rule {
    * address then, so only one that was checked itself may do it.
    */
   RECORD_SHARED_ENTRY_CALL(Who.PERSON_OF_PRACTICE, Work.SENDING),
+  /**
+   * The same after emails to the address came back, when it is right all the same. What was sent
+   * there can only be sent again then, so it goes on as that does.
+   */
+  CONFIRM_ADDRESS_AGAIN(Who.PERSON_OF_PRACTICE, Work.SENDING_AGAIN),
   /** Of somebody else, about a number that this person added: whether it is really listed. */
   DECIDE_SHARED_ENTRY_CALL(Who.PERSON_OF_PRACTICE, Work.NEW),
-  /** The same, for any practice. The Super Admin never records a call. */
+  /**
+   * The same for a call about an address that is right all the same. It can also be dropped, which
+   * needs no practice that was checked. Taking it needs {@link #TAKE_ADDRESS_AGAIN} too.
+   */
+  DECIDE_ADDRESS_AGAIN(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** One of either kind, for any practice. The Super Admin never records a call. */
   DECIDE_SHARED_ENTRY_CALL_OF_PRACTICE(Who.SUPER_ADMIN),
   /** Which practice recorded which call, and what became of it. */
   SEE_SHARED_ENTRY_CALLS(Who.SUPER_ADMIN),
@@ -111,6 +123,8 @@ public enum Action implements Gate.Rule {
    * whoever decides.
    */
   CONFIRM_SHARED_ENTRY(Who.WORKER, Work.SENDING),
+  /** The same for one that was confirmed before and is right all the same. */
+  TAKE_ADDRESS_AGAIN(Who.WORKER, Work.SENDING_AGAIN),
   /**
    * Another address for such an entry, which was given on the phone. It puts what was sent to the
    * old one on hold in every practice, so only a practice that was checked itself may do it.

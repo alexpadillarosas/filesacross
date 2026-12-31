@@ -211,7 +211,10 @@ public class RequestAnswers {
             // Again, because the answer was lost, or a colleague did it.
             return ResumeResult.DONE;
           }
-          if (!isNewest || status != Status.CANNOT_UPLOAD) {
+          // While it is about to be sent again, going on with the old link would stop that.
+          if (!isNewest
+              || status != Status.CANNOT_UPLOAD
+              || RequestRows.isAboutToLeave(connection, request)) {
             return ResumeResult.CHANGED;
           }
           if (stateOf(connection, request).isOver()) {
@@ -237,7 +240,7 @@ public class RequestAnswers {
    */
   OpenedRequest.Resume resumeOf(Connection connection, UUID request, Status status)
       throws SQLException {
-    if (status != Status.CANNOT_UPLOAD) {
+    if (status != Status.CANNOT_UPLOAD || RequestRows.isAboutToLeave(connection, request)) {
       return null;
     }
     return new OpenedRequest.Resume(

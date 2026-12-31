@@ -33,7 +33,7 @@
       },
       "AddressNews" : {
         "type" : "string",
-        "enum" : [ "PROPOSED", "REPLACED" ]
+        "enum" : [ "PROPOSED", "REPLACED", "CONFIRMED_AGAIN", "STOPPED" ]
       },
       "AllowNewRequestsRequest" : {
         "required" : [ "stop" ],
@@ -522,6 +522,21 @@
           }
         }
       },
+      "EarlierSending" : {
+        "required" : [ "address", "at" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/EmailState"
+          }
+        }
+      },
       "EmailHistoryRequest" : {
         "required" : [ "template" ],
         "type" : "object",
@@ -564,7 +579,7 @@
       },
       "EmailState" : {
         "type" : "string",
-        "enum" : [ "NOT_SENT", "TRYING_AGAIN", "SENT", "DELIVERED", "DELAYED", "RETURNED", "NO_MAILBOX", "COMPLAINT", "FAILED" ]
+        "enum" : [ "NOT_SENT", "TRYING_AGAIN", "SENT", "DELIVERED", "DELAYED", "NOT_TRIED", "RETURNED", "NO_MAILBOX", "COMPLAINT", "FAILED" ]
       },
       "EmailWording" : {
         "type" : "object",
@@ -1150,7 +1165,7 @@
       },
       "ListedRequest" : {
         "type" : "object",
-        "required" : [ "id", "reference", "patient", "oldPractice", "since", "days", "aboutToLeave", "locked", "onHold", "hasNotes" ],
+        "required" : [ "id", "reference", "patient", "oldPractice", "since", "days", "aboutToLeave", "locked", "onHold", "hasNotes", "toSendAgain" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
@@ -1193,6 +1208,12 @@
             "type" : "boolean"
           },
           "hasNotes" : {
+            "type" : "boolean"
+          },
+          "addressNews" : {
+            "$ref" : "#/components/schemas/AddressNews"
+          },
+          "toSendAgain" : {
             "type" : "boolean"
           }
         }
@@ -2929,7 +2950,7 @@
       },
       "RequestHistoryEntry" : {
         "type" : "object",
-        "required" : [ "id", "at", "changed" ],
+        "required" : [ "id", "at", "changed", "earlierSending" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
@@ -3000,6 +3021,9 @@
             "items" : {
               "$ref" : "#/components/schemas/PackPart"
             }
+          },
+          "earlierSending" : {
+            "type" : "boolean"
           }
         }
       },
@@ -3043,6 +3067,10 @@
           },
           "now" : {
             "$ref" : "#/components/schemas/OpenRequestsMark"
+          },
+          "toSendAgain" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -3200,6 +3228,9 @@
           },
           "address" : {
             "type" : "string"
+          },
+          "confirmedOn" : {
+            "$ref" : "#/components/schemas/LocalDate"
           },
           "missing" : {
             "type" : "array",
@@ -3418,7 +3449,7 @@
       },
       "SentRequest" : {
         "type" : "object",
-        "required" : [ "address", "urgent", "emailState" ],
+        "required" : [ "address", "urgent", "emailState", "earlier" ],
         "properties" : {
           "address" : {
             "type" : "string"
@@ -3434,6 +3465,12 @@
           },
           "addressNews" : {
             "$ref" : "#/components/schemas/AddressNews"
+          },
+          "earlier" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/EarlierSending"
+            }
           }
         }
       },
@@ -4587,7 +4624,7 @@
             }
           },
           "409" : {
-            "description" : "entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
+            "description" : "entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -7534,7 +7571,7 @@
             }
           },
           "403" : {
-            "description" : "not-allowed, product-off or practice-suspended, or practice-not-checked",
+            "description" : "not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -7554,7 +7591,7 @@
             }
           },
           "409" : {
-            "description" : "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
+            "description" : "second-person-needed when whoever decides made the call, only-filesacross-confirms when only the Super Admin decides now, entry-call-decided when it was decided in another way, entry-doubtful, entry-address-stopped, entry-email-stopped, or entry-change-waits. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -8119,7 +8156,7 @@
             }
           },
           "403" : {
-            "description" : "not-allowed, product-off or practice-suspended",
+            "description" : "not-allowed or practice-suspended",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -8215,7 +8252,7 @@
             }
           },
           "403" : {
-            "description" : "not-allowed, product-off or practice-suspended, or practice-not-checked",
+            "description" : "not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -8235,7 +8272,7 @@
             }
           },
           "409" : {
-            "description" : "entry-doubtful, entry-address-stopped, entry-email-stopped, or form-used when this form recorded a call with other details before. Nothing was saved",
+            "description" : "entry-doubtful, entry-address-stopped, entry-email-stopped, entry-change-waits, or form-used when this form recorded a call with other details before. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -8341,7 +8378,7 @@
             }
           },
           "403" : {
-            "description" : "not-allowed, product-off or practice-suspended, or practice-not-checked",
+            "description" : "not-allowed, practice-suspended, practice-not-checked, or product-off unless it is about an address that is stopped",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -8361,7 +8398,7 @@
             }
           },
           "409" : {
-            "description" : "entry-doubtful, entry-address-stopped, or entry-email-stopped. Nothing was saved",
+            "description" : "entry-doubtful, entry-address-stopped when it isn't the address that is stopped, entry-email-stopped, or entry-change-waits when it is and somebody wants to replace it. Nothing was saved",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

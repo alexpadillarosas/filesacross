@@ -259,6 +259,8 @@ class PracticeTablesTest {
             + " SELECT id, gen_random_uuid(), now(), now() FROM transfers.directory_entry LIMIT 1");
     helper.asAdministrator(
         "INSERT INTO transfers.stopped_mailbox VALUES ('stopped@old.example', 'RETURNED')");
+    helper.asAdministrator(
+        "INSERT INTO transfers.renewed_mark VALUES (gen_random_uuid(), gen_random_uuid())");
   }
 
   @Test
@@ -312,7 +314,7 @@ class PracticeTablesTest {
         helper.asAdministrator(
             """
             SELECT table_schema || '.' || table_name FROM information_schema.tables
-            WHERE table_schema = 'transfers' AND table_name <> 'past_hold' ORDER BY 1\
+            WHERE table_schema = 'transfers' AND table_name NOT IN ('past_hold', 'renewed_mark') ORDER BY 1\
             """);
     // The application has no right to it at all, so nobody needs a policy.
     assertThatThrownBy(() -> rowsAs(transactions, helping, "SELECT '1' FROM transfers.past_hold"))
@@ -814,7 +816,10 @@ class PracticeTablesTest {
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_request(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.has_reversed_change(uuid) -> boolean",
+            "transfers.is_confirmed_again(uuid,uuid) -> boolean",
             "transfers.is_mark_since(uuid,uuid) -> boolean",
+            // It says only yes or no, about an address that whoever asks knows already.
+            "transfers.is_report_of_now(uuid,text,timestamp with time zone,boolean) -> boolean",
             "transfers.is_same_person(uuid,uuid) -> boolean",
             // This one and those that remember a mailbox write what nobody else may write.
             "transfers.keep_hold() -> trigger",
@@ -822,6 +827,7 @@ class PracticeTablesTest {
                 + " found_practice_id uuid, found_requests bigint, found_practices bigint)",
             "transfers.list_directory_calls(boolean,uuid,integer)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.note_confirmed_again() -> trigger",
             "transfers.other_practice_waits_for(uuid,uuid,text) -> boolean",
             "transfers.practice_of_pending_change(uuid) -> uuid",
             // This one goes into the practice whose proposal ends, and gives nothing back.
@@ -834,6 +840,10 @@ class PracticeTablesTest {
                 FUNCTIONS.formatted(
                     "DISTINCT concat_ws(' ', proowner::regrole, proconfig, proacl)", "prosecdef")))
         .containsExactly(
+            // A trigger asks this one too.
+            "filesacross_lookup {\"search_path=pg_catalog, pg_temp\"}"
+                + " {filesacross_lookup=X/filesacross_lookup,filesacross_app=X/filesacross_lookup"
+                + ",filesacross_migrator=X/filesacross_lookup}",
             "filesacross_lookup {\"search_path=pg_catalog, pg_temp\"}"
                 + " {filesacross_lookup=X/filesacross_lookup,filesacross_app=X/filesacross_lookup}",
             // Only the command that deletes learns what is due.
@@ -877,7 +887,9 @@ class PracticeTablesTest {
             "transfers.check_note_deletion()",
             "transfers.check_signed_recipient()",
             "transfers.check_status()",
+            "transfers.has_report(text,text)",
             "transfers.keep_ended_call()",
+            "transfers.keep_sending()",
             "transfers.keep_signed()",
             "transfers.may_be_forgotten(uuid)",
             "transfers.note_status()",
@@ -937,15 +949,18 @@ class PracticeTablesTest {
             "core.session SELECT expires_at id person_id practice_id step token_hash",
             "core.set_up_link SELECT id practice_id token_hash",
             "core.visitor_session SELECT id practice_id token_hash",
-            "transfers.address_change SELECT decide_by ended_at entry_id id new_mark old_address"
-                + " old_mark practice_id proposed_at remind_at reminded_at restored_mark reversed_at"
-                + " state",
+            "transfers.address_change SELECT decide_by ended_at entry_id id new_address new_mark"
+                + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
+                + " reversed_at second_by_platform state",
             "transfers.directory_addition SELECT added_by entry_id",
-            "transfers.directory_address SELECT entry_id mark",
-            "transfers.directory_call SELECT called_at entry_id id practice_id state",
+            "transfers.directory_address SELECT address entry_id mark problem",
+            "transfers.directory_call SELECT about_mark address called_at decided_by_platform"
+                + " ended_at entry_id id practice_id state",
             "transfers.past_hold SELECT began ended entry_id mark",
+            "transfers.renewed_mark SELECT earlier_mark later_mark",
             "transfers.request SELECT address_noted delete_at entry_id id practice_id reference"
-                + " sending_next sent_mark sent_to status");
+                + " sending_next sent_mark status",
+            "transfers.request_sending SELECT entry_id mark practice_id request_id");
     assertThat(
             helper.asAdministrator(
                 """
@@ -1467,6 +1482,182 @@ class PracticeTablesTest {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }
         });
+  }
+
+  /**
+   * What was sent before Story 3.10: where each link went is only known for the last one, and for
+   * earlier ones with the same mark. Two entries with one mailbox are both stopped from now on.
+   */
+  @Test
+  void whatWasSentBeforeKnowsWhereItWent() throws SQLException {
+    withOldDatabase(
+        "32",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              SET LOCAL session_replication_role = replica;
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now());
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at, time_zone)
+              VALUES ('%2$s', 'B', 'B', '98999999903', gen_random_uuid(), now(), 'Australia/Perth');
+              INSERT INTO core.person (id, email, role, created_at, practice_id)
+              VALUES ('%1$s', 'kim@clinic.example', 'STAFF', now(), '%1$s');
+              INSERT INTO transfers.directory_entry
+                (id, name, suburb, state, phone, listing, needs_approval)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'A' || n, 'B', 'NSW',
+                '025550123' || n, 'https://a.example', false FROM generate_series(1, 6) AS n;
+              INSERT INTO transfers.directory_address (entry_id, address, mark, problem)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, address,
+                format('00000000-0000-0000-0000-0000000000a%%s', n)::uuid, problem
+              FROM (VALUES (1, 'one@old.example', 'RETURNED'), (2, 'one@old.example', NULL),
+                (3, 'three@old.example', NULL), (4, 'four@old.example', NULL),
+                (5, 'five@old.example', NULL), (6, 'six@old.example', 'RETURNED'))
+                AS t (n, address, problem);
+              INSERT INTO transfers.stopped_mailbox VALUES ('six@old.example', 'COMPLAINT');
+              INSERT INTO transfers.directory_call (id, entry_id, form_id, phone, listing, address,
+                called_by, called_at, ended_at, needs_second, state, practice_id)
+              SELECT gen_random_uuid(), entry_id, gen_random_uuid(), '0255501233',
+                'https://a.example', address, '%1$s', '2026-12-01T20:00:00Z', '2026-12-05T20:00:00Z',
+                false, 'CONFIRMED', '%1$s'
+              FROM transfers.directory_address WHERE problem IS NULL AND address <> 'one@old.example';
+              INSERT INTO transfers.address_change (id, entry_id, form_id, phone, listing,
+                old_address, new_address, old_mark, new_mark, proposed_by, proposed_at, remind_at,
+                decide_by, state, ended_at, second_by, second_at, reversed_by, reversed_at,
+                restored_mark, practice_id)
+              SELECT gen_random_uuid(), entry::uuid, gen_random_uuid(), '0255501233',
+                'https://a.example', old, new, gen_random_uuid(), new_mark::uuid, gen_random_uuid(),
+                '2026-12-03T15:30:00Z', '2026-12-04T15:30:00Z', '2026-12-06T15:30:00Z', 'APPROVED',
+                '2026-12-04T20:00:00Z', gen_random_uuid(), '2026-12-04T20:00:00Z',
+                CASE WHEN back IS NOT NULL THEN gen_random_uuid() END,
+                CASE WHEN back IS NOT NULL THEN '2026-12-05T00:00:00Z'::timestamptz END, back::uuid,
+                '%2$s'
+              FROM (VALUES
+                ('00000000-0000-0000-0000-000000000004', 'before@old.example', 'four@old.example',
+                  '00000000-0000-0000-0000-0000000000a4', NULL),
+                ('00000000-0000-0000-0000-000000000005', 'five@old.example', 'wrong@old.example',
+                  '00000000-0000-0000-0000-0000000000c5', '00000000-0000-0000-0000-0000000000a5'))
+                AS t (entry, old, new, new_mark, back);
+              INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+                created_at, practice_id, sent_to, sent_mark, is_urgent)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, gen_random_uuid(),
+                '00000000-0000-0000-0000-000000000003', reference, status, now(), now(), '%1$s',
+                sent_to, mark::uuid, true
+              FROM (VALUES
+                (1, 'CCC-222', 'SENT', 'three@old.example', '00000000-0000-0000-0000-0000000000a3'),
+                (2, 'DDD-222', 'READY_TO_SEND', NULL, NULL),
+                (3, 'FFF-222', 'REFUSED', 'three@old.example',
+                  '00000000-0000-0000-0000-0000000000a3')) AS t (n, reference, status, sent_to, mark);
+              INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by,
+                made_at, expires_at, ended_at, end_reason, basis, practice_id)
+              SELECT format('00000000-0000-0000-0000-0000000000b%%s', n)::uuid, 'UPLOAD',
+                format('00000000-0000-0000-0000-00000000000%%s', request)::uuid,
+                sha256(n::text::bytea), 1, '%1$s', now() + n * interval '1 minute',
+                now() + interval '60 days', CASE WHEN n <> 3 THEN now() END,
+                CASE WHEN n <> 3 THEN 'REPLACED' END, basis::uuid, '%1$s'
+              FROM (VALUES (1, 1, '00000000-0000-0000-0000-0000000000a9'),
+                (2, 1, '00000000-0000-0000-0000-0000000000a3'),
+                (3, 1, '00000000-0000-0000-0000-0000000000a3'), (4, 3, NULL), (5, 3, NULL))
+                AS t (n, request, basis)\
+              """
+                  .formatted(both.one().id(), both.other().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(grant_id::text, 2), right(request_id::text, 1), address,
+                        right(mark::text, 2), is_urgent) FROM transfers.request_sending ORDER BY 1\
+                      """))
+              .containsExactly(
+                  "b2 1 three@old.example a3 t",
+                  "b3 1 three@old.example a3 t",
+                  // Ended before links had a mark, and still the last one of its Request.
+                  "b5 3 three@old.example a3 t");
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(mark::text, 2), coalesce(problem, '-'),
+                        coalesce(confirmed_on::text, '-')) FROM transfers.directory_address ORDER BY 1\
+                      """))
+              .containsExactly(
+                  "a1 RETURNED -",
+                  "a2 RETURNED -",
+                  // The day of the call in Sydney, and of the proposal in Perth.
+                  "a3 - 2026-12-02",
+                  "a4 - 2026-12-03",
+                  // It came back after a change that was wrong.
+                  "a5 - -",
+                  "a6 COMPLAINT -");
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT coalesce(sent_urgent::text, '-') FROM transfers.request ORDER BY reference\
+                      """))
+              .containsExactly("true", "-", "true");
+          theReleaseBeforeStillWorks(strongest);
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /** What it does with its own SQL, which doesn't know the new table. */
+  private void theReleaseBeforeStillWorks(Transactions strongest) {
+    var practice = PracticeScope.of(both.one().id());
+    var request = "00000000-0000-0000-0000-000000000002";
+    execute(
+        strongest,
+        practice,
+        """
+        UPDATE transfers.request SET sent_to = 'three@old.example',
+          sent_mark = '00000000-0000-0000-0000-0000000000a3' WHERE id = '%1$s';
+        INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by,
+          made_at, expires_at, basis, practice_id)
+        VALUES ('00000000-0000-0000-0000-0000000000b6', 'UPLOAD', '%1$s', sha256('new'), 1, '%2$s',
+          now(), now() + interval '60 days', '00000000-0000-0000-0000-0000000000a3', '%2$s');
+        INSERT INTO core.email (id, template, about_id, grant_id, state, message_id, report,
+          valid_until, due_at, practice_id)
+        VALUES (gen_random_uuid(), 'REQUEST', '%1$s', '00000000-0000-0000-0000-0000000000b6', 'SENT',
+          'invented-6', 'RETURNED', now(), now(), '%2$s')\
+        """
+            .formatted(request, both.one().id()));
+    assertThat(
+            rowsAs(
+                strongest,
+                practice,
+                """
+                SELECT concat_ws(' ', s.address, right(s.mark::text, 2), s.sent_at = g.made_at)
+                FROM transfers.request_sending s JOIN core.access_grant g ON g.id = s.grant_id
+                WHERE s.request_id = '%s'\
+                """
+                    .formatted(request)))
+        .containsExactly("three@old.example a3 t");
+    execute(
+        strongest,
+        practice,
+        """
+        UPDATE transfers.directory_address SET problem = 'RETURNED'
+        WHERE entry_id = '00000000-0000-0000-0000-000000000003'\
+        """);
+    assertThat(
+            rowsAs(
+                strongest,
+                practice,
+                """
+                SELECT problem FROM transfers.directory_address
+                WHERE entry_id = '00000000-0000-0000-0000-000000000003'\
+                """))
+        .containsExactly("RETURNED");
   }
 
   /**

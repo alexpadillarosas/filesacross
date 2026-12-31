@@ -46,7 +46,8 @@ export async function decideAddresses(browser: Browser, page: Page, mode: Mode, 
   await signInAs(clinic.context, staff);
   await clinic.page.goto(`${STAFF}/requests/${sent.request}`);
   await expect(clinic.page.getByText(/^The email address of this Old Practice was/)).toBeVisible();
-  for (const unsaid of [proposing.name, proposer.name, address]) {
+  await expect(clinic.page.getByText(address, { exact: true })).toBeVisible();
+  for (const unsaid of [proposing.name, proposer.name]) {
     await expect(clinic.page.getByRole('main')).not.toContainText(unsaid);
   }
   await expectScreen(clinic.page, 'Request', mode);

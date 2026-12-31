@@ -34,7 +34,10 @@ final class CallRows {
    *
    * @param decidedBy the second person of the practice, or null
    * @param decidedByPlatform the Super Admin as the second person, or null
-   * @param hasAddress whether the entry has an address now, whoever confirmed it
+   * @param aboutMark the confirmation of the address that it is about, because emails to it came
+   *     back. Null when the entry had no address
+   * @param isOver whether it can't be decided any more: another practice was faster, or it is about
+   *     an earlier confirmation
    * @param isDoubtful whether the entry can be there twice, so that nobody can confirm it now
    */
   record Row(
@@ -48,23 +51,35 @@ final class CallRows {
       Instant endedAt,
       UUID decidedBy,
       UUID decidedByPlatform,
-      boolean hasAddress,
+      UUID aboutMark,
+      boolean isOver,
       boolean isDoubtful) {
 
-    /** One that waits is over as soon as another practice was faster. No row says so then. */
+    /** One that waits can be over although no row says so. */
     CallState stateNow() {
-      return state == CallState.WAITING && hasAddress ? CallState.OVERTAKEN : state;
+      return state == CallState.WAITING && isOver ? CallState.OVERTAKEN : state;
     }
   }
+
+  /**
+   * SQL: whether the address "a" of the entry leaves nothing to decide about the call "c". The
+   * function that lists the calls of every practice has the same.
+   */
+  private static final String IS_OVER =
+      """
+      CASE WHEN c.about_mark IS NULL THEN a.entry_id IS NOT NULL
+        ELSE (a.mark = c.about_mark AND a.problem IS NOT NULL) IS NOT TRUE END\
+      """;
 
   private static final String SELECT =
       """
       SELECT c.id, c.entry_id, c.phone, c.listing, c.address, c.called_by, c.called_at, c.state,
-        c.ended_at, c.decided_by, c.decided_by_platform, a.entry_id IS NOT NULL,
+        c.ended_at, c.decided_by, c.decided_by_platform, c.about_mark, %s,
         e.needs_approval
       FROM transfers.directory_call c JOIN transfers.directory_entry e ON e.id = c.entry_id
         LEFT JOIN transfers.directory_address a ON a.entry_id = c.entry_id\s\
-      """;
+      """
+          .formatted(IS_OVER);
 
   private CallRows() {}
 
@@ -76,7 +91,7 @@ final class CallRows {
     return first(connection, "WHERE c.id = ?", id);
   }
 
-  /** The one that waits, also when another practice was faster. */
+  /** The one that waits, also when it is over. */
   static Optional<Row> waitingFor(Connection connection, UUID entry) throws SQLException {
     return first(connection, "WHERE c.entry_id = ? AND c.state = 'WAITING'", entry);
   }
@@ -102,11 +117,12 @@ final class CallRows {
         connection.prepareStatement(
             SELECT
                 + """
-                WHERE c.state = 'WAITING' AND a.entry_id IS NULL
+                WHERE c.state = 'WAITING' AND NOT (%s)
                   AND (?::uuid IS NULL OR (c.called_at, c.id) >
                     (SELECT b.called_at, b.id FROM transfers.directory_call b WHERE b.id = ?))
                 ORDER BY c.called_at, c.id LIMIT ?\
-                """)) {
+                """
+                    .formatted(IS_OVER))) {
       question.setObject(1, before, Types.OTHER);
       question.setObject(2, before, Types.OTHER);
       question.setInt(3, most);
@@ -145,8 +161,9 @@ final class CallRows {
                 momentIn(answer, 9),
                 answer.getObject(10, UUID.class),
                 answer.getObject(11, UUID.class),
-                answer.getBoolean(12),
-                answer.getBoolean(13)));
+                answer.getObject(12, UUID.class),
+                answer.getBoolean(13),
+                answer.getBoolean(14)));
       }
       return rows;
     }
@@ -222,7 +239,8 @@ final class CallRows {
   }
 
   /**
-   * @param needsSecond whether the caller added the number too
+   * @param needsSecond whether somebody else must decide about it
+   * @param aboutMark as in {@link Row}
    * @param state anything else than WAITING ends it at once
    */
   static void add(
@@ -234,14 +252,15 @@ final class CallRows {
       UUID caller,
       Instant now,
       boolean needsSecond,
+      UUID aboutMark,
       CallState state)
       throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             INSERT INTO transfers.directory_call (id, form_id, entry_id, phone, listing, address,
-              called_by, called_at, needs_second, state, ended_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
+              called_by, called_at, needs_second, state, ended_at, about_mark)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
             """)) {
       var moment = now.atOffset(ZoneOffset.UTC);
       change.setObject(1, id);
@@ -256,6 +275,7 @@ final class CallRows {
       change.setString(10, state.name());
       change.setObject(
           11, state == CallState.WAITING ? null : moment, Types.TIMESTAMP_WITH_TIMEZONE);
+      change.setObject(12, aboutMark, Types.OTHER);
       change.executeUpdate();
     }
   }

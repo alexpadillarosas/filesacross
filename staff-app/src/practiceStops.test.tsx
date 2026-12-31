@@ -221,7 +221,10 @@ describe('a practice without new Requests', () => {
       });
   /** What it was sent with, and what the Old Practice answered to it (Story 3.7). */
   const answered = (kind: string, more: object) => ({
-    sent: { address: 'records@harbour.example', urgent: false, emailState: 'DELIVERED' },
+    sent: {
+      ...{ address: 'records@harbour.example', urgent: false, emailState: 'DELIVERED' },
+      earlier: [],
+    },
     answers: [{ id: 'given', kind, at: '2026-12-23T01:02:03Z' }],
     ...more,
   });
@@ -323,6 +326,48 @@ describe('a practice without new Requests', () => {
     answers[`POST ${P}/requests/one/send-again`] = problem(503, 'temporarily-unavailable');
     await press(again);
     expect(sent(`POST ${P}/requests/one/send-again`)).toHaveLength(1);
+  });
+
+  it('can send a Request again and confirm a stopped address, but propose no other one', async () => {
+    const old = {
+      ...{ address: 'old@harbour.example', urgent: false, emailState: 'DELIVERED' },
+      ...{ addressNews: 'REPLACED', earlier: [] },
+    };
+    answers[OPEN] = signed([], { status: 'SENT', sent: old });
+    answers['GET session'] = ofPractice({ newRequestsStopped: true });
+    await open('/requests/one');
+    expect(button(words.sending.sendAgain)).not.toBeNull();
+    cleanup();
+
+    answers[OPEN] = signed(['ADDRESS_STOPPED'], {
+      status: 'SENT',
+      sent: { ...old, addressNews: 'STOPPED' },
+    });
+    answers[`GET ${P}/directory/entries/harbour`] = () =>
+      Response.json({
+        ...{ oldPractice: { ...entry, emailState: 'NOT_CONFIRMED' }, address: 'STOPPED' },
+        ...{ changeProposed: false, missingChecks: [], needsSecond: false, onlyFilesAcross: false },
+      });
+    await open('/requests/one');
+    fireEvent.click(screen.getByRole('link', { name: words.missing.toOldPractice }));
+    await pass(0);
+    expect(button(words.call.startStopped)).not.toBeNull();
+    expect(button(words.change.start)).toBeNull();
+    expect(main()).toContain(LINE);
+    cleanup();
+
+    // The first confirmation of an address is new work.
+    answers[OPEN] = signed(['ADDRESS'], { status: 'SENT', sent: old });
+    answers[`GET ${P}/directory/entries/harbour`] = () =>
+      Response.json({
+        ...{ oldPractice: { ...entry, emailState: 'NOT_CONFIRMED' }, address: 'NOT_CONFIRMED' },
+        ...{ changeProposed: false, missingChecks: [], needsSecond: false, onlyFilesAcross: false },
+      });
+    await open('/requests/one');
+    fireEvent.click(screen.getByRole('link', { name: words.missing.toOldPractice }));
+    await pass(0);
+    expect(button(words.call.start)).toBeNull();
+    expect(main()).toContain(LINE);
   });
 
   it('has no way to a new form for a refused Request that needs a new signature', async () => {

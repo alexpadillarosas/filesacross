@@ -11,6 +11,7 @@ import {
 import { longDate } from '../../shared/dates';
 import { Detail } from '../../shared/Detail';
 import { OutOfDate } from '../../shared/OutOfDate';
+import { ToggleButton } from '../../shared/ToggleButton';
 import { useDateText } from '../../shared/useDateText';
 import { useNamesHidden } from '../../shared/useNamesHidden';
 import { usePointerRest } from '../../shared/usePointerRest';
@@ -40,9 +41,14 @@ export function RequestList(props: RequestListProps) {
   const { t } = useTranslation();
   const whose = `${practice} ${email} ${list}`;
   /** Somebody comes back from a Request. Everything is asked for again, so nothing old is shown. */
-  const [back] = useState(() => (startAt ? { rows: 0, id: startAt } : keptPlace(whose)));
+  const [back] = useState(() =>
+    startAt ? { rows: 0, id: startAt, onlyThose: false } : keptPlace(whose),
+  );
   useEffect(forgetPlace, []);
   const [meanwhile, setMeanwhile] = useState<EndedMeanwhile[]>([]);
+  /** How many must be sent again, when the server knows. */
+  const [toSendAgain, setToSendAgain] = useState<number>();
+  const [onlyThose, setOnlyThose] = useState(back?.onlyThose ?? false);
   const load = useCallback(
     async (after: RequestPlace | undefined, signal: AbortSignal, again?: number) => {
       const answer = await listRequests(practice, email, list, after, signal);
@@ -51,10 +57,14 @@ export function RequestList(props: RequestListProps) {
       }
       if (!after) {
         setMeanwhile(answer.endedMeanwhile ?? []);
+        setToSendAgain(answer.toSendAgain ?? undefined);
       }
       const { now } = answer;
       let { requests: rows, next } = answer;
+      const hasAll = () =>
+        rows.filter((one) => one.toSendAgain).length >= (answer.toSendAgain ?? Infinity);
       const isEnough = () =>
+        (!onlyThose || hasAll()) &&
         rows.length >= (again ?? back?.rows ?? 0) &&
         (again !== undefined ||
           !startAt ||
@@ -79,12 +89,12 @@ export function RequestList(props: RequestListProps) {
         rows = together(rows, more.requests);
         next = more.next;
       }
-      return { rows, next, back: back?.id, now };
+      return { rows, next: onlyThose && hasAll() ? undefined : next, back: back?.id, now };
     },
-    [practice, email, list, back, startAt],
+    [practice, email, list, back, startAt, onlyThose],
   );
   const parts = useParts(load, onSessionChanged);
-  const { rows } = parts;
+  const rows = onlyThose ? parts.rows?.filter((one) => one.toSendAgain) : parts.rows;
   const { hasFailed, news } = useFreshRows(practice, email, parts, onSessionChanged);
   return (
     <>
@@ -96,7 +106,16 @@ export function RequestList(props: RequestListProps) {
       {meanwhile.map((one) => (
         <AfterSuspension key={one.from} of={one} />
       ))}
-      {rows?.length === 0 && <p>{t(`requests.empty.${list}`)}</p>}
+      {(Boolean(toSendAgain) || onlyThose) && (
+        <ToggleButton
+          label={t('requests.toSendAgain', { count: toSendAgain ?? 0 })}
+          isPressed={onlyThose}
+          onPress={setOnlyThose}
+        />
+      )}
+      {rows?.length === 0 && (
+        <p>{t(onlyThose ? 'requests.noneToSendAgain' : `requests.empty.${list}`)}</p>
+      )}
       {rows && rows.length > 0 && (
         <ul id={LIST} className="grid gap-3">
           {rows.map((request) => (
@@ -105,7 +124,7 @@ export function RequestList(props: RequestListProps) {
               request={request}
               isOpen={list === 'OPEN'}
               onOpen={() => {
-                keepPlace({ whose, rows: rows.length, id: request.id });
+                keepPlace({ whose, rows: parts.rows?.length ?? 0, id: request.id, onlyThose });
               }}
             />
           ))}
@@ -203,7 +222,17 @@ export function Row(props: {
   const { areHidden } = useNamesHidden();
   const { id, patient, oldPractice, appointment, reference, days, since } = request;
   const { name, suburb, state } = oldPractice;
-  const problem = `requests.emailProblem.${request.emailState ?? ''}`;
+  const { aboutToLeave, addressNews, toSendAgain, emailState } = request;
+  const isAddressRight = addressNews === 'REPLACED' || addressNews === 'CONFIRMED_AGAIN';
+  // Before it leaves again, nobody has to do anything. And only one that can be sent now says so.
+  const news =
+    aboutToLeave || !addressNews
+      ? undefined
+      : isAddressRight && !toSendAgain
+        ? t(`requests.addressNewsOnly.${addressNews}`)
+        : t(`requests.addressNews.${addressNews}`);
+  // What became of the old email doesn't matter any more then, or once the address is another one.
+  const problem = `requests.emailProblem.${aboutToLeave || isAddressRight ? '' : (emailState ?? '')}`;
   return (
     <li data-request={id} className="grid gap-2 rounded-xl border border-line px-4 py-3">
       <Link
@@ -229,7 +258,7 @@ export function Row(props: {
         </Detail>
         <Detail label={t('requests.status')}>
           {statusText(request)}
-          {request.aboutToLeave && <span className="block">{t('requests.aboutToLeave')}</span>}
+          {aboutToLeave && <span className="block">{t('requests.aboutToLeave')}</span>}
           {request.locked && <span className="block text-need">{t('requests.linkLocked')}</span>}
           {request.onHold && <span className="block text-need">{t('requests.onHold')}</span>}
           {request.hasNotes && <span className="block">{t('requests.hasNotes')}</span>}
@@ -238,6 +267,7 @@ export function Row(props: {
               {t(problem as 'requests.emailProblem.RETURNED')}
             </span>
           )}
+          {news && <span className="block text-need">{news}</span>}
         </Detail>
         {isOpen ? (
           <Detail label={t('requests.waiting')}>{t('requests.days', { count: days })}</Detail>

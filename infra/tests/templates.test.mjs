@@ -466,7 +466,7 @@ describe('the log outside the database', () => {
 
 describe('the emails', () => {
   const { Domain, Sending, SendingEvents, Reports, ReportsPolicy, EmailRights } = email.Resources;
-  const { ReportsRule, ReturnedRule } = email.Resources;
+  const { ReportsRule, ReturnedRule, ComplaintRule } = email.Resources;
 
   it('come from our domain, and nothing records who opens them', () => {
     expect(email.Rules.OnlySydney.Assertions[0].Assert).toContain('ap-southeast-2');
@@ -489,11 +489,11 @@ describe('the emails', () => {
   });
 
   it('are reported, except automatic answers and those of others', () => {
-    expect(ofType(email, 'AWS::Events::Rule')).toEqual([ReportsRule, ReturnedRule]);
+    expect(ofType(email, 'AWS::Events::Rule')).toEqual([ReportsRule, ReturnedRule, ComplaintRule]);
     const mail = { tags: { 'ses:configuration-set': ['Ref:Sending'] } };
     expect(ReportsRule.Properties.EventPattern).toEqual({
       source: ['aws.ses'],
-      detail: { mail, eventType: ['Reject', 'DeliveryDelay', 'Delivery', 'Complaint'] },
+      detail: { mail, eventType: ['Reject', 'DeliveryDelay', 'Delivery'] },
     });
     expect(ReturnedRule.Properties.EventPattern).toEqual({
       source: ['aws.ses'],
@@ -503,16 +503,31 @@ describe('the emails', () => {
         bounce: { bounceSubType: [{ 'anything-but': ['AutoReply'] }] },
       },
     });
+    // Neither one that was taken out of the spam.
+    expect(ComplaintRule.Properties.EventPattern).toEqual({
+      source: ['aws.ses'],
+      detail: {
+        mail,
+        eventType: ['Complaint'],
+        complaint: {
+          complaintFeedbackType: [{ exists: false }, { 'anything-but': ['not-spam'] }],
+        },
+      },
+    });
+  });
+
+  it('are never held back by the list that Amazon keeps', () => {
+    expect(Sending.Properties.SuppressionOptions).toEqual({ SuppressedReasons: [] });
   });
 
   it('leave no address or text in the queue', () => {
-    const both = [ReportsRule, ReturnedRule].map(({ Properties }) => {
+    const all = [ReportsRule, ReturnedRule, ComplaintRule].map(({ Properties }) => {
       const [target, ...others] = Properties.Targets;
       expect(others).toEqual([]);
       return target.InputTransformer;
     });
     const map = { kind: '$.detail.eventType', message: '$.detail.mail.messageId' };
-    expect(both).toEqual([
+    expect(all).toEqual([
       { InputPathsMap: map, InputTemplate: '"<kind> <message>"' },
       {
         InputPathsMap: {
@@ -521,6 +536,10 @@ describe('the emails', () => {
           reason: '$.detail.bounce.bounceSubType',
         },
         InputTemplate: '"<kind>/<type>/<reason> <message>"',
+      },
+      {
+        InputPathsMap: { ...map, type: '$.detail.complaint.complaintSubType' },
+        InputTemplate: '"<kind>/<type> <message>"',
       },
     ]);
     expect(Reports.Properties.SqsManagedSseEnabled).toBe(true);
@@ -535,7 +554,13 @@ describe('the emails', () => {
         Principal: { Service: 'events.amazonaws.com' },
         Action: 'sqs:SendMessage',
         Condition: {
-          ArnEquals: { 'aws:SourceArn': ['GetAtt:ReportsRule.Arn', 'GetAtt:ReturnedRule.Arn'] },
+          ArnEquals: {
+            'aws:SourceArn': [
+              'GetAtt:ReportsRule.Arn',
+              'GetAtt:ReturnedRule.Arn',
+              'GetAtt:ComplaintRule.Arn',
+            ],
+          },
         },
       }),
     ]);

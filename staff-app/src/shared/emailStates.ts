@@ -3,6 +3,7 @@ import type { EmailState } from '../api/people';
 const PROBLEMS: (EmailState | undefined)[] = [
   'TRYING_AGAIN',
   'DELAYED',
+  'NOT_TRIED',
   'RETURNED',
   'NO_MAILBOX',
   'COMPLAINT',

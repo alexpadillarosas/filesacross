@@ -231,7 +231,7 @@ export function FoundRequests(props: FoundRequestsProps) {
                 ...(request.isByPreviousName ? [t('search.byPreviousName')] : []),
               ]}
               onOpen={() => {
-                keepPlace({ whose, rows: rows.length, id: request.id });
+                keepPlace({ whose, rows: rows.length, id: request.id, onlyThose: false });
               }}
             />
           ))}

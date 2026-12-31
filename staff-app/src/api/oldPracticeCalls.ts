@@ -32,6 +32,7 @@ const REFUSALS = [
   'entry-doubtful',
   'entry-address-stopped',
   'entry-email-stopped',
+  'entry-change-waits',
   'form-used',
   'second-person-needed',
   'only-filesacross-confirms',

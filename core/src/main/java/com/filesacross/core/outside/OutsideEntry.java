@@ -33,7 +33,9 @@ public record OutsideEntry(
     PERSON_NOT_BELIEVED,
     /**
      * A business in the shared list. Its email address isn't used any more. The mark is the one of
-     * the confirmation of that address, so a later address of the same business isn't meant.
+     * the confirmation of that address, so a later address of the same business isn't meant. There
+     * is another entry when an email to it is marked as spam later. None says which of the two it
+     * was, so whoever restores a backup takes each for spam.
      */
     ADDRESS_STOPPED,
     /** A note on a Request, by its own ID. Its text must not come back. */
@@ -48,7 +50,14 @@ public record OutsideEntry(
      * The same after a replacement that was wrong. The mark is the one of the wrong address. Here
      * too, the address in a backup is stopped until somebody phones.
      */
-    ADDRESS_REVERSED
+    ADDRESS_REVERSED,
+    /**
+     * As above, but emails to the address came back, and then somebody phoned and it was right all
+     * the same. The mark is the one that was stopped. What was sent before must stay dead, and only
+     * another call gives the address another mark. So here too, the address in a backup is stopped
+     * until somebody phones.
+     */
+    ADDRESS_CONFIRMED_AGAIN
   }
 
   /** Of the text below. Whoever reads the log refuses one that it doesn't know. */

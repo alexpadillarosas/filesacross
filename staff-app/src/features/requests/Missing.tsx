@@ -29,7 +29,7 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
   // It would prepare a new one.
   const isStopped = useNewRequestsStopped();
   const has = (...some: NotSent[]) => reasons.some((one) => some.includes(one));
-  const isRefused = request.status === 'REFUSED';
+  const wasSent = request.status !== 'READY_TO_SEND';
   const start: DirectoryStart = { entry: request.oldPractice, practice, email };
   return (
     <>
@@ -42,11 +42,8 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
       )}
       {has('SIGNATURE_TOO_OLD', 'NEW_SIGNATURE') && !isStopped && (
         // One that was sent before isn't corrected. It needs a new form.
-        <Link
-          to={`/prepare/${request.pack}/${isRefused ? 'another' : 'corrected'}`}
-          className={LINK}
-        >
-          {t(isRefused ? 'answer.new' : 'missing.toCorrected')}
+        <Link to={`/prepare/${request.pack}/${wasSent ? 'another' : 'corrected'}`} className={LINK}>
+          {t(wasSent ? 'answer.new' : 'missing.toCorrected')}
         </Link>
       )}
       {has('ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED', 'CHANGE_PROPOSED') && (

@@ -34,6 +34,8 @@ final class PracticeTables {
    *       The application has no right to it
    *   <li>stopped_mailbox: which addresses sent emails back before they were replaced, as in
    *       directory_address. The application only reads it
+   *   <li>renewed_mark: which confirmation of the same address came after which, with random IDs
+   *       only. The application has no right to it
    * </ul>
    */
   static final Set<String> SHARED =
@@ -48,7 +50,8 @@ final class PracticeTables {
           "transfers.directory_entry",
           "transfers.directory_address",
           "transfers.past_hold",
-          "transfers.stopped_mailbox");
+          "transfers.stopped_mailbox",
+          "transfers.renewed_mark");
 
   /**
    * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says
@@ -185,6 +188,7 @@ final class PracticeTables {
           "transfers.request_opening",
           "transfers.request_note",
           "transfers.request_note_deletion",
+          "transfers.request_sending",
           "transfers.signed_form",
           "transfers.signed_recipient",
           "transfers.signer",
@@ -229,8 +233,10 @@ final class PracticeTables {
    *   <li>request_note.press, request_note_deletion.press: made by the browser for one note
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
    *       signing_pack.form_id, address_change.form_id: made by the browser for one form
-   *   <li>access_grant.basis, request.sent_mark, address_change.old_mark, address_change.new_mark:
-   *       as directory_address.mark, and they stay when that is another one
+   *   <li>access_grant.basis, request.sent_mark, address_change.old_mark, address_change.new_mark,
+   *       request_sending.mark, directory_call.about_mark, renewed_mark.earlier_mark,
+   *       renewed_mark.later_mark: as directory_address.mark, and they stay when that is another
+   *       one
    *   <li>address_change.second_by_platform, address_change.platform_by,
    *       address_change.reversed_by: the Super Admin, as above
    * </ul>
@@ -262,6 +268,10 @@ final class PracticeTables {
           "core.invitation.form_id",
           "core.access_grant.basis",
           "transfers.request.sent_mark",
+          "transfers.request_sending.mark",
+          "transfers.renewed_mark.earlier_mark",
+          "transfers.renewed_mark.later_mark",
+          "transfers.directory_call.about_mark",
           "transfers.past_hold.mark",
           "transfers.address_change.form_id",
           "transfers.address_change.old_mark",

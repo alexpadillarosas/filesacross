@@ -20,6 +20,10 @@ Resources:
     Type: AWS::SES::ConfigurationSet
     Properties:
       Name: filesacross
+      # Amazon has a list of its own: once an email came back or was marked as spam, it accepts every
+      # later one to that address and never sends it. FilesAcross stops such an address itself, and
+      # somebody can confirm it again by phone. So Amazon's list is switched off for our emails.
+      SuppressionOptions: { SuppressedReasons: [] }
   SendingEvents:
     Type: AWS::SES::ConfigurationSetEventDestination
     Properties:
@@ -43,7 +47,7 @@ Resources:
           mail:
             tags:
               ses:configuration-set: [!Ref Sending]
-          eventType: [Reject, DeliveryDelay, Delivery, Complaint]
+          eventType: [Reject, DeliveryDelay, Delivery]
       Targets:
         - Id: reports
           Arn: !GetAtt Reports.Arn
@@ -78,6 +82,30 @@ Resources:
               reason: $.detail.bounce.bounceSubType
               message: $.detail.mail.messageId
             InputTemplate: '"<kind>/<type>/<reason> <message>"'
+  # Marked as spam. The type is empty, unless Amazon never tried to send the email.
+  ComplaintRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Which emails of FilesAcross were marked as spam
+      EventPattern:
+        source: [aws.ses]
+        detail:
+          mail:
+            tags:
+              ses:configuration-set: [!Ref Sending]
+          eventType: [Complaint]
+          complaint:
+            # Somebody who takes an email out of the spam is also a complaint for AWS.
+            complaintFeedbackType: [{ exists: false }, { anything-but: [not-spam] }]
+      Targets:
+        - Id: reports
+          Arn: !GetAtt Reports.Arn
+          InputTransformer:
+            InputPathsMap:
+              kind: $.detail.eventType
+              type: $.detail.complaint.complaintSubType
+              message: $.detail.mail.messageId
+            InputTemplate: '"<kind>/<type> <message>"'
   Reports:
     Type: AWS::SQS::Queue
     # Only copies of what the database gets, so nothing here is worth keeping.
@@ -102,7 +130,11 @@ Resources:
             Action: sqs:SendMessage
             Resource: !GetAtt Reports.Arn
             Condition:
-              ArnEquals: { aws:SourceArn: [!GetAtt ReportsRule.Arn, !GetAtt ReturnedRule.Arn] }
+              ArnEquals:
+                {
+                  aws:SourceArn:
+                    [!GetAtt ReportsRule.Arn, !GetAtt ReturnedRule.Arn, !GetAtt ComplaintRule.Arn],
+                }
           - Sid: OnlyEncryptedConnections
             Effect: Deny
             Principal: '*'

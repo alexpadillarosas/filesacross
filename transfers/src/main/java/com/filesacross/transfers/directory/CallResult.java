@@ -25,8 +25,8 @@ public sealed interface CallResult {
   record Doubtful() implements CallResult {}
 
   /**
-   * It has an address already, and nothing is sent to it any more, because emails came back or were
-   * marked as spam. A call alone can't give it another one.
+   * It has another address already, and nothing is sent to that one any more, because emails came
+   * back or were marked as spam. A call can only confirm that one again.
    */
   record AddressStopped() implements CallResult {}
 
@@ -35,6 +35,12 @@ public sealed interface CallResult {
    * the one of another entry. Nobody learns whose emails those were.
    */
   record EmailStopped() implements CallResult {}
+
+  /**
+   * Emails to its address came back, but somebody wants to replace it, or the same mailbox of
+   * another entry. That must be decided first. Whose proposal it is, nobody learns.
+   */
+  record ChangeProposed() implements CallResult {}
 
   /** This form recorded a call with other details before. */
   record FormUsed() implements CallResult {}

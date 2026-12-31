@@ -17,14 +17,20 @@ public enum Status {
   CLOSED;
 
   /**
-   * Whether Staff can send it now. One that was refused goes again with a new link, after the same
-   * checks as the first time.
+   * Whether Staff can send it, for the first time or again. One that was refused goes again with a
+   * new link, after the same checks as the first time. The others only after something happened to
+   * the address, see {@link SendingConditions#isDone}.
    *
    * <p>D-47, open: how long a refused one can be sent again. It has no end until the founder says
    * otherwise, and then {@link Deadlines} closes it.
    */
   boolean canBeSent() {
-    return this == READY_TO_SEND || this == REFUSED;
+    return this == READY_TO_SEND || this == REFUSED || isWaitingForAnswer();
+  }
+
+  /** Whether it was sent and the Old Practice still has something to do. */
+  boolean isWaitingForAnswer() {
+    return this == SENT || this == OPENED || this == CANNOT_UPLOAD;
   }
 
   /** Whether it was sent and hasn't ended, whatever came of it since. */

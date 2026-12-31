@@ -808,10 +808,10 @@ END
 
   box touch /run/invented/warns
   check "a warning beside a good answer changes nothing" test "$(email_one "$good")" = "ok $(last_id)"
-  box sh -c 'printf "\"Delivery one\"\tb25l\n\"Complaint two\"\tdHdv\n" >/run/invented/queue'
-  check "nor beside reports" test "$(email_one next | xargs)" = "Delivery one b25l Complaint two dHdv ok"
+  box sh -c 'printf "\"Delivery one\"\tb25l\n\"Complaint/ two\"\tdHdv\n" >/run/invented/queue'
+  check "nor beside reports" test "$(email_one next | xargs)" = "Delivery one b25l Complaint/ two dHdv ok"
   check "nor when one is removed" test "$(email_one "done b25l")" = ok
-  check "which leaves the other one" test "$(email_one next | xargs)" = "Complaint two dHdv ok"
+  check "which leaves the other one" test "$(email_one next | xargs)" = "Complaint/ two dHdv ok"
   box sh -c 'rm /run/invented/warns && : >/run/invented/queue'
   check "an empty queue has no reports" test "$(email_one next)" = ok
 
@@ -939,6 +939,8 @@ END
     "$(echo "add 1 $line 11 $one ADDRESS_REPLACED $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   check "and one that was replaced by mistake" test \
     "$(echo "add 1 $line 12 $one ADDRESS_REVERSED $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
+  check "and one that was confirmed again" test \
+    "$(echo "add 1 $line 14 $one ADDRESS_CONFIRMED_AGAIN $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   while IFS= read -r question; do
     check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
   done <<END
@@ -960,6 +962,7 @@ add 1 $line 10 $one Invented $about
 add 1 $line 10 $one INVENTED $about
 add 1 $line 10 $one ADDRESS_STOPPED $about
 add 1 $line 10 $one ADDRESS_REPLACED $about
+add 1 $line 10 $one ADDRESS_CONFIRMED_AGAIN $about
 add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $about Invented note
@@ -968,7 +971,7 @@ add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
 add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
 END
-  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 5
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 6
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
   check "a store that refuses is a failure" test \
     "$(echo "add 1 $line 13 $one REQUEST_WITHDRAWN $about" | log_one)" = failed

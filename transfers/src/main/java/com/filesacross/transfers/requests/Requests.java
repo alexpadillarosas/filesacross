@@ -44,6 +44,9 @@ public class Requests {
   /** In one part of a list. */
   static final int MOST = 50;
 
+  /** Of reading one that changes all the time. Nothing changes it so often. */
+  private static final int MOST_TRIES = 5;
+
   /** Of what somebody types into the search, before the spaces and signs are taken out. */
   private static final int LONGEST_TEXT = 2000;
 
@@ -99,7 +102,9 @@ public class Requests {
                 return RequestRows.open(connection, now, zone, today, after.day(), after, MOST);
               }
               var page = RequestRows.finished(connection, now, zone, today, after, MOST);
-              return after == null ? page.with(EndedMeanwhile.find(connection, now), null) : page;
+              return after == null
+                  ? page.with(EndedMeanwhile.find(connection, now), null, null)
+                  : page;
             });
   }
 
@@ -115,7 +120,10 @@ public class Requests {
               .first()
               .with(
                   EndedMeanwhile.find(connection, now),
-                  whole.isTooMany() ? null : OpenMark.of(whole.all(), askAgain(connection)));
+                  whole.isTooMany() ? null : OpenMark.of(whole.all(), askAgain(connection)),
+                  whole.isTooMany()
+                      ? null
+                      : (int) whole.all().stream().filter(ListedRequest::isToSendAgain).count());
         });
   }
 
@@ -245,6 +253,9 @@ public class Requests {
       Connection connection, SignedIn who, SigningPack pack, SigningPack.Request one)
       throws SQLException {
     var conditions = SendingConditions.of(connection, pack, one.id(), clock.instant());
+    if (conditions.isDone(one.status(), RequestRows.markOf(connection, one.id()))) {
+      return null;
+    }
     var missing = new ArrayList<>(conditions.missing().stream().map(NotSent::of).toList());
     // What the gate says is about the practice, and comes last, because it can take days.
     var refused =
@@ -269,6 +280,7 @@ public class Requests {
         return new OpenedRequest.Sending(
             answer.getInt(1),
             conditions.address(),
+            conditions.confirmedOn(),
             missing,
             answer.getBoolean(2)
                 && (one.status() == Status.READY_TO_SEND || answer.getObject(4) != null),
@@ -316,7 +328,41 @@ public class Requests {
             answer.getBoolean(2),
             Outbox.stateOf(connection, Outbox.Subject.request(request)).orElse(EmailState.FAILED),
             lockedAt == null ? null : lockedAt.toInstant(),
-            Known.of(AddressNews.class, answer.getString(4)));
+            Known.of(AddressNews.class, answer.getString(4)),
+            earlier(connection, request));
+      }
+    }
+  }
+
+  /**
+   * Every sending but that of the present link, which is the last one that was made. The newest is
+   * first. Without an email, that one was removed before it could leave.
+   */
+  private static List<OpenedRequest.EarlierSending> earlier(Connection connection, UUID request)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT s.address, s.sent_at, %s FROM transfers.request_sending s
+              LEFT JOIN core.email e ON e.grant_id = s.grant_id AND e.template = 'REQUEST'
+            WHERE s.request_id = ? AND s.grant_id <> (
+              SELECT g.id FROM core.access_grant g WHERE g.subject_id = s.request_id AND g.purpose = 'UPLOAD'
+              ORDER BY g.made_at DESC, g.id DESC LIMIT 1)
+            ORDER BY s.sent_at DESC, s.grant_id DESC LIMIT ?\
+            """
+                .formatted(EmailState.SQL))) {
+      question.setObject(1, request);
+      question.setInt(2, MOST);
+      try (var answer = question.executeQuery()) {
+        var earlier = new ArrayList<OpenedRequest.EarlierSending>();
+        while (answer.next()) {
+          earlier.add(
+              new OpenedRequest.EarlierSending(
+                  answer.getString(1),
+                  answer.getObject(2, OffsetDateTime.class).toInstant(),
+                  Known.of(EmailState.class, answer.getString(3))));
+        }
+        return earlier;
       }
     }
   }
@@ -405,14 +451,24 @@ public class Requests {
           if (wait.isPresent()) {
             return new OpenResult.Limit<>(wait.get());
           }
-          var entries = History.about(connection, about, before, MOST + 1);
-          var history =
-              new HistoryPart(
-                  entries.stream().limit(MOST).map(RequestHistoryEntry::of).toList(),
-                  entries.size() > MOST);
           // Again, because its status can have changed in the wait.
           var now = RequestRows.hold(connection, request).orElseThrow();
-          return new OpenResult.Opened<>(shown.of(connection, now, history));
+          for (var tries = 1; ; tries++) {
+            var entries = History.about(connection, about, before, MOST + 1);
+            var history =
+                new HistoryPart(
+                    entries.stream().limit(MOST).map(RequestHistoryEntry::of).toList(),
+                    entries.size() > MOST);
+            var opened = shown.of(connection, now, history);
+            var after = RequestRows.hold(connection, request).orElseThrow();
+            // Each question sees what was kept until then. So when it was sent, or something else
+            // became of it, between two of them, the parts don't belong together: all of them
+            // again.
+            if (after.version().equals(now.version()) || tries == MOST_TRIES) {
+              return new OpenResult.Opened<>(opened);
+            }
+            now = after;
+          }
         });
   }
 

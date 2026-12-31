@@ -1,12 +1,15 @@
 package com.filesacross.transfers.directory;
 
+import com.filesacross.core.email.EmailReports;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.Optional;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /** The confirmed email addresses of Old Practices. Each has one at most. */
@@ -97,8 +100,10 @@ public final class Addresses {
    * The address of an entry at one moment.
    *
    * @param mark stands for the confirmation, or null when it has none. See {@link #markOf}
+   * @param confirmedOn the day when somebody phoned for it, or null when it isn't known. That every
+   *     practice may see it is D-85, open
    */
-  public record Now(UUID mark, SendingAddress address) {}
+  public record Now(UUID mark, SendingAddress address, LocalDate confirmedOn) {}
 
   /** Only the answer of {@link #now}. */
   public static SendingAddress of(Connection connection, UUID entry, Instant now)
@@ -126,7 +131,7 @@ public final class Addresses {
                 SELECT address, problem FROM transfers.directory_address
                 UNION ALL SELECT address, problem FROM transfers.stopped_mailbox) b
                 WHERE b.address = a.address),
-              e.id IN (%s), a.mark
+              e.id IN (%s), a.mark, a.confirmed_on
             FROM transfers.directory_entry e
               LEFT JOIN transfers.directory_address a ON a.entry_id = e.id
             WHERE e.id = ?\
@@ -136,8 +141,9 @@ public final class Addresses {
       question.setObject(2, entry);
       try (var answer = question.executeQuery()) {
         return answer.next()
-            ? new Now(answer.getObject(6, UUID.class), read(answer))
-            : new Now(null, SendingAddress.None.NOT_CONFIRMED);
+            ? new Now(
+                answer.getObject(6, UUID.class), read(answer), answer.getObject(7, LocalDate.class))
+            : new Now(null, SendingAddress.None.NOT_CONFIRMED, null);
       }
     }
   }
@@ -202,43 +208,87 @@ public final class Addresses {
   }
 
   /**
-   * No practice sends to this address any more. When the entry has another one by now, that one
-   * stays as it is, and only the mailbox is remembered, for other entries and for a reversal. The
-   * database demands the report about an email of this practice. A complaint stays one.
+   * One email that went to an Old Practice.
    *
-   * <p>Here the text counts, and not the mark: what comes back says something about the mailbox,
-   * whichever confirmation it was used with.
-   *
-   * @return the mark of its confirmation, and nothing when it was stopped before
+   * @param mark of the address at that moment
    */
-  public static Optional<UUID> stop(
-      Connection connection, UUID entry, String email, boolean isComplaint) throws SQLException {
-    hold(connection, entry);
-    holdMailbox(connection, email);
+  public record Sending(UUID entry, String email, UUID mark, Instant at) {}
+
+  /** The confirmation of the address of an entry that ended, or was stopped. */
+  public record Confirmation(UUID entry, UUID mark) {}
+
+  /**
+   * Whether an email that ended like this stops the address for every practice. This is D-66, open:
+   * a full mailbox stops it too. The database has the same list.
+   */
+  public static boolean stopsAddress(EmailReports.Kind kind) {
+    return switch (kind) {
+      case RETURNED, NO_MAILBOX, COMPLAINT -> true;
+      case DELAYED, DELIVERED, NOT_TRIED -> false;
+    };
+  }
+
+  /**
+   * No practice sends to this address any more, for whichever entry has it. The database demands
+   * the report about an email of this practice. A complaint stays one.
+   *
+   * <p>When the entry has another address by now, that one stays as it is. Its earlier mailbox is
+   * stopped all the same, for other entries and for a reversal. Only when somebody confirmed that
+   * mailbox since the email was sent, the report says nothing new, and nothing happens. That
+   * somebody marked an email as spam is new until the Super Admin confirms the mailbox.
+   *
+   * @return what was stopped by this, and what was stopped before and is spam only now. With it the
+   *     confirmation that the email went to, when its entry has another address by now
+   */
+  public static List<Confirmation> stop(Connection connection, Sending sending, boolean isComplaint)
+      throws SQLException {
+    hold(connection, sending.entry());
+    holdMailbox(connection, sending.email());
+    if (!isOfNow(connection, sending, isComplaint)) {
+      return List.of();
+    }
     var problem =
         (isComplaint ? SendingAddress.None.COMPLAINT : SendingAddress.None.RETURNED).name();
-    if (!hasAddress(connection, entry, email)) {
-      rememberStopped(connection, email, problem);
-      return Optional.empty();
+    var stopped = new ArrayList<Confirmation>();
+    if (!hasAddress(connection, sending.entry(), sending.email())
+        && !isRemembered(connection, sending.email(), isComplaint)) {
+      rememberStopped(connection, sending.email(), problem);
+      stopped.add(new Confirmation(sending.entry(), sending.mark()));
     }
     try (var change =
         connection.prepareStatement(
             """
             WITH before AS (
               SELECT entry_id, mark, problem FROM transfers.directory_address
-              WHERE entry_id = ? AND address = ? AND (problem IS NULL OR problem = 'RETURNED' AND ?)
-              FOR UPDATE)
+              WHERE address = ? AND (problem IS NULL OR problem = 'RETURNED' AND ?)
+              ORDER BY entry_id FOR UPDATE)
             UPDATE transfers.directory_address a SET problem = ? FROM before b
-            WHERE a.entry_id = b.entry_id RETURNING b.mark, b.problem IS NULL\
+            WHERE a.entry_id = b.entry_id RETURNING b.entry_id, b.mark\
             """)) {
-      change.setObject(1, entry);
-      change.setString(2, email);
-      change.setBoolean(3, isComplaint);
-      change.setString(4, problem);
+      change.setString(1, sending.email());
+      change.setBoolean(2, isComplaint);
+      change.setString(3, problem);
       try (var answer = change.executeQuery()) {
-        return answer.next() && answer.getBoolean(2)
-            ? Optional.of(answer.getObject(1, UUID.class))
-            : Optional.empty();
+        while (answer.next()) {
+          stopped.add(
+              new Confirmation(answer.getObject(1, UUID.class), answer.getObject(2, UUID.class)));
+        }
+        return stopped;
+      }
+    }
+  }
+
+  private static boolean isOfNow(Connection connection, Sending sending, boolean isComplaint)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT transfers.is_report_of_now(?, ?, ?, ?)")) {
+      question.setObject(1, sending.mark());
+      question.setString(2, sending.email());
+      question.setObject(3, sending.at().atOffset(ZoneOffset.UTC));
+      question.setBoolean(4, isComplaint);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getBoolean(1);
       }
     }
   }
@@ -256,6 +306,23 @@ public final class Addresses {
     }
   }
 
+  /** Whether the list of stopped mailboxes says as much already. Spam says more. */
+  private static boolean isRemembered(Connection connection, String email, boolean isComplaint)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM transfers.stopped_mailbox
+            WHERE address = ? AND (problem = 'COMPLAINT' OR NOT ?)\
+            """)) {
+      question.setString(1, email);
+      question.setBoolean(2, isComplaint);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
   private static void rememberStopped(Connection connection, String email, String problem)
       throws SQLException {
     try (var change = connection.prepareStatement("SELECT transfers.remember_late_report(?, ?)")) {
@@ -266,21 +333,78 @@ public final class Addresses {
   }
 
   /**
-   * For every practice, unless the entry has an address already, also one from which emails come
-   * back. To replace that one, somebody must check more than a call can (FR-9).
+   * For every practice, unless the entry has an address already. To replace that one, somebody must
+   * check more than a call can (FR-9). For one from which emails came back, see {@link
+   * #confirmAgain}.
    *
+   * @param day of the call
    * @return whether this is its address now
    */
-  static boolean confirm(Connection connection, UUID entry, String email) throws SQLException {
+  static boolean confirm(Connection connection, UUID entry, String email, LocalDate day)
+      throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
-            INSERT INTO transfers.directory_address (entry_id, address) VALUES (?, ?)
-            ON CONFLICT (entry_id) DO NOTHING\
+            INSERT INTO transfers.directory_address (entry_id, address, confirmed_on)
+            VALUES (?, ?, ?) ON CONFLICT (entry_id) DO NOTHING\
             """)) {
       change.setObject(1, entry);
       change.setString(2, email);
+      change.setObject(3, day);
       return change.executeUpdate() == 1;
+    }
+  }
+
+  /**
+   * The mailbox is right after all, so it counts again for every practice and for every entry that
+   * has it. Each gets another mark with it, so nothing that was sent before works again. The
+   * database demands the confirmed call about this entry, which is written down before.
+   *
+   * @param day of that call, which was about the mailbox, so it counts for each of them
+   * @return what was stopped until now
+   */
+  static List<Confirmation> confirmAgain(
+      Connection connection, UUID entry, String email, LocalDate day) throws SQLException {
+    var ended = new ArrayList<Confirmation>();
+    // The called one comes last, because its mark is the proof for the others.
+    for (var which : List.of("entry_id <> ?", "entry_id = ?")) {
+      try (var change =
+          connection.prepareStatement(
+              """
+              WITH before AS (
+                SELECT entry_id, mark FROM transfers.directory_address
+                WHERE address = ? AND problem IS NOT NULL AND %s ORDER BY entry_id FOR UPDATE)
+              UPDATE transfers.directory_address a SET problem = NULL, confirmed_on = ? FROM before b
+              WHERE a.entry_id = b.entry_id RETURNING b.entry_id, b.mark\
+              """
+                  .formatted(which))) {
+        change.setString(1, email);
+        change.setObject(2, entry);
+        change.setObject(3, day);
+        try (var answer = change.executeQuery()) {
+          while (answer.next()) {
+            ended.add(
+                new Confirmation(answer.getObject(1, UUID.class), answer.getObject(2, UUID.class)));
+          }
+        }
+      }
+    }
+    return ended;
+  }
+
+  /** Whether somebody wants to replace this address for one of the entries that have it. */
+  static boolean isMailboxOnHold(Connection connection, String email, Instant now)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM transfers.directory_address WHERE address = ? AND entry_id IN ("
+                + ON_HOLD
+                + ")")) {
+      question.setString(1, email);
+      question.setObject(2, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
     }
   }
 }

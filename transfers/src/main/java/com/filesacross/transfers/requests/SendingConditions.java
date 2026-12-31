@@ -5,6 +5,7 @@ import com.filesacross.transfers.directory.SendingAddress;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.EnumSet;
 import java.util.Set;
@@ -20,8 +21,23 @@ import java.util.UUID;
  * @param missing everything at once, the first reason first. Empty doesn't mean that anybody has
  *     signed: only the status says so
  * @param address of the Old Practice, or null when it has none that can be used
+ * @param mark stands for the confirmation of that address, or null
+ * @param confirmedOn the day of it, or null
  */
-record SendingConditions(Set<MissingForSending> missing, String address) {
+record SendingConditions(
+    Set<MissingForSending> missing, String address, UUID mark, LocalDate confirmedOn) {
+
+  /**
+   * Whether it was sent to exactly this confirmation of the address, and the Old Practice still has
+   * something to do. Then nobody can send it again. That is D-15, open, and D-86: also when the
+   * last email never arrived. The text of the address says nothing about it, because it is the same
+   * one after somebody confirmed it again.
+   *
+   * @param sentMark of the address when it was sent the last time, or null
+   */
+  boolean isDone(Status status, UUID sentMark) {
+    return status.isWaitingForAnswer() && address != null && mark.equals(sentMark);
+  }
 
   static SendingConditions of(Connection connection, SigningPack pack, UUID request, Instant now)
       throws SQLException {
@@ -46,11 +62,13 @@ record SendingConditions(Set<MissingForSending> missing, String address) {
         if (!answer.getBoolean(4)) {
           missing.add(MissingForSending.NEW_SIGNATURE);
         }
-        return switch (Addresses.of(connection, answer.getObject(1, UUID.class), now)) {
-          case SendingAddress.Confirmed(var email) -> new SendingConditions(missing, email);
+        var current = Addresses.now(connection, answer.getObject(1, UUID.class), now);
+        return switch (current.address()) {
+          case SendingAddress.Confirmed(var email) ->
+              new SendingConditions(missing, email, current.mark(), current.confirmedOn());
           case SendingAddress.None why -> {
             missing.add(MissingForSending.of(why));
-            yield new SendingConditions(missing, null);
+            yield new SendingConditions(missing, null, null, null);
           }
         };
       }

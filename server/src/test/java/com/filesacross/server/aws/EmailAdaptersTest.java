@@ -19,9 +19,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -141,7 +145,14 @@ class EmailAdaptersTest {
         Bounce/Permanent/General id-6 receipt/6=
         Bounce/Permanent/OnAccountSuppressionList id-7 receipt/7=
         Bounce/Transient/MailboxFull id-8 receipt/8=
-        Complaint id-9 receipt/9=
+        Complaint/ id-9 receipt/9=
+        Complaint id-16 receipt/16=
+        Complaint/null id-15 receipt/15=
+        Bounce/Permanent/Suppressed id-10 receipt/10=
+        Bounce/Permanent/OnTenantSuppressionList id-11 receipt/11=
+        Bounce/Transient/EmailValidationSuppressed id-12 receipt/12=
+        Complaint/OnAccountSuppressionList id-13 receipt/13=
+        Bounce/Undetermined id-14 receipt/14=
         Open id-2 receipt/2=
         DeliveryDelay id-3 receipt/3=
         Delivery id-4 receipt/4=
@@ -156,15 +167,56 @@ class EmailAdaptersTest {
         .containsExactly(
             new Report("id-1", Kind.NO_MAILBOX, "receipt/1="),
             new Report("id-6", Kind.NO_MAILBOX, "receipt/6="),
-            new Report("id-7", Kind.RETURNED, "receipt/7="),
+            new Report("id-7", Kind.NOT_TRIED, "receipt/7="),
             new Report("id-8", Kind.RETURNED, "receipt/8="),
             new Report("id-9", Kind.COMPLAINT, "receipt/9="),
+            // As it came before the other form.
+            new Report("id-16", Kind.COMPLAINT, "receipt/16="),
+            new Report("id-15", Kind.COMPLAINT, "receipt/15="),
+            // Accepted and never tried, so it says nothing about the address.
+            new Report("id-10", Kind.NOT_TRIED, "receipt/10="),
+            new Report("id-11", Kind.NOT_TRIED, "receipt/11="),
+            new Report("id-12", Kind.NOT_TRIED, "receipt/12="),
+            new Report("id-13", Kind.NOT_TRIED, "receipt/13="),
+            new Report("id-14", Kind.RETURNED, "receipt/14="),
             new Report("id-3", Kind.DELAYED, "receipt/3="),
             new Report("id-4", Kind.DELIVERED, "receipt/4="),
-            new Report("id-5", Kind.RETURNED, "receipt/5="));
+            new Report("id-5", Kind.NOT_TRIED, "receipt/5="));
     reports.remove(new Report("id-1", Kind.RETURNED, "receipt/1="));
 
     assertThat(questions).containsExactly("next", "done receipt/2=", "done receipt/1=");
+  }
+
+  /** Whoever runs the service finds the email with its ID. Nothing else is said about it. */
+  @Test
+  void whatWasNeverTriedIsInTheLog() {
+    var lines = new ArrayList<String>();
+    var recorder =
+        new Handler() {
+          @Override
+          public void publish(LogRecord line) {
+            lines.add(line.getLevel() + line.getMessage() + Arrays.toString(line.getParameters()));
+          }
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    answerWith("Reject id-5 receipt/5=\nBounce/Permanent/General id-6 receipt/6=\nok\n");
+    var logger = Logger.getLogger(SqsEmailReports.class.getName());
+    logger.addHandler(recorder);
+    try {
+      new SqsEmailReports(service()).next();
+    } finally {
+      logger.removeHandler(recorder);
+    }
+    assertThat(lines)
+        .singleElement()
+        .asString()
+        .contains("ERROR", "Amazon SES did not try to deliver the email", "id-5", "Reject")
+        .doesNotContain("receipt");
   }
 
   @Test

@@ -29,6 +29,7 @@ import com.filesacross.core.files.FileVault;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.jobs.CleanUp;
+import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.files.LocalFileStore;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
@@ -39,8 +40,14 @@ import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
+import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.OpenResult;
+import com.filesacross.transfers.requests.OpenedRequest;
+import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.RequestEmails;
+import com.filesacross.transfers.requests.RequestHistoryEntry;
 import com.filesacross.transfers.requests.RequestLifecycle;
+import com.filesacross.transfers.requests.Requests;
 import com.filesacross.transfers.requests.Sendings;
 import com.filesacross.transfers.requests.SentForms;
 import com.filesacross.transfers.requests.Status;
@@ -49,6 +56,9 @@ import io.restassured.response.Response;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -60,6 +70,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +103,9 @@ class SendRequestTest {
   @Inject @Any Instance<ModuleEmails> modules;
   @Inject Gate gate;
   @Inject CleanUp cleanUp;
+  @Inject DataSource dataSource;
+  @Inject RequestAnswers requestAnswers;
+  @Inject EndNotices notices;
 
   private final List<EmailReports.Report> reports = new ArrayList<>();
 
@@ -287,6 +301,66 @@ class SendRequestTest {
   private static final String NEVER_LEFT = "SENT_EMAIL_NEVER_LEFT JOB %s {}";
 
   // SEND
+
+  /**
+   * The job runs when the page has read the status already, and not yet what else belongs to it.
+   */
+  @Test
+  void aSendingWhileItIsOpenedIsShownWhole() {
+    send(first, address, false, 0).then().statusCode(204);
+    var openings =
+        "transfers.request_opening WHERE request_id = '%s' AND opened_by = '%s'"
+            .formatted(first, staff.id());
+    assertThat(count(openings)).isEqualTo("0");
+    var runs = new AtomicInteger();
+    var between =
+        standingFor(
+            DataSource.class,
+            (method, arguments) -> {
+              var connection = (Connection) method.invoke(dataSource, arguments);
+              return standingFor(
+                  Connection.class,
+                  (called, with) -> {
+                    if (called.getName().equals("prepareStatement")
+                        && ((String) with[0]).contains("SELECT sending_version, is_urgent")
+                        && runs.getAndIncrement() == 0) {
+                      afterTheSeconds();
+                    }
+                    return called.invoke(connection, with);
+                  });
+            });
+    var opened =
+        new Requests(new Transactions(between), requestAnswers, notices, gate, clock)
+            .open(
+                PracticeScope.of(both.one().id()),
+                SignedIn.with(staff.id(), session),
+                UUID.fromString(first),
+                UUID.randomUUID());
+    assertThat(runs).hasPositiveValue();
+    assertThat(statusOf(first)).isEqualTo("SENT");
+    assertThat(opened).isInstanceOf(OpenResult.Opened.class);
+    var shown = ((OpenResult.Opened<OpenedRequest>) opened).shown();
+    assertThat(shown.request().status()).isEqualTo(Status.SENT);
+    assertThat(shown.sending()).isNull();
+    assertThat(shown.sent()).isNotNull();
+    assertThat(shown.history().entries().stream().map(RequestHistoryEntry::toString))
+        .anyMatch(entry -> entry.contains("SENT"));
+    // Reading it again doesn't count as opening it again.
+    assertThat(count(openings)).isEqualTo("1");
+  }
+
+  private interface Called {
+    Object with(Method method, Object[] arguments)
+        throws ReflectiveOperationException, SQLException;
+  }
+
+  private static <T> T standingFor(Class<T> type, Called called) {
+    return type.cast(
+        Proxy.newProxyInstance(
+            type.getClassLoader(),
+            new Class<?>[] {type},
+            (_, method, arguments) -> called.with(method, arguments)));
+  }
 
   @Test
   void aRequestLeavesAfterTenSeconds() {
@@ -831,6 +905,8 @@ class SendRequestTest {
         "DELETE FROM transfers.signed_recipient WHERE pack_id = '%s' | 42501",
         // An address loses its mark only for a report about an email of this practice.
         "UPDATE transfers.directory_address SET problem = 'RETURNED' WHERE '%s' <> '' | 23514",
+        // And it gets none back without a call about exactly that.
+        "UPDATE transfers.directory_address SET problem = NULL WHERE '%s' <> '' | 23514",
         "UPDATE transfers.request SET status = 'SENT' WHERE pack_id = '%s' | 23514",
         "UPDATE transfers.request SET sending_at = now() WHERE pack_id = '%s' | 23514",
       })
@@ -855,7 +931,7 @@ class SendRequestTest {
     assertThat(everything()).isEqualTo(before);
   }
 
-  /** "Send again" is only for what an Old Practice refused, and not a way around the product. */
+  /** "Send again" is only for what was sent before, and not a way around the product. */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void whatWasNeverSentIsNotSentAgain(boolean isOn) {
@@ -1956,7 +2032,10 @@ class SendRequestTest {
     assertThat(everything()).isEqualTo(before);
   }
 
-  /** The report is about the address that the email went to, and never about a newer one. */
+  /**
+   * The report is about the address that the email went to, and never about a newer one. Also after
+   * it was sent again: see SendAgainTest.
+   */
   @Test
   void aNewerAddressKeepsItsMark() {
     sent(first, address);
@@ -1964,16 +2043,17 @@ class SendRequestTest {
     practices.replaceAddress(both.one(), both.one().directoryEntry(), "new@old.example");
     report(first, EmailReports.Kind.RETURNED);
     assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("0");
-    assertThat(count("core.outside_entry WHERE kind = 'ADDRESS_STOPPED'")).isEqualTo("0");
+    // A restored database must know that mailbox as stopped.
+    assertThat(count("core.outside_entry WHERE kind = 'ADDRESS_STOPPED'")).isEqualTo("1");
     assertThat(open(first).getString("sent.emailState")).isEqualTo("RETURNED");
     // Nobody confirms the earlier one again without hearing of that.
     assertThat(count("transfers.stopped_mailbox WHERE address = '%s'".formatted(address)))
         .isEqualTo("1");
   }
 
-  /** Nobody confirms it with another call. What takes its place needs a second person. */
+  /** Another address never comes with a call. What takes its place needs a second person. */
   @Test
-  void aCallDoesNotBringTheAddressBack() {
+  void aCallDoesNotBringAnotherAddress() {
     sent(first, address);
     emails.sendDue();
     report(first, EmailReports.Kind.RETURNED);
@@ -2005,13 +2085,50 @@ class SendRequestTest {
   }
 
   /**
-   * A call of another practice waits for a second person, while the mailbox is stopped: as the
-   * confirmed address of the same entry, or of another one.
+   * It was made while the entry had no address, so it isn't about the one that is stopped now. Only
+   * a new call is.
    */
-  @ParameterizedTest
-  @CsvSource({"true, entry-address-stopped", "false, entry-email-stopped"})
-  void nobodyConfirmsAMailboxThatIsStopped(boolean isSameEntry, String code) {
-    var entry = isSameEntry ? both.one().directoryEntry() : both.other().directoryEntry();
+  @Test
+  void aCallFromBeforeNeverConfirmsAStoppedAddress() {
+    var other = both.other();
+    var entry = both.one().directoryEntry();
+    var call = UUID.randomUUID().toString();
+    practices.checkCompletely(other, "0355501199");
+    helper.asAdministrator(
+        """
+        INSERT INTO transfers.directory_call (id, entry_id, form_id, phone, listing, address,
+          called_by, called_at, needs_second, state, practice_id)
+        VALUES ('%s', '%s', gen_random_uuid(), '0255501001', 'https://listing.example/called', '%s',
+          '%s', now(), true, 'WAITING', '%s')\
+        """
+            .formatted(call, entry, address, other.practiceAdmin(), other.id()));
+    sent(first, address);
+    emails.sendDue();
+    report(first, EmailReports.Kind.NO_MAILBOX);
+    var person = practices.person(other, "STAFF");
+    var strange = practices.sessionOf(person);
+    var superAdmin = helper.signedIn(helper.account());
+    var before = everything();
+    assertRefused(
+        postIn(
+            strange,
+            "/api/staff/practices/%s/directory/calls/%s/decide".formatted(other.id(), call),
+            Map.of("listed", true, "pressedBy", person.email())),
+        409,
+        "entry-address-stopped");
+    assertRefused(asSuperAdmin(superAdmin, call), 409, "entry-address-stopped");
+    assertThat(everything()).isEqualTo(before);
+  }
+
+  /**
+   * A call of another practice waits for a second person, while the mailbox is stopped as the
+   * confirmed address of another entry. A new call can confirm it only for an entry that has it,
+   * which is in SendAgainTest.
+   */
+  @Test
+  void nobodyConfirmsAMailboxThatIsStopped() {
+    var code = "entry-email-stopped";
+    var entry = both.other().directoryEntry();
     var other = both.other();
     var call = UUID.randomUUID().toString();
     helper.asAdministrator(
@@ -2062,20 +2179,18 @@ class SendRequestTest {
                     + " AND state <> 'OVERTAKEN'"))
         .containsExactly("WAITING");
     // Another address of the entry that has none is fine.
-    if (!isSameEntry) {
-      postIn(
-              strange,
-              directory + "entries/%s/calls/check".formatted(entry),
-              Map.of(
-                  "called",
-                  true,
-                  "listing",
-                  "https://listing.example/called",
-                  "email",
-                  "other@old.example"))
-          .then()
-          .statusCode(200);
-    }
+    postIn(
+            strange,
+            directory + "entries/%s/calls/check".formatted(entry),
+            Map.of(
+                "called",
+                true,
+                "listing",
+                "https://listing.example/called",
+                "email",
+                "other@old.example"))
+        .then()
+        .statusCode(200);
   }
 
   // The lock on what was signed

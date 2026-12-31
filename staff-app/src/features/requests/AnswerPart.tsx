@@ -149,6 +149,8 @@ function Resume({ request, busy, onResume }: ResumeProps) {
   const momentText = useMomentText();
   const isStopped = useNewRequestsStopped();
   const { resume, pack } = request;
+  const news = request.sent?.addressNews;
+  const isAddressOver = Boolean(news) && news !== 'PROPOSED';
   if (!resume) {
     return null;
   }
@@ -170,8 +172,9 @@ function Resume({ request, busy, onResume }: ResumeProps) {
   ) : (
     <>
       <p>{t('answer.over')}</p>
-      <NoNewRequests />
-      {!isStopped && (
+      {/* This one can be sent again then, and the part about that says how. */}
+      {!isAddressOver && <NoNewRequests />}
+      {!isAddressOver && !isStopped && (
         <>
           <p>{t('answer.overNew')}</p>
           <Link to={`/prepare/${pack}/another`} className={LINK}>

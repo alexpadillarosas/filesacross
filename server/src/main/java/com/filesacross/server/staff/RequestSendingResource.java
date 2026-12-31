@@ -133,7 +133,8 @@ public class RequestSendingResource {
   }
 
   /**
-   * One that the Old Practice refused, with a new link. It goes the same way as the first time, and
+   * One that was sent before, with a new link: after a refusal, or when what was sent isn't to the
+   * confirmed address of the Old Practice any more. It goes the same way as the first time, and
    * everything that it needs is asked again.
    */
   @POST

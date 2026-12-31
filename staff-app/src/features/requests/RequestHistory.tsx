@@ -156,6 +156,10 @@ function useSentence() {
         });
       }
     }
+    const earlier = `history.earlierSending.${event ?? ''}`;
+    if (entry.earlierSending && i18n.exists(earlier)) {
+      return t(earlier as 'history.earlierSending.SENT_EMAIL_CAME_BACK');
+    }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {
       return t(signed as 'history.signed.PATIENT.DRAWN', { device });

@@ -61,7 +61,8 @@ class OpenRequestsTest {
     session = practices.sessionOf(staff);
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request, transfers.signed_form,"
+            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.request_sending, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check");
     number = 0;
@@ -452,6 +453,7 @@ class OpenRequestsTest {
   @Test
   void nobodyLearnsWhatOthersDoWithTheSameOldPractice() {
     var entry = both.one().directoryEntry();
+    confirmAddress(entry);
     add(Status.OPENED);
     var before = mark();
     var shown = map().getMap("");
@@ -462,9 +464,24 @@ class OpenRequestsTest {
           listing = 'https://other.example/' WHERE id = '%s'\
         """
             .formatted(entry));
-    confirmAddress(entry);
+    change(
+        "UPDATE transfers.directory_address SET confirmed_on = '2026-12-01' WHERE entry_id = '%s'"
+            .formatted(entry));
     assertThat(mark()).isEqualTo(before);
     assertThat(map().getMap("")).isEqualTo(shown);
+  }
+
+  /** The list says that the address is another one, so whoever has it open must hear of it. */
+  @Test
+  void theMarkIsAnotherOneAfterTheAddressChanged() {
+    var entry = both.one().directoryEntry();
+    confirmAddress(entry);
+    add(Status.OPENED);
+    var before = mark();
+    assertThat(list(null).getList("requests.addressNews")).containsOnlyNulls();
+    confirmAddress(entry);
+    assertThat(list(null).getList("requests.addressNews")).containsExactly("REPLACED");
+    assertThat(mark()).isNotEqualTo(before);
   }
 
   /** The session ends when it would have ended without any question. */

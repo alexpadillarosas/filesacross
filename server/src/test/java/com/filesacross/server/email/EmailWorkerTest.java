@@ -426,6 +426,9 @@ class EmailWorkerTest {
     "RETURNED DELIVERED, RETURNED",
     "DELIVERED RETURNED, RETURNED",
     "DELIVERED COMPLAINT, COMPLAINT",
+    "NOT_TRIED, NOT_TRIED",
+    "DELAYED NOT_TRIED, NOT_TRIED",
+    "NOT_TRIED RETURNED, RETURNED",
     "COMPLAINT DELIVERED, COMPLAINT"
   })
   void whatTheProviderReportsIsShown(String kinds, String expected) {

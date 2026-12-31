@@ -10,6 +10,8 @@ public enum EmailState {
   DELIVERED,
   /** The provider couldn't deliver it so far. */
   DELAYED,
+  /** The provider never tried. That alone doesn't say whether the address is right. */
+  NOT_TRIED,
   /** It came back, and another address may not help. */
   RETURNED,
   NO_MAILBOX,

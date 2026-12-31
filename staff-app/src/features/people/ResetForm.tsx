@@ -15,8 +15,11 @@ function useResetState() {
     if (emailState === 'NO_MAILBOX' || emailState === 'COMPLAINT') {
       return t(`reset.${own ? 'why' : 'whyCall'}.${emailState}`);
     }
+    if (state === 'RESET_EXPIRED' && emailState === 'NOT_TRIED') {
+      return t('reset.why.NOT_TRIED_EXPIRED');
+    }
     // Only these need something else than another link, or tell more than its age.
-    const isFinal = emailState === 'RETURNED' || emailState === 'FAILED';
+    const isFinal = ['RETURNED', 'FAILED'].includes(emailState);
     return t(`reset.why.${state === 'RESET_EXPIRED' && !isFinal ? 'EXPIRED' : emailState}`);
   };
 }

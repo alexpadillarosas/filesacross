@@ -79,7 +79,7 @@ public class SignInHelper {
             + " transfers.directory_address, transfers.directory_call,"
             + " transfers.address_change, transfers.past_hold, transfers.stopped_mailbox,"
             + " transfers.signing_pack, transfers.request, transfers.request_opening,"
-            + " transfers.request_answer,"
+            + " transfers.request_answer, transfers.request_sending, transfers.renewed_mark,"
             + " transfers.request_note, transfers.request_note_deletion,"
             + " transfers.signed_form, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check, transfers.signed_recipient");

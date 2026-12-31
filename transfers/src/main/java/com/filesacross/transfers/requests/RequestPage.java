@@ -12,15 +12,18 @@ import java.util.UUID;
  * @param endedMeanwhile what stands above the list, only with its first part. Usually empty
  * @param refresh how to notice that the list changed, only with the first part of the open ones.
  *     Null otherwise
+ * @param toSendAgain how many of all open ones only wait for somebody to send them again, only with
+ *     the same part. Null also when there are too many to count
  */
 public record RequestPage(
     List<ListedRequest> requests,
     Place next,
     List<EndedMeanwhile> endedMeanwhile,
-    OpenMark refresh) {
+    OpenMark refresh,
+    Integer toSendAgain) {
 
-  RequestPage with(List<EndedMeanwhile> ended, OpenMark mark) {
-    return new RequestPage(requests, next, ended, mark);
+  RequestPage with(List<EndedMeanwhile> ended, OpenMark mark, Integer again) {
+    return new RequestPage(requests, next, ended, mark, again);
   }
 
   /** Every Request is in one of the two lists. */

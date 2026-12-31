@@ -173,8 +173,22 @@ Keep the written answer in a private place. **Until AWS has confirmed it, invite
 
 Upload `email.yaml` and name the stack `filesacross-email`. It has no parameters.
 
-- **Creates:** our domain in SES, a queue for reports about sent emails, a rule that fills it, and the server's right to send from addresses at `filesacross.com`. The server itself uses only the one of step 4.
+- **Creates:** our domain in SES, a queue for reports about sent emails, three rules that fill it, and the server's right to send from addresses at `filesacross.com`. The server itself uses only the one of step 4.
 - **To undo:** delete the stack. Do that before you delete `filesacross-server`.
+
+**Then look whether Amazon's own list is off.** Amazon keeps a list of addresses from which emails came back or that marked one as spam. It accepts later emails to them and never sends them. FilesAcross stops such an address itself, and a phone call can confirm it again, so our emails must pass over that list. The founder decides about this (D-87). It costs nothing. The other side is that emails to addresses that still don't work then count for AWS as returned. In **CloudShell**, in Sydney:
+
+```sh
+aws sesv2 get-configuration-set --configuration-set-name filesacross --query SuppressionOptions
+```
+
+It must show an empty list: `{ "SuppressedReasons": [] }`. AWS doesn't say whether the stack can set that. If it shows `null` or anything else, run this, and look again:
+
+```sh
+aws sesv2 put-configuration-set-suppression-options --configuration-set-name filesacross --suppressed-reasons
+```
+
+- **To undo:** the same command with `BOUNCE COMPLAINT` at its end.
 
 **C. Add the DNS records.** The **Outputs** of the stack show three names and three targets. In Cloudflare, **DNS**, add three **CNAME** records with them, each set to **DNS only** (grey cloud). Cloudflare adds `filesacross.com` to the name by itself, so check that it isn't there twice.
 
@@ -409,11 +423,23 @@ The secret of the authenticator app is encrypted with its own key in AWS KMS. Th
 
 ### When an email comes back
 
-The list of people shows it beside the name:
+An email to an old practice is another matter: the program stops the address for every practice, and the page of the request says so. Then somebody phones the old practice. If the address is right all the same, they record that call in the program, and each practice sends its request again. After "marked as spam", the Super Admin must confirm the call too. Nothing has to be done in AWS.
+
+"Not delivered" is different: Amazon SES never tried, so the address isn't stopped, and the request can't be sent again to the same address. The practice withdraws it and prepares a new one, or phones the old practice. Look for the reason first, as for everybody else below, because the email of a new request could end the same way.
+
+For everybody else, the list of people shows it beside the name:
 
 - **"No such mailbox":** correct the address there and send it again.
-- **"Came back":** the address may be right. The mailbox may be full, or its provider refused the email. Or Amazon SES blocks the address, because an earlier email to it came back or was marked as spam, and then returns every later one at once. When the mailbox exists and accepts emails now, remove the address in **Amazon SES**, **Suppression list**, and then send again.
+- **"Came back":** the address may be right. The mailbox may be full, or its provider refused the email. When the mailbox accepts emails now, send it again.
 - **"Marked as spam":** talk to the person before you send another one. Too many of these, and AWS stops all sending.
+- **"Not delivered":** Amazon SES accepted the email and never tried to deliver it. That alone doesn't say whether the address is right. The log of the server has an ERROR line, "Amazon SES did not try to deliver the email", with the ID that Amazon gave the email, and the reason. The line names nobody. To see which email it was, and for a request also the address:
+
+  ```sh
+  sudo runuser -u postgres -- psql filesacross -c "SELECT e.template, e.practice_id, s.address FROM core.email e LEFT JOIN transfers.request_sending s ON s.grant_id = e.grant_id WHERE e.message_id = 'ID_FROM_THE_LINE'"
+  ```
+
+  `Reject` means that Amazon found something bad in our email. A reason that ends with `SuppressionList` is a list of Amazon. Our emails should pass over it: look at [step 9](#9-emails). If the address is in **Amazon SES**, **Suppression list**, and the mailbox accepts emails now, remove it there, and then send again. `Suppressed` alone is a list of Amazon for all its customers, which nobody else can read or change. An address leaves it after up to 14 days. `EmailValidationSuppressed` comes from a check of Amazon that we never switched on.
+
 - **"Could not be sent":** Amazon SES refused this one email, or could not be reached for about 9 hours. `journalctl -t email-one` on the server shows the name of the problem.
 
 A report can get lost: AWS doesn't promise every one. "Sent" therefore proves neither that an email arrived nor that it didn't.
@@ -441,7 +467,7 @@ If the store can't be reached, nobody can sign or open a signed form, and the pa
 
 ### When the log of changes is late
 
-The server writes each withdrawal, each closed request, each stopped email address and each deleted note into the log of step 3 C, a few seconds after it happened. When that doesn't work, the change counts all the same. Its entry waits in the database, and the server tries again every minute, in the same order.
+The server writes each withdrawal, each closed request, each email address that was stopped, replaced or confirmed again, and each deleted note into the log of step 3 C, a few seconds after it happened. When that doesn't work, the change counts all the same. Its entry waits in the database, and the server tries again every minute, in the same order.
 
 When the oldest entry has waited for more than 15 minutes, `/var/log/filesacross/server.log` has an ERROR line, and another one every 15 minutes:
 
@@ -488,7 +514,7 @@ Requests to old practices are sent from Story 3.3 on. Before the first real one:
 
 - **The server must have been set up from a commit that has Story 3.3.** A release doesn't bring the programs `email-one`, `file-one` and `secret`. With an older `email-one`, every email to an old practice fails for good, and with an older `file-one` no form is locked. `LINK_KEY_VERSION` must be in `/etc/filesacross/settings`, and `evidence.yaml` updated.
 - **No older release may run from then on.** An older one doesn't know what was sent. It would show an address as confirmed from which emails came back.
-- **Story 3.10 must be done.** Only it can confirm the same address again after an email came back. Until then, nobody can send to that address any more, also when only the mailbox was full.
+- **Story 3.10 must be installed, with the programs of the server from the same commit.** Only it can confirm the same address again after an email came back. An older `email-one` doesn't understand that an email was marked as spam, and an older `log-one` refuses to write down that an address was confirmed again. `email.yaml` must be updated too, and [step 9](#9-emails) says what to look at afterwards.
 - **The server needs the program `log-one` from Story 3.9 on.** A release doesn't bring it. An older one refuses to write down that the address of an old practice was replaced, and the log of the server then says "refuses the entry".
 - SPF, DKIM and DMARC must pass, as in [step 9](#9-emails), and the page behind the link must exist (Story 3.4).
 - **The page for typing the reference must be able to answer.** The email names the website, where an old practice can type the reference. That page only sends people on to `secure.filesacross.com`, which must open the request then (Story 3.6).
@@ -574,8 +600,10 @@ The first backup of this new, empty database fails, because it doesn't fit the b
 
    - In **S3**, open the bucket of the stack `filesacross-changes`. It has one folder for each line of numbers, and `--open` begins a new one after each restore. Take the files whose moment inside is later than the restored moment, in the order of their names. If a number is missing in the middle, an entry is missing.
    - **The last ones can be missing without any gap.** What still waited when the database was lost was never written, and no number shows that. So look in the logs of the server for the lines "is late" and "refuses the entry" from before the loss: see [When the log of changes is late](#when-the-log-of-changes-is-late). If there is one, ask the practices what they ended after that time.
-   - Each file is one line: a version, the line of numbers, the number, the ID of the entry, the kind, the ID of the practice, the ID of what it is about, the mark, and the moment. The mark is only for an address, and "-" for the others. It says which confirmation of the address ended. The kinds are `REQUEST_WITHDRAWN` and `REQUEST_CLOSED` for a request, `PERSON_NOT_BELIEVED` for what one signature was for, `ADDRESS_STOPPED`, `ADDRESS_REPLACED` and `ADDRESS_REVERSED` for an old practice in the list, and `NOTE_DELETED` for a note on a request. `ADDRESS_REVERSED` means that a replacement was wrong and the earlier address counts again.
-   - The log never says an address. So after `ADDRESS_REPLACED` or `ADDRESS_REVERSED`, stop the address that the restored database has, if its mark is the one in the entry, until somebody has phoned the old practice.
+   - Each file is one line: a version, the line of numbers, the number, the ID of the entry, the kind, the ID of the practice, the ID of what it is about, the mark, and the moment. The mark is only for an address, and "-" for the others. It says which confirmation of the address ended. The kinds are `REQUEST_WITHDRAWN` and `REQUEST_CLOSED` for a request, `PERSON_NOT_BELIEVED` for what one signature was for, `ADDRESS_STOPPED`, `ADDRESS_REPLACED`, `ADDRESS_REVERSED` and `ADDRESS_CONFIRMED_AGAIN` for an old practice in the list, and `NOTE_DELETED` for a note on a request. `ADDRESS_REVERSED` means that a replacement was wrong and the earlier address counts again. `ADDRESS_CONFIRMED_AGAIN` means that an address was stopped, and then a call confirmed the same one again. Its mark is the one that was stopped.
+   - **Treat every address that you stop because of this log as marked as spam:** `COMPLAINT`, and not `RETURNED`. No entry says which of the two it was. With `RETURNED`, one person of a practice could confirm an address again that needed the Super Admin. An address that came back first and was marked as spam later has two entries `ADDRESS_STOPPED` with the same mark.
+   - **`ADDRESS_STOPPED` can also be about an address that the old practice doesn't have any more,** because the report came after it was replaced. Then the restored database has another mark for it. Look for the mark of the entry in `transfers.request_sending`. If it is there, its address belongs into `transfers.stopped_mailbox` as `COMPLAINT`, and every old practice in the list that has the same address is stopped too.
+   - The log never says an address. So after `ADDRESS_REPLACED` or `ADDRESS_REVERSED`, stop the address that the restored database has, if its mark is the one in the entry, until somebody has phoned the old practice. After `ADDRESS_CONFIRMED_AGAIN` do the same, although the address was right: what had been sent before the call must stay dead, and only another call in the program gives the address a new mark.
    - An entry counts only for what the restored database already has from before the moment of the entry. An address that has another mark there was confirmed again, so the entry isn't about that. A request can only end once, so there every entry counts. When you aren't sure, take the safe side: end the request, or stop the address. Both can be made new, and nothing that was sent can be called back.
    - **`NOTE_DELETED` means: delete the note with this ID, if it is there.** If it isn't, it was written after the restored moment or its request is gone, and there is nothing to do. The entry doesn't say who deleted it. While its request is there, the database deletes a note only together with a row in `transfers.request_note_deletion` that names a Practice Admin of that practice, and refuses everything else, also from an administrator. So Story 6.9 needs a way of its own for this.
    - Whoever took over the server could have added false entries. So look at each one before you act on it.
@@ -663,7 +691,7 @@ Tested on a developer's computer, by `./check.sh`:
 - Replacing a lost database disk.
 - Switching the real server off and on, and what it costs while it is off.
 - **AWS KMS:** that AWS itself encrypts and decrypts the secrets of the authenticator apps, that it accepts the right as written, and how long a sign-in takes with it on the small server.
-- **Emails:** that SES sends at all and accepts the email as the server writes it, that AWS accepts the rights as written, also with the name of a practice as the sender, the DNS records, and whether emails land in the inbox. Also that the events really reach the queue in the form that the server reads, with the reason why an email came back and with complaints, and that an automatic "out of the office" is left out. AWS doesn't say where all message data is stored: see step 9.
+- **Emails:** that SES sends at all and accepts the email as the server writes it, that AWS accepts the rights as written, also with the name of a practice as the sender, the DNS records, and whether emails land in the inbox. Also that the events really reach the queue in the form that the server reads, with the reason why an email came back and with complaints, and that an automatic "out of the office" is left out. Of what is marked as spam: whether the report has the form that the server reads when Amazon gives no type, and whether it also comes when the kind of the complaint is there but empty. Of Amazon's own list: whether CloudFormation really switches it off, and whether an address that Amazon has on its list for all customers is still held back for up to 14 days. AWS doesn't say where all message data is stored: see step 9.
 - **Signed forms:** everything in the real S3 and with its real key: that AWS accepts the rights and the rules as written, that the store refuses to replace a file, how long a signature takes with it, that hidden files are gone after their time, whether a hidden name can be used again, and everything about Object Lock: that the server may set and move on a lock with the limit of 36 days, that it can't shorten one, and whether a file can be locked again after its lock has ended.
 - **The log of changes:** everything in the real S3: that AWS accepts the right and the rules as written, that the server can add and nothing else, that the same entry is refused in the form that `log-one` expects, that entries are gone after their time, and what it costs.
 - Session Manager, the logs in CloudWatch, and the extra memory (zram).

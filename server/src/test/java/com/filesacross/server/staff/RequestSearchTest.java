@@ -112,7 +112,8 @@ class RequestSearchTest {
     session = practices.sessionOf(staff);
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request, transfers.signed_form,"
+            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.request_sending, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.patient_check");
     number = 0;
