@@ -46,7 +46,7 @@ async function newSigned(browser: Browser, practice: Practice, staff: Person, en
 }
 
 /** Somebody called the clinic, so everybody can send to this address. */
-function confirmAddress(practice: Practice, by: Person, entry: string, address: string) {
+export function confirmAddress(practice: Practice, by: Person, entry: string, address: string) {
   inDatabase(
     'INSERT INTO transfers.directory_call (id, practice_id, entry_id, form_id, phone, listing, address,' +
       ' called_by, called_at, ended_at, needs_second, state)' +

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { OpenedRequest } from '../../api/requests';
@@ -12,6 +12,7 @@ import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useMomentText } from '../../shared/useMomentText';
 import type { Reload } from './WhoSigned';
+import { WithoutNames } from './withoutNames';
 
 interface AnswerPartProps {
   practice: string;
@@ -190,7 +191,10 @@ function Resume({ request, busy, onResume }: ResumeProps) {
 function Given({ answer, name }: { answer: Answer; name: string }) {
   const { t, i18n } = useTranslation();
   const momentText = useMomentText();
-  const { kind, reason, at } = answer;
+  const { id, kind, reason, at } = answer;
+  // Somebody can have written about the Patient.
+  const showFirst = useContext(WithoutNames);
+  const place = `reason-${id}`;
   return (
     <dl className="grid gap-2">
       <Detail label={t('answer.is')}>
@@ -200,7 +204,20 @@ function Given({ answer, name }: { answer: Answer; name: string }) {
       </Detail>
       <Detail label={t('answer.at')}>{momentText(at)}</Detail>
       <Detail label={t('answer.reason', { name })}>
-        {reason ? <span dir="auto">{reason}</span> : t('answer.noReason')}
+        {!reason ? (
+          t('answer.noReason')
+        ) : showFirst ? (
+          <TextButton
+            label={t('map.panel.details')}
+            onClick={() => {
+              showFirst(place);
+            }}
+          />
+        ) : (
+          <span id={place} tabIndex={-1} dir="auto">
+            {reason}
+          </span>
+        )}
       </Detail>
     </dl>
   );

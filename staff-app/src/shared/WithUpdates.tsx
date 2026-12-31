@@ -12,9 +12,13 @@ export function WithUpdates({ children }: { children: ReactNode }) {
   const onChecked = useCallback(() => {
     setAnswers((before) => before + 1);
   }, []);
+  const [changes, setChanges] = useState(0);
+  const tellChanged = useCallback(() => {
+    setChanges((before) => before + 1);
+  }, []);
   const updates = useMemo(
-    () => ({ isPaused, pause, checks, check, answers, onChecked }),
-    [isPaused, checks, check, answers, onChecked],
+    () => ({ isPaused, pause, checks, check, answers, onChecked, changes, tellChanged }),
+    [isPaused, checks, check, answers, onChecked, changes, tellChanged],
   );
   return <Updates value={updates}>{children}</Updates>;
 }

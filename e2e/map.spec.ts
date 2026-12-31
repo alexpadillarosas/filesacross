@@ -1,4 +1,7 @@
-/** The Map with every open Request as a boat, beside the list of the same ones (Story 8.2). */
+/**
+ * The Map with every open Request as a boat, beside the list of the same ones (Story 8.2), and what
+ * opens beside it (Story 8.3).
+ */
 import { expect, test, type Page } from '@playwright/test';
 import { randomInt, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -6,8 +9,15 @@ import { join } from 'node:path';
 import { PALETTES } from '../ui-tokens/src/palettes';
 import { expectAccessible, setting } from './apps';
 import { expectReadable } from './contrast';
-import { newPerson, newPractice, signInAs, type Person, type Practice } from './people';
-import { button, expectScreen, link, MODES, open } from './screens';
+import {
+  checkCompletely,
+  newPerson,
+  newPractice,
+  signInAs,
+  type Person,
+  type Practice,
+} from './people';
+import { button, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, inDatabase, secret, STAFF } from './steps';
 
 const MAP = '#map-of-requests';
@@ -159,6 +169,31 @@ const placesOf = (page: Page) =>
     );
   }, MAP);
 
+const panelOf = (page: Page) => page.locator('[data-panel]');
+
+/** The islands in the order of where they are, from the left and from the top. */
+const islandsOf = (page: Page) =>
+  page.evaluate(() => {
+    const all = [...document.querySelectorAll('[id^="island-"]')].map((one) => ({
+      id: one.id,
+      box: one.getBoundingClientRect(),
+    }));
+    const by = (of: (box: DOMRect) => number) =>
+      all.toSorted((a, b) => of(a.box) - of(b.box)).map(({ id }) => id);
+    return { across: by(({ x }) => Math.round(x)), down: by(({ y }) => Math.round(y)) };
+  });
+
+/** The panel is beside the box of the Map, and inside of the window. */
+async function expectBeside(page: Page) {
+  const [map, panel] = await Promise.all([
+    page.locator('#box-of-map').boundingBox(),
+    panelOf(page).boundingBox(),
+  ]);
+  const width = await page.evaluate(() => document.documentElement.clientWidth);
+  expect((map?.x ?? 0) + (map?.width ?? 0)).toBeLessThanOrEqual(panel?.x ?? 0);
+  expect((panel?.x ?? 0) + (panel?.width ?? 0)).toBeLessThanOrEqual(width);
+}
+
 /** Counts what the page moves, and which boat it is. */
 const noteMoves = (page: Page) =>
   page.addInitScript(() => {
@@ -179,7 +214,7 @@ for (const mode of MODES) {
   test(`the Map shows the same Requests as the list in ${mode}`, async ({ browser }, {
     project,
   }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(360_000);
     const label = `${project.name} ${mode}`;
     const pictures = join(setting('FILESACROSS_SCREENS'), '..', 'map');
     mkdirSync(pictures, { recursive: true });
@@ -229,13 +264,15 @@ for (const mode of MODES) {
     await test.step('every status has its place', async () => {
       await page.reload();
       await expect(boats(page)).toHaveCount(12);
-      for (const { id, patient, words, place } of all) {
+      for (const { id, entry, patient, words, place } of all) {
         await expect(boat(page, id)).toHaveAttribute('data-place', place);
         // Its last part, so that no name can stand for a status.
         await expect(boat(page, id).locator('a > span > span').last()).toHaveText(words);
         // The whole of a long name, too.
         await expect(boat(page, id).getByRole('link')).toHaveAccessibleName(
-          new RegExp(`^${patient} ?, `),
+          new RegExp(
+            `^${patient} ?, ${entry === west ? `Currawong ${label} Family Practice` : `Bettong ${label} Practice, ${entry === north ? 'Nowra' : 'Dubbo'}`} ?, ${words}$`,
+          ),
         );
       }
       const nearest = await placesOf(page);
@@ -327,17 +364,34 @@ for (const mode of MODES) {
       await expect(button(page, 'Hide names')).toHaveAttribute('aria-pressed', 'true');
       await expectScreen(page, 'Map', mode);
       await picture('hidden');
-      // Whoever opens one wants to see whose it is.
+      // Beside the Map, nothing says whose it is until somebody asks.
       const [first] = all;
       await boat(page, first?.id ?? '')
         .getByRole('link')
         .press('Enter');
+      await expect(panelOf(page)).toContainText('Waiting for signature');
+      await expect(page.locator('body')).not.toContainText('Pat ');
+      await expect(page.locator('body')).not.toContainText('23 April 1961');
+      await expect(panelOf(page).getByRole('heading', { name: 'Notes' })).toHaveCount(0);
+      await expectScreen(page, 'Map', mode);
+      await picture('hidden panel');
+      await button(page, 'Show details').press('Enter');
+      await expect(panelOf(page)).toContainText(first?.patient ?? '?');
+      await expect(panelOf(page)).toContainText('23 April 1961');
+      await button(page, 'Show details').press('Enter');
+      await expect(panelOf(page).getByText(first?.patient ?? '?')).toBeHidden();
+      await expect(panelOf(page).getByRole('heading', { name: 'Notes' })).toHaveCount(0);
+      // Whoever opens its own page wants to see whose it is.
+      await link(page, 'Open its own page').press('Enter');
       await expectHeading(page, 'Request');
       await expect(main).toContainText(first?.patient ?? '?');
       await expect(main).toContainText('23 April 1961');
       await link(page, 'Map').press('Enter');
       await expect(boats(page)).toHaveCount(12);
+      await expect(panelOf(page)).toContainText(first?.reference ?? '?');
       await expect(main).not.toContainText('Pat ');
+      await button(page, 'Close').press('Enter');
+      await expect(panelOf(page)).toHaveCount(0);
     });
 
     await test.step('without room for the Map there is the list', async () => {
@@ -374,13 +428,140 @@ for (const mode of MODES) {
       await expect(last).toBeInViewport();
       await picture('focus');
       await last.press('Enter');
-      await expectHeading(page, 'Request');
-      expect(page.url()).toBe(`${STAFF}/requests/${all[8]?.id ?? ''}`);
-      await link(page, 'Map').press('Enter');
+      await expect(panelOf(page).getByRole('heading').first()).toBeFocused();
+      expect(page.url()).toBe(`${STAFF}/map/${all[8]?.id ?? ''}`);
       await expect(boats(page)).toHaveCount(12);
+      await page.keyboard.press('Escape');
+      await expect(last).toBeFocused();
+      expect(page.url()).toBe(`${STAFF}/map`);
     });
 
-    await test.step('more contrast, and the colours of the system', async () => {
+    const opened = all[4];
+    const openedLink = boat(page, opened?.id ?? '').getByRole('link');
+
+    await test.step('a Request opens beside the Map, which stays where it was', async () => {
+      await openedLink.focus();
+      const order = await islandsOf(page);
+      const before = await openedLink.boundingBox();
+      await openedLink.press('Enter');
+      await expect(panelOf(page)).toContainText(opened?.patient ?? '?');
+      await expect(openedLink).toHaveAttribute('aria-current', 'true');
+      const during = await openedLink.boundingBox();
+      expect(Math.abs((during?.y ?? 0) - (before?.y ?? 0))).toBeLessThanOrEqual(2);
+      expect(await islandsOf(page)).toEqual(order);
+      await expectScreen(page, 'Map', mode);
+      await picture('panel');
+      for (const width of [1920, 1366, 1024, 900]) {
+        await page.setViewportSize({ width, height: 768 });
+        await expect(boats(page)).toHaveCount(12);
+        await expectNothingCovered(page);
+        await expectBeside(page);
+        await expect(openedLink).toBeInViewport();
+      }
+      await expectAccessible(page);
+      await picture('panel 900');
+      await page.setViewportSize({ width: 1366, height: 768 });
+    });
+
+    await test.step('in a narrow window it is alone, and nothing typed is lost', async () => {
+      const note = field(page, 'New note');
+      await note.fill(secret(`Typed ${label}`));
+      for (const width of [683, 320]) {
+        await page.setViewportSize({ width, height: 700 });
+        await expect(page.locator(MAP)).toHaveCount(0);
+        await expect(note).toHaveValue(`Typed ${label}`);
+        await expect(page.getByText(NARROW)).toHaveCount(0);
+        const [inner, whole] = await page.evaluate(() => [
+          window.innerWidth,
+          document.documentElement.scrollWidth,
+        ]);
+        expect(whole).toBeLessThanOrEqual(inner);
+        await expectScreen(page, 'Map', mode);
+      }
+      await picture('panel narrow');
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await expect(boats(page)).toHaveCount(12);
+      await expect(note).toHaveValue(`Typed ${label}`);
+      await button(page, 'Close').press('Enter');
+      await expect(openedLink).toBeFocused();
+    });
+
+    await test.step('an island has every open Request to it', async () => {
+      const island = page.locator(`#island-${north}`);
+      await expect(island).toHaveAccessibleName(
+        new RegExp(`^Bettong ${label} Practice ?, ?Nowra ?, 4 open Requests$`),
+      );
+      await island.press('Enter');
+      await expect(panelOf(page).getByRole('listitem')).toHaveCount(4);
+      await expect(link(page, 'Request records from this practice')).toBeVisible();
+      await expectScreen(page, 'Map', mode);
+      await picture('island');
+      for (const width of [1366, 1024, 900]) {
+        await page.setViewportSize({ width, height: 768 });
+        await expectNothingCovered(page);
+        await expectBeside(page);
+      }
+      // In a narrow window there is the list, and the island is there again with the Map.
+      await page.setViewportSize({ width: 683, height: 700 });
+      await expect(page.getByText(NARROW)).toBeVisible();
+      await expect(panelOf(page)).toHaveCount(0);
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await expect(panelOf(page).getByRole('listitem')).toHaveCount(4);
+      await panelOf(page)
+        .getByRole('listitem')
+        .getByRole('link', { name: new RegExp(`^${all[6]?.patient ?? '?'},`) })
+        .press('Enter');
+      await expect(panelOf(page)).toContainText(all[6]?.reference ?? '?');
+      expect(page.url()).toBe(`${STAFF}/map/${all[6]?.id ?? ''}`);
+      await page.keyboard.press('Escape');
+      await expect(boat(page, all[6]?.id ?? '').getByRole('link')).toBeFocused();
+      await openedLink.press('Enter');
+      await expect(panelOf(page)).toContainText(opened?.patient ?? '?');
+    });
+
+    await test.step('what is not saved, and what failed when nobody looked', async () => {
+      await button(page, 'Close it for another reason').press('Enter');
+      await page.getByRole('combobox', { name: 'Reason' }).selectOption('OTHER');
+      await field(page, 'What is the reason?').fill(secret(`Typed reason ${label}`));
+      await page.keyboard.press('Escape');
+      await expect(panelOf(page)).toContainText("What you typed isn't saved.");
+      await expect(panelOf(page).getByRole('heading').first()).toBeFocused();
+      await expectScreen(page, 'Map', mode);
+      await picture('unsaved');
+      let answer: () => void = () => undefined;
+      const isAnswered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await page.route('**/requests/*/close', async (route) => {
+        await isAnswered;
+        await route.fulfill({
+          ...{ status: 409, contentType: 'application/problem+json' },
+          body: JSON.stringify({ type: 'about:blank', status: 409, code: 'request-changed' }),
+        });
+      });
+      const isAsked = page.waitForRequest('**/requests/*/close');
+      await button(page, 'Close this Request').press('Enter');
+      await isAsked;
+      await boat(page, all[6]?.id ?? '')
+        .getByRole('link')
+        .press('Enter');
+      await expect(panelOf(page)).toContainText(all[6]?.reference ?? '?');
+      answer();
+      const failure = link(
+        page,
+        `The last action for ${opened?.reference ?? ''} didn't work. Open it to see how it stands.`,
+      );
+      await expect(failure).toBeVisible();
+      await expectScreen(page, 'Map', mode);
+      await picture('failed');
+      await page.unroute('**/requests/*/close');
+      await failure.press('Enter');
+      await expect(panelOf(page)).toContainText(opened?.patient ?? '?');
+      await expect(failure).toHaveCount(0);
+    });
+
+    /** With more contrast, with the colours of the system, and in every palette. */
+    const expectSeen = async (what: string) => {
       await page.emulateMedia({ contrast: 'more' });
       await expectAccessible(page);
       const edge = await boat(page, all[0]?.id ?? '')
@@ -390,19 +571,29 @@ for (const mode of MODES) {
           return borderColor === color;
         });
       expect(edge).toBe(true);
-      await picture('contrast');
+      await picture(`contrast ${what}`);
       await page.emulateMedia({ contrast: null, forcedColors: 'active' });
-      await picture('forced');
+      await picture(`forced ${what}`);
       await page.emulateMedia({ forcedColors: null });
-    });
-
-    await test.step('every palette can be read', async () => {
       for (const palette of PALETTES) {
         await page.evaluate((name) => {
           document.documentElement.dataset.palette = name;
         }, palette);
         await expectReadable(page);
       }
+    };
+
+    await test.step('every palette and contrast can be read beside a Request', async () => {
+      await expectSeen('request');
+    });
+
+    await test.step('and beside an island, and on the Map alone', async () => {
+      await page.locator(`#island-${north}`).press('Enter');
+      await expect(panelOf(page).getByRole('listitem')).toHaveCount(4);
+      await expectSeen('island');
+      await button(page, 'Close').press('Enter');
+      await expect(panelOf(page)).toHaveCount(0);
+      await expectSeen('alone');
     });
 
     expect(mistakes).toEqual([]);
@@ -470,3 +661,245 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     await context.close();
   });
 }
+
+/** VIEWED and DROP. */
+test('one opening counts once, and nothing can be dropped', async ({ browser }, { project }) => {
+  test.setTimeout(150_000);
+  const label = project.name;
+  const { context, page, mistakes } = await open(browser, 'light', {
+    viewport: { width: 1366, height: 768 },
+  });
+  const practice = newPractice(`Counted ${label} Clinic`);
+  const admin = newPerson(practice, `Iris ${label}`, 'PRACTICE_ADMIN');
+  checkCompletely(practice, admin);
+  await signInAs(context, admin);
+  const entry = newOldPractice(`Potoroo ${label} Practice`, 'Dubbo');
+  const { id } = newRequest(practice, admin, entry, `Counted ${label}`, 'SENT');
+  await page.goto(`${STAFF}/map`);
+  const panel = panelOf(page);
+  const it = boat(page, id).getByRole('link');
+  const isLoadedAgain = () =>
+    page.waitForResponse((answer) =>
+      new URL(answer.url()).pathname.endsWith(`/requests/${id}/open`),
+    );
+
+  await it.press('Enter');
+  await expect(panel).toContainText(`Counted ${label}`);
+  await button(page, 'Stop updating by itself').press('Enter');
+  for (const [status, words] of [
+    ['OPENED', 'Opened'],
+    ['BEING_CHECKED', 'Being checked'],
+  ] as const) {
+    setStatus(id, status);
+    const again = isLoadedAgain();
+    await button(page, 'Check now').press('Enter');
+    await again;
+    await expect(panel.getByText(words, { exact: true })).toBeVisible();
+  }
+  await button(page, 'Show who opened this Request').press('Enter');
+  const views = panel.getByRole('listitem').filter({ hasText: new RegExp(`^Iris ${label}, `) });
+  await expect(views).toHaveCount(1);
+  // Its own page is the same opening.
+  await link(page, 'Open its own page').press('Enter');
+  await expectHeading(page, 'Request');
+  await button(page, 'Show who opened this Request').press('Enter');
+  const onPage = page.getByRole('listitem').filter({ hasText: new RegExp(`^Iris ${label}, `) });
+  await expect(onPage).toHaveCount(1);
+  await link(page, 'Map').press('Enter');
+  await button(page, 'Close').press('Enter');
+  await expect(panel).toHaveCount(0);
+  await it.press('Enter');
+  await button(page, 'Show who opened this Request').press('Enter');
+  await expect(views).toHaveCount(2);
+
+  const note = field(page, 'New note');
+  await note.fill(secret(`Half a note, ${label}`));
+  for (const target of [it, page.locator(`#island-${entry}`), note, page.locator('body')]) {
+    for (const what of ['file', 'link'] as const) {
+      const isRefused = await target.evaluate((element, kind) => {
+        const data = new DataTransfer();
+        if (kind === 'file') {
+          data.items.add(new File(['invented'], 'invented.pdf', { type: 'application/pdf' }));
+        } else {
+          data.setData('text/uri-list', 'https://dropped.example/');
+          data.setData('text/plain', 'https://dropped.example/');
+        }
+        return ['dragover', 'drop'].map((type) => {
+          const event = new DragEvent(type, {
+            ...{ bubbles: true, cancelable: true, dataTransfer: data },
+          });
+          element.dispatchEvent(event);
+          return event.defaultPrevented;
+        });
+      }, what);
+      expect(isRefused).toEqual([true, true]);
+    }
+  }
+  expect(page.url()).toBe(`${STAFF}/map/${id}`);
+  await expect(note).toHaveValue(`Half a note, ${label}`);
+  await expect(boat(page, id)).toHaveAttribute('data-place', 'between');
+
+  expect(mistakes).toEqual([]);
+  await context.close();
+});
+
+/** LONG_STEP, KEYBOARD, and "the Map stays where it was". */
+test('the Map stays where it is, whatever opens beside it', async ({ browser }, { project }) => {
+  test.setTimeout(150_000);
+  const label = project.name;
+  const { context, page, mistakes } = await open(browser, 'light', {
+    viewport: { width: 1366, height: 768 },
+  });
+  const practice = newPractice(`Placed ${label} Clinic`);
+  const staff = newPerson(practice, `Mulga ${label}`, 'STAFF');
+  await signInAs(context, staff);
+  // By name: the first is on the left, the second on the right.
+  const [left, right] = [
+    newOldPractice(`Brolga ${label} Practice`, 'Dubbo'),
+    newOldPractice(`Dunnart ${label} Practice`, 'Orange'),
+  ];
+  const add = (entry: string, patient: string, status: string) =>
+    newRequest(practice, staff, entry, `${patient} ${label}`, status).id;
+  const waiting = add(left, 'Placed one', 'WAITING_FOR_SIGNATURE');
+  const arrived = add(right, 'Placed two', 'RECEIVED');
+  const [sent, checked] = [
+    add(left, 'Placed three', 'SENT'),
+    add(left, 'Placed four', 'BEING_CHECKED'),
+  ];
+  const far = add(right, 'Placed five', 'OPENED');
+  const on = (id: string) => boat(page, id).getByRole('link');
+  const panel = panelOf(page);
+
+  await test.step('"Back" leads to the same panel, and then away from the Map', async () => {
+    await page.goto(STAFF);
+    await link(page, 'Map').press('Enter');
+    await expect(boats(page)).toHaveCount(5);
+    await on(far).press('Enter');
+    await expect(panel).toContainText(`Placed five ${label}`);
+    await on(waiting).press('Enter');
+    await expect(panel).toContainText(`Placed one ${label}`);
+    const order = await islandsOf(page);
+    await link(page, 'Open the form of this Request').press('Enter');
+    await expectHeading(page, 'Request details');
+    await page.goBack();
+    await expect(panel).toContainText(`Placed one ${label}`);
+    expect(await islandsOf(page)).toEqual(order);
+    await page.goBack();
+    await expectHeading(page, 'Home');
+  });
+
+  await test.step('Tab goes from place to place', async () => {
+    await page.goto(`${STAFF}/map`);
+    await expect(boats(page)).toHaveCount(5);
+    await on(waiting).focus();
+    const expected = [arrived, `island-${left}`, sent, checked, `island-${right}`, far];
+    const found: string[] = [];
+    // On a Mac, Safari leaves out links with Tab alone, as its users know it.
+    const isSafari = project.name === 'webkit' && process.platform === 'darwin';
+    while (found.length < expected.length) {
+      await page.keyboard.press(isSafari ? 'Alt+Tab' : 'Tab');
+      found.push(
+        await page.evaluate(() => {
+          const now = document.activeElement;
+          return now?.closest<HTMLElement>('[data-boat]')?.dataset.boat ?? now?.id ?? '';
+        }),
+      );
+    }
+    expect(found).toEqual(expected);
+  });
+
+  /** From the top of the window. */
+  const heights = async (...ids: string[]) => {
+    const tops = [];
+    for (const id of ids) {
+      tops.push((await on(id).boundingBox())?.y ?? 0);
+    }
+    tops.push((await page.locator(`#island-${left}`).boundingBox())?.y ?? 0);
+    return tops;
+  };
+  /** The Map gets lower beside a panel, so an island can be somewhere else than without one. */
+  const expectSame = async (before: number[], ...ids: string[]) => {
+    await expect(async () => {
+      const now = await heights(...ids);
+      const moved = before.map((top, index) => Math.abs(top - (now[index] ?? 0)));
+      expect(Math.max(...moved)).toBeLessThanOrEqual(2);
+    }).toPass({ timeout: 5000 });
+  };
+
+  await test.step('nothing moves in the window, when it closes and after an action', async () => {
+    // Four boats at the own practice need two rows, and four beside a panel: all others move down.
+    for (const patient of ['Placed six', 'Placed seven', 'Placed eight']) {
+      add(left, patient, 'WAITING_FOR_SIGNATURE');
+    }
+    await page.reload();
+    await expect(boats(page)).toHaveCount(8);
+    const tall = async () => (await page.locator('#map-of-requests').boundingBox())?.height ?? 0;
+    const low = await tall();
+    await on(sent).focus();
+    const alone = await heights(sent);
+    await on(sent).press('Enter');
+    await expect(panel).toContainText(`Placed three ${label}`);
+    expect(await tall()).toBeGreaterThan(low + 50);
+    await expectSame(alone.slice(0, 1), sent);
+    const beside = await heights(sent);
+    await field(page, 'New note').fill(secret(`Placed note ${label}`));
+    // The field moved the panel, and never the Map.
+    await expectSame(beside, sent);
+    await button(page, 'Save the note').press('Enter');
+    await expect(panel.getByText('The note is saved.')).toBeVisible();
+    await expectSame(beside, sent);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(on(sent)).toBeFocused();
+    await expectSame(alone.slice(0, 1), sent);
+  });
+
+  await test.step('a boat on the right is seen, however narrow the Map gets', async () => {
+    await on(far).press('Enter');
+    await expect(panel).toContainText(`Placed five ${label}`);
+    await page.setViewportSize({ width: 900, height: 768 });
+    await expect(on(far)).toBeInViewport({ ratio: 0.9 });
+    await button(page, 'Close').press('Enter');
+    await expect(panel).toHaveCount(0);
+    await on(far).press('Enter');
+    await expect(panel).toContainText(`Placed five ${label}`);
+    await expect(on(far)).toBeInViewport({ ratio: 0.9 });
+    await button(page, 'Close').press('Enter');
+    await page.setViewportSize({ width: 1366, height: 768 });
+  });
+
+  await test.step('nothing can be dragged', async () => {
+    await expect(panel).toHaveCount(0);
+    await on(sent).scrollIntoViewIfNeeded();
+    const [from, to] = [
+      await on(sent).boundingBox(),
+      await page.locator('#own-island').boundingBox(),
+    ];
+    /** From the own island, because a browser may move the page under the mouse. */
+    const places = async () => {
+      const own = await page.locator('#own-island').boundingBox();
+      const all = [];
+      for (const id of [sent, checked, far]) {
+        const box = await on(id).boundingBox();
+        all.push(Math.round((box?.x ?? 0) - (own?.x ?? 0)));
+        all.push(Math.round((box?.y ?? 0) - (own?.y ?? 0)));
+      }
+      return all;
+    };
+    const before = await places();
+    const middle = (box: typeof from) =>
+      [(box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2] as const;
+    await page.mouse.move(...middle(from));
+    await page.mouse.down();
+    await page.mouse.move(...middle(to), { steps: 12 });
+    await page.mouse.up();
+    // Firefox opens a link that was pressed, wherever the mouse is let go.
+    expect(await places()).toEqual(before);
+    await expect(boat(page, sent)).toHaveAttribute('data-place', 'there');
+    await expect(panel).toHaveCount(0);
+    expect(page.url()).toBe(`${STAFF}/map`);
+  });
+
+  expect(mistakes).toEqual([]);
+  await context.close();
+});

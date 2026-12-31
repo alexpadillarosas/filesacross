@@ -1,5 +1,6 @@
 import { api } from './client';
 import type { components } from './generated/staff';
+import { refusalOf } from './requests';
 import { sessionChanged } from './sessionChanged';
 
 type Schemas = components['schemas'];
@@ -69,6 +70,29 @@ export async function seeOldPractice(practice: string, entry: string, signal: Ab
     '/api/staff/practices/{practice}/directory/entries/{entry}',
     { params: { path: { practice, entry } }, signal },
   );
+  return data?.oldPractice ? data : answerOr(HIDDEN, error);
+}
+
+/**
+ * The same for an address that somebody can have typed or kept, so an entry that isn't there says
+ * nothing about who is signed in.
+ *
+ * @param email of whoever is signed in
+ */
+export async function findOldPractice(
+  practice: string,
+  entry: string,
+  email: string,
+  signal: AbortSignal,
+) {
+  const { data, error } = await api.GET(
+    '/api/staff/practices/{practice}/directory/entries/{entry}',
+    { params: { path: { practice, entry } }, signal },
+  );
+  if (error?.code === 'not-found') {
+    const { result } = await refusalOf(error, practice, email, signal);
+    return result === 'not-found' ? result : 'session-changed';
+  }
   return data?.oldPractice ? data : answerOr(HIDDEN, error);
 }
 

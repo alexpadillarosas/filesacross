@@ -1,6 +1,7 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './generated/staff';
 import { helpEntry } from './helpEntry';
+import { watchActions } from './unseenFailures';
 
 /** The app calls only its own API, at its own address. */
 export const api = createClient<paths>({
@@ -21,3 +22,5 @@ api.use({
     return request;
   },
 });
+
+api.use(watchActions);

@@ -1,0 +1,222 @@
+import { LAVENDER } from '@filesacross/ui-tokens/palettes';
+import type { OpenedRequest } from '../api/requests';
+import { nameOfPalette } from '../api/palette';
+
+/** An invented server with one Request in every situation, for the tests of its page and of the Map. */
+
+export const PRACTICE = '0190c1a0-0000-7000-8000-00000000000b';
+export const EMAIL = 'robin@clinic.example';
+export const PATIENT = 'Quokka Inventedson';
+export const REFERENCE = '7KQ-4TX';
+/** Everything in the answers that says something about the Patient. */
+export const WORDS_ABOUT_PATIENT =
+  /Quokka|Inventedson|Earlier Quill|patient\.example|1961|0491 570 006|Signa Tory|Told us about|Asked twice|1 March 2027|2012/;
+
+export type Answer = (request: Request) => Response | Promise<Response>;
+const OURS = nameOfPalette(LAVENDER);
+
+export const problem =
+  (status: number, code: string, more: object = {}): Answer =>
+  () =>
+    Response.json(
+      { type: 'about:blank', status, code, ...more },
+      { status, headers: { 'Content-Type': 'application/problem+json' } },
+    );
+export const saved: Answer = () => new Response(null, { status: 204 });
+export const json =
+  (value: unknown): Answer =>
+  () =>
+    Response.json(value);
+export const session = (more: object = {}): Answer =>
+  json({
+    ...{ role: 'PRACTICE_ADMIN', state: 'SIGNED_IN', practice: PRACTICE, email: EMAIL },
+    ...{ mode: 'SYSTEM', modeVersion: 0, palette: OURS, startPalette: OURS, paletteVersion: 0 },
+    ...{ endsInSeconds: 28_800, warnInSeconds: 28_200, suspended: false, helpEnded: false },
+    ...{ newRequestsStopped: false, timeZone: 'Australia/Sydney' },
+    ...more,
+  });
+
+const AT = '2026-12-20T13:30:00Z';
+export const HARBOUR = {
+  ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
+  ...{ phone: '0255501234', listing: 'https://listing.example/', emailState: 'CONFIRMED' },
+};
+const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY' };
+const sending = {
+  ...{ version: 3, address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
+  ...{ urgent: false, others: [] },
+};
+const sent = {
+  address: 'records@old.example',
+  urgent: false,
+  emailState: 'DELIVERED',
+  earlier: [],
+};
+const signedForm = {
+  ...{ at: AT, method: 'DRAWN', device: 'TABLET', canCheck: true },
+  signer: { name: 'Signa Tory', authority: 'PARENT', isNamedLikePatient: false },
+};
+const patientCheck = { version: 2, state: 'RECORDED', kind: 'MATCHED', by: 'Lee Clinic', at: AT };
+const answer = { id: 'answer', kind: 'NEEDS_HELP', reason: 'Asked twice for Quokka', at: AT };
+const base = {
+  ...{ id: 'one', pack: 'pack', packVersion: 1, reference: REFERENCE, since: AT, days: 4 },
+  ...{ patient: PATIENT, dateOfBirth: '1961-04-03', previousName: 'Earlier Quill' },
+  ...{ email: 'quokka@patient.example', phone: '0491570006', someoneElseSigns: true },
+  ...{ appointment: '2027-03-01', canCheckPatient: false, notBelieved: false, missing: [] },
+  ...{ answers: [], sentOthers: [], filesDeleted: false, oldPractice: HARBOUR, stop, signedForm },
+  history: [{ id: 'event', event: 'SIGNING_PACK_PREPARED', at: AT, changed: [], actor: 'PERSON' }],
+  notes: [{ id: 'note', author: 'Lee Clinic', text: 'Told us about a move', at: AT }],
+  ...{ moreHistory: true, moreNotes: true },
+};
+
+/** Each with other actions. The names say what somebody can do there. */
+export const SITUATIONS = {
+  toSign: {
+    ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
+  },
+  fromWebsite: { status: 'NEW_FROM_WEBSITE', canCheckPatient: true },
+  toSend: { status: 'READY_TO_SEND', canCheckPatient: true, patientCheck, sending },
+  notChecked: {
+    ...{ status: 'READY_TO_SEND', canCheckPatient: true },
+    sending: { ...sending, missing: ['PATIENT_CHECK', 'SIGNER_CHECK'] },
+  },
+  leaving: {
+    ...{ status: 'READY_TO_SEND', patientCheck },
+    sending: {
+      ...sending,
+      pending: { by: 'Lee Clinic', address: sending.address, millisecondsLeft: 60_000 },
+    },
+  },
+  sent: { status: 'SENT', patientCheck, sent },
+  locked: { status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+  asksForHelp: {
+    ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
+    resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
+  },
+  refused: {
+    ...{ status: 'REFUSED', patientCheck, sent },
+    answers: [{ ...answer, kind: 'NOT_A_PATIENT' }],
+  },
+  toSendAgain: {
+    ...{ status: 'SENT', patientCheck, sending },
+    sent: { ...sent, addressNews: 'REPLACED' },
+  },
+  arriving: { status: 'BEING_CHECKED', patientCheck, sent },
+  arrived: { status: 'RECEIVED', patientCheck, sent, stop: undefined },
+  notCollected: { status: 'NOT_COLLECTED', patientCheck, sent },
+  twice: {
+    ...{ status: 'READY_TO_SEND', patientCheck, twice: 'OPEN' },
+    ...{ namedAs: { name: 'Old Harbour', suburb: 'Nowra', state: 'NSW' }, sending },
+  },
+  finished: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
+    ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'NOT_TOLD' },
+  },
+  complete: { status: 'COMPLETE', patientCheck, sent, stop: undefined },
+  rejected: {
+    ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
+    oldPractice: { ...HARBOUR, rejected: true },
+  },
+  merged: {
+    ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
+    staying: { ...HARBOUR, id: 'bay', name: 'Bay Clinic' },
+  },
+  onHold: {
+    ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
+    resume: { until: '2027-01-20T13:30:00Z', link: 'ON_HOLD' },
+  },
+  linkEnded: {
+    ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
+    resume: { link: 'ENDED' },
+  },
+  child: {
+    ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
+    ...{ dateOfBirth: '2012-04-03', someoneElseSigns: false },
+  },
+  withOthers: {
+    ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
+    stop: { ...stop, others: 2 },
+  },
+} as const;
+export type Situation = keyof typeof SITUATIONS;
+
+/** A status that the server has and that isn't here doesn't compile. */
+export const SITUATION_OF: Record<NonNullable<OpenedRequest['status']>, Situation> = {
+  WAITING_FOR_SIGNATURE: 'toSign',
+  NEW_FROM_WEBSITE: 'fromWebsite',
+  READY_TO_SEND: 'toSend',
+  SENT: 'sent',
+  OPENED: 'locked',
+  CANNOT_UPLOAD: 'asksForHelp',
+  REFUSED: 'refused',
+  BEING_CHECKED: 'arriving',
+  RECEIVED: 'arrived',
+  NOT_COLLECTED: 'notCollected',
+  COMPLETE: 'complete',
+  CLOSED: 'finished',
+};
+
+export const requestIn = (situation: Situation, more: object = {}) => ({
+  ...base,
+  ...SITUATIONS[situation],
+  ...more,
+});
+
+/** What the Map says about it. A finished one isn't there. */
+export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
+  const { id, reference, patient, status, oldPractice } = shown;
+  const {
+    sending: now,
+    sent: gone,
+    resume,
+  } = shown as { sending?: object; sent?: object; resume?: { link: string } };
+  return {
+    ...{ id, reference, patient, status },
+    aboutToLeave: Boolean(now && 'pending' in now),
+    locked: Boolean(gone && 'lockedAt' in gone),
+    onHold: resume?.link === 'ON_HOLD',
+    oldPractice: {
+      ...{ id: oldPractice.id, name: oldPractice.name },
+      ...{ suburb: oldPractice.suburb, state: oldPractice.state },
+    },
+    ...more,
+  };
+}
+
+const P = `practices/${PRACTICE}`;
+export const OPEN_ONE = `POST ${P}/requests/one/open`;
+export const ON_MAP = `GET ${P}/requests/open`;
+export const MARK = `GET ${P}/requests/open/mark`;
+export const LIST = `POST ${P}/requests/list`;
+export const ENTRY = `GET ${P}/directory/entries/harbour`;
+
+export const map = (mark: string, ...requests: object[]): Answer =>
+  json({ requests, now: { mark, askAgainSeconds: 15 } });
+export const mark = (value: string): Answer => json({ mark: value, askAgainSeconds: 15 });
+export const overview = (oldPractice: object = {}, more: object = {}): Answer =>
+  json({
+    oldPractice: { ...HARBOUR, ...oldPractice },
+    ...{ address: 'CONFIRMED', changeProposed: false, missingChecks: [] },
+    ...{ needsSecond: false, onlyFilesAcross: false },
+    ...more,
+  });
+
+/** Everything that the page and the Map ask for one Request in this situation. */
+export function answersIn(situation: Situation, role = 'PRACTICE_ADMIN'): Record<string, Answer> {
+  const shown = requestIn(situation);
+  const isEnded = shown.status === 'CLOSED' || shown.status === 'COMPLETE';
+  const rows = isEnded ? [] : [rowOf(shown)];
+  return {
+    'GET session': session({ role }),
+    [`GET ${P}`]: json({
+      name: 'Invented Clinic',
+      check: { version: 1, checked: true, stopped: false, changed: [] },
+    }),
+    [ON_MAP]: map('m1', ...rows),
+    [MARK]: mark('m1'),
+    [LIST]: json({ requests: [], next: null, now: { mark: 'm1', askAgainSeconds: 15 } }),
+    [OPEN_ONE]: json(shown),
+    [ENTRY]: overview(),
+    [`GET ${P}/signing-packs/pack/form`]: json({ stage: 'NOT_OPEN' }),
+  };
+}

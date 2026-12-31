@@ -2117,6 +2117,7 @@
     "stays": "This Request is signed, so it stays in your finished Requests, with the signed form. Nothing about the patient is deleted.",
     "staysChecked": "This Request is signed, so it stays in your finished Requests, with the signed form.",
     "which": "{{patient}}, {{name}}, {{reference}}",
+    "whichHidden": "{{name}}, {{reference}}",
     "linkStops": "The link of {{name}} stops working at once, also where the Request is open now.",
     "linkStopped": "The link of {{name}} has stopped already.",
     "notBack": "What {{name}} has seen or saved can't be called back. The records may be on their way already, and the patient may have paid a fee. Records that you have received aren't deleted.",
@@ -2155,6 +2156,7 @@
     },
     "note": "What is the reason?",
     "noteHelp": "A few words are enough. Only people of your practice can read them, on the page of this Request. They are in no email and not in the History.",
+    "noteHidden": "What you typed is hidden. Select the field to see it.",
     "wrong": {
       "CHOICE_MISSING": "Choose a reason.",
       "NOTE_MISSING": "Write what the reason is, or choose one from the list.",
@@ -2567,7 +2569,7 @@
   },
   "map": {
     "title": "Map",
-    "help": "Each paper boat is an open Request, and each island around your practice is an Old Practice. A boat shows where its Request is now. Choose a boat to open its Request.",
+    "help": "Each paper boat is an open Request, and each island around your practice is an Old Practice. A boat shows where its Request is now. Choose a boat to work on its Request beside the Map, or an island to see all open Requests to that practice.",
     "narrow": "The Map needs a wider window, so here is the list. The Map comes back when there is room for it.",
     "tooMany": "There are too many open Requests to draw on the Map, so here is the list.",
     "empty": "There is no open Request. To start one, choose \"Request records\", fill in the details of the patient, and choose the practices that have the records. Each Request is a paper boat here from then on.",
@@ -2584,7 +2586,33 @@
       "gone": "Not open any more: {{boat}}"
     },
     "changed_one": "{{count}} Request has changed.",
-    "changed_other": "{{count}} Requests have changed."
+    "changed_other": "{{count}} Requests have changed.",
+    "islandCount_one": "{{count}} open Request",
+    "islandCount_other": "{{count}} open Requests",
+    "panel": {
+      "close": "Close",
+      "own": "Open its own page",
+      "all": "All open Requests to {{name}}",
+      "details": "Show details",
+      "finished": "This Request is finished, so it isn't on the Map any more.",
+      "unsaved": "What you typed isn't saved. Press Escape again to close."
+    },
+    "island": {
+      "count_one": "{{count}} open Request to this practice. Choose it to work on it here.",
+      "count_other": "{{count}} open Requests to this practice. Choose one to work on it here.",
+      "none": "There is no open Request to this practice any more.",
+      "start": "Request records from this practice",
+      "failed": "You can't start a new Request here now, because the server didn't answer.",
+      "merged": "FilesAcross found that this practice was in the Directory twice. A new Request goes to {{name}}, {{suburb}}, {{state}}.",
+      "mergedElsewhere": "FilesAcross found that this practice was in the Directory twice. This entry is no longer used, so a new Request can't start here.",
+      "notFound": "This practice wasn't found in the Directory.",
+      "old": "This may be out of date, because the server didn't answer.",
+      "failedStopped": "The phone number can't be shown now, because the server didn't answer."
+    },
+    "unseen": {
+      "text": "The last action for {{reference}} didn't work. Open it to see how it stands.",
+      "dismiss": "Hide this message"
+    }
   },
   "note": {
     "title": "Notes",

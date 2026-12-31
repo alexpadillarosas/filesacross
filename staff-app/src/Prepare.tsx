@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { OldPractice } from './api/directory';
 import { findRequests, type OpenedBy, type OpenResult, type SigningPack } from './api/requests';
+import { keptPanel } from './features/map/keptMap';
 import { withNewestChecks } from './features/requests/checks';
 import {
   canCorrect,
@@ -144,7 +145,7 @@ function SavedRequests(props: SavedRequestsProps & { pack: string }) {
           }}
         />
       )}
-      <Ways />
+      <Ways practice={practice} email={email} />
     </Page>
   );
 }
@@ -299,7 +300,7 @@ function RequestSteps(props: RequestStepsProps) {
             setSaysLate(false);
           }}
         />
-        <Ways />
+        <Ways practice={practice} email={email} />
       </Page>
     );
   }
@@ -357,15 +358,20 @@ function RequestSteps(props: RequestStepsProps) {
           }}
         />
       )}
-      <Ways />
+      <Ways practice={practice} email={email} />
     </Page>
   );
 }
 
-function Ways() {
+function Ways({ practice, email }: { practice: string; email: string }) {
   const { t } = useTranslation();
+  const { pack } = useParams();
   return (
     <>
+      {/* As it was, with what was open beside it. */}
+      <Link to={keptPanel(`${practice} ${email}`, pack) ?? '/map'} className={LINK}>
+        {t('map.title')}
+      </Link>
       <Link to="/requests" className={LINK}>
         {t('requests.title')}
       </Link>

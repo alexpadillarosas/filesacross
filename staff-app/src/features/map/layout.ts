@@ -46,6 +46,8 @@ export interface MapIsland {
   where?: string;
   /** How a screen reader says it: with suburb and state when another one has the same name. */
   fullName: string;
+  /** Of all open Requests to it, also those at the own practice. */
+  count: number;
   /** Its number in the order of the places around the middle. */
   slot: number;
   there: MapBoat[];
@@ -166,6 +168,7 @@ export function layOut(requests: OpenRequest[], slots: Slots, areNamesHidden: bo
       ? { ...boat, reference: boat.request.reference }
       : boat,
   );
+  const toEach = countOf(requests.map(({ oldPractice }) => oldPractice.id));
   const at = (place: Place, island?: string) =>
     labelled.filter(
       (boat) =>
@@ -182,10 +185,31 @@ export function layOut(requests: OpenRequest[], slots: Slots, areNamesHidden: bo
         name: one.name,
         ...(where && { where }),
         fullName: where ? `${one.name}, ${one.suburb}, ${one.state}` : one.name,
+        count: toEach(one.id),
         slot: slots.get(one.id) ?? index,
         there: at('there', one.id),
         between: at('between', one.id),
       };
     }),
   };
+}
+
+/** Every boat of one Old Practice, wherever it is, in the order of the server. */
+export function boatsTo(
+  oldPractice: string,
+  requests: OpenRequest[],
+  areNamesHidden: boolean,
+): MapBoat[] {
+  const own = requests.filter(({ oldPractice: { id } }) => id === oldPractice);
+  const { before, arrived, islands } = layOut(own, new Map(), areNamesHidden);
+  const boats = [
+    ...before,
+    ...arrived,
+    ...islands.flatMap((one) => [...one.there, ...one.between]),
+  ];
+  const byId = new Map(boats.map((boat) => [boat.request.id, boat]));
+  return own.flatMap(({ id }) => {
+    const boat = byId.get(id);
+    return boat ? [boat] : [];
+  });
 }

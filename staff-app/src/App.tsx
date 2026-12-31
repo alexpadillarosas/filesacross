@@ -28,6 +28,7 @@ import { PracticeList } from './features/practices/PracticeList';
 import { ChangeList } from './features/practice-changes/ChangeList';
 import { VisitList } from './features/practice-help/VisitList';
 import { forgetNotes, keepNotesOnlyOf } from './features/requests/keptNote';
+import { forgetMap, forgetPanel, forgetPanelOfOthers } from './features/map/keptMap';
 import { forgetPlace } from './features/requests/keptPlace';
 import { forgetSearch, keepSearchOnlyOf } from './features/requests/keptSearch';
 import { ChangePassword } from './features/security/ChangePassword';
@@ -53,6 +54,7 @@ import { AllRequests, OneRequest } from './Requests';
 import { Stops } from './Stops';
 import { LINK } from './shared/link';
 import { MainButton } from './shared/MainButton';
+import { forgetFocus } from './shared/focus';
 import { forgetOpenedPage } from './shared/openedPage';
 import { NewRequestsStopped, NoNewRequests } from './shared/NoNewRequests';
 import type { Status } from './shared/status';
@@ -80,6 +82,8 @@ export function App() {
       <Route path="/prepare/:pack/corrected" element={<Start screen="corrected" />} />
       <Route path="/prepare/:pack/another" element={<Start screen="another" />} />
       <Route path="/map" element={<Start screen="map" />} />
+      <Route path="/map/:request" element={<Start screen="map" />} />
+      <Route path="/map/old-practice/:entry" element={<Start screen="map" />} />
       <Route path="/requests" element={<Start screen="requests" />} />
       <Route path="/requests/finished" element={<Start screen="finished" />} />
       <Route path="/requests/:request" element={<Start screen="request" />} />
@@ -131,9 +135,9 @@ function Start({ screen }: { screen: ScreenName }) {
   const { forgetFailure: forgetPaletteFailure } = found.palette;
   // It has been read once somebody goes on to another page.
   useEffect(() => forgetFailure, [screen, forgetFailure]);
-  const { pack } = useParams();
+  const { pack, request } = useParams();
   const isSignedOut = found.session === 'signed-out';
-  const isAtRequest = !isSignedOut && (screen === 'request' || pack !== undefined);
+  const isAtRequest = !isSignedOut && (request !== undefined || pack !== undefined);
   useEffect(() => {
     if (!isAtRequest) {
       forgetOpenedPage();
@@ -152,6 +156,8 @@ function Start({ screen }: { screen: ScreenName }) {
     // By "Sign out", or because the session has ended by itself: whoever signs in next begins without words.
     if (isSignedOut) {
       forgetSearch();
+      forgetMap();
+      forgetFocus();
     }
   }, [isSignedOut]);
   const isPlaceKept = isAtRequest || isAtList;
@@ -160,6 +166,19 @@ function Start({ screen }: { screen: ScreenName }) {
       forgetPlace();
     }
   }, [isPlaceKept]);
+  // A new Request can begin at the Map, and the form leads back to it.
+  const isMapKept = isPlaceKept || (!isSignedOut && screen === 'prepare');
+  useEffect(() => {
+    if (!isMapKept) {
+      forgetPanel();
+    }
+  }, [isMapKept]);
+  const isBesideMap = screen === 'map';
+  useEffect(() => {
+    if (isAtRequest && !isBesideMap) {
+      forgetPanelOfOthers({ request, pack });
+    }
+  }, [isAtRequest, isBesideMap, request, pack]);
   useEffect(() => forgetPaletteFailure, [screen, forgetPaletteFailure]);
   const { leftPage } = found.help;
   useEffect(() => leftPage, [screen, leftPage]);
@@ -456,6 +475,7 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
             key={`${practice} ${found.email}`}
             practice={practice}
             email={found.email}
+            isPracticeAdmin={isPracticeAdmin}
             status={status}
             onSessionChanged={checkAgain}
           />

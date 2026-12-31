@@ -252,7 +252,7 @@ export function Row(props: {
           ))}
         </p>
       )}
-      <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+      <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5 @max-4xl/beside:grid-cols-2">
         <Detail label={t('directory.entryTitle')}>
           {t('directory.place', { name, suburb, state })}
           {request.namedAs && (

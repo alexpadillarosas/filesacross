@@ -50,7 +50,7 @@ export function WhoSigned(props: WhoSignedProps) {
       <h2 id={SIGNER_CHECK} tabIndex={-1} className="text-lg font-bold">
         {t(signer ? 'signer.title' : 'signer.helpTitle')}
       </h2>
-      <dl className="grid gap-3 sm:grid-cols-2">
+      <dl className="grid gap-3 sm:grid-cols-2 @max-lg/panel:grid-cols-1">
         {helper && <Detail label={t('signer.helper')}>{helper}</Detail>}
         {signer && (
           <>
@@ -192,6 +192,7 @@ function Check(props: WhoSignedProps) {
             label={t('signer.field')}
             help={t('signer.fieldHelp')}
             value={typed ?? ''}
+            kept={check?.seen ?? ''}
             readOnly={busy}
             startsWithFocus={isCorrecting}
             onChange={(value) => {

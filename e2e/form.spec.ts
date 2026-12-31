@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { expectAccessible, expectNoViolations, PROBLEM, setting } from './apps';
 import { newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open, type Mode } from './screens';
-import { expectHeading, inDatabase, secret, STAFF } from './steps';
+import { expectHeading, inDatabase, secret, STAFF, tabTo } from './steps';
 
 const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
 /** What anybody finds at that address, whether a form was open or not. */
@@ -181,17 +181,6 @@ async function expectInside(page: Page, dialog: Locator) {
   if (size) {
     await page.setViewportSize(size);
   }
-}
-
-/** With the Tab key only, as somebody without a mouse. */
-async function tabTo(page: Page, target: Locator) {
-  // On a Mac, Safari leaves out buttons with Tab alone, as its users know it.
-  const isSafari =
-    page.context().browser()?.browserType().name() === 'webkit' && process.platform === 'darwin';
-  await expect(async () => {
-    await page.keyboard.press(isSafari ? 'Alt+Tab' : 'Tab');
-    await expect(target).toBeFocused({ timeout: 200 });
-  }).toPass({ intervals: [50], timeout: 15_000 });
 }
 
 /** A line in the box, from point to point, as parts of its width and height. One point is a dot. */

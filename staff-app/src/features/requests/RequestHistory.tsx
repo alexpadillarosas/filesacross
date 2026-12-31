@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   earlierHistory,
@@ -41,6 +41,12 @@ export function RequestHistory({ practice, page, opened, onSessionChanged }: Req
     [practice, id, page],
   );
   const parts = useParts(load, onSessionChanged, part(opened));
+  const [seen, setSeen] = useState(opened.history);
+  if (seen !== opened.history) {
+    // It was loaded again. Earlier entries that are there stay, and so does the keyboard.
+    setSeen(opened.history);
+    parts.renew(part(opened));
+  }
   return (
     <section className="grid gap-3">
       <h2 className="text-lg font-bold">{t('history.title')}</h2>

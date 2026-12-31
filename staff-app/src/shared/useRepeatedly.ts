@@ -6,6 +6,10 @@ const LONGEST_WAIT = 15_000;
 const SHORTEST_PAUSE = 5;
 const LONGEST_PAUSE = 60;
 
+/** Seconds until the next try, after so many without an answer. */
+export const pauseAfter = (failures: number, pause: number) =>
+  Math.max(pause, Math.min(LONGEST_PAUSE, pause * 2 ** failures) * (0.8 + 0.2 * Math.random()));
+
 interface Repeated<Answer> {
   /** Always the same function for the same question. Rejects when there was no answer. */
   ask: (signal: AbortSignal) => Promise<Answer>;
@@ -28,7 +32,7 @@ interface Repeated<Answer> {
  */
 export function useRepeatedly<Answer>(repeated: Repeated<Answer>) {
   const { ask, onAnswer, rest, startAfter, longestWait = LONGEST_WAIT } = repeated;
-  const { isPaused, checks, onChecked } = useContext(Updates);
+  const { isPaused, checks, onChecked, changes } = useContext(Updates);
   /** Whether the last question had no answer. */
   const [hasFailed, setFailed] = useState(false);
   const now = useRef<(isCheck?: boolean) => void>(undefined);
@@ -76,8 +80,7 @@ export function useRepeatedly<Answer>(repeated: Repeated<Answer>) {
         later(pause);
       } else {
         failures++;
-        const longer = Math.min(LONGEST_PAUSE, pause * 2 ** failures);
-        later(Math.max(pause, longer * (0.8 + 0.2 * Math.random())));
+        later(pauseAfter(failures, pause));
       }
     }
     const later = (seconds: number) => {
@@ -115,6 +118,13 @@ export function useRepeatedly<Answer>(repeated: Repeated<Answer>) {
       now.current?.(true);
     }
   }, [checks]);
+  const known = useRef(changes);
+  useEffect(() => {
+    if (known.current !== changes) {
+      known.current = changes;
+      now.current?.();
+    }
+  }, [changes]);
 
   const askNow = useCallback(() => {
     now.current?.();

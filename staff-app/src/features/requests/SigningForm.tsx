@@ -7,6 +7,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { QrCode } from '../../shared/QrCode';
 import { useLimitText } from '../../shared/useLimitText';
+import { SIGNING } from './places';
 import { Under18Reminder } from './Under18Reminder';
 import { useDeviceText } from './useDeviceText';
 import { useSigningForm } from './useSigningForm';
@@ -52,7 +53,7 @@ export function SigningForm(props: SigningFormProps) {
     ? t('signing.endsForm', { device })
     : progress?.stage === 'CODE_SHOWN' && t('signing.endsCode');
   return (
-    <section ref={here} className="grid justify-items-start gap-3">
+    <section ref={here} id={SIGNING} className="grid justify-items-start gap-3">
       <h2 className="text-lg font-bold">{t('signing.title')}</h2>
       {correction && (
         <div className="grid gap-1 rounded-xl bg-needbg px-4 py-3 text-need">

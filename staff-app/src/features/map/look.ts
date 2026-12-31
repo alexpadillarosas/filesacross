@@ -86,12 +86,81 @@ export function startAtBoat(id: string): void {
 
 /** A boat in another place is another element, so the keyboard would be back at the top. */
 export function keepFocus({ focused, hadFocus }: Look): void {
-  if (!hadFocus || !isFocusLost()) {
+  if (hadFocus && isFocusLost()) {
+    placeOf(focused)?.focus({ preventScroll: true });
+  }
+}
+
+/** What somebody was at. Without a Request it is only the island. */
+export interface OnMap {
+  boat?: string | undefined;
+  island?: string | undefined;
+}
+
+/**
+ * Its boat, or its row where there is a list in place of the Map. When that has gone its island, then
+ * the own one. Without any of them, what the page begins with.
+ */
+const placeOf = ({ boat, island }: OnMap = {}): HTMLElement | null =>
+  (boat === undefined ? null : (linkOf(boat) ?? document.getElementById(boat))) ??
+  (island === undefined ? null : document.getElementById(islandId(island))) ??
+  document.getElementById(OWN_ISLAND) ??
+  heading();
+
+/** What somebody is at now. Without a boat or an island it is the own one. */
+export function placeAt(element: Element): OnMap {
+  const { boat, island } = element.closest<HTMLElement>('[data-boat]')?.dataset ?? {};
+  if (boat !== undefined) {
+    return { boat, island };
+  }
+  const link = element.closest(`[id^="${islandId('')}"]`);
+  return link ? { island: link.id.slice(islandId('').length) } : {};
+}
+
+/** Goes on there, once a panel is closed. */
+export function focusOn(place: OnMap): void {
+  placeOf(place)?.focus();
+}
+
+const topOf = ({ boat, island }: OnMap) =>
+  (
+    (boat === undefined ? null : linkOf(boat)) ??
+    (island === undefined ? null : document.getElementById(islandId(island)))
+  )?.getBoundingClientRect().top;
+
+/**
+ * Looks how high it is in the window. What it gives brings it back there, after the Map got another
+ * width and so another height.
+ */
+export function keepHeight(place: OnMap): () => void {
+  const before = topOf(place);
+  return () => {
+    const after = topOf(place);
+    if (before !== undefined && after !== undefined && Math.abs(after - before) >= 1) {
+      window.scrollBy({ top: after - before, behavior: 'instant' });
+    }
+  };
+}
+
+/** The box around the Map, which can be moved sideways where a panel takes a part of its room. */
+export const MAP_BOX = 'box-of-map';
+
+export function showSideways({ boat, island }: OnMap): void {
+  const box = document.getElementById(MAP_BOX);
+  const one =
+    boat === undefined
+      ? island === undefined
+        ? null
+        : document.getElementById(islandId(island))
+      : linkOf(boat);
+  if (!box || !one) {
     return;
   }
-  const place =
-    (focused && (linkOf(focused.boat) ?? document.getElementById(islandId(focused.island)))) ??
-    document.getElementById(OWN_ISLAND) ??
-    heading();
-  place?.focus({ preventScroll: true });
+  const [around, inside] = [box.getBoundingClientRect(), one.getBoundingClientRect()];
+  const gap = 16;
+  if (inside.left < around.left + gap) {
+    box.scrollLeft -= around.left + gap - inside.left;
+  } else if (inside.right > around.right - gap) {
+    box.scrollLeft += inside.right - around.right + gap;
+  }
 }

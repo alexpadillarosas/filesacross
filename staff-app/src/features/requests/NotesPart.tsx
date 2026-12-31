@@ -232,6 +232,8 @@ function NewNote(props: NewNoteProps) {
         label={t('note.box')}
         help={t('note.warning')}
         value={text}
+        // "keptNote" has it.
+        kept={text}
         readOnly={busy}
         startsWithFocus={false}
         dir="auto"

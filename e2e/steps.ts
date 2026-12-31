@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { setting } from './apps';
@@ -85,4 +85,19 @@ export function newLink(...options: string[]): string {
   expect(link).toBe(`${STAFF}/set-up#${token}`);
   secret(token);
   return link;
+}
+
+/**
+ * With the Tab key only, as somebody without a mouse.
+ *
+ * @param way with Shift it goes back
+ */
+export async function tabTo(page: Page, target: Locator, way: 'on' | 'back' = 'on') {
+  // On a Mac, Safari leaves out buttons with Tab alone, as its users know it.
+  const isSafari =
+    page.context().browser()?.browserType().name() === 'webkit' && process.platform === 'darwin';
+  await expect(async () => {
+    await page.keyboard.press(`${isSafari ? 'Alt+' : ''}${way === 'back' ? 'Shift+' : ''}Tab`);
+    await expect(target).toBeFocused({ timeout: 200 });
+  }).toPass({ intervals: [50], timeout: 15_000 });
 }

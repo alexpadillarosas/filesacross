@@ -1,0 +1,518 @@
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { PrimeReactProvider } from 'primereact/api';
+import { BrowserRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import type { RequestEndpoint, RequestPathElsewhere } from './api/requestActions';
+import { App } from './App';
+import { forgetMap } from './features/map/keptMap';
+import { forgetNotes } from './features/requests/keptNote';
+import './i18n';
+import words from './i18n/en-AU.json';
+import { longDate } from './shared/dates';
+import { PRIMEREACT } from './shared/primereact';
+import {
+  answersIn,
+  json,
+  PRACTICE,
+  problem,
+  requestIn,
+  saved,
+  SITUATION_OF,
+  SITUATIONS,
+  WORDS_ABOUT_PATIENT,
+  type Answer,
+  type Situation,
+} from './testing/inventedRequests';
+
+/**
+ * Whatever somebody can do on the page of a Request, the Map offers too, through the same endpoint
+ * (Story 8.3). A new endpoint about Requests doesn't compile until it has a row here.
+ */
+
+// The API client keeps the "fetch" that exists when it is first loaded.
+const server = vi.hoisted(() => {
+  const answer = vi.fn<(request: Request) => Promise<Response>>();
+  vi.stubGlobal('fetch', answer);
+  return answer;
+});
+
+interface Asked {
+  what: string;
+  body: unknown;
+}
+let answers: Record<string, Answer>;
+let asked: Asked[];
+
+const PAGE = '/requests/one';
+const PANEL = '/map/one';
+
+const pass = (milliseconds = 0) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
+const isSeen = (one: Element) => !one.closest('[hidden]');
+/** By its words, because looking for a role takes long on a page with so much on it. */
+const seen = (kind: string, name: string) =>
+  [...document.querySelectorAll<HTMLElement>(kind)].find(
+    (one) => isSeen(one) && one.textContent.trim() === name,
+  );
+const field = (name: string) => {
+  const label = [...document.querySelectorAll('label')].find(
+    (one) => isSeen(one) && one.textContent.trim() === name,
+  );
+  return label?.control;
+};
+async function press(name: string) {
+  const button = seen('button', name);
+  if (!button) {
+    throw new Error(`There is no button "${name}"`);
+  }
+  fireEvent.click(button);
+  await pass();
+}
+async function fill(name: string, value: string) {
+  const one = field(name);
+  if (!one) {
+    throw new Error(`There is no field "${name}"`);
+  }
+  fireEvent.change(one, { target: { value } });
+  await pass();
+}
+
+type Way =
+  /** Somebody presses it. */
+  | {
+      how: 'pressed';
+      in: Situation;
+      press: () => Promise<void>;
+      answer?: unknown;
+      isShort: boolean;
+    }
+  /** The page asks for it by itself. */
+  | { how: 'itself'; in: Situation }
+  /** It is about all of them, or about new ones, and never about one that is there. */
+  | { how: 'list' }
+  /** It has a page of its own, and this link leads there. */
+  | { how: 'longer'; in: Situation; link: string };
+
+const end = async (kind: 'withdraw' | 'close') => {
+  await press(words.stop[kind]);
+  if (kind === 'close') {
+    await fill(words.stop.reason, 'NOT_NEEDED');
+  }
+  await press(words.stop[`${kind}Now`]);
+};
+const patientCheck = {
+  ...{ version: 5, state: 'RECORDED', kind: 'MATCHED', by: 'Robin' },
+  at: '2026-12-24T01:00:00Z',
+};
+/** Also while names are hidden, without "Show details". */
+const SHORT = { how: 'pressed', isShort: true } as const;
+/** About the Patient, so "Show details" comes first then. */
+const LONG = { how: 'pressed', isShort: false } as const;
+const FORM = { how: 'longer', in: 'toSign', link: words.requests.toForm } as const;
+
+type WayOf<Endpoint> = Endpoint extends `${string}{${'request' | 'pack'}}${string}`
+  ? Exclude<Way, { how: 'list' }>
+  : Way;
+
+const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
+  'POST requests/list': { how: 'list' },
+  'POST requests/search': { how: 'list' },
+  'GET requests/open': { how: 'list' },
+  'GET requests/open/mark': { how: 'list' },
+  'POST signing-packs': { how: 'list' },
+  'POST signing-packs/{pack}': FORM,
+  'POST signing-packs/{pack}/open': FORM,
+  'POST signing-packs/{pack}/appointment': FORM,
+  'POST requests/{request}/open': { how: 'itself', in: 'sent' },
+  'GET signing-packs/{pack}/form': { how: 'itself', in: 'toSign' },
+  'POST signing-packs/{pack}/form/code': {
+    ...{ ...SHORT, in: 'toSign', press: () => press(words.signing.show.TABLET) },
+    answer: { form: 'form', address: 'https://secure.example/form#code', secondsLeft: 600 },
+  },
+  'POST requests/{request}/send': {
+    ...{ ...SHORT, in: 'toSend', press: () => press(words.sending.send) },
+  },
+  'POST requests/{request}/send-again': {
+    ...{ ...SHORT, in: 'toSendAgain', press: () => press(words.sending.sendAgain) },
+  },
+  'POST requests/{request}/undo': {
+    ...{ ...SHORT, in: 'leaving', press: () => press(words.sending.undo) },
+  },
+  'POST requests/{request}/resume': {
+    ...{ ...SHORT, in: 'asksForHelp', press: () => press(words.answer.resume) },
+  },
+  'POST requests/{request}/unlock': {
+    ...{ ...SHORT, in: 'locked', press: () => press(words.linkLock.unlock) },
+  },
+  'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
+  'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
+  'POST signing-packs/{pack}/patient-check': {
+    ...LONG,
+    in: 'toSign',
+    press: async () => {
+      await fill(words.patientCheck.field, 'MATCHED');
+      await fill(words.patientCheck.known, 'yes');
+      await press(words.patientCheck.record);
+    },
+    answer: patientCheck,
+  },
+  'POST signing-packs/{pack}/patient-check/withdraw': {
+    ...{ ...LONG, in: 'toSend', press: () => press(words.patientCheck.withdraw) },
+    answer: { ...patientCheck, state: 'WITHDRAWN' },
+  },
+  'POST signing-packs/{pack}/signer-check': {
+    ...LONG,
+    in: 'toSend',
+    press: async () => {
+      await fill(words.signer.field, 'Told us about a passport');
+      await press(words.signer.record);
+    },
+    answer: { version: 1, seen: 'Told us about a passport', at: patientCheck.at },
+  },
+  'POST signing-packs/{pack}/signed-form/open': {
+    ...{ ...LONG, in: 'toSend', press: () => press(words.signedForm.save), answer: 'A file' },
+  },
+  'POST requests/{request}/notes': {
+    ...LONG,
+    in: 'sent',
+    press: async () => {
+      await fill(words.note.box, 'They called back');
+      await press(words.note.save);
+    },
+  },
+  'POST requests/{request}/notes/earlier': {
+    ...{ ...LONG, in: 'sent', press: () => press(words.note.more) },
+    answer: { notes: [], moreNotes: false },
+  },
+  'POST requests/{request}/notes/{note}/delete': {
+    ...LONG,
+    in: 'sent',
+    press: async () => {
+      const button = [...document.querySelectorAll('button')].find((one) =>
+        one.textContent.startsWith('Delete the note by'),
+      );
+      await press(button?.textContent ?? 'Delete the note');
+      await press(words.note.deleteNow);
+    },
+  },
+  'POST requests/{request}/history': {
+    ...{ ...LONG, in: 'sent', press: () => press(words.history.more) },
+    answer: { history: [], moreHistory: false },
+  },
+  'GET requests/{request}/viewed-by': {
+    ...{ ...LONG, in: 'sent', press: () => press(words.viewed.show) },
+    answer: { openings: [], more: false },
+  },
+};
+
+const addressOf = (endpoint: string) => {
+  const [method = '', path = ''] = endpoint.split(' ');
+  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note' };
+  const rest = Object.entries(ids).reduce((now, [name, id]) => now.replace(name, id), path);
+  return `${method} practices/${PRACTICE}/${rest}`;
+};
+const RANDOM = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g;
+
+async function open(address: string, situation: Situation, role?: string) {
+  cleanup();
+  forgetNotes();
+  forgetMap();
+  answers = { ...answers, ...answersIn(situation, role) };
+  asked = [];
+  window.history.replaceState(null, '', address);
+  render(
+    <PrimeReactProvider value={PRIMEREACT}>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </PrimeReactProvider>,
+  );
+  await pass();
+}
+/** What went to the server for it, without what is another one each time. */
+const askedFor = (endpoint: string) =>
+  asked
+    .filter(({ what }) => what.split('?')[0] === addressOf(endpoint))
+    .map((one) => JSON.stringify(one).replace(RANDOM, 'random'));
+/** Every page that the questions of this opening name. The server counts each one once. */
+const pages = () => [
+  ...new Set(
+    asked.flatMap(({ body }) =>
+      body !== null && typeof body === 'object' && 'page' in body ? [body.page] : [],
+    ),
+  ),
+];
+const rows = Object.entries(WAYS) as [RequestEndpoint, Way][];
+const pressed = rows.flatMap(([endpoint, way]) =>
+  way.how === 'pressed' ? [[endpoint, way] as const] : [],
+);
+const answerTo = ({ answer }: (typeof pressed)[number][1]): Answer =>
+  answer === undefined ? saved : json(answer);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  localStorage.clear();
+  answers = {};
+  asked = [];
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width'),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  URL.createObjectURL = () => 'blob:invented';
+  URL.revokeObjectURL = () => undefined;
+  // The link that saves a file goes nowhere here.
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
+  server.mockImplementation(async (request) => {
+    const what = `${request.method} ${request.url.replace(/^.*\/api\/staff\//, '')}`;
+    asked.push({ what, body: request.method === 'GET' ? null : await request.clone().json() });
+    const answer = answers[what] ?? answers[what.split('?')[0] ?? ''];
+    if (!answer) {
+      throw new Error(`Not expected: ${what}`);
+    }
+    return answer(request);
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  server.mockReset();
+  vi.useRealTimers();
+});
+
+describe('nothing is forgotten', () => {
+  it('about one Request at another address', () => {
+    expectTypeOf<RequestPathElsewhere>().toBeNever();
+  });
+
+  it.each(Object.entries(SITUATION_OF))('about one that is %s', (status, situation) => {
+    expect(SITUATIONS[situation].status).toBe(status);
+  });
+});
+
+describe('the same press asks the server the same', () => {
+  it.each(pressed)('%s', async (endpoint, way) => {
+    const found: string[][] = [];
+    for (const address of [PAGE, PANEL]) {
+      await open(address, way.in);
+      answers[addressOf(endpoint)] = answerTo(way);
+      await way.press();
+      found.push(askedFor(endpoint));
+      expect(pages()).toHaveLength(1);
+    }
+    expect(found[0]).toHaveLength(1);
+    expect(found[1]).toEqual(found[0]);
+  });
+
+  it.each(rows.flatMap(([endpoint, way]) => (way.how === 'itself' ? [[endpoint, way.in]] : [])))(
+    '%s, by itself',
+    async (endpoint, situation) => {
+      const found: string[][] = [];
+      for (const address of [PAGE, PANEL]) {
+        await open(address, situation);
+        found.push(askedFor(endpoint));
+      }
+      expect(found[0]?.length).toBeGreaterThan(0);
+      expect(found[1]).toEqual(found[0]);
+    },
+  );
+
+  it.each(
+    rows.flatMap(([endpoint, way]) => (way.how === 'longer' ? [[endpoint, way] as const] : [])),
+  )('%s, on a page of its own', async (_, { in: situation, link }) => {
+    const found = [];
+    for (const address of [PAGE, PANEL]) {
+      await open(address, situation);
+      found.push(seen('a', link)?.getAttribute('href'));
+    }
+    expect(found).toEqual(['/prepare/pack', '/prepare/pack']);
+  });
+});
+
+describe('a refusal has the same words', () => {
+  const sessions = () => asked.filter(({ what }) => what === 'GET session').length;
+  const alerts = () =>
+    [...document.querySelectorAll('[role=alert]')]
+      .filter(isSeen)
+      .map((one) => one.textContent)
+      .filter(Boolean);
+
+  it.each([
+    ...pressed.flatMap(([endpoint, way]) =>
+      (
+        [
+          [401, 'not-signed-in'],
+          [403, 'practice-suspended'],
+          [404, 'not-found'],
+        ] as const
+      ).map(([status, code]) => [endpoint, status, code, way] as const),
+    ),
+    ...pressed.flatMap(([endpoint, way]) =>
+      /send$|send-again|undo/.test(endpoint)
+        ? (
+            ['request-changed', 'address-changed', 'names-not-confirmed', 'request-sent'] as const
+          ).map((code) => [endpoint, 409, code, way] as const)
+        : [],
+    ),
+  ])('%s: %i %s', async (endpoint, status, code, way) => {
+    const found = [];
+    for (const address of [PAGE, PANEL]) {
+      await open(address, way.in);
+      answers[addressOf(endpoint)] = problem(status, code);
+      const before = sessions();
+      await way.press();
+      found.push({ says: alerts(), asksWhoIsThere: sessions() - before });
+    }
+    expect(found[1]).toEqual(found[0]);
+    expect((found[0]?.says.length ?? 0) + (found[0]?.asksWhoIsThere ?? 0)).toBeGreaterThan(0);
+  });
+});
+
+const controls = (inside: string) => {
+  const all = [
+    ...(document
+      .querySelector(inside)
+      ?.querySelectorAll<HTMLElement>('button, a[href], summary, input, select, textarea') ?? []),
+  ];
+  return all.filter(isSeen).map((one) => {
+    const name =
+      one instanceof HTMLInputElement ||
+      one instanceof HTMLSelectElement ||
+      one instanceof HTMLTextAreaElement
+        ? one.labels?.[0]?.textContent
+        : one.textContent;
+    return `${one.localName} ${name?.trim() ?? ''} ${one.getAttribute('href') ?? ''}`.trim();
+  });
+};
+
+describe('everything that can be pressed or filled in', () => {
+  /** The only ones that one of the two has and the other doesn't. */
+  const ONLY_THERE = ['a Map /map/one', 'a All requests /requests', 'a Back to Home /'];
+  const ONLY_HERE = [
+    'button Close',
+    'a Open its own page /requests/one',
+    'a All open Requests to Harbour Medical /map/old-practice/harbour',
+  ];
+
+  it.each(
+    (Object.keys(SITUATIONS) as Situation[]).flatMap((now) =>
+      (['PRACTICE_ADMIN', 'STAFF'] as const).map((role) => [now, role] as const),
+    ),
+  )('is the same when it is %s, for %s', async (now, role) => {
+    await open(PAGE, now, role);
+    const onPage = controls('main');
+    await open(PANEL, now, role);
+    const inPanel = controls('[data-panel]');
+    for (const all of [onPage, inPanel]) {
+      expect(all.includes(`button ${words.viewed.show}`)).toBe(role === 'PRACTICE_ADMIN');
+    }
+    expect(onPage.slice(-3)).toEqual(ONLY_THERE);
+    expect(inPanel.slice(0, 3)).toEqual(ONLY_HERE);
+    expect(inPanel.slice(3)).toEqual(onPage.slice(0, -3));
+    expect(onPage.length).toBeGreaterThan(5);
+  });
+});
+
+describe('while names are hidden', () => {
+  const text = () =>
+    [document.body, ...document.querySelectorAll('[aria-label], [title]')]
+      .flatMap((one) => [
+        one.textContent,
+        one.getAttribute('aria-label'),
+        one.getAttribute('title'),
+      ])
+      .concat(
+        [...document.querySelectorAll('input, textarea, select')].map(
+          (one) => (one as HTMLInputElement).value,
+        ),
+      )
+      .join('\n') + document.title;
+
+  it.each(pressed)('%s is offered, at once or after "Show details"', async (endpoint, way) => {
+    localStorage.setItem('hide-names', 'yes');
+    await open(PANEL, way.in);
+    expect(text()).not.toMatch(WORDS_ABOUT_PATIENT);
+    answers[addressOf(endpoint)] = problem(404, 'not-found');
+    if (way.isShort) {
+      await way.press();
+      expect(askedFor(endpoint)).toHaveLength(1);
+      // Neither what it asks before, nor that it failed, nor that it went well.
+      expect(text()).not.toMatch(WORDS_ABOUT_PATIENT);
+      await open(PANEL, way.in);
+      answers[addressOf(endpoint)] = answerTo(way);
+      await way.press();
+      expect(askedFor(endpoint)).toHaveLength(1);
+      expect(text()).not.toMatch(WORDS_ABOUT_PATIENT);
+    } else {
+      await expect(way.press()).rejects.toThrow('There is no');
+      await press(words.map.panel.details);
+      await way.press();
+      expect(askedFor(endpoint)).toHaveLength(1);
+    }
+  });
+
+  it.each(Object.keys(SITUATIONS) as Situation[])('nothing says who it is when %s', async (now) => {
+    localStorage.setItem('hide-names', 'yes');
+    await open(PANEL, now);
+    expect(document.querySelector('[data-panel] h2')?.textContent).toBe('7KQ-4TX');
+    expect(text()).not.toMatch(WORDS_ABOUT_PATIENT);
+    await press(words.map.panel.details);
+    expect(text()).toContain(requestIn(now).patient);
+    expect(text()).toContain(longDate(requestIn(now).dateOfBirth, 'en-AU'));
+  });
+
+  const TO_FORM = 'a Open the form of this Request /prepare/pack';
+  const SHOW = 'button Show details';
+  const URGENT = 'input Mark it as urgent';
+  const CORRECTED = 'a Prepare a corrected form /prepare/pack/corrected';
+  const DEVICES = ['button Practice tablet', 'button Personal phone'];
+  const ENDS = [
+    'button Withdraw it, because the patient changed their mind',
+    'button Close it for another reason',
+  ];
+  /** Everything that somebody can do there without seeing whose it is. */
+  const WITHOUT_NAMES: Record<Situation, string[]> = {
+    toSign: [TO_FORM, ...DEVICES, ...ENDS],
+    fromWebsite: [TO_FORM, ...ENDS],
+    toSend: [TO_FORM, URGENT, 'button Send the Request', CORRECTED, ...ENDS],
+    notChecked: [
+      ...[TO_FORM, 'button Go to the check of the patient', 'button Go to the check of who signed'],
+      ...[CORRECTED, ...ENDS],
+    ],
+    leaving: [TO_FORM, 'button Undo', CORRECTED, ...ENDS],
+    sent: [TO_FORM, ...ENDS],
+    locked: [TO_FORM, 'button Unlock the link', ...ENDS],
+    asksForHelp: [TO_FORM, SHOW, 'button Resume', ...ENDS],
+    refused: [TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
+    toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
+    arriving: [TO_FORM, ...ENDS],
+    arrived: [TO_FORM],
+    notCollected: [TO_FORM, ...ENDS],
+    twice: [
+      ...['a See both Requests /prepare/pack', TO_FORM],
+      'input I have seen both names. Send it to Harbour Medical, Nowra.',
+      ...[URGENT, 'button Send the Request', CORRECTED, ...ENDS],
+    ],
+    finished: [TO_FORM],
+    complete: [TO_FORM],
+    rejected: ['a Correct the details /prepare/pack', TO_FORM, ...DEVICES, ...ENDS],
+    merged: [TO_FORM, ...DEVICES, ...ENDS],
+    onHold: [TO_FORM, SHOW, 'button Resume', ...ENDS],
+    linkEnded: [TO_FORM, SHOW, 'a Prepare a new Request /prepare/pack/another', ...ENDS],
+    child: [TO_FORM, ...DEVICES, ...ENDS],
+    withOthers: [TO_FORM, ...DEVICES, ...ENDS],
+  };
+
+  it.each(Object.entries(WITHOUT_NAMES))('is still possible when it is %s', async (now, all) => {
+    localStorage.setItem('hide-names', 'yes');
+    await open(PANEL, now as Situation);
+    expect(controls('[data-panel]').slice(3)).toEqual([SHOW, ...all]);
+  });
+});

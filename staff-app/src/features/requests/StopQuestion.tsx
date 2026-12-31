@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useContext, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CloseChoice, Ending, WrongClosing } from '../../api/requestStops';
 import type { OpenedRequest } from '../../api/requests';
@@ -8,6 +8,7 @@ import { Problem } from '../../shared/Problem';
 import { TextArea } from '../../shared/TextArea';
 import { TextButton } from '../../shared/TextButton';
 import { EffectsAfterSending, SentOthers, wasSent } from './StopSent';
+import { WithoutNames } from './withoutNames';
 
 const CHOICES: readonly CloseChoice[] = [
   'NOT_NEEDED',
@@ -41,6 +42,8 @@ export function StopQuestion(props: StopQuestionProps) {
   const { t } = useTranslation();
   const isNotBelieved = kind === 'close' && choice === 'NOT_BELIEVED';
   const others = request.stop?.others ?? 0;
+  const areHidden = useContext(WithoutNames) !== undefined;
+  const { patient, reference, oldPractice } = request;
   const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     title.current?.focus();
@@ -60,11 +63,9 @@ export function StopQuestion(props: StopQuestionProps) {
         {t(`stop.${kind}Title`)}
       </h2>
       <p className="font-semibold wrap-anywhere">
-        {t('stop.which', {
-          patient: request.patient,
-          name: request.oldPractice.name,
-          reference: request.reference,
-        })}
+        {areHidden
+          ? t('stop.whichHidden', { name: oldPractice.name, reference })
+          : t('stop.which', { patient, name: oldPractice.name, reference })}
       </p>
       <p>{t(`stop.${kind}Help`)}</p>
       <Effects request={request} isNotBelieved={isNotBelieved} />
@@ -93,6 +94,7 @@ export function StopQuestion(props: StopQuestionProps) {
               label={t('stop.note')}
               help={t('stop.noteHelp')}
               value={note}
+              hidden={areHidden ? t('stop.noteHidden') : undefined}
               readOnly={busy}
               startsWithFocus={false}
               onChange={(value) => {

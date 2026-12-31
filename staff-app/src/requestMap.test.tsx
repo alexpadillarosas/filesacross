@@ -6,6 +6,7 @@ import { BrowserRouter, MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nameOfPalette } from './api/palette';
 import { App } from './App';
+import { forgetMap } from './features/map/keptMap';
 import { RequestMap } from './features/map/RequestMap';
 import { RequestList } from './features/requests/RequestList';
 import './i18n';
@@ -121,6 +122,8 @@ async function show(state: 'hidden' | 'visible') {
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
+  // Of an earlier test.
+  forgetMap();
   asked = [];
   width = 1366;
   letters = 16;
@@ -208,7 +211,7 @@ describe('the Map', () => {
     ]);
     expect(screen.getByRole('list', { name: 'At Harbour Medical' }).textContent).toContain('Ben');
     const link = screen.getByRole('link', { name: /^Dan/ });
-    expect(link.getAttribute('href')).toBe('/requests/4');
+    expect(link.getAttribute('href')).toBe('/map/4');
     expect(link.getAttribute('draggable')).toBe('false');
     // Neither the address nor the title or the storage of the browser says who it is.
     expect(document.title).toBe('Map - FilesAcross');

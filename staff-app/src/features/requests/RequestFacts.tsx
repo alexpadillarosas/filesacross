@@ -7,7 +7,9 @@ import { useDateText } from '../../shared/useDateText';
 import { useStatusText } from './useStatusText';
 
 /** Everything about one Request except what happened to it. */
-export function RequestFacts({ request }: { request: OpenedRequest }) {
+export function RequestFacts(props: { request: OpenedRequest; isShort?: boolean }) {
+  /** Then only what says nothing about the Patient. */
+  const { request, isShort = false } = props;
   const { t, i18n } = useTranslation();
   const dateText = useDateText();
   const statusText = useStatusText();
@@ -18,17 +20,21 @@ export function RequestFacts({ request }: { request: OpenedRequest }) {
   const { name, suburb, state } = oldPractice;
   const isFinished = status === 'COMPLETE' || status === 'CLOSED';
   return (
-    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      <Detail label={t('request.patient')}>{request.patient}</Detail>
-      <Detail label={t('request.field.dateOfBirth')}>
-        {longDate(request.dateOfBirth, i18n.language)}
-      </Detail>
-      {previousName && <Detail label={t('request.previousName')}>{previousName}</Detail>}
-      {email && <Detail label={t('request.field.email')}>{email}</Detail>}
-      {phone && <Detail label={t('request.field.phone')}>{groupPhone(phone)}</Detail>}
-      <Detail label={t('request.field.someoneElseSigns')}>
-        {t(request.someoneElseSigns ? 'request.yes' : 'request.no')}
-      </Detail>
+    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 @max-lg/panel:grid-cols-1">
+      {!isShort && (
+        <>
+          <Detail label={t('request.patient')}>{request.patient}</Detail>
+          <Detail label={t('request.field.dateOfBirth')}>
+            {longDate(request.dateOfBirth, i18n.language)}
+          </Detail>
+          {previousName && <Detail label={t('request.previousName')}>{previousName}</Detail>}
+          {email && <Detail label={t('request.field.email')}>{email}</Detail>}
+          {phone && <Detail label={t('request.field.phone')}>{groupPhone(phone)}</Detail>}
+          <Detail label={t('request.field.someoneElseSigns')}>
+            {t(request.someoneElseSigns ? 'request.yes' : 'request.no')}
+          </Detail>
+        </>
+      )}
       <Detail label={t('directory.entryTitle')}>
         {t('directory.place', { name, suburb, state })}
         {isFinished && oldPractice.rejected && (
@@ -46,8 +52,8 @@ export function RequestFacts({ request }: { request: OpenedRequest }) {
       ) : (
         <Detail label={t('requests.waiting')}>{t('requests.days', { count: request.days })}</Detail>
       )}
-      {why && <Detail label={t('requests.closedReason')}>{why}</Detail>}
-      {appointment && (
+      {!isShort && why && <Detail label={t('requests.closedReason')}>{why}</Detail>}
+      {!isShort && appointment && (
         <Detail label={t('requests.appointment')}>{longDate(appointment, i18n.language)}</Detail>
       )}
     </dl>

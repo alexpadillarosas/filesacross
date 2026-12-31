@@ -1,14 +1,9 @@
-import { useCallback, useRef, useState, type RefObject } from 'react';
-import {
-  findOpenMark,
-  findOpenRequests,
-  type OpenMark,
-  type OpenRequest,
-  type OpenRequests,
-} from '../../api/openRequests';
+import { useCallback, useState, type RefObject } from 'react';
+import type { OpenRequest } from '../../api/openRequests';
 import { useRepeatedly } from '../../shared/useRepeatedly';
 import { oldPracticesOf, placeIslands, type Slots } from './layout';
 import { lookAtMap, type Look } from './look';
+import { useOpenQuestion, type OpenAnswer } from './openQuestion';
 
 interface Shown {
   /** Another one for each answer. */
@@ -21,8 +16,6 @@ interface Shown {
   /** So the server sent none of them. */
   isTooMany: boolean;
 }
-
-type Answer = OpenRequests | OpenMark | 'practice-suspended' | 'session-changed';
 
 interface OpenRequestsProps {
   practice: string;
@@ -38,28 +31,20 @@ interface OpenRequestsProps {
 export function useOpenRequests(props: OpenRequestsProps) {
   const { practice, email, slotsRef, onAsk, onSessionChanged } = props;
   const [shown, setShown] = useState<Shown>();
-  const known = useRef<OpenMark>(undefined);
+  const { ask: question, keep } = useOpenQuestion(practice, email);
 
   const ask = useCallback(
-    async (signal: AbortSignal): Promise<Answer> => {
+    (signal: AbortSignal) => {
       onAsk();
-      if (known.current) {
-        const now = await findOpenMark(practice, email, signal);
-        // Another question took its place.
-        signal.throwIfAborted();
-        if (typeof now === 'string' || now.mark === known.current.mark) {
-          return now;
-        }
-      }
-      return findOpenRequests(practice, email, signal);
+      return question(signal);
     },
-    [practice, email, onAsk],
+    [question, onAsk],
   );
   const onAnswer = useCallback(
-    (answer: Answer) => {
+    (answer: OpenAnswer) => {
       if (typeof answer === 'string') {
         // Nothing of the practice stays on the screen, and the session says what comes next.
-        known.current = undefined;
+        keep(undefined);
         setShown(undefined);
         onSessionChanged();
         return 15;
@@ -68,7 +53,7 @@ export function useOpenRequests(props: OpenRequestsProps) {
         return answer.askAgainSeconds;
       }
       const { requests, now } = answer;
-      known.current = now;
+      keep(now);
       const look = lookAtMap();
       const isTooMany = !now.mark;
       if (!isTooMany) {
@@ -86,7 +71,7 @@ export function useOpenRequests(props: OpenRequestsProps) {
       }));
       return now.askAgainSeconds;
     },
-    [slotsRef, onSessionChanged],
+    [slotsRef, keep, onSessionChanged],
   );
   return { shown, ...useRepeatedly({ ask, onAnswer, startAfter: 0 }) };
 }

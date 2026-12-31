@@ -1,19 +1,31 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+import type { OpenRequest } from '../../api/openRequests';
 import { OutOfDate } from '../../shared/OutOfDate';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useNamesHidden } from '../../shared/useNamesHidden';
-import { Boats, useBoatText, type StatusText } from './Boat';
+import { isLetGoElsewhere, isPlainPress } from '../../shared/plainPress';
+import { Boats, useBoatText, type Opening, type StatusText } from './Boat';
 import { whatChanged } from './changes';
 import { layOut, type MapIsland, type MapLayout, type Slots } from './layout';
-import { islandId, keepFocus, MAP, moveFrom, OWN_ISLAND, startAtBoat, stopMoving } from './look';
+import {
+  islandId,
+  keepFocus,
+  MAP,
+  moveFrom,
+  OWN_ISLAND,
+  startAtBoat,
+  stopMoving,
+  type OnMap,
+} from './look';
 import { SeaRoutes } from './SeaRoutes';
 import { useOpenRequests } from './useOpenRequests';
 
 const AFTER_MAP = 'after-map';
 
-interface RequestMapProps {
+interface RequestMapProps extends Partial<Opening> {
   practice: string;
   /** Its name, once it is known. */
   name: string | undefined;
@@ -28,8 +40,13 @@ interface RequestMapProps {
   list: ReactNode;
   /** With each question to the server. */
   onAsk: () => void;
+  /** The open Requests, or nothing when there is no Map, also because there are too many of them. */
+  onShown?: ((requests: OpenRequest[] | undefined, isTooMany: boolean) => void) | undefined;
   onSessionChanged: () => void;
 }
+
+const NOTHING: OnMap = {};
+const noPress = () => undefined;
 
 interface News {
   /** Of the answer that it is about. */
@@ -43,7 +60,8 @@ interface News {
  * Request. For a keyboard and a screen reader it is a list of islands, each with its boats.
  */
 export function RequestMap(props: RequestMapProps) {
-  const { name, statusText, startAt, list } = props;
+  const { name, statusText, startAt, list, onShown } = props;
+  const opening = { open: props.open ?? NOTHING, onOpen: props.onOpen ?? noPress };
   const { t } = useTranslation();
   const { areHidden } = useNamesHidden();
   const { shown, hasFailed, askNow } = useOpenRequests(props);
@@ -66,6 +84,17 @@ export function RequestMap(props: RequestMapProps) {
       lessMotion.removeEventListener('change', stopMoving);
     };
   }, []);
+  const isTooMany = shown?.isTooMany ?? false;
+  const onMap = isTooMany ? undefined : shown?.requests;
+  useLayoutEffect(() => {
+    onShown?.(onMap, isTooMany);
+  }, [onMap, isTooMany, onShown]);
+  useLayoutEffect(
+    () => () => {
+      onShown?.(undefined, false);
+    },
+    [onShown],
+  );
   const boatText = useBoatText(statusText);
   const [news, setNews] = useState<News>();
 
@@ -130,7 +159,7 @@ export function RequestMap(props: RequestMapProps) {
           {t('map.skip')}
         </a>
       )}
-      <Sea layout={layout} name={name} statusText={statusText} />
+      <Sea layout={layout} name={name} statusText={statusText} {...opening} />
       <span id={AFTER_MAP} tabIndex={-1} className="sr-only">
         {t('map.end')}
       </span>
@@ -146,7 +175,7 @@ function boatIn({ before, arrived, islands }: MapLayout, id: string) {
 const ISLAND =
   'relative z-[1] mx-auto grid place-content-center border-2 bg-land p-3 text-center leading-tight font-semibold wrap-anywhere text-ink contrast-more:border-ink';
 
-interface SeaProps {
+interface SeaProps extends Opening {
   layout: MapLayout;
   name: string | undefined;
   statusText: StatusText;
@@ -156,17 +185,17 @@ interface SeaProps {
  * Three columns, and everything stays in the flow of the page. So nothing lies on something else,
  * also with long names or larger letters.
  */
-function Sea({ layout, name, statusText }: SeaProps) {
+function Sea({ layout, name, statusText, ...opening }: SeaProps) {
   const { t } = useTranslation();
   const { before, arrived, islands } = layout;
   // A row where no island stands any more takes no room.
   const rows = [...new Set(islands.map(({ slot }) => rowOf(slot)))].sort((a, b) => a - b);
   return (
-    <div id={MAP} className="relative rounded-2xl bg-sea px-3 py-8">
+    <div id={MAP} className="relative min-w-[50rem] rounded-2xl bg-sea px-3 py-8">
       <SeaRoutes layout={layout} />
       <ul
         aria-label={t('map.title')}
-        className="grid min-h-[30rem] grid-cols-[1fr_13rem_1fr] items-center gap-x-3 gap-y-8 xl:grid-cols-[1fr_20rem_1fr]"
+        className="grid min-h-[30rem] grid-cols-[1fr_13rem_1fr] items-center gap-x-3 gap-y-8 xl:grid-cols-[1fr_20rem_1fr] @max-6xl/beside:grid-cols-[1fr_13rem_1fr]"
       >
         <li
           className="col-start-2 grid content-center gap-5"
@@ -181,10 +210,22 @@ function Sea({ layout, name, statusText }: SeaProps) {
             {name && <span className="text-sm font-normal">{t('map.own')}</span>}
           </div>
           <div className="order-1">
-            <Boats boats={before} label={t('map.before')} isOwn statusText={statusText} />
+            <Boats
+              boats={before}
+              label={t('map.before')}
+              isOwn
+              statusText={statusText}
+              {...opening}
+            />
           </div>
           <div className="order-3">
-            <Boats boats={arrived} label={t('map.arrived')} isOwn statusText={statusText} />
+            <Boats
+              boats={arrived}
+              label={t('map.arrived')}
+              isOwn
+              statusText={statusText}
+              {...opening}
+            />
           </div>
         </li>
         {islands.map((island) => (
@@ -193,6 +234,7 @@ function Sea({ layout, name, statusText }: SeaProps) {
             island={island}
             row={rows.indexOf(rowOf(island.slot)) + 1}
             statusText={statusText}
+            {...opening}
           />
         ))}
       </ul>
@@ -203,10 +245,11 @@ function Sea({ layout, name, statusText }: SeaProps) {
 const rowOf = (slot: number) => Math.floor(slot / 2);
 
 /** The boats that are at the Old Practice under its island, and those on their way beside it. */
-function Island(props: { island: MapIsland; row: number; statusText: StatusText }) {
-  const { island, row, statusText } = props;
+function Island(props: Opening & { island: MapIsland; row: number; statusText: StatusText }) {
+  const { island, row, statusText, ...opening } = props;
   const { t } = useTranslation();
-  const { id, name, where, fullName, slot, there, between } = island;
+  const { id, name, where, fullName, slot, there, between, count } = island;
+  const isOpen = opening.open.boat === undefined && opening.open.island === id;
   const isLeft = slot % 2 === 0;
   return (
     <li
@@ -214,21 +257,43 @@ function Island(props: { island: MapIsland; row: number; statusText: StatusText 
       style={{ gridRow: row, gridColumn: isLeft ? 1 : 3 }}
     >
       <div className="grid min-w-0 flex-1 gap-5">
-        <div
+        <Link
           id={islandId(id)}
-          tabIndex={-1}
-          className={`${ISLAND} min-h-24 w-36 rounded-[52%_48%_44%_56%/56%_46%_54%_44%] border-land2 shadow-[0_0_0_11px_var(--sea2)]`}
+          to={`/map/old-practice/${id}`}
+          replace
+          draggable={false}
+          aria-current={isOpen ? 'true' : undefined}
+          onClick={(event) => {
+            if (isLetGoElsewhere(event)) {
+              event.preventDefault();
+            } else if (isPlainPress(event)) {
+              opening.onOpen({ island: id });
+            }
+          }}
+          className={`${ISLAND} min-h-24 w-36 rounded-[52%_48%_44%_56%/56%_46%_54%_44%] shadow-[0_0_0_11px_var(--sea2)] ${isOpen ? 'border-act ring-2 ring-act' : 'border-land2'}`}
         >
           <span className="line-clamp-2">{name}</span>
-          {where && <span className="text-sm font-normal">{where}</span>}
-        </div>
-        <Boats boats={there} label={t('map.there', { name: fullName })} statusText={statusText} />
+          {where && (
+            <span className="text-sm font-normal">
+              <span className="sr-only">, </span>
+              {where}
+            </span>
+          )}
+          <span className="sr-only">, {t('map.islandCount', { count })}</span>
+        </Link>
+        <Boats
+          boats={there}
+          label={t('map.there', { name: fullName })}
+          statusText={statusText}
+          {...opening}
+        />
       </div>
-      <div className="w-30 shrink-0 xl:w-36">
+      <div className="w-30 shrink-0 xl:w-36 @max-6xl/beside:w-30">
         <Boats
           boats={between}
           label={t('map.between', { name: fullName })}
           statusText={statusText}
+          {...opening}
         />
       </div>
     </li>

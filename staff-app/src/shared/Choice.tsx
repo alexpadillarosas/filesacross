@@ -55,6 +55,7 @@ export function Choice<T extends string>(props: ChoiceProps<T>) {
           ref={list}
           id={id}
           value={value}
+          data-unsaved={value === '' ? undefined : ''}
           aria-describedby={
             [help && `${id}-help`, problem && `${id}-problem`].filter(Boolean).join(' ') ||
             undefined

@@ -3,6 +3,16 @@
 const ANY = '(^|/)';
 const APP = `${ANY}(staff-app|secure-app)/src/`;
 
+/** What the pages with lists of Requests, and everything beside the Map, may use of "api". */
+const ASKED_AROUND_REQUESTS = {
+  'Requests.tsx': [],
+  'RequestPanel.tsx': ['openRequests'],
+  'IslandPanel.tsx': ['openRequests', 'oldPracticeCalls'],
+  'RequestMapPage.tsx': ['openRequests', 'practices'],
+  'useMapPanel.ts': [],
+  'features/map/': ['openRequests'],
+};
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
   forbidden: [
@@ -34,6 +44,37 @@ export default {
       from: { path: `${APP}features/([^/]+)/` },
       to: { path: `${APP}features/`, pathNot: `${ANY}$2/src/features/$3/` },
     },
+    {
+      name: 'what-to-do-with-a-request-is-in-its-shared-part',
+      comment:
+        'An action belongs in OpenedParts of OpenedRequest.tsx. So the page of a Request and the Map offer the same. Prepare.tsx has the form.',
+      severity: 'error',
+      from: {
+        path: `${ANY}staff-app/src/`,
+        pathNot: `${ANY}staff-app/src/(features/requests/|(OpenedRequest|Prepare)\\.tsx$|.*\\.test\\.tsx?$)`,
+      },
+      to: {
+        path: `${ANY}staff-app/src/features/requests/`,
+        // The lists and the search, how a status is called, and what is kept in the memory of the page.
+        pathNot: `/(${[
+          ...['RequestList', 'FoundRequests', 'SearchFields', 'useSearch', 'useStatusText'],
+          ...['withoutNames', 'keptNote', 'keptPlace', 'keptSearch'],
+        ].join('|')})\\.tsx?$`,
+      },
+    },
+    ...Object.entries(ASKED_AROUND_REQUESTS).map(([file, asked]) => ({
+      name: `only-the-shared-part-asks-about-a-request-${file
+        .replace(/\W+$|\.tsx?$/, '')
+        .replace(/\W+/g, '-')
+        .toLowerCase()}`,
+      comment: 'What is asked about one Request belongs in OpenedRequest.tsx or below it.',
+      severity: /** @type {const} */ ('error'),
+      from: { path: `${ANY}staff-app/src/${file}`, pathNot: '\\.test\\.tsx?$' },
+      to: {
+        path: `${ANY}staff-app/src/api/`,
+        ...(asked.length > 0 && { pathNot: `/(${asked.join('|')})\\.ts$` }),
+      },
+    })),
     {
       name: 'only-api-uses-the-generated-types',
       severity: 'error',

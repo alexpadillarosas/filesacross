@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { MissingForSending } from '../../api/patientChecks';
@@ -8,6 +9,7 @@ import { useNewRequestsStopped } from '../../shared/NoNewRequests';
 import { TextButton } from '../../shared/TextButton';
 import type { DirectoryStart } from '../../shared/directoryStart';
 import { PATIENT_CHECK, SIGNER_CHECK } from './places';
+import { WithoutNames } from './withoutNames';
 
 /** What keeps a signature from being used, for all of its Requests. */
 export function Missing({ missing }: { missing: MissingForSending[] }) {
@@ -45,6 +47,15 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
   // It would prepare a new one.
   const isStopped = useNewRequestsStopped();
   const has = (...some: NotSent[]) => reasons.some((one) => some.includes(one));
+  // Both checks are about the Patient, so they are hidden with the names.
+  const showFirst = useContext(WithoutNames);
+  const goTo = (place: string) => () => {
+    if (showFirst) {
+      showFirst(place);
+    } else {
+      document.getElementById(place)?.focus();
+    }
+  };
   const wasSent = request.status !== 'READY_TO_SEND';
   const start: DirectoryStart = { entry: request.oldPractice, practice, email };
   return (
@@ -76,10 +87,6 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
     </>
   );
 }
-
-const goTo = (place: string) => () => {
-  document.getElementById(place)?.focus();
-};
 
 interface ReasonsProps {
   start: string;

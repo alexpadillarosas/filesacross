@@ -1,12 +1,20 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { OpenRequest } from '../../api/openRequests';
+import { isLetGoElsewhere, isPlainPress } from '../../shared/plainPress';
 import type { MapBoat } from './layout';
+import type { OnMap } from './look';
 import { PaperBoat } from './PaperBoat';
 
 export type StatusText = (request: OpenRequest) => string;
 
-interface BoatsProps {
+/** What is open beside the Map, and what a press opens. */
+export interface Opening {
+  open: OnMap;
+  onOpen: (place: OnMap) => void;
+}
+
+interface BoatsProps extends Opening {
   boats: MapBoat[];
   /** What this place is, for a screen reader. */
   label: string;
@@ -16,23 +24,25 @@ interface BoatsProps {
 }
 
 /** All boats of one place, side by side as long as there is room. */
-export function Boats({ boats, label, isOwn = false, statusText }: BoatsProps) {
+export function Boats(props: BoatsProps) {
+  const { boats, label, isOwn = false, ...rest } = props;
   if (boats.length === 0) {
     return null;
   }
   return (
     <ul aria-label={label} className="flex flex-wrap items-start justify-center gap-x-2 gap-y-3">
       {boats.map((boat) => (
-        <Boat key={boat.request.id} boat={boat} isOwn={isOwn} statusText={statusText} />
+        <Boat key={boat.request.id} boat={boat} isOwn={isOwn} {...rest} />
       ))}
     </ul>
   );
 }
 
-function Boat(props: { boat: MapBoat; isOwn: boolean; statusText: StatusText }) {
-  const { boat, isOwn, statusText } = props;
+function Boat(props: Opening & { boat: MapBoat; isOwn: boolean; statusText: StatusText }) {
+  const { boat, isOwn, statusText, open, onOpen } = props;
   const parts = usePartsOf(statusText)(boat);
   const { request, place } = boat;
+  const isOpen = open.boat === request.id;
   return (
     <li
       data-boat={request.id}
@@ -42,13 +52,25 @@ function Boat(props: { boat: MapBoat; isOwn: boolean; statusText: StatusText }) 
       className="relative z-10 w-36 max-w-full"
     >
       <Link
-        to={`/requests/${request.id}`}
+        to={`/map/${request.id}`}
+        // Going back leaves the Map in one step, whatever was open beside it.
+        replace
+        aria-current={isOpen ? 'true' : undefined}
+        onClick={(event) => {
+          if (isLetGoElsewhere(event)) {
+            event.preventDefault();
+          } else if (isPlainPress(event)) {
+            onOpen({ boat: request.id, island: request.oldPractice.id });
+          }
+        }}
         // Nothing on the Map can be dragged. A browser would drag a link.
         draggable={false}
         className="block rounded-xl text-center text-sm leading-snug"
       >
         <PaperBoat />
-        <span className="block rounded-lg border border-paper bg-paper px-2 py-1 contrast-more:border-ink">
+        <span
+          className={`block rounded-lg border bg-paper px-2 py-1 contrast-more:border-ink ${isOpen ? 'border-act ring-2 ring-act' : 'border-paper'}`}
+        >
           {parts.map(({ kind, text }, index) => (
             // At its own island, everybody sees which Old Practice it is.
             <span key={kind} className={kind === 'oldPractice' && !isOwn ? 'sr-only' : LOOKS[kind]}>
