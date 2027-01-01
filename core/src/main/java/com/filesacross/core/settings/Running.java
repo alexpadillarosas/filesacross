@@ -88,7 +88,17 @@ public enum Running {
           REMINDER_INTERVAL,
           REMINDERS,
           REMINDER_HOUR,
-          REMINDERS_PER_MORNING ->
+          REMINDERS_PER_MORNING,
+          SCAN_LATE,
+          SCAN_TRIES,
+          UNPACKED_SIZE,
+          UNPACKED_FILES,
+          UNPACKED_LEVELS,
+          CHECK_TIME,
+          CHECK_DELAY_TOLD,
+          LONGEST_CHECK,
+          QUESTION_EMAIL,
+          QUESTION_UNANSWERED ->
           NOTHING;
     };
   }

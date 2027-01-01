@@ -73,6 +73,7 @@ public class RequestLifecycle {
   private final AccessCodes codes;
   private final Outbox outbox;
   private final EndNotices notices;
+  private final FileNotices fileNotices;
   private final OutsideLog log;
   private final DraftEnd drafts;
 
@@ -85,10 +86,12 @@ public class RequestLifecycle {
       AccessCodes codes,
       Outbox outbox,
       EndNotices notices,
+      FileNotices fileNotices,
       OutsideLog log,
       DraftEnd drafts) {
     this.drafts = drafts;
     this.notices = notices;
+    this.fileNotices = fileNotices;
     this.log = log;
     this.codes = codes;
     this.outbox = outbox;
@@ -326,6 +329,9 @@ public class RequestLifecycle {
         outbox.removeWaiting(connection, Outbox.Subject.answer(given.id()));
       }
     }
+    if (before.status() != to) {
+      fileNotices.removeWaiting(connection, request);
+    }
     if (to == Status.REFUSED || to == Status.SENT || to.isFinished()) {
       endLink(connection, request);
     } else {
@@ -459,6 +465,7 @@ public class RequestLifecycle {
       change.setObject(2, request);
       change.executeUpdate();
     }
+    drafts.forgetIfReplaced(connection, request);
     if (now == AddressNote.NOT_HELD || now == null && before == AddressNote.NOT_HELD) {
       return;
     }

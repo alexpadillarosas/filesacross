@@ -218,6 +218,10 @@ public enum ProblemCode {
   FILES_CLOSED(409, "files-closed"),
   /** The page showed other files than there are, so it must show them before anybody sends them. */
   FILES_CHANGED(409, "files-changed"),
+  /** A file wasn't accepted, and nobody replaced it or chose to go on without it. */
+  FILES_REFUSED(409, "files-refused"),
+  /** Without this file, nothing would be left to send. */
+  LAST_FILE(409, "last-file"),
   /** A file hasn't arrived yet, so nothing can be sent. */
   FILES_NOT_READY(409, "files-not-ready"),
   /** It isn't the file whose upload was begun. */

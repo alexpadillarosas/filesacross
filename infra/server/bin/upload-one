@@ -110,14 +110,17 @@ def signed_address(address, region, access, method, name, query, headers, second
     return f"{parts.scheme}://{parts.netloc}{path}?{asked}&X-Amz-Signature={signature}"
 
 
+def connection(parts):
+    if parts.scheme != "https":
+        return http.client.HTTPConnection(parts.netloc, timeout=PATIENCE)
+    # The second one only with the store of the tests on this computer.
+    trusted = ssl.create_default_context(cafile=os.environ.get("INCOMING_CERTIFICATE"))
+    return http.client.HTTPSConnection(parts.netloc, timeout=PATIENCE, context=trusted)
+
+
 def ask(address, method, headers=None, body=None):
     parts = urlsplit(address)
-    if parts.scheme == "https":
-        # The second one only with the store of the tests on this computer.
-        trusted = ssl.create_default_context(cafile=os.environ.get("INCOMING_CERTIFICATE"))
-        line = http.client.HTTPSConnection(parts.netloc, timeout=PATIENCE, context=trusted)
-    else:
-        line = http.client.HTTPConnection(parts.netloc, timeout=PATIENCE)
+    line = connection(parts)
     try:
         line.request(method, f"{parts.path}?{parts.query}" if parts.query else parts.path,
                      body=body, headers=headers or {})

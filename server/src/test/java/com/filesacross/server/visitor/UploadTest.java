@@ -14,6 +14,7 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.files.RemovalWork;
+import com.filesacross.core.files.ScanWork;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.server.testing.OpenedRequests;
@@ -24,6 +25,7 @@ import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
+import com.filesacross.server.testing.TestScans;
 import com.filesacross.server.testing.TestUploads;
 import com.filesacross.server.testing.TestUploads.Question;
 import com.filesacross.server.testing.TwoPractices;
@@ -113,6 +115,8 @@ class UploadTest {
   @Inject RemovalWork removals;
   @Inject EmailWorker emails;
   @Inject Sendings sendings;
+  @Inject TestScans scanner;
+  @Inject ScanWork scans;
 
   private final List<String> log = new ArrayList<>();
   private final Handler recorder =
@@ -1274,11 +1278,21 @@ class UploadTest {
     assertThat(count("core.incoming_file")).isEqualTo("0");
   }
 
-  /** What was sent waits for its checks, so the time for unsent files has stopped. */
+  /**
+   * What was sent waits for its checks, so the time for unsent files has stopped. The work that
+   * looks after it fails here, so only the net under that work ends it, a day after it should have.
+   */
   @Test
   void whatWasSentStaysLonger() {
     send(opened, List.of(upload(opened, NAME))).then().statusCode(200);
-    removeDue(Duration.ofDays(7).minusSeconds(1));
+    helper.asAdministrator(
+        """
+        CREATE FUNCTION transfers.invented_failure() RETURNS trigger LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'invented'; END $$;
+        CREATE TRIGGER invented_failure BEFORE UPDATE ON transfers.request
+          FOR EACH ROW EXECUTE FUNCTION transfers.invented_failure()\
+        """);
+    removeDue(Duration.ofDays(8).minusSeconds(1));
     assertThat(store.countFiles()).isEqualTo(1);
     assertThat(log).noneMatch(line -> line.contains("given up"));
     removeDue(Duration.ofSeconds(1));
@@ -1357,6 +1371,8 @@ class UploadTest {
             finish(opened, half),
             goOn(opened, half, List.of()),
             remove(opened, whole),
+            opened.post("/files/" + whole + "/leave-out", null),
+            opened.post("/files/take-back", null),
             send(opened, List.of(whole, half)))) {
       assertProblem(answer, 401, "not-signed-in");
     }
@@ -1376,7 +1392,8 @@ class UploadTest {
     return stops()
         .filter(change -> !change.equals("HOLD"))
         .flatMap(change ->
-            Stream.of("send", "sign", "add", "finish", "continue", "remove")
+            Stream.of(
+                    "send", "sign", "add", "finish", "continue", "remove", "leave-out", "take-back")
                 .filter(call -> call.equals("send") || !change.contains("directory_entry"))
                 .map(call -> Arguments.of(change, call)));
   }
@@ -1399,6 +1416,8 @@ class UploadTest {
           case "add" -> () -> add(opened, "More.pdf", 5);
           case "finish" -> () -> finish(opened, other);
           case "continue" -> () -> goOn(opened, other, List.of());
+          case "leave-out" -> () -> opened.post("/files/" + file + "/leave-out", null);
+          case "take-back" -> () -> opened.post("/files/take-back", null);
           default -> () -> remove(opened, file);
         };
     var before = count("core.incoming_file");
@@ -1496,6 +1515,13 @@ class UploadTest {
       names = {"OPENED", "CANNOT_UPLOAD", "REFUSED"})
   void theNextLinkShowsNothingOfTheFirstOne(Status before) {
     var whole = upload(opened, NAME);
+    // Its name can say whom the Record is about, and the next link can go to another mailbox.
+    var bad = upload(opened, "Refused.pdf");
+    var stored = one("SELECT stored_name FROM core.incoming_file WHERE id = '%s'".formatted(bad));
+    var tag = one("SELECT etag FROM core.incoming_file WHERE id = '%s'".formatted(bad));
+    scanner.say(UUID.fromString(stored), tag, "COMPLETED", "THREATS_FOUND");
+    scans.runDue();
+    assertThat(files(opened).getList("refused.id")).containsExactly(bad);
     var half = added(opened, "Half.pdf", CONTENT.length);
     var address = signed(opened, half, 1, CONTENT);
     if (before != Status.OPENED) {
@@ -1514,6 +1540,9 @@ class UploadTest {
     var next = requests.sendAgain(practice, opened, NEW_DESK);
 
     assertThat(next.link()).isNotEqualTo(opened.link());
+    assertThat(files(next).getList("files")).isEmpty();
+    assertThat(files(next).getList("refused")).isEmpty();
+    assertThat(count("core.refused_file")).isEqualTo("0");
     assertThat(stateOf(whole)).isEqualTo("REMOVING");
     assertThat(stateOf(half)).isEqualTo("REMOVING");
     assertThat(count("transfers.delivery")).isEqualTo("0");
@@ -1619,6 +1648,8 @@ class UploadTest {
             finish(opened, file),
             goOn(opened, file, List.of()),
             remove(opened, file),
+            opened.post("/files/" + file + "/leave-out", null),
+            opened.post("/files/take-back", null),
             send(opened, List.of(file)))) {
       assertProblem(answer, 409, "uploads-off");
     }

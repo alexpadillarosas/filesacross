@@ -2,20 +2,16 @@ package com.filesacross.transfers.requests;
 
 import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.email.EmailReports;
-import com.filesacross.core.email.EmailSender;
 import com.filesacross.core.email.EmailState;
-import com.filesacross.core.email.Field;
 import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.ModuleEmails;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.email.Outbox.Departure;
 import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
-import com.filesacross.core.email.Wordings;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
-import com.filesacross.core.identity.Identities;
 import com.filesacross.transfers.directory.Addresses;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
@@ -23,7 +19,6 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -91,25 +86,12 @@ public class EndNotices implements ModuleEmails {
     if (tellingOf(connection, request) != Telling.EMAIL) {
       return;
     }
-    var practice = Identities.standing(connection).lastChecked().identity();
-    outbox.addFromPractice(
+    RequestEmails.addWithoutLink(
         connection,
+        outbox,
         Subject.endedRequest(request),
-        Wordings.letter(
-            connection,
-            Template.REQUEST_ENDED,
-            Map.of(
-                Field.PRACTICE_NAME,
-                practice.name(),
-                Field.PHONE,
-                FormWords.grouped(practice.phone()),
-                Field.REFERENCE,
-                RequestRows.referenceOf(connection, request)),
-            RequestEmails.WORDS),
-        sentTo(connection, request),
-        new Outbox.FromPractice(
-            new EmailSender.Sender(RequestEmails.senderOf(practice.name()), practice.replyInbox()),
-            null),
+        Template.REQUEST_ENDED,
+        request,
         clock.instant().plus(LONGEST_WAIT));
   }
 
@@ -177,16 +159,6 @@ public class EndNotices implements ModuleEmails {
 
   private boolean hasLeft(Connection connection, UUID request) throws SQLException {
     return reachOf(connection, request) == Reach.NEWEST;
-  }
-
-  private static String sentTo(Connection connection, UUID request) throws SQLException {
-    try (var question =
-        connection.prepareStatement("SELECT sent_to FROM transfers.request WHERE id = ?")) {
-      question.setObject(1, request);
-      try (var answer = question.executeQuery()) {
-        return answer.next() ? answer.getString(1) : null;
-      }
-    }
   }
 
   /**

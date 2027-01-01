@@ -131,7 +131,7 @@ printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
   EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev \
-  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming >"$work/settings"
+  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming SCAN_RESULTS=invented-scans >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -174,6 +174,9 @@ part_1() {
     /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
     /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service \
     /etc/systemd/system/filesacross-uploads.socket /etc/systemd/system/filesacross-uploads@1.service \
+    /etc/systemd/system/filesacross-scans.socket /etc/systemd/system/filesacross-scans@1.service \
+    /etc/systemd/system/filesacross-fetch.socket /etc/systemd/system/filesacross-fetch@1.service \
+    /etc/systemd/system/filesacross-check.socket /etc/systemd/system/filesacross-check@1.service \
     /etc/systemd/system/filesacross-log.socket /etc/systemd/system/filesacross-log@1.service
   check "only root and the deletion can hold the lock of the releases" lock_is_closed
   check "the size of the logs is looked at every hour" box sh -c \
@@ -983,6 +986,278 @@ END
       grep -E 'invented-upload|invented-incoming|X-Amz|invented-role-token|Invented.pdf'\""
   check_not "nor is a file in the log of its helper" sh -c \
     "docker exec '$BOX' journalctl --no-pager -t upload-one | grep '$file'"
+
+  say "" "The check of files"
+  check "only the server can ask for it" box sh -c \
+    'for one in scans fetch check; do
+      [ "$(stat -c "%U %a" /run/filesacross-$one.sock)" = "filesacross 600" ] || exit 1; done'
+  local helper
+  for helper in scans fetch check; do
+    box sed "s/filesacross-files/filesacross-$helper/" /tmp/ask-files.py >"$work/ask-$helper.py"
+    docker exec -i "$BOX" sh -c "cat >/tmp/ask-$helper.py" <"$work/ask-$helper.py"
+  done
+  # $1: which program. The question comes in.
+  ask_one() { docker exec -i --user filesacross "$BOX" python3 -I "/tmp/ask-$1.py"; }
+  nothing_is_left() { box sh -c '[ -d /var/lib/filesacross-check ] && [ -z "$(ls -A /var/lib/filesacross-check)" ]'; }
+  server_answers() { [ -n "$(version_of app.filesacross.com staff)" ]; }
+  # $1: a unit, such as filesacross-check
+  is_running() { box systemctl is-active --quiet "$1@*.service"; }
+  local good=0190c1a0-0000-7000-8000-0000000000f3 bad=0190c1a0-0000-7000-8000-0000000000f4 record
+  local limits="PDF,PNG,JPG,TIFF,XML,ZIP 2147483648 5000 3 60"
+  record='<?xml version="1.0"?><record>Invented</record>'
+  box mkdir -p -m 1777 /run/invented/incoming
+  printf %s "$record" | docker exec -i "$BOX" sh -c "cat >/run/invented/incoming/$good"
+  printf '<!DOCTYPE a [<!ENTITY b SYSTEM "file:///etc/filesacross/settings">]><a>&b;</a>' |
+    docker exec -i "$BOX" sh -c "cat >/run/invented/incoming/$bad"
+  local size=${#record} bad_size
+  bad_size=$(box stat -c %s "/run/invented/incoming/$bad")
+
+  # $1: name, $2: tag, $3: result, $4: reasons as JSON, $5: receipt
+  scanned() {
+    printf '{"detail":{"scanStatus":"COMPLETED","s3ObjectDetails":{"bucketName":"%s","objectKey":"%s","eTag":"%s"},"scanResultDetails":{"scanResultStatus":"%s","threats":[{"name":"Invented-Threat"}],"statusReasons":%s}}}\t%s\n' \
+      127 "$1" "$2" "$3" "$4" "$5"
+  }
+  # The server itself reads the queue all the time, so it must wait.
+  box systemctl stop filesacross.service
+  { scanned "$good" '\"invented\"' NO_THREATS_FOUND null one
+    scanned "$good" invented UNSUPPORTED '["PASSWORD_PROTECTED","INVENTED_LATER"]' two
+    scanned malware-protection-resource-validation-object invented NO_THREATS_FOUND null three
+    printf 'nonsense\tfour\n'
+    scanned "$good" invented NO_THREATS_FOUND null five | sed 's/"bucketName":"127"/"bucketName":"another"/'
+    scanned "$good" invented 'Invented: virus' null six; } | docker exec -i "$BOX" sh -c 'cat >/run/invented/scans'
+  check "the results of the scanner come as fixed words, without the name of a virus" test \
+    "$(echo next | ask_one scans)" = "$good invented COMPLETED NO_THREATS_FOUND - one
+$good invented COMPLETED UNSUPPORTED PASSWORD_PROTECTED,INVENTED_LATER two
+unknown three
+unknown four
+unknown five
+unusable word six
+ok"
+  check "one is removed" test "$(echo "done two" | ask_one scans)" = ok
+  check "and only that one" test "$(box sh -c 'cut -f2 /run/invented/scans | tr -d "\n"')" = onethreefourfivesix
+  check "a new scan is asked for" test "$(echo "scan $good" | ask_one scans)" = ok
+  check "of exactly this file" test "$(box cat /run/invented/scans-again)" = "127 $good"
+  check "and never of something else" test "$(echo "scan ../$good" | ask_one scans)" = failed
+  box rm /run/invented/scans
+
+  check "a file is written into the folder of the check" test \
+    "$(echo "fetch $good invented $size 1000" | ask_one fetch)" = ok
+  check "where only the check can read it" test \
+    "$(box stat -c '%a %G %s' "/var/lib/filesacross-check/$good")" = "640 filesacross-check $size"
+  check "it is looked into" test "$(echo "$good XML $limits" | ask_one check)" = "STARTED
+PASSED"
+  check "and nothing is left when the answer is there" nothing_is_left
+  # At once after each other, so that nothing of the one before can take the next one away.
+  one_after_the_other() {
+    for _ in 1 2 3; do
+      [ "$(echo "fetch $bad invented $bad_size 1000" | ask_one fetch)" = ok ] || return 1
+      [ "$(echo "$bad XML $limits" | ask_one check)" = "STARTED
+REFUSED NOT_SCANNABLE" ] || return 1
+    done
+    nothing_is_left
+  }
+  check "a bad one is refused, each time" one_after_the_other
+  check "without room nothing is written" test \
+    "$(echo "fetch $good invented $size 9999999999999" | ask_one fetch)" = no-room
+  check "another object is never taken for this one" test \
+    "$(echo "fetch $good another $size 1000" | ask_one fetch)" = missing
+  check "nor one that is gone" test \
+    "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
+  check "none of these left anything" nothing_is_left
+
+  # A check that waits for its question, so that one can look around in it.
+  echo "fetch $good invented $size 1000" | ask_one fetch >/dev/null
+  docker exec --user filesacross "$BOX" python3 -I -c 'import socket, time
+with socket.socket(socket.AF_UNIX) as check:
+    check.connect("/run/filesacross-check.sock")
+    time.sleep(60)' &
+  local looks=$!
+  WAIT=20 check "a check runs" wait_until is_running filesacross-check
+  # As the check itself: its own view of the disk, its own network and its own user.
+  inside() {
+    box sh -c 'pid=$(systemctl show -p MainPID --value "filesacross-check@*.service" | grep -v "^$" | head -n 1)
+      exec nsenter --target "$pid" --mount --net --ipc setpriv --reuid filesacross-check --regid filesacross-check \
+        --clear-groups --no-new-privs "$@"' inside "$@"
+  }
+  check "it sees its one file" inside cat "/var/lib/filesacross-check/$good"
+  # Not by the names of its networks: some kernels put unused ones into every new place.
+  check "it has no way to any network" test "$(inside sh -c 'tail -n +2 /proc/net/route')" = ""
+  # The server itself is off, so something else listens at its address.
+  box systemd-run --quiet --unit invented-listener \
+    python3 -I -m http.server --bind 127.0.0.1 --directory /var/empty 18080
+  something_listens() { box curl --silent --max-time 2 --output /dev/null http://127.0.0.1:18080/; }
+  WAIT=10 check "something listens at the address of the server" wait_until something_listens
+  check_not "but it has no way to it" inside \
+    curl --silent --max-time 2 --output /dev/null http://127.0.0.1:18080/
+  box systemctl stop invented-listener.service
+  check_not "nor to the address that gives out the server's AWS access" inside \
+    curl --silent --max-time 2 http://169.254.169.254/latest/api/token
+  check_not "it can't read the settings" inside cat /etc/filesacross/settings
+  check_not "nor see the database" inside ls /data/postgresql
+  check_not "nor ask another program of the server" inside python3 -I -c \
+    'import socket; socket.socket(socket.AF_UNIX).connect("/run/filesacross-fetch.sock")'
+  check "it doesn't even see one of them" test "$(inside find /run -type s 2>/dev/null)" = ""
+  check_not "nor write anywhere else" inside touch /var/lib/invented
+  check_not "nor into the memory that programs share" inside touch /dev/shm/invented
+  check "it has no setting of the server in its environment" box sh -c \
+    'pid=$(systemctl show -p MainPID --value "filesacross-check@*.service" | grep -v "^$" | head -n 1)
+      ! tr "\0" "\n" <"/proc/$pid/environ" | grep -E "HOST|BUCKET|KEY|PASSWORD|INCOMING"'
+  box systemctl kill --signal=KILL 'filesacross-check@*.service'
+  WAIT=10 check "when it is killed, nothing is left" wait_until nothing_is_left
+  wait "$looks" 2>/dev/null
+
+  box touch /run/invented/incoming-slow
+  echo "fetch $good invented $size 1000" | ask_one fetch >"$work/killed" &
+  WAIT=10 check "half a file is there" wait_until box test -e "/var/lib/filesacross-check/$good"
+  box systemctl kill --signal=KILL 'filesacross-fetch@*.service'
+  wait $! 2>/dev/null
+  check "a killed fetch gives no answer" test ! -s "$work/killed"
+  WAIT=10 check "and leaves nothing" wait_until nothing_is_left
+
+  # A check that somebody took over: it says that all is well, closes its side, and waits for the next file.
+  # $1: a line for the unit of the check, and nothing takes all of them away
+  change_check() {
+    box sh -c 'folder=/run/systemd/system/filesacross-check@.service.d
+      rm -rf "$folder" && { [ -z "$1" ] || { mkdir "$folder" && printf "[Service]\n%b\n" "$1" >"$folder/test.conf"; }; } &&
+        systemctl daemon-reload' change "${1:-}"
+  }
+  docker exec -i "$BOX" sh -c 'cat >/usr/local/lib/invented-stay.py' <<'END'
+import socket, sys, time
+sys.stdin.readline()
+print("STARTED\nPASSED", flush=True)
+socket.socket(fileno=0).shutdown(socket.SHUT_RDWR)
+time.sleep(600)
+END
+  change_check 'ExecStart=\nExecStart=/usr/bin/python3 -I /usr/local/lib/invented-stay.py'
+  echo "fetch $good invented $size 1000" | ask_one fetch >/dev/null
+  check "a check that was taken over answers" test "$(echo "$good XML $limits" | ask_one check)" = "STARTED
+PASSED"
+  check "and outlives its answer" is_running filesacross-check
+  check "the next file comes" test "$(echo "fetch $bad invented $bad_size 1000" | ask_one fetch)" = ok
+  check_not "only after it was ended" is_running filesacross-check
+  check "and this file is there" box test -e "/var/lib/filesacross-check/$bad"
+  change_check
+  check "the next check is a new one" test "$(echo "$bad XML $limits" | ask_one check)" = "STARTED
+REFUSED NOT_SCANNABLE"
+
+  # Files that want to use up the computer, and long ones that are as they should be.
+  local trap=0190c1a0-0000-7000-8000-0000000000f5
+  # $1: which of invented-files.py. It is put there as the fetch does it, without its limits.
+  put_file() {
+    docker exec -i "$BOX" sh -c 'cat >/tmp/invented-files.py && python3 -I /tmp/invented-files.py "$1" "$2" &&
+      chgrp filesacross-check "$2" && chmod 640 "$2"' put "$1" "/var/lib/filesacross-check/$trap" \
+      <infra/tests/server/invented-files.py
+  }
+  # $1: which, $2: its kind, $3: the answer after the first word, when there is one
+  answers_to() {
+    put_file "$1" && echo "$trap $2 $limits" | ask_one check >"$work/said" &&
+      { echo STARTED; [ -z "$3" ] || echo "$3"; } | cmp - "$work/said" && nothing_is_left
+  }
+  local what
+  check "100 ZIPs in each other are refused" answers_to levels ZIP "REFUSED TOO_MUCH $(printf records.zip | base64)"
+  check "and one with 5,001 files" answers_to names ZIP "REFUSED TOO_MUCH"
+  for what in pages objects packed protected; do
+    check "a long PDF passes with the memory of the unit: $what" answers_to "$what" PDF PASSED
+  done
+  # So little that only this file is too much for it.
+  change_check 'MemoryMax=64M'
+  check "a check without enough memory ends without an answer" answers_to objects PDF ""
+  change_check
+  put_file bomb
+  echo "$trap ZIP $limits" | ask_one check >"$work/killed" &
+  looks=$!
+  unpacks() { box sh -c '[ "$(find /var/lib/filesacross-check -type f -size +50M | wc -l)" -gt 0 ]'; }
+  WAIT=30 check "a ZIP is being unpacked" wait_until unpacks
+  box systemctl kill --signal=KILL 'filesacross-check@*.service'
+  wait "$looks" 2>/dev/null
+  check "a check that is killed then has said only its first word" test "$(cat "$work/killed")" = STARTED
+  WAIT=10 check "and leaves nothing" wait_until nothing_is_left
+  # A small disk of its own.
+  box sh -c 'mount -t tmpfs -o size=20m,mode=2770,uid=$(id -u filesacross-check),gid=$(id -g filesacross-check) \
+    invented /var/lib/filesacross-check'
+  check "a full disk is no fault of the file" answers_to bomb ZIP ""
+  # The library for PDFs writes there, too, and says of a full disk the same as of a damaged file.
+  box dd if=/dev/zero of=/var/lib/filesacross-check/full bs=1M count=16 status=none
+  check "nor when a PDF is read" answers_to protected PDF ""
+  box umount /var/lib/filesacross-check
+  box sh -c 'echo invented >/var/lib/filesacross-check/left'
+  check "what is left is gone when the computer starts" box sh -c \
+    'systemd-tmpfiles --remove --create && [ -z "$(ls -A /var/lib/filesacross-check)" ] &&
+      [ "$(stat -c "%a %U %G" /var/lib/filesacross-check)" = "2770 filesacross-check filesacross-check" ]'
+
+  # The whole way through the server, first with a check that can't begin.
+  box sh -c 'mkdir -p /usr/local/lib/invented-release && cp -r /opt/filesacross/current/server/lib /usr/local/lib/invented-release/ &&
+    rm /usr/local/lib/invented-release/lib/main/org.apache.pdfbox.pdfbox-io-*.jar && chmod -R go+rX /usr/local/lib/invented-release'
+  change_check 'Environment=CHECK_SERVER=/usr/local/lib/invented-release'
+  echo "fetch $good invented $size 1000" | ask_one fetch >/dev/null
+  check "without a part of the release the check doesn't say its first word" test \
+    -z "$(echo "$good XML $limits" | ask_one check)"
+  box systemctl start filesacross.service
+  WAIT=60 check "the server starts again" wait_until server_answers
+  # $1: name, $2: size, $3: ending, when that isn't xml
+  arrived() {
+    remove_in_database "BEGIN;
+      SELECT set_config('filesacross.practice', id::text, true) FROM core.practice LIMIT 1;
+      INSERT INTO core.incoming_file (id, purpose, subject_id, stored_name, name, size, modified, part_size,
+        started_at, delete_at)
+      VALUES ('$1', 'RECORD', '$1', '$1', 'Invented.${3:-xml}', $2, 1, 16777216, now(), now() + interval '1 day');
+      UPDATE core.incoming_file SET state = 'SCANNING', finished_at = now(), etag = 'invented' WHERE id = '$1';
+      COMMIT" && scanned "$1" invented NO_THREATS_FOUND null "for$2" |
+      docker exec -i "$BOX" sh -c 'cat >>/run/invented/scans'
+  }
+  # $1: name, $2: "<state> <tries>"
+  stands() {
+    [ "$(remove_in_database "SELECT state || ' ' || check_tries FROM core.incoming_file WHERE id = '$1'")" = "$2" ]
+  }
+  check "a file waits for its scan" arrived "$good" "$size"
+  says_so() { box grep -q "The check of files didn't start" /var/log/filesacross/server.log; }
+  WAIT=60 check "a check that can't begin is an error of the server" wait_until says_so
+  WAIT=10 check "and costs the file no try" wait_until stands "$good" "CHECKING 0"
+  box systemctl stop filesacross.service
+  change_check
+  # Five minutes later.
+  remove_in_database "UPDATE core.incoming_file SET next_check = now() WHERE id = '$good'"
+  box touch /run/invented/incoming-slow
+  box systemctl start filesacross.service
+  WAIT=40 check "the server has it fetched after the scan" wait_until box test -e "/var/lib/filesacross-check/$good"
+  box systemctl stop filesacross.service
+  check "an ordered stop in the middle costs the file no try" stands "$good" "CHECKING 0"
+  check_not "and nothing goes on without the server" is_running filesacross-fetch
+  check "and leaves nothing" nothing_is_left
+  box rm /run/invented/incoming-slow
+  check "it was still taken by the server before" test "$(remove_in_database \
+    "SELECT taken_until > now() + interval '5 minutes' FROM core.incoming_file WHERE id = '$good'")" = t
+  box systemctl start filesacross.service
+  WAIT=90 check "after the start it has its turn at once" wait_until stands "$good" "CLEARED 1"
+  check "nothing is left on the disk" nothing_is_left
+  check "the next one waits, too" arrived "$bad" "$bad_size"
+  refused() {
+    [ "$(remove_in_database "SELECT why FROM core.refused_file WHERE id = '$bad'")" = NOT_SCANNABLE ]
+  }
+  WAIT=60 check "it is refused" wait_until refused
+  gone() { ! box test -e "/run/invented/incoming/$bad"; }
+  WAIT=60 check "and deleted from the store" wait_until gone
+  docker exec -i "$BOX" python3 -I - bomb "/run/invented/incoming/$trap" <infra/tests/server/invented-files.py
+  check "a ZIP that wants to fill the disk waits, too" arrived "$trap" \
+    "$(box stat -c %s "/run/invented/incoming/$trap")" zip
+  WAIT=60 check "it is being unpacked" wait_until unpacks
+  serves_meanwhile() { server_answers && unpacks; }
+  check "and the server answers everybody meanwhile" serves_meanwhile
+  too_much() {
+    [ "$(remove_in_database "SELECT why FROM core.refused_file WHERE id = '$trap'")" = TOO_MUCH ]
+  }
+  WAIT=90 check "it is refused, too" wait_until too_much
+  check "the results are removed" test -z "$(box cat /run/invented/scans)"
+  # The server dies between the fetch and the check, or anywhere else.
+  box sh -c 'echo invented >/var/lib/filesacross-check/left'
+  box systemctl kill --signal=KILL filesacross.service
+  WAIT=15 check "nothing is left after the server died" wait_until nothing_is_left
+  WAIT=90 check "and it runs again" wait_until server_answers
+  check_not "no file, name, tag or virus is in the log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
+      grep -E 'Invented.xml|Invented.zip|Invented-Threat|invented-scans|<record>|DOCTYPE'\""
+  check_not "nor is a name in the logs of the programs" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t scan-one -t fetch-one -t check-one | grep -E '$good|$bad|$trap'"
 
   say "" "The log outside the database"
   check "only the server can add to it" box sh -c \

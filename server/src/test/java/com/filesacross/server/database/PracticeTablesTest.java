@@ -516,7 +516,8 @@ class PracticeTablesTest {
         FROM unnest(ARRAY['REQUEST_STATUS_CHANGED', 'SIGNING_ENDED', 'LINK_OPENED', 'SIGNED_IN',
           'SETTING_APPLIED', 'ROLE_CHANGED', 'SOMETHING_LATER', 'SIGNED_FORM_COPY_SAVED',
           'SIGNED_FORM_NOT_READABLE', 'ENDED_EMAIL_NOT_DELIVERED',
-          'NOTE_DELETED', 'RECORDS_SENT', 'UNSENT_FILES_DELETED']) type\
+          'NOTE_DELETED', 'RECORDS_SENT', 'UNSENT_FILES_DELETED', 'FILES_REFUSED', 'FILES_LEFT_OUT',
+          'FILES_TAKEN_BACK', 'FILES_RETURNED', 'CHECK_DELAYED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -769,12 +770,20 @@ class PracticeTablesTest {
         .contains("more() -> integer");
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
+            // Only how many wait too long, over all practices.
+            "core.count_late_files(timestamp with time zone,timestamp with time zone,timestamp with"
+                + " time zone) -> TABLE(found_kind text, found_count bigint)",
             "core.find_access_grant(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_due_check(timestamp with time zone,uuid,uuid[])"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_due_clean_ups(timestamp with time zone) -> TABLE(found_practice_id uuid)",
             "core.find_due_emails(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_due_removals(timestamp with time zone) -> TABLE(found_practice_id uuid)",
+            "core.find_due_scans(timestamp with time zone,integer)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_grant(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
+            "core.find_incoming_file(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_invitation(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_open_invitations(text,timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -791,6 +800,8 @@ class PracticeTablesTest {
             "core.find_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_set_up_link(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_super_admin(bytea,uuid,timestamp with time zone) -> TABLE(found_id uuid)",
+            "core.find_taken_files(timestamp with time zone)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_visitor_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.held_spans(uuid,timestamp with time zone) -> TABLE(found_began timestamp with time"
                 + " zone, found_ended timestamp with time zone)",
@@ -804,6 +815,8 @@ class PracticeTablesTest {
                 + " found_kind text, found_reason text, found_started_at timestamp with time zone,"
                 + " found_started_by uuid, found_ended_at timestamp with time zone,"
                 + " found_ended_by uuid)",
+            // It says only whether an alert is due, and writes that it was made.
+            "core.note_scan_alert(text,uuid,timestamp with time zone) -> boolean",
             // Not a way across practices: its role sees only the practice of the transaction.
             "core.number_outside_entry() -> trigger",
             // A number without any name. The program tells nobody.
@@ -812,6 +825,9 @@ class PracticeTablesTest {
             "transfers.find_due_changes(timestamp with time zone,uuid,uuid)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_due_deletions(timestamp with time zone)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
+            "transfers.find_due_deliveries(timestamp with time zone,timestamp with time zone,timestamp"
+                + " with time zone,timestamp with time zone,timestamp with time zone,uuid)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_due_sendings(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -875,6 +891,7 @@ class PracticeTablesTest {
                 FUNCTIONS.formatted("p.oid::regprocedure::text", "NOT prosecdef")))
         .containsExactly(
             "core.check_incoming_file()",
+            "core.check_incoming_file_steps()",
             "core.check_practice_stop()",
             "core.check_stop()",
             "core.count_identity_change()",
@@ -948,7 +965,9 @@ class PracticeTablesTest {
             "core.access_grant SELECT id practice_id token_hash",
             "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
                 + " template try_failed",
-            "core.incoming_file SELECT delete_at next_try practice_id state",
+            "core.incoming_file SELECT cancelled_at check_tries checking_since delete_at finished_at"
+                + " id next_check next_try practice_id removing_since scan_asked_at scan_tries state"
+                + " stored_name subject_id taken_until",
             "core.invitation SELECT email expires_at id practice_id state",
             "core.job SELECT due_at practice_id type",
             "core.outside_counter SELECT line_id",
@@ -962,6 +981,7 @@ class PracticeTablesTest {
             "core.practice_product SELECT practice_id product switched_on",
             "core.practice_stop SELECT ended_at ended_by id kind practice_id reason started_at"
                 + " started_by",
+            "core.refused_file SELECT left_out_at noted refused_at subject_id",
             "core.remembered_computer SELECT id practice_id",
             "core.reply_inbox SELECT address practice_id state",
             "core.session SELECT expires_at id person_id practice_id step token_hash",
@@ -971,6 +991,8 @@ class PracticeTablesTest {
             "transfers.address_change SELECT decide_by ended_at entry_id id new_address new_mark"
                 + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
                 + " reversed_at second_by_platform state",
+            "transfers.delivery SELECT delay_told_at id practice_id question_told_at request_id round"
+                + " sent_at state",
             "transfers.directory_addition SELECT added_at added_by entry_id practice_id",
             "transfers.directory_address SELECT address entry_id mark problem",
             "transfers.directory_call SELECT about_mark address called_at decided_by_platform"
@@ -1004,6 +1026,18 @@ class PracticeTablesTest {
       assertThat(rowsAs(transactions, scope, "SELECT is_complete FROM core.list_practice_checks()"))
           .isEmpty();
     }
+  }
+
+  /** Otherwise work for one practice could keep the alert back for a day. */
+  @Test
+  void onlyThePlatformNotesAnAlert() {
+    var sql = "SELECT core.note_scan_alert('SCAN_LATE', gen_random_uuid(), now())::text";
+    for (var scope : List.of(PracticeScope.NONE, PracticeScope.of(both.one().id()))) {
+      assertThatThrownBy(() -> rowsAs(transactions, scope, sql))
+          .hasStackTraceContaining("Only the platform alerts itself");
+    }
+    assertThat(rowsAs(transactions, PracticeScope.PLATFORM, sql)).containsExactly("true");
+    assertThat(rowsAs(transactions, PracticeScope.PLATFORM, sql)).containsExactly("false");
   }
 
   /** The two rules about checks see only what whoever asks can see. */
@@ -1124,6 +1158,7 @@ class PracticeTablesTest {
                 + " next_try = now(), cancelled_at = now() WHERE practice_id",
             "DELETE FROM core.incoming_file WHERE practice_id",
             "DELETE FROM core.upload_start WHERE practice_id",
+            "DELETE FROM core.refused_file WHERE practice_id",
             "DELETE FROM transfers.delivery WHERE practice_id",
             "DELETE FROM transfers.request WHERE practice_id",
             "DELETE FROM transfers.signer_check WHERE practice_id",

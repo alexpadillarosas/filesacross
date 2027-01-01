@@ -325,6 +325,182 @@ class RequestEmailTest {
     }
   }
 
+  // The emails about files that were sent
+
+  private static Letter aboutFiles(Template template, String practice) {
+    var reference = Map.of(Field.REFERENCE, "7KQ-4TX");
+    var values =
+        template.fields().contains(Field.PHONE)
+            ? Map.of(
+                Field.PRACTICE_NAME,
+                practice,
+                Field.PHONE,
+                "(02) 5550 1199",
+                Field.REFERENCE,
+                "7KQ-4TX")
+            : reference;
+    return Wordings.example(template, values, RequestEmails.WORDS.text(template));
+  }
+
+  @Test
+  void theQuestionAboutFilesReadsAsAgreed() {
+    var letter = aboutFiles(Template.FILES_NEED_ANSWER, "Invented Harbour Practice");
+    assertThat(letter.subject())
+        .isEqualTo("Records request 7KQ-4TX: please tell us what to do with your files");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            You sent files for our records request with the reference 7KQ-4TX, and we \
+            couldn't accept some of them. Please choose whether to send the others without \
+            them, or to replace them.
+
+            Use the link in our earlier email, or go to secure.filesacross.com and type the \
+            reference.
+
+            Until you choose, we don't get any of the files. If nobody chooses in time, all \
+            of them are deleted.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number \
+            on our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+  }
+
+  @Test
+  void theEmailThatNoneWasAcceptedReadsAsAgreed() {
+    var letter = aboutFiles(Template.FILES_NOT_ACCEPTED, "Invented Harbour Practice");
+    assertThat(letter.subject())
+        .isEqualTo("Records request 7KQ-4TX: we couldn't accept your files");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            We couldn't accept the files that you sent for our records request with the \
+            reference 7KQ-4TX. They were deleted, so please add them again. The page shows \
+            you why.
+
+            Use the link in our earlier email, or go to secure.filesacross.com and type the \
+            reference.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number \
+            on our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+  }
+
+  @Test
+  void theEmailThatFilesWereDeletedReadsAsAgreed() {
+    var letter = aboutFiles(Template.FILES_DELETED, "Invented Harbour Practice");
+    assertThat(letter.subject()).isEqualTo("Records request 7KQ-4TX: please send your files again");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            The files that you sent for our records request with the reference 7KQ-4TX \
+            didn't reach us, and they were deleted. Please add them again. The page shows \
+            you why.
+
+            Use the link in our earlier email, or go to secure.filesacross.com and type the \
+            reference.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number \
+            on our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+  }
+
+  @Test
+  void theEmailAboutALongCheckReadsAsAgreed() {
+    var letter = aboutFiles(Template.CHECK_DELAYED, "Invented Harbour Practice");
+    assertThat(letter.subject())
+        .isEqualTo("Records request 7KQ-4TX: the check of your files is taking longer");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            The files that you sent for our records request with the reference 7KQ-4TX are \
+            still being checked. That is taking longer than usual. You don't need to do \
+            anything now. You will get another email if you are needed.
+
+            To see how it is going, use the link in our earlier email, or go to \
+            secure.filesacross.com and type the reference.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number \
+            on our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+  }
+
+  @Test
+  void theOneForThePracticeReadsAsAgreed() {
+    var letter = aboutFiles(Template.CHECK_DELAYED_FOR_PRACTICE, "Invented Harbour Practice");
+    assertThat(letter.subject())
+        .isEqualTo("The check of the files for request 7KQ-4TX is taking longer");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            The old practice sent files for the request with the reference 7KQ-4TX. They are \
+            still being checked for viruses and unsafe contents, and that is taking longer \
+            than usual. You don't need to do anything. The check goes on by itself.
+
+            To see the request, sign in to FilesAcross.
+
+            FilesAcross\
+            """);
+  }
+
+  /** None says whom it is about, which file, how many or what was found, and none has a link. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {
+        "FILES_NEED_ANSWER",
+        "FILES_NOT_ACCEPTED",
+        "FILES_DELETED",
+        "CHECK_DELAYED",
+        "CHECK_DELAYED_FOR_PRACTICE"
+      })
+  void theEmailsAboutFilesSayNothingOfThem(Template template) {
+    for (var typed :
+        List.of("https://evil.example/x", "www.evil.example", "**Pay to account 1**")) {
+      var letter = aboutFiles(template, typed);
+      var all = letter.subject() + "\n" + letter.body();
+      assertThat(LINK_LIKE.matcher(all).results().map(found -> found.group()))
+          .allMatch("secure.filesacross.com"::equals);
+      assertThat(all)
+          .doesNotContain("**", "{", "#")
+          .doesNotContainIgnoringCase("patient")
+          .doesNotContainIgnoringCase("password")
+          .doesNotContainIgnoringCase("virus was");
+    }
+    var fields = template.fields();
+    assertThat(fields).contains(Field.REFERENCE);
+    assertThat(List.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)).containsAll(fields);
+    var standard = RequestEmails.WORDS.text(template);
+    var lines = RequestEmails.WORDS.lines();
+    var kept =
+        lines.stringPropertyNames().stream()
+            .filter(key -> key.startsWith(template + ".keep."))
+            .map(lines::getProperty)
+            .toList();
+    assertThat(kept).isNotEmpty().allMatch(standard.body()::contains);
+  }
+
   /** What the page says about it: "emailed" only when the provider had it and it didn't return. */
   @ParameterizedTest
   @EnumSource(EmailState.class)

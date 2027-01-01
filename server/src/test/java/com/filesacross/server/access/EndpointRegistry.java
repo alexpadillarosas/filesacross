@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * Every endpoint, written by hand. {@link EndpointTest} finds the real ones by itself and fails
@@ -593,11 +594,20 @@ public final class EndpointRegistry {
           link("POST", "/answer", SignIn.LINK_VISITOR, 401, new Id("press", Practice::press)),
           // That a link doesn't reach the files of another one is in UploadTest.
           link("POST", "/files", SignIn.LINK_VISITOR, 401),
-          link("POST", "/files/add", SignIn.LINK_VISITOR, 401, new Id("press", Practice::upload)),
-          fileOfLink("/continue"),
+          link(
+              "POST",
+              "/files/add",
+              SignIn.LINK_VISITOR,
+              401,
+              new Id("press", Practice::upload),
+              new Id("replaces", Practice::upload)),
+          fileOfLink("/continue", new Id("replaces", Practice::upload)),
           fileOfLink("/part"),
           fileOfLink("/finish"),
           fileOfLink("/remove"),
+          // And that it doesn't reach the refused ones is in RefusedUploadTest.
+          fileOfLink("/leave-out"),
+          link("POST", "/files/take-back", SignIn.LINK_VISITOR, 401),
           link(
               "POST",
               "/send",
@@ -787,9 +797,9 @@ public final class EndpointRegistry {
         new Names(ids, answer));
   }
 
-  private static Entry fileOfLink(String path) {
-    return link(
-        "POST", "/files/{file}" + path, SignIn.LINK_VISITOR, 401, new Id("file", Practice::upload));
+  private static Entry fileOfLink(String path, Id... more) {
+    var ids = Stream.concat(Stream.of(new Id("file", Practice::upload)), Stream.of(more));
+    return link("POST", "/files/{file}" + path, SignIn.LINK_VISITOR, 401, ids.toArray(Id[]::new));
   }
 
   static boolean isReachedWhileHelping(Endpoints.Endpoint endpoint) {

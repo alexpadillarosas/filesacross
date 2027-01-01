@@ -87,7 +87,17 @@ public enum SettingGroup {
           ACCEPT_JPG,
           ACCEPT_TIFF,
           ACCEPT_XML,
-          ACCEPT_ZIP ->
+          ACCEPT_ZIP,
+          SCAN_LATE,
+          SCAN_TRIES,
+          UNPACKED_SIZE,
+          UNPACKED_FILES,
+          UNPACKED_LEVELS,
+          CHECK_TIME,
+          CHECK_DELAY_TOLD,
+          LONGEST_CHECK,
+          QUESTION_EMAIL,
+          QUESTION_UNANSWERED ->
           UPLOADS;
     };
   }

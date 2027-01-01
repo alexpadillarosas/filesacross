@@ -11,6 +11,11 @@ public final class Ids {
 
   private Ids() {}
 
+  /** The lowest one of this moment, so that others can be compared with it. */
+  public static UUID first(Instant at) {
+    return new UUID(at.toEpochMilli() << 16 | 0x7000L, Long.MIN_VALUE);
+  }
+
   public static UUID next(Instant now) {
     var timeAndVersion = now.toEpochMilli() << 16 | 0x7000L | RANDOM.nextInt(0x1000);
     var variant = RANDOM.nextLong() >>> 2 | Long.MIN_VALUE;

@@ -137,11 +137,17 @@ describe('the settings for the Super Admin', () => {
     await open('/settings');
 
     expect(heading()).toBe('Settings');
-    // Read once: a search by role goes through the whole page, and there are more than 50 settings.
-    const shown = screen.getAllByRole('heading', { level: 3 }).map((one) => one.textContent);
+    // Asked for once, because each question looks at the whole page.
+    const titles = screen
+      .getAllByRole('heading', { level: 3 })
+      .map(({ textContent }) => textContent);
+    const known = new Set<string>(Object.values(words.limits.about));
+    const abouts = screen
+      .getAllByText((text) => known.has(text))
+      .map(({ textContent }) => textContent);
     for (const name of names as SettingName[]) {
-      expect(shown.filter((one) => one === words.limits.name[name])).toHaveLength(1);
-      expect(screen.getByText(words.limits.about[name])).toBeTruthy();
+      expect(titles.filter((one) => one === words.limits.name[name])).toHaveLength(1);
+      expect(abouts.filter((one) => one === words.limits.about[name])).toHaveLength(1);
     }
   }, 20_000);
 

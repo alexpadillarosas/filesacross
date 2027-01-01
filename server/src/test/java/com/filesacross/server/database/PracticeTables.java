@@ -36,6 +36,8 @@ final class PracticeTables {
    *       directory_address. The application only reads it
    *   <li>renewed_mark: which confirmation of the same address came after which, with random IDs
    *       only. The application has no right to it
+   *   <li>scan_alert: when the Super Admin was told last that files wait too long, without a word
+   *       about whose. The application has no right to it
    * </ul>
    */
   static final Set<String> SHARED =
@@ -51,7 +53,8 @@ final class PracticeTables {
           "transfers.directory_address",
           "transfers.past_hold",
           "transfers.stopped_mailbox",
-          "transfers.renewed_mark");
+          "transfers.renewed_mark",
+          "core.scan_alert");
 
   /**
    * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says
@@ -135,6 +138,9 @@ final class PracticeTables {
    *       PRACTICE_STILL_SUSPENDED: to the Super Admin, not of the practice
    *   <li>CHANGE_WAITS, CHANGE_WAITS_FOR_SUPER_ADMIN, ADDRESS_REPLACED: about a proposal, which
    *       nobody may see through a second door
+   *   <li>SCANS_LATE: to the Super Admin, about no practice
+   *   <li>FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED,
+   *       CHECK_DELAYED_FOR_PRACTICE: about the Records that somebody sent for a Request
    * </ul>
    */
   static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
@@ -155,7 +161,13 @@ final class PracticeTables {
           "CHANGE_WAITS",
           "CHANGE_WAITS_FOR_SUPER_ADMIN",
           "ADDRESS_REPLACED",
-          "REQUEST_REMINDER");
+          "REQUEST_REMINDER",
+          "SCANS_LATE",
+          "FILES_NEED_ANSWER",
+          "FILES_NOT_ACCEPTED",
+          "FILES_DELETED",
+          "CHECK_DELAYED",
+          "CHECK_DELAYED_FOR_PRACTICE");
 
   /**
    * Those that stay closed then. Each needs a reason:
@@ -166,6 +178,7 @@ final class PracticeTables {
    *   <li>stored_file: signed forms
    *   <li>incoming_file, incoming_part, upload_start: Records that somebody sends, with the names
    *       of their files
+   *   <li>refused_file: as those, with the names and why each wasn't accepted
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
    *   <li>practice_stop: helping a practice never ends what stopped it
@@ -186,6 +199,7 @@ final class PracticeTables {
           "core.incoming_file",
           "core.incoming_part",
           "core.upload_start",
+          "core.refused_file",
           "transfers.address_change",
           "transfers.directory_addition",
           "transfers.directory_call",
@@ -230,7 +244,9 @@ final class PracticeTables {
    *       for it only in the practice of the grant
    *   <li>stored_file.subject_id: what a file belongs to is in another module, as above
    *   <li>stored_file.stored_name: made by chance, and only the store of files has it too
-   *   <li>incoming_file.subject_id, upload_start.subject_id: as stored_file.subject_id
+   *   <li>incoming_file.subject_id, upload_start.subject_id, refused_file.subject_id: as
+   *       stored_file.subject_id
+   *   <li>refused_file.replaced_by: the file that was added in its place. That one can go first
    *   <li>incoming_file.stored_name: as stored_file.stored_name
    *   <li>upload_start.press, delivery.press: made by the browser for one file, and for sending all
    *   <li>email.about_id: what the email is about is in another module, as above
@@ -267,6 +283,8 @@ final class PracticeTables {
           "core.incoming_file.stored_name",
           "core.upload_start.subject_id",
           "core.upload_start.press",
+          "core.refused_file.subject_id",
+          "core.refused_file.replaced_by",
           "core.outside_entry.subject_id",
           "core.outside_entry.line_id",
           "core.outside_entry.mark",

@@ -234,12 +234,13 @@ class SettingsTest {
     for (var value : new int[] {setting.lowest(), setting.highest()}) {
       if (value == 0) {
         // The Super Admin stays signed in, also without remembered computers. And an Old Practice
-        // needs a code each time then. Without reminders nothing is protected less.
+        // needs a code each time then. The question about its files leaves at once. Without
+        // reminders
+        // nothing is protected less.
         assertThat(setting.name())
             .matches(name ->
                 name.startsWith("REMEMBERED_COMPUTER")
-                    || name.equals("REMEMBERED_BROWSER")
-                    || name.equals("REMINDERS"));
+                    || List.of("REMEMBERED_BROWSER", "QUESTION_EMAIL", "REMINDERS").contains(name));
       }
       change(setting, value, seen, source)
           .then()

@@ -83,7 +83,9 @@ final class ArchitectureRules {
         oneWayToUploads(root),
         oneWriterOfRequests(root),
         onlyTheDeletionForgets(root),
-        onlyTheCommandDeletes(root));
+        onlyTheCommandDeletes(root),
+        theCheckOfFilesKnowsNothingElse(root),
+        nothingElseReadsUncheckedFiles(root));
   }
 
   static ArchRule coreKnowsOnlyItself(String root) {
@@ -278,6 +280,36 @@ final class ArchitectureRules {
         .should()
         .dependOnClassesThat()
         .areAssignableTo(Disposal.class)
+        .allowEmptyShould(true);
+  }
+
+  /**
+   * The program that looks into files nobody has checked yet needs no setting, no database and no
+   * other code of the product, so a file that takes it over finds none of them.
+   */
+  static ArchRule theCheckOfFilesKnowsNothingElse(String root) {
+    return noClasses()
+        .that()
+        .resideInAPackage(root + ".transfers.filecheck..")
+        .should()
+        .dependOnClassesThat(
+            resideOutsideOfPackages(
+                root + ".transfers.filecheck..",
+                "java..",
+                "javax.xml.stream..",
+                "org.apache.pdfbox.."))
+        .orShould()
+        .dependOnClassesThat(resideInAnyPackage("java.net..", "java.sql.."))
+        .allowEmptyShould(true);
+  }
+
+  /** It is started as a program of its own, so the server never looks into such a file itself. */
+  static ArchRule nothingElseReadsUncheckedFiles(String root) {
+    return noClasses()
+        .that()
+        .resideOutsideOfPackage(root + ".transfers.filecheck..")
+        .should()
+        .dependOnClassesThat(resideInAPackage(root + ".transfers.filecheck.."))
         .allowEmptyShould(true);
   }
 

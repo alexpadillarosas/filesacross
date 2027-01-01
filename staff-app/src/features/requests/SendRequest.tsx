@@ -355,6 +355,7 @@ function Ready(props: ReadyProps) {
             </div>
           )}
           <p>{t(isAgain ? 'sending.helpAgain' : 'sending.help')}</p>
+          {isAgain && sending.deletesUnsentFiles && <p>{t('sending.deletesUnsent')}</p>}
           <Tick
             label={t('sending.urgent')}
             help={t('sending.urgentHelp')}

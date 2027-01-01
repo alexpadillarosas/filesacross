@@ -342,8 +342,8 @@ public class OpenedRequests {
     body.put("token", opened.token());
     body.put("code", SentEmails.codeIn(newEmail()));
     body.put("remember", true);
-    // The first answer only gives the browser the cookie that tells it from others.
-    for (var status : List.of(422, 200)) {
+    // The first answer only gives a new browser the cookie that tells it from others.
+    for (var status : opened.cookies().isEmpty() ? List.of(422, 200) : List.of(200)) {
       var answer = opened.post("/enter", body);
       answer.then().statusCode(status);
       answer.getCookies().forEach((name, value) -> opened.cookies().put(name, remember(value)));

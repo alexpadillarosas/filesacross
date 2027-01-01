@@ -427,7 +427,57 @@ public enum Setting {
    * practice learns why.
    */
   REMINDERS_PER_MORNING(
-      "reminder.per-morning", Type.COUNT, 10, 1, 50, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
+      "reminder.per-morning", Type.COUNT, 10, 1, 50, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** Without a result for so long, a new scan is asked for and the Super Admin is told. */
+  SCAN_LATE("upload.scan-late", Type.MINUTES, 30, 10, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How often a new scan is asked for. After that the file only waits. With the highest numbers of
+   * both, it can be deleted as unsent before that.
+   */
+  SCAN_TRIES("upload.scan-tries", Type.COUNT, 5, 1, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** What may come out of one file, over everything in it. As the three below. */
+  UNPACKED_SIZE(
+      "upload.unpacked-size",
+      Type.MEGABYTES,
+      2048,
+      256,
+      4096,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  UNPACKED_FILES(
+      "upload.unpacked-files",
+      Type.COUNT,
+      5000,
+      100,
+      10_000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** ZIPs in ZIPs, with the outer one. */
+  UNPACKED_LEVELS(
+      "upload.unpacked-levels", Type.COUNT, 3, 1, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For one look into one file. RuntimeMaxSec of the unit that does it is above the highest. */
+  CHECK_TIME("upload.check-time", Type.MINUTES, 5, 1, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * After somebody sent files, how long their checks can take before both sides hear of it. As with
+   * the three below, nothing keeps an old value.
+   */
+  CHECK_DELAY_TOLD(
+      "upload.check-delay-told", Type.HOURS, 4, 1, 24, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * After so long, files whose checks haven't ended are deleted. With this one, the one below and
+   * {@link #UNSENT_UPLOAD} at their highest, no file is older than 13 days, and the store deletes
+   * everything after 14.
+   */
+  LONGEST_CHECK("upload.longest-check", Type.DAYS, 7, 2, 7, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long a question about files that weren't accepted stands only on the page. With 0, the
+   * email about it leaves at once.
+   */
+  QUESTION_EMAIL(
+      "upload.question-email", Type.MINUTES, 5, 0, 60, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** Without an answer to such a question, all files that it is about are deleted. */
+  QUESTION_UNANSWERED(
+      "upload.question-unanswered", Type.HOURS, 72, 24, 72, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

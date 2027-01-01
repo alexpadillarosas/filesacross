@@ -1,5 +1,6 @@
 import type { Browser, Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import { setting } from './apps';
 import { newUploadLink, sign, type Person, type Signer } from './people';
 import { button, field } from './screens';
@@ -132,4 +133,102 @@ export async function codeFor({ address }: Sent, before = 'none'): Promise<strin
 export async function type(page: Page, code: string) {
   await field(page, CODE).fill(code);
   await field(page, CODE).press('Enter');
+}
+
+/** A PDF of one empty page, which also holds something. No program of a practice was a model. */
+export function pdf(held: Buffer | string = ''): Buffer {
+  const parts: Buffer[] = [Buffer.from('%PDF-1.7\n')];
+  const places: number[] = [];
+  let length = parts[0]?.length ?? 0;
+  const add = (...more: (Buffer | string)[]) => {
+    for (const one of more) {
+      const bytes = Buffer.from(one);
+      parts.push(bytes);
+      length += bytes.length;
+    }
+  };
+  const content = Buffer.from(held);
+  [
+    ['<< /Type /Catalog /Pages 2 0 R >>'],
+    ['<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+    ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Held 4 0 R >>'],
+    [`<< /Length ${String(content.length)} >>\nstream\n`, content, '\nendstream'],
+  ].forEach((object, i) => {
+    places.push(length);
+    add(`${String(i + 1)} 0 obj\n`, ...object, '\nendobj\n');
+  });
+  const start = length;
+  add(
+    'xref\n0 5\n0000000000 65535 f \n',
+    ...places.map((place) => `${String(place).padStart(10, '0')} 00000 n \n`),
+    `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${String(start)}\n%%EOF\n`,
+  );
+  return Buffer.concat(parts);
+}
+
+/** A picture of one grey point. */
+export function png(): Buffer {
+  const part = (kind: string, content: Buffer) => {
+    const named = Buffer.concat([Buffer.from(kind), content]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(content.length);
+    sum.writeUInt32BE(crc32(named));
+    return Buffer.concat([length, named, sum]);
+  };
+  return Buffer.concat([
+    Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'),
+    part('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0])),
+    part('IDAT', deflateSync(Buffer.from([0, 128]))),
+    part('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** The same, as a scanner writes it: one page with one strip. */
+export function tiff(): Buffer {
+  // Each a tag, and its one number of two or four bytes.
+  const tags = [
+    [256, 1],
+    [257, 1],
+    [258, 8],
+    [259, 1],
+    [262, 1],
+    [273, 8],
+    [277, 1],
+    [278, 1],
+    [279, 1],
+  ].map(([tag = 0, value = 0]) => {
+    const one = Buffer.alloc(12);
+    one.writeUInt16LE(tag, 0);
+    one.writeUInt16LE(4, 2);
+    one.writeUInt32LE(1, 4);
+    one.writeUInt32LE(value, 8);
+    return one;
+  });
+  // The point lies before the list of tags, which begins at 10.
+  const head = Buffer.from([0x49, 0x49, 42, 0, 10, 0, 0, 0, 128, 0, tags.length, 0]);
+  return Buffer.concat([head, ...tags, Buffer.alloc(4)]);
+}
+
+/** A ZIP with one file in it. */
+export function zip(name: string, content: Buffer, { hasPassword = false } = {}): Buffer {
+  const inner = Buffer.from(name);
+  const about = Buffer.alloc(26);
+  about.writeUInt16LE(20, 0);
+  about.writeUInt16LE(hasPassword ? 1 : 0, 2);
+  // The first day that a ZIP can name.
+  about.writeUInt16LE(33, 8);
+  about.writeUInt32LE(crc32(content), 10);
+  about.writeUInt32LE(content.length, 14);
+  about.writeUInt32LE(content.length, 18);
+  about.writeUInt16LE(inner.length, 22);
+  const file = Buffer.concat([Buffer.from('PK\x03\x04'), about, inner, content]);
+  const index = Buffer.concat([
+    ...[Buffer.from('PK\x01\x02\x14\x00'), about, Buffer.alloc(14), inner],
+  ]);
+  const end = Buffer.alloc(18);
+  end.writeUInt16LE(1, 4);
+  end.writeUInt16LE(1, 6);
+  end.writeUInt32LE(index.length, 8);
+  end.writeUInt32LE(file.length, 12);
+  return Buffer.concat([file, index, Buffer.from('PK\x05\x06'), end]);
 }

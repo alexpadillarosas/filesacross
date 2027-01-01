@@ -38,6 +38,9 @@ public class ReminderEmails implements ModuleEmails {
   private static final String NOT_OPENED = RequestEmails.WORDS.line("so-far.sent");
   private static final String OPENED = RequestEmails.WORDS.line("so-far.opened");
 
+  /** Its files came back. Neither why nor how many, as in every email about files. */
+  private static final String SENT_BEFORE = RequestEmails.WORDS.line("so-far.returned");
+
   private final Outbox outbox;
   private final UploadLinks links;
   private final RequestEmails first;
@@ -81,7 +84,11 @@ public class ReminderEmails implements ModuleEmails {
             plan.reference(),
             plan.isUrgent(),
             RequestEmails.isUsbRefused(connection)));
-    values.put(Field.SO_FAR, plan.wasOpened() ? OPENED : NOT_OPENED);
+    values.put(
+        Field.SO_FAR,
+        !plan.wasOpened()
+            ? NOT_OPENED
+            : DeliveryRows.returned(connection, request).isPresent() ? SENT_BEFORE : OPENED);
     outbox.addFromPractice(
         connection,
         Outbox.Subject.reminder(one.id()),

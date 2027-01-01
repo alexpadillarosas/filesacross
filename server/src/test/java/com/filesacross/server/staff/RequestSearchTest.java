@@ -10,6 +10,7 @@ import static org.hamcrest.Matchers.nullValue;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.testing.ServerTest;
@@ -81,6 +82,7 @@ class RequestSearchTest {
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
+  @Inject UploadSwitch uploads;
   @Inject Gate gate;
 
   private final List<LogRecord> logged = new ArrayList<>();
@@ -935,7 +937,14 @@ class RequestSearchTest {
                   });
             });
     var found =
-        new Requests(new Transactions(changing), requestAnswers, notices, reminders, gate, clock)
+        new Requests(
+                new Transactions(changing),
+                requestAnswers,
+                notices,
+                reminders,
+                uploads,
+                gate,
+                clock)
             .search(
                 PracticeScope.of(both.one().id()),
                 SignedIn.with(staff.id(), session),
@@ -1001,6 +1010,7 @@ class RequestSearchTest {
                   requestAnswers,
                   notices,
                   reminders,
+                  uploads,
                   gate,
                   clock)
               .search(scope, who, new SearchQuestion(typed, Set.of(), null, PART));

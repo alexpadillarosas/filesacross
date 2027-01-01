@@ -5,6 +5,7 @@ import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from 
 import { notOpenedNow, onUnseenFailure, openedNow, type Opened } from './api/unseenFailures';
 import { withPatientCheck, withSignerCheck } from './features/requests/checks';
 import { AnswerPart } from './features/requests/AnswerPart';
+import { FilesPart } from './features/requests/FilesPart';
 import { LinkLock } from './features/requests/LinkLock';
 import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
@@ -314,7 +315,7 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
  * until somebody has made sure of that, so it is hidden with the names.
  */
 const WITHOUT_NAMES: ReadonlySet<string> = new Set([
-  ...['facts', 'entry', 'form', 'answer', 'send', 'lock', 'corrected', 'signing', 'stop'],
+  ...['facts', 'entry', 'form', 'answer', 'files', 'send', 'lock', 'corrected', 'signing', 'stop'],
 ]);
 
 interface PartsProps extends Required<OpenedPartsProps> {
@@ -346,6 +347,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
       ),
     },
     { name: 'answer', part: <AnswerPart {...all} request={shown} /> },
+    { name: 'files', part: <FilesPart request={shown} /> },
     { name: 'send', part: <SendRequest {...all} request={shown} /> },
     { name: 'lock', part: <LinkLock {...all} request={shown} /> },
     {

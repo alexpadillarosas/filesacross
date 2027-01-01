@@ -8,6 +8,9 @@ It keeps what it gets in /run/invented, and the test puts there what it answers:
   files      a folder with each file of the store of signed forms
   changes    a folder with each entry of the log outside the database
   locks      a line "<name> <mode> <until>" for each lock that S3 gave a file
+  scans      as "queue", for what the virus scanner said
+  scans-again     a line for each new scan that was asked for
+  incoming-slow   while it is there, a file comes only half, and the rest some seconds later
   incoming   a folder with each upload that is finished in the store of incoming files
   uploads    a folder with the parts of each upload that isn't: <name>/<number>
   uploads-stay     while it is there, ending an upload changes nothing, although S3 says yes
@@ -21,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -45,6 +49,7 @@ class Services(BaseHTTPRequestHandler):
             "DeleteMessage": self.delete,
             "Encrypt": self.encrypt,
             "Decrypt": self.decrypt,
+            "/object-malware-scan/send": self.scan_again,
         }
         known.get(operation, lambda _: self.problem(400, "UnknownOperation", ""))(content)
 
@@ -153,10 +158,16 @@ class Services(BaseHTTPRequestHandler):
             wanted = HERE / "uploads" / asked["prefix"]
             answer = (f"<R><Upload><Key>{wanted.name}</Key><UploadId>invented-upload-{wanted.name}</UploadId></Upload></R>"
                       if wanted.is_dir() and not (HERE / "uploads-hidden").exists() else "<R/>").encode()
-        elif what == "GET False False":
+        elif what == "GET False False" and "list-type" in asked:
             wanted = HERE / "incoming" / asked["prefix"]
             answer = (f"<R><Contents><Key>{wanted.name}</Key><Size>{wanted.stat().st_size}</Size><ETag>\"invented\"</ETag></Contents></R>"
                       if wanted.is_file() else "<R/>").encode()
+        elif what == "GET False False" and name:
+            if not file.is_file():
+                return self.xml_problem(404, "NoSuchKey")
+            if self.headers.get("If-Match") != '"invented"':
+                return self.xml_problem(412, "PreconditionFailed")
+            return self.give(file.read_bytes())
         elif what == "DELETE False True":
             if not (HERE / "uploads-stay").exists():
                 shutil.rmtree(parts)
@@ -165,6 +176,17 @@ class Services(BaseHTTPRequestHandler):
         else:
             return self.xml_problem(400, "InvalidRequest")
         self.send(200, answer)
+
+    def give(self, content):
+        self.send_response(200)
+        self.send_header("ETag", '"invented"')
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content[: len(content) // 2])
+        self.wfile.flush()
+        if (HERE / "incoming-slow").exists():
+            time.sleep(6)
+        self.wfile.write(content[len(content) // 2 :])
 
     def xml_problem(self, status, name):
         words = f"<Error><Code>{name}</Code><Message>About {self.path.split('/')[1]}</Message></Error>"
@@ -203,10 +225,20 @@ class Services(BaseHTTPRequestHandler):
         else:
             self.answer({"MessageId": message})
 
+    @staticmethod
+    def queue(content):
+        return {"invented-queue": "queue", "invented-scans": "scans"}[content["QueueUrl"]]
+
+    # Amazon GuardDuty.
+    def scan_again(self, content):
+        file = content["s3Object"]
+        with (HERE / "scans-again").open("a") as again:
+            again.write(f"{file['bucket']} {file['key']}\n")
+        self.answer({})
+
     def receive(self, content):
-        assert content["QueueUrl"] == "invented-queue"
         messages = []
-        for line in read("queue").splitlines()[: content["MaxNumberOfMessages"]]:
+        for line in read(self.queue(content)).splitlines()[: content["MaxNumberOfMessages"]]:
             text, receipt = line.split("\t")
             sum_ = hashlib.md5(text.encode(), usedforsecurity=False).hexdigest()
             messages.append({"MessageId": receipt, "ReceiptHandle": receipt, "MD5OfBody": sum_, "Body": text})
@@ -214,8 +246,9 @@ class Services(BaseHTTPRequestHandler):
         self.answer({"Messages": messages} if messages else {})
 
     def delete(self, content):
-        left = [line for line in read("queue").splitlines() if line.split("\t")[1] != content["ReceiptHandle"]]
-        (HERE / "queue").write_text("".join(line + "\n" for line in left))
+        queue = self.queue(content)
+        left = [line for line in read(queue).splitlines() if line.split("\t")[1] != content["ReceiptHandle"]]
+        (HERE / queue).write_text("".join(line + "\n" for line in left))
         self.answer({})
 
     # Not encrypted, but bound to the context, as in KMS, and in the same form as in the file "aws".

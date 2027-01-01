@@ -30,6 +30,8 @@ public enum Field {
   MINUTES(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER),
   /** The ID of a stored file. */
   FILE(Audience.SUPER_ADMIN),
+  /** How many files wait too long and for what, in sentences of ours. */
+  LATE_FILES(Audience.SUPER_ADMIN),
   /** Of a request. It says nothing about whom the request is for. */
   REFERENCE(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** A day, in words of ours. */

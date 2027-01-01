@@ -1,13 +1,31 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+  type FocusEvent,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SentRequest } from '../../../api/sentRequest';
 import { MainButton, TextButton } from '../../../shared/Buttons';
 import { Notice } from '../../../shared/Notice';
 import { momentOf } from '../time';
+import { Incomplete, LeaveOut, News, OneRefused } from './Refused';
 import { SendForm } from './SendForm';
 import { Sent } from './Sent';
 import { sizeOf } from './size';
-import type { NotAdded, ShownFile, UploadStore, UploadView } from './uploads';
+import {
+  isArrived,
+  type NotAdded,
+  type ShownFile,
+  type ShownRefusal,
+  type UploadStore,
+  type UploadView,
+} from './uploads';
 
 interface FilesProps {
   store: UploadStore;
@@ -19,6 +37,18 @@ export function Files({ store, practice }: FilesProps) {
   const { t } = useTranslation();
   const view = useSyncExternalStore(store.subscribe, store.now);
   const { known } = view;
+  const draft = useRef<HTMLDivElement>(null);
+  const tookBack = useRef(view.tookBack);
+  useEffect(() => {
+    if (view.tookBack !== tookBack.current) {
+      tookBack.current = view.tookBack;
+      // Whoever wants to replace a refused file goes on at the first one.
+      const first =
+        draft.current?.querySelector<HTMLElement>('[data-file][tabindex]') ??
+        draft.current?.querySelector<HTMLElement>('[data-choose] button');
+      first?.focus();
+    }
+  }, [view.tookBack]);
   if (known === 'loading') {
     return <p>{t('upload.loading')}</p>;
   }
@@ -35,23 +65,50 @@ export function Files({ store, practice }: FilesProps) {
   }
   if (known.sent) {
     return (
-      <Sent
-        sent={known.sent}
-        files={known.files}
-        notSent={view.notSent}
-        practice={practice}
-        isNews={view.justSent}
-      />
+      <>
+        <News news={view.news} />
+        <Sent
+          sent={known.sent}
+          answerBy={known.answerBy}
+          endings={known.limits.endings}
+          view={view}
+          store={store}
+          practice={practice}
+        />
+      </>
     );
   }
   if (!known.open) {
     return <p>{t('upload.closed', practice)}</p>;
   }
+  const returned = known.returned === 'REPLACING' ? undefined : known.returned;
   return (
-    <>
-      <Adding view={view} store={store} limits={known.limits} practice={practice} />
+    <div ref={draft} className="contents">
+      <News news={view.news} />
+      {returned && view.files.length === 0 && (
+        <Notice takesFocus={view.cameBack} text={t(`upload.returned.${returned}`)} />
+      )}
+      <Notice
+        takesFocus
+        text={view.problems.includes('taken-back') ? t('upload.problem.taken-back') : undefined}
+      />
+      {returned && view.refused.some(({ leftOut }) => !leftOut) && (
+        <p>{t('upload.returned.each')}</p>
+      )}
+      <Adding
+        view={view}
+        store={store}
+        limits={known.limits}
+        keptUntil={known.keptUntil}
+        practice={practice}
+      />
+      <Incomplete
+        files={view.refused.filter(({ leftOut }) => leftOut)}
+        practice={practice}
+        time={view.leftOut}
+      />
       <SendForm view={view} store={store} practice={practice} />
-    </>
+    </div>
   );
 }
 
@@ -85,19 +142,41 @@ function useNothingElseTakesFiles() {
   }, []);
 }
 
+/** A refused file stays where it was, among those that were added before and after it. */
+function inOrder(files: ShownFile[], refused: ShownRefusal[]) {
+  const all: (ShownFile | ShownRefusal)[] = [...files];
+  refused.forEach((one) => {
+    // The IDs are in the order of time. One without an ID is newer than all of them.
+    const at = all.findIndex(({ id }) => id === undefined || id > one.id);
+    all.splice(at < 0 ? all.length : at, 0, one);
+  });
+  return all;
+}
+
 interface AddingProps extends FilesProps {
   view: UploadView;
   limits: Limits;
+  keptUntil: string | undefined;
 }
 
-function Adding({ view, store, limits, practice }: AddingProps) {
+function Adding({ view, store, limits, keptUntil, practice }: AddingProps) {
   const { t } = useTranslation();
   const { files, notAdded } = view;
+  const refused = view.refused.filter(({ leftOut }) => !leftOut);
+  const shown = inOrder(files, refused);
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const section = useRef<HTMLDivElement>(null);
+  /** The refused file that the next choice takes the place of. */
+  const replaced = useRef<string>(undefined);
+  const [leaving, setLeaving] = useState<ShownRefusal>();
+  if (leaving && !refused.some(({ id }) => id === leaving.id)) {
+    // Somebody else decided it. When it is asked again, that opens nothing by itself.
+    setLeaving(undefined);
+  }
   const [isOver, setIsOver] = useState(false);
   useNothingElseTakesFiles();
+  const focused = useKeptFocus(section, refused);
   if (limits.endings.length === 0) {
     return <p>{t('upload.noKinds', practice)}</p>;
   }
@@ -114,29 +193,70 @@ function Adding({ view, store, limits, practice }: AddingProps) {
       button.focus();
     }
   }
+  function open(instead?: string) {
+    if (!view.sending) {
+      replaced.current = instead;
+      input.current?.click();
+    }
+  }
   return (
-    <div ref={section} className="grid gap-3">
-      {files.length > 0 && (
+    <div ref={section} className="grid gap-3" onFocus={focused}>
+      {shown.length > 0 && (
         <ul aria-label={t('upload.files')} className="grid gap-3">
-          {files.map((file) => (
-            <OneFile
-              key={file.key}
-              file={file}
-              store={store}
-              practice={practice}
-              onRemove={remove}
-            />
-          ))}
+          {shown.map((file) =>
+            'why' in file ? (
+              <OneRefused
+                key={file.key}
+                file={file}
+                endings={limits.endings}
+                hasOthers={files.length > 0}
+                onReplace={open}
+                onLeaveOut={setLeaving}
+              />
+            ) : (
+              <OneFile
+                key={file.key}
+                file={file}
+                store={store}
+                practice={practice}
+                isAsked={refused.length > 0}
+                onRemove={remove}
+              />
+            ),
+          )}
         </ul>
+      )}
+      {leaving && (
+        <LeaveOut
+          files={[leaving]}
+          practice={practice}
+          onReplace={() => {
+            setLeaving(undefined);
+            open(leaving.id);
+          }}
+          onLeaveOut={() => {
+            setLeaving(undefined);
+            store.leaveOut(leaving.id);
+          }}
+          onClose={() => {
+            setLeaving(undefined);
+          }}
+        />
       )}
       <p aria-live="polite" className={files.length > 0 ? undefined : 'sr-only'}>
         {files.length > 0 &&
           t('upload.count', {
             count: files.length,
-            arrived: files.filter(({ state }) => state === 'arrived').length,
+            arrived: files.filter(isArrived).length,
           })}
       </p>
-      {files.length > 0 && <p>{t('upload.notYet', { count: limits.unsentHours })}</p>}
+      {files.length > 0 && (
+        <p>
+          {keptUntil
+            ? t('upload.notYetUntil', { time: momentOf(keptUntil) })
+            : t('upload.notYet', { count: limits.unsentHours })}
+        </p>
+      )}
       <Notice text={view.waiting ? t('upload.waiting') : undefined} />
       {isSending && <p>{t('upload.keepOpen')}</p>}
       <NotAddedOnes notAdded={notAdded} limits={limits} practice={practice} />
@@ -156,7 +276,7 @@ function Adding({ view, store, limits, practice }: AddingProps) {
         }}
         className={`grid gap-3 rounded-xl border-2 border-dashed p-4 ${isOver ? 'border-act' : 'border-soft'}`}
       >
-        {files.length === 0 && <p className="font-semibold">{t('upload.drop')}</p>}
+        {shown.length === 0 && <p className="font-semibold">{t('upload.drop')}</p>}
         <p id={`${id}-kinds`}>
           {t('upload.limits', {
             endings: list.format(limits.endings.map((ending) => ending.toUpperCase())),
@@ -165,9 +285,11 @@ function Adding({ view, store, limits, practice }: AddingProps) {
           })}
         </p>
         <MainButton
-          label={t(files.length === 0 ? 'upload.choose' : 'upload.more')}
+          label={t(shown.length === 0 ? 'upload.choose' : 'upload.more')}
           busy={view.sending}
-          onClick={() => input.current?.click()}
+          onClick={() => {
+            open();
+          }}
         />
         {/* The button opens it, so it isn't a second place for the keyboard. */}
         <input
@@ -178,7 +300,11 @@ function Adding({ view, store, limits, practice }: AddingProps) {
           aria-label={t('upload.choose')}
           accept={limits.endings.map((ending) => `.${ending}`).join(',')}
           onChange={({ target }) => {
-            store.choose(Array.from(target.files ?? [], (file) => ({ file, isFolder: false })));
+            store.choose(
+              Array.from(target.files ?? [], (file) => ({ file, isFolder: false })),
+              replaced.current,
+            );
+            replaced.current = undefined;
             // So that the same file can be chosen again.
             target.value = '';
           }}
@@ -188,12 +314,36 @@ function Adding({ view, store, limits, practice }: AddingProps) {
   );
 }
 
+/**
+ * A file that is refused loses its button. When the keyboard was on that one, it goes on at the
+ * same file, and not at the top of the page.
+ *
+ * @returns what must hear where the keyboard is
+ */
+function useKeptFocus(section: RefObject<HTMLElement | null>, refused: ShownRefusal[]) {
+  const last = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (
+      document.activeElement === document.body &&
+      refused.some(({ key }) => key === last.current)
+    ) {
+      const all = section.current?.querySelectorAll<HTMLElement>('[data-file]') ?? [];
+      [...all].find(({ dataset }) => dataset.file === last.current)?.focus();
+    }
+  });
+  return ({ target }: FocusEvent<HTMLElement>) => {
+    last.current = target.closest<HTMLElement>('[data-file]')?.dataset.file;
+  };
+}
+
 interface OneFileProps extends FilesProps {
   file: ShownFile;
+  /** Whether somebody must decide about another one, so that there is something to do. */
+  isAsked: boolean;
   onRemove: (key: string) => void;
 }
 
-function OneFile({ file, store, practice, onRemove }: OneFileProps) {
+function OneFile({ file, store, practice, isAsked, onRemove }: OneFileProps) {
   const { t } = useTranslation();
   const { key, name, size, sent, state } = file;
   // Never "100%" while something is missing.
@@ -208,6 +358,7 @@ function OneFile({ file, store, practice, onRemove }: OneFileProps) {
           ? t('upload.state.sending', { percent })
           : t(`upload.state.${state}`, practice)}
       </p>
+      {file.isLate && <p>{t(isAsked ? 'upload.lateOnly' : 'upload.late')}</p>}
       {state === 'sending' && (
         <progress
           aria-label={t('upload.progress', { file: name })}

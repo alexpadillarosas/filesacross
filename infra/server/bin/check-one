@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Looks into one file that a practice sent, and says whether it is accepted: CheckProgram in the module
+# transfers describes the one line that comes in and the one that goes out. The server asks for it through
+# filesacross-check.socket. This opens files of strangers, so it gets nothing but that file: no network,
+# no key, no setting, and a user of its own. Without an answer the server tries it again.
+set -euo pipefail
+
+server=${CHECK_SERVER:-$(readlink -e /opt/filesacross/current)/server}
+# On the encrypted disk. /tmp is memory on this system.
+folder=${CHECK_FOLDER:-/var/lib/filesacross-check}
+libraries=$server/lib
+# Only what it needs, and not the server itself. When one of them is missing it ends here, before its first
+# word, so that no file is blamed for it.
+shopt -s failglob
+programs=("$libraries"/main/com.filesacross.transfers-*.jar "$libraries"/main/org.apache.pdfbox.pdfbox-[0-9]*.jar
+  "$libraries"/main/org.apache.pdfbox.pdfbox-io-*.jar "$libraries"/main/org.apache.pdfbox.fontbox-*.jar
+  "$libraries"/main/org.jboss.logging.commons-logging-jboss-logging-*.jar
+  "$libraries"/*/org.jboss.logging.jboss-logging-*.jar)
+path=$(IFS=:; echo "${programs[*]}")
+
+# Whatever Java itself writes lands there too, and goes with the file.
+cd "$folder"
+# The limits together stay below MemoryMax of the unit. Measured in it, a PDF of 200,000 objects needs the most
+# of all long files: 175 MB, and it also passes with 80 MB for its objects. When the memory runs out, the program
+# says that an XML is too much, and otherwise ends without an answer.
+exec java -Xmx128m -XX:MaxMetaspaceSize=64m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=16m \
+  -XX:+UseSerialGC -XX:-CreateCoredumpOnCrash -XX:-UsePerfData \
+  -XX:ErrorFile=/dev/null -Djava.awt.headless=true -Djava.io.tmpdir="$folder" \
+  -cp "$path" com.filesacross.transfers.filecheck.CheckProgram "$folder"

@@ -267,7 +267,10 @@ class OldPracticeSeesOnlyItselfTest {
     var body =
         answer.contentType().equals("application/pdf")
             ? answer.asByteArray().length + " bytes"
-            : answer.asString();
+            : answer
+                .asString()
+                // A day after the file was added. Each of these browsers adds its own later.
+                .replaceAll("\"keptUntil\":\"[0-9TZ:.-]+\"", "\"keptUntil\":\"LATER\"");
     return (answer.statusCode() + "\n" + String.join("\n", headers) + "\n" + body)
         .replace(own.link(), "LINK");
   }

@@ -38,7 +38,8 @@ class TemplateTest {
    * same tests.
    */
   private static final String OF_A_MODULE =
-      "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED";
+      "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED"
+          + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -114,6 +115,11 @@ class TemplateTest {
             Map.entry(
                 Template.FILE_CHANGED,
                 List.of("Nobody should rely on this file until you know what happened.")),
+            Map.entry(
+                Template.SCANS_LATE,
+                List.of(
+                    "You get this email at most once a day for the same problem, however many files"
+                        + " wait.")),
             Map.entry(
                 Template.REQUEST_ENDS_SOON,
                 List.of(
@@ -279,7 +285,11 @@ class TemplateTest {
             Template.REQUEST_REMINDER,
             Template.REQUEST_ENDED,
             Template.UPLOAD_CODE,
-            Template.ADDRESS_REPLACED);
+            Template.ADDRESS_REPLACED,
+            Template.FILES_NEED_ANSWER,
+            Template.FILES_NOT_ACCEPTED,
+            Template.FILES_DELETED,
+            Template.CHECK_DELAYED);
   }
 
   /** It goes to another business, so it says nothing about who asks or about any patient. */
@@ -388,6 +398,28 @@ class TemplateTest {
     assertThat(Template.FILE_CHANGED.audience()).isEqualTo(Audience.SUPER_ADMIN);
     assertThat(letter.subject()).isEqualTo("A stored file isn't what it was");
     assertThat(letter.body()).contains(file);
+  }
+
+  /** Nothing about whose files they are, and no name. */
+  @Test
+  void theEmailAboutFilesThatWaitTooLongReadsWell() {
+    var letter =
+        of(Template.SCANS_LATE, Map.of(Field.LATE_FILES, "3 files wait. Nobody can open them."));
+
+    assertThat(Template.SCANS_LATE.fields()).containsExactly(Field.LATE_FILES);
+    assertThat(Template.SCANS_LATE.audience()).isEqualTo(Audience.SUPER_ADMIN);
+    assertThat(letter.subject()).isEqualTo("Files wait too long in FilesAcross");
+    assertThat(letter.body())
+        .startsWith(
+            """
+            Hello,
+
+            3 files wait. Nobody can open them.
+
+            The guide for the server says where to look.
+
+            You get this email at most once a day\
+            """);
   }
 
   /** Whoever reads the inbox learns which Request it is, and nothing about whom. */
@@ -500,6 +532,11 @@ class TemplateTest {
                     || template == Template.REQUEST_REMINDER
                     || template == Template.REQUEST_ENDED
                     || template == Template.UPLOAD_CODE
+                    || template == Template.FILES_NEED_ANSWER
+                    || template == Template.FILES_NOT_ACCEPTED
+                    || template == Template.FILES_DELETED
+                    || template == Template.CHECK_DELAYED
+                    || template == Template.CHECK_DELAYED_FOR_PRACTICE
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }

@@ -1278,6 +1278,32 @@ class RemindersTest {
     assertThat(historyOf(which)).containsExactly(MADE.formatted(1), MADE.formatted(2));
   }
 
+  /** While files are checked, nobody is reminded. Once they came back, the whole time begins. */
+  @Test
+  void filesThatCameBackGiveTheWholeTimeAgain() {
+    var which = sent();
+    requests.enter(which.link());
+    at("2026-12-28T15:00");
+    move(which, Status.BEING_CHECKED);
+    assertThat(remindedAt(DUE)).isEmpty();
+    assertThat(remindedAt("2026-12-30T11:00")).isEmpty();
+    helper.asAdministrator(
+        """
+        INSERT INTO transfers.delivery (id, practice_id, request_id, round, made_at, returned_at,
+          returned_why)
+        VALUES (gen_random_uuid(), '%1$s', '%2$s', 1, '%3$s', '%3$s', 'ALL_REFUSED')\
+        """
+            .formatted(which.practice().id(), which.request(), clock.instant()));
+    move(which, Status.OPENED);
+    assertThat(shown(which)).isEqualTo("0 4 2027-01-04 -");
+    assertThat(remindedAt("2026-12-31T11:00")).isEmpty();
+    var left = remindedAt("2027-01-04T11:00");
+    assertThat(left).hasSize(1);
+    assertThat(left.getFirst().text())
+        .contains("You sent files for our signed request", "Please send them again.")
+        .doesNotContain("You have opened our signed request");
+  }
+
   /** Opening it for the first time moves nothing, also when they have run out. */
   @Test
   void theFirstOpeningMovesNothing() {

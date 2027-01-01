@@ -115,6 +115,23 @@ class SettingTest {
       assertRange(accepted, 1, 1, 2);
       assertThat(accepted.type()).isEqualTo(Setting.Type.CHOICE);
     }
+    assertRange(Setting.SCAN_LATE, 30, 10, 240);
+    assertRange(Setting.SCAN_TRIES, 5, 1, 10);
+    assertRange(Setting.UNPACKED_SIZE, 2048, 256, 4096);
+    assertRange(Setting.UNPACKED_FILES, 5000, 100, 10_000);
+    assertRange(Setting.UNPACKED_LEVELS, 3, 1, 5);
+    assertRange(Setting.CHECK_TIME, 5, 1, 10);
+    assertRange(Setting.CHECK_DELAY_TOLD, 4, 1, 24);
+    assertRange(Setting.LONGEST_CHECK, 7, 2, 7);
+    assertRange(Setting.QUESTION_EMAIL, 5, 0, 60);
+    assertRange(Setting.QUESTION_UNANSWERED, 72, 24, 72);
+    assertThat(Setting.CHECK_DELAY_TOLD.type()).isEqualTo(Setting.Type.HOURS);
+    assertThat(Setting.LONGEST_CHECK.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.QUESTION_EMAIL.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.QUESTION_UNANSWERED.type()).isEqualTo(Setting.Type.HOURS);
+    assertThat(Setting.SCAN_LATE.type()).isEqualTo(Setting.Type.MINUTES);
+    assertThat(Setting.UNPACKED_SIZE.type()).isEqualTo(Setting.Type.MEGABYTES);
+    assertThat(Setting.CHECK_TIME.type()).isEqualTo(Setting.Type.MINUTES);
     // 2 leaves out a sentence, which protects nothing.
     assertRange(Setting.NO_USB_STICKS, 1, 1, 2);
     assertThat(Setting.NO_USB_STICKS.type()).isEqualTo(Setting.Type.CHOICE);
@@ -141,7 +158,8 @@ class SettingTest {
         "REMEMBERED_COMPUTER_OF_SUPER_ADMIN",
         "REMEMBERED_BROWSER",
         // A practice may prefer to phone.
-        "REMINDERS"
+        "REMINDERS",
+        "QUESTION_EMAIL"
       })
   void noneCanSwitchAProtectionOff(Setting setting) {
     assertThat(setting.lowest()).isPositive();
@@ -161,6 +179,13 @@ class SettingTest {
     assertThat(setting.allows(0)).isTrue();
     assertThat(setting.allows(-1)).isFalse();
     assertThat(setting.allows(31)).isFalse();
+  }
+
+  /** 0 protects no less: the email about files that weren't accepted then leaves at once. */
+  @Test
+  void theQuestionAboutFilesCanLeaveAtOnce() {
+    assertThat(Setting.QUESTION_EMAIL.allows(0)).isTrue();
+    assertThat(Setting.QUESTION_EMAIL.allows(-1)).isFalse();
   }
 
   @ParameterizedTest

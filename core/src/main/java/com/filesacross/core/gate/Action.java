@@ -203,6 +203,10 @@ public enum Action implements Gate.Rule {
   UPLOAD_FILE(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** Before it was sent. Whoever has the link open can remove each one. */
   REMOVE_UPLOAD(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** One that wasn't accepted, so that the others can be sent without it. */
+  LEAVE_OUT_UPLOAD(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** What was sent, because some of it wasn't accepted and will be replaced. */
+  TAKE_BACK_UPLOADS(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** All of them together. */
   SEND_RECORDS(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** After too many wrong codes. It only lets the same business go on as before. */
@@ -236,6 +240,8 @@ public enum Action implements Gate.Rule {
   EMAIL_PRACTICE_STILL_SUSPENDED(Who.WORKER),
   /** As above. A stored file isn't what it was. */
   EMAIL_FILE_CHANGED(Who.WORKER),
+  /** Files wait too long for a check. It is about no practice. */
+  EMAIL_SCANS_LATE(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */
   EMAIL_REQUEST_ENDS_SOON(Who.WORKER, Work.OPEN),
   /** As above, but it waits for the end of the suspension until it is too old. */
@@ -246,6 +252,8 @@ public enum Action implements Gate.Rule {
   EMAIL_REQUEST_ENDED(Who.WORKER, Work.OPEN),
   /** As above. A check of the practice that is missing doesn't stop it. */
   EMAIL_REQUEST_REMINDER(Who.WORKER, Work.OPEN),
+  /** What became of files that were sent. It waits as the one above. */
+  EMAIL_ABOUT_UPLOADS(Who.WORKER, Work.OPEN),
   /** Somebody waits for it on a page that says nothing while the practice is suspended. */
   EMAIL_LINK_CODE(Who.WORKER, Work.SHOWN_TO_VISITORS),
   /** About a proposal that also holds up other practices, whatever the condition of this one. */
@@ -260,6 +268,11 @@ public enum Action implements Gate.Rule {
   REMOVE_UNFINISHED_FILES(Who.WORKER, Work.CLEAN_UP),
   /** Whose time is over, or that were given up. Also while the practice is suspended. */
   REMOVE_UNSENT_UPLOADS(Who.WORKER, Work.CLEAN_UP),
+  /**
+   * What the scanner and our own check say about a file, and what follows for it. Also while the
+   * practice is suspended: an unsafe file goes at once, and nobody hears of it before the end.
+   */
+  CHECK_UPLOADS(Who.WORKER, Work.CLEAN_UP),
   /** So that nobody can remove what was signed, whatever the condition of the practice. */
   LOCK_SENT_FILES(Who.WORKER, Work.CLEAN_UP),
   /** Proposals that nobody decided in time, because other practices wait for them. */

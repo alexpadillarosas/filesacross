@@ -57,6 +57,8 @@ class ArchitectureTest {
     assertViolations(ArchitectureRules.oneWriterOfRequests(BROKEN), 11);
     assertViolations(ArchitectureRules.onlyTheDeletionForgets(BROKEN), 3);
     assertViolations(ArchitectureRules.onlyTheCommandDeletes(BROKEN), 1);
+    assertViolations(ArchitectureRules.theCheckOfFilesKnowsNothingElse(BROKEN), 2);
+    assertViolations(ArchitectureRules.nothingElseReadsUncheckedFiles(BROKEN), 1);
   }
 
   private static void assertViolations(ArchRule rule, int lines) {

@@ -336,6 +336,7 @@ class GateTest {
           entry(Action.EMAIL_REPLY_INBOX_CODE, WORKER),
           entry(Action.EMAIL_PRACTICE_CHANGED, WORKER),
           entry(Action.EMAIL_FILE_CHANGED, WORKER),
+          entry(Action.EMAIL_SCANS_LATE, WORKER),
           entry(Action.EMAIL_PRACTICE_STILL_SUSPENDED, WORKER),
           entry(Action.FIND_SHARED_ENTRY, PERSON_OF_PRACTICE),
           entry(Action.SEE_SHARED_ENTRY, PERSON_OF_PRACTICE),
@@ -397,6 +398,10 @@ class GateTest {
           entry(Action.REMOVE_UPLOAD, LINK_HOLDER),
           entry(Action.SEND_RECORDS, LINK_HOLDER),
           entry(Action.REMOVE_UNSENT_UPLOADS, WORKER),
+          entry(Action.LEAVE_OUT_UPLOAD, LINK_HOLDER),
+          entry(Action.TAKE_BACK_UPLOADS, LINK_HOLDER),
+          entry(Action.EMAIL_ABOUT_UPLOADS, WORKER),
+          entry(Action.CHECK_UPLOADS, WORKER),
           entry(Action.UNLOCK_LINK, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_LINK_CODE, WORKER),
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
@@ -510,6 +515,8 @@ class GateTest {
             Action.SEE_UPLOADS,
             Action.UPLOAD_FILE,
             Action.REMOVE_UPLOAD,
+            Action.LEAVE_OUT_UPLOAD,
+            Action.TAKE_BACK_UPLOADS,
             Action.SEND_RECORDS)) {
       assertThat(gate.decide(signer(GrantPurpose.UPLOAD, practice(true, TRANSFERS), true), action))
           .isEqualTo(PRACTICE_SUSPENDED);

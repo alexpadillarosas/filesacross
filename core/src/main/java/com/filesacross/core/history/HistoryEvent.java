@@ -311,6 +311,23 @@ public enum HistoryEvent {
    * again. How many is a detail.
    */
   UNSENT_FILES_DELETED,
+  /**
+   * After they were sent, some weren't accepted. How many, and for which of a few reasons, are
+   * details: one entry for each reason. The sender is asked what to do. As in the four below,
+   * nothing says which files.
+   */
+  FILES_REFUSED,
+  /** By the Old Practice, which answered that the others go on without them. How many, as above. */
+  FILES_LEFT_OUT,
+  /** By the Old Practice, which wants to replace what wasn't accepted, so nothing is sent now. */
+  FILES_TAKEN_BACK,
+  /**
+   * By the server. What was sent can't go on, so it isn't sent any more. Why is the reason, and how
+   * many files were refused or deleted a detail.
+   */
+  FILES_RETURNED,
+  /** Their checks take long, and both sides were told. Once for each time that they were sent. */
+  CHECK_DELAYED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

@@ -4,21 +4,25 @@ import {
   addressOf,
   continueFile,
   finishFile,
+  leaveOutFile,
   NoDecision,
   putPart,
   removeFile,
   seeFiles,
   sendRecords,
+  takeBackFiles,
   type Decided,
   type DeliveryKind,
   type No,
   type PartSum,
+  type RefusedFile,
+  type RefusedWhy,
   type UploadedFile,
   type UploadedFiles,
   type Why,
 } from '../../../api/uploads';
 
-export type FileState =
+type JobState =
   /** It is in the queue, or on its way. */
   | 'sending'
   | 'arrived'
@@ -32,37 +36,84 @@ export type FileState =
   | 'changed'
   | 'removing';
 
+/** One that has arrived is being checked, or has passed. */
+export type FileState = Exclude<JobState, 'arrived'> | 'checking' | 'passed';
+
+export const isArrived = ({ state }: { state: FileState }) =>
+  state === 'checking' || state === 'passed';
+
 export interface ShownFile {
-  /** The same for as long as the page shows it. */
+  /** The same for as long as the page shows it, also when it is refused. */
   key: string;
+  /** Of the server, once it knows the file. */
+  id?: string | undefined;
   name: string;
   size: number;
   /** In bytes. */
   sent: number;
   state: FileState;
+  /** Whether its check takes longer than usual. */
+  isLate: boolean;
 }
 
-/** Something that was chosen and isn't sent. */
+export interface ShownRefusal extends RefusedFile {
+  key: string;
+}
+
+/** What a check that ended while the page was open says. */
+export interface CheckNews {
+  name: string;
+  /** Left out when it passed. */
+  why?: RefusedWhy;
+  inner?: string | undefined;
+}
+
+/** Something that was chosen and isn't sent, or that couldn't be done with a file. */
 export interface NotAdded {
   name: string;
-  why: Why | 'FOLDER' | 'HEIC' | 'TWICE' | 'GONE' | 'LIMIT' | 'NOT_REMOVED';
+  why:
+    Why | 'FOLDER' | 'HEIC' | 'TWICE' | 'GONE' | 'LIMIT' | 'NOT_REMOVED' | 'NOT_LEFT_OUT' | 'LAST';
   nextAt?: string | undefined;
+  /** Of the file, when the server knew it. */
+  id?: string | undefined;
 }
 
 export type SendProblem =
   | 'no-files'
+  | 'refused'
   | 'unfinished'
   | 'name-missing'
   | 'name-too-long'
   | 'kind-missing'
   | 'files-changed'
   | 'not-sent'
-  | 'too-busy';
+  | 'too-busy'
+  /** These records were sent too often within a day. */
+  | 'send-limit'
+  /** They were sent, and then somebody else took them back. */
+  | 'taken-back';
+
+/** What became of an answer about refused files that were sent, when it isn't what was wanted. */
+export type AnswerProblem =
+  /** Nobody knows whether it arrived. */
+  | 'lost'
+  | 'too-busy'
+  | 'last-file'
+  /** The server didn't take it. */
+  | 'changed'
+  /** Somebody else was faster. */
+  | 'answered';
 
 export interface UploadView {
   /** What the server said last. */
   known: UploadedFiles | 'loading' | 'failed' | 'too-busy' | 'off';
   files: ShownFile[];
+  /** Those that weren't accepted, also the ones that were left out. */
+  refused: ShownRefusal[];
+  /** The results that came last. */
+  news: CheckNews[];
+  /** How many times somebody left a file out on this page. */
+  leftOut: number;
   /** What became of what was chosen last. It is a new list each time, also with the same content. */
   notAdded: NotAdded[];
   /** Chosen here, and unknown to the server when somebody else sent the records. */
@@ -74,8 +125,17 @@ export interface UploadView {
   sending: boolean;
   /** By somebody on this page. */
   justSent: boolean;
+  /** Whether what was sent stopped being sent while this page showed it. */
+  cameBack: boolean;
+  /** How many times somebody on this page took back what was sent. */
+  tookBack: number;
+  /** While the answer about refused files that were sent is on its way. */
+  answering: boolean;
+  answerProblem: AnswerProblem | undefined;
   /** Why pressing didn't send anything. It is a new list each time. */
   problems: SendProblem[];
+  /** From when on it can be sent again, after "send-limit". */
+  sendAt: string | undefined;
 }
 
 /** One file that this page has. */
@@ -92,10 +152,12 @@ interface Job {
   /** The parts that needn't be sent any more, and how much of the others is on its way. */
   arrived: Set<number>;
   onTheWay: Map<number, number>;
-  state: FileState;
+  state: JobState;
   stop: AbortController;
   /** Whether the server can know it, although it never said so. */
   isAsked: boolean;
+  /** The refused file that it takes the place of. */
+  replaces?: string | undefined;
 }
 
 /** So many files at once, so that one computer leaves something for everybody else. */
@@ -107,6 +169,8 @@ const TRIES = 3;
 /** While something is on its way, somebody else can add or remove a file. */
 const PAUSE = 5000;
 const LONGEST_PAUSE = 30_000;
+/** Each question about a check that goes on comes so many times later than the one before. */
+const SLOWER = 1.5;
 /** Without a break. A place where uploads are repaired can take that long, and nobody waits longer. */
 const LONGEST_AWAY = 10 * 60_000;
 
@@ -191,6 +255,8 @@ interface Hooks {
   onClosed: () => void;
   /** The files were sent, by this page or by somebody else. */
   onSent: () => void;
+  /** They aren't sent any more, so the Request can be answered in another way again, too. */
+  onReturned: () => void;
 }
 
 /**
@@ -202,6 +268,9 @@ export function createUploads(link: string, hooks: Hooks) {
   let view: UploadView = {
     known: 'loading',
     files: [],
+    refused: [],
+    news: [],
+    leftOut: 0,
     notAdded: [],
     notSent: [],
     waiting: false,
@@ -209,7 +278,12 @@ export function createUploads(link: string, hooks: Hooks) {
     kind: undefined,
     sending: false,
     justSent: false,
+    cameBack: false,
+    tookBack: 0,
+    answering: false,
+    answerProblem: undefined,
     problems: [],
+    sendAt: undefined,
   };
   const listeners = new Set<() => void>();
   const all = new AbortController();
@@ -219,6 +293,8 @@ export function createUploads(link: string, hooks: Hooks) {
   const removed = new Set<string>();
   /** Those that began here. */
   const own = new Set<string>();
+  /** By ID, what the page called a file before it was refused. So it stays in its place there. */
+  const keys = new Map<string, string>();
   const inOrder = places(1);
   const inFiles = places(FILES);
   const inParts = places(PARTS);
@@ -230,6 +306,13 @@ export function createUploads(link: string, hooks: Hooks) {
   /** How often it asked for the list. Only the last answer counts. */
   let looks = 0;
   let next: ReturnType<typeof setTimeout> | undefined;
+  /** Until it asks again how the checks are going. */
+  let slowly = PAUSE;
+  /**
+   * What somebody here chose about refused files that were sent, until a list says what became of
+   * it: to go on without these ones, or to replace them.
+   */
+  let wish: { without: string[] } | 'replace' | undefined;
 
   function set(part: Partial<UploadView>) {
     if (isOver()) {
@@ -237,6 +320,7 @@ export function createUploads(link: string, hooks: Hooks) {
     }
     view = { ...view, ...part };
     view.files = shown();
+    view.refused = refusals();
     listeners.forEach((listener) => {
       listener();
     });
@@ -263,26 +347,29 @@ export function createUploads(link: string, hooks: Hooks) {
   function shown(): ShownFile[] {
     const known = typeof view.known === 'string' ? [] : view.known.files;
     if (typeof view.known !== 'string' && view.known.sent) {
-      return known.map(({ id, name, size }) => ({
-        ...{ key: id, name, size, sent: size },
-        state: 'arrived',
+      return known.map(({ id, name, size, state, late }) => ({
+        ...{ key: keys.get(id) ?? id, id, name, size, sent: size, isLate: late },
+        state: state === 'PASSED' ? 'passed' : 'checking',
       }));
     }
     const ofServer = known
       .filter(({ id }) => !removed.has(id))
-      .map(({ id, name, size, state }): ShownFile => {
+      .map(({ id, name, size, state, late }): ShownFile => {
         const job = jobs.find((one) => one.id === id);
-        const isWhole = state === 'CHECKING';
+        const isWhole = state !== 'UPLOADING';
+        const checked = state === 'PASSED' ? 'passed' : 'checking';
         return {
-          key: job?.key ?? id,
+          key: job?.key ?? keys.get(id) ?? id,
+          id,
           name,
           size,
           sent: isWhole ? size : job ? sentOf(job) : 0,
+          isLate: late,
           state:
             job?.state === 'removing'
               ? 'removing'
-              : isWhole
-                ? 'arrived'
+              : isWhole || job?.state === 'arrived'
+                ? checked
                 : (job?.state ?? 'unfinished'),
         };
       });
@@ -290,10 +377,16 @@ export function createUploads(link: string, hooks: Hooks) {
       .filter(({ id }) => id === undefined || !known.some((one) => one.id === id))
       .map((job): ShownFile => {
         const { name, size } = job.file;
-        return { key: job.key, name, size, sent: sentOf(job), state: job.state };
+        const state = job.state === 'arrived' ? 'checking' : job.state;
+        return { key: job.key, id: job.id, name, size, sent: sentOf(job), state, isLate: false };
       });
     return [...ofServer, ...own];
   }
+
+  const refusals = (): ShownRefusal[] =>
+    typeof view.known === 'string'
+      ? []
+      : view.known.refused.map((file) => ({ ...file, key: keys.get(file.id) ?? file.id }));
 
   /**
    * Asks until the server decides. While the connection or the store is away, the page says that it
@@ -431,7 +524,7 @@ export function createUploads(link: string, hooks: Hooks) {
 
   function notAdd(job: Job, about: Omit<NotAdded, 'name'>) {
     drop(job);
-    set({ notAdded: [...view.notAdded, { name: job.file.name, ...about }] });
+    set({ notAdded: [...view.notAdded, { name: job.file.name, id: job.id, ...about }] });
   }
 
   /**
@@ -446,12 +539,16 @@ export function createUploads(link: string, hooks: Hooks) {
       return true;
     }
     job.isAsked = true;
-    const { answer } = await patiently((now) => addFile(link, job.key, job.file, now), signal);
+    const { answer } = await patiently(
+      (now) => addFile(link, job.key, job.file, job.replaces, now),
+      signal,
+    );
     signal.throwIfAborted();
     switch (answer.is) {
       case 'yes':
         job.id = answer.data.file;
         own.add(job.id);
+        keys.set(job.id, job.key);
         changes++;
         refresh();
         return true;
@@ -520,7 +617,10 @@ export function createUploads(link: string, hooks: Hooks) {
       signal.throwIfAborted();
       sums.push({ number, checksum: hex(await sumOf(partOf(job, number))) });
     }
-    const { answer } = await patiently((now) => continueFile(link, id, sums, now), signal);
+    const { answer } = await patiently(
+      (now) => continueFile(link, id, sums, job.replaces, now),
+      signal,
+    );
     signal.throwIfAborted();
     const isSameName = before.name === cleaned(job.file.name);
     if (answer.is === 'yes' && answer.data.whole && isSameName) {
@@ -679,19 +779,99 @@ export function createUploads(link: string, hooks: Hooks) {
     } else {
       keep(answer.data);
     }
+    later();
+  }
+
+  /**
+   * While something is on its way, or while a check goes on or a question waits and somebody can
+   * see the page.
+   */
+  function later() {
     clearTimeout(next);
     if (isRunning()) {
       next = setTimeout(() => void look(), PAUSE);
+    } else if (isGoingOn() && document.visibilityState === 'visible') {
+      next = setTimeout(() => void look(), slowly);
+      slowly = Math.min(slowly * SLOWER, LONGEST_PAUSE);
     }
+  }
+
+  /** After "Send records", the time for an answer can end, and a colleague can give it. */
+  const isGoingOn = () =>
+    view.files.some(({ state }) => state === 'checking') ||
+    (typeof view.known !== 'string' &&
+      Boolean(view.known.sent) &&
+      view.refused.some(({ leftOut }) => !leftOut));
+
+  function onVisible() {
+    if (document.visibilityState === 'visible' && isGoingOn()) {
+      slowly = PAUSE;
+      void look();
+    } else {
+      later();
+    }
+  }
+
+  /** What ended since the list before, for those who hear the page. */
+  function newsOf(known: UploadedFiles): CheckNews[] {
+    if (typeof view.known === 'string') {
+      return [];
+    }
+    const { files: before, refused } = view.known;
+    return [
+      ...known.files
+        .filter(({ id, state }) => state === 'PASSED' && !removed.has(id))
+        .filter(({ id }) => before.find((one) => one.id === id)?.state !== 'PASSED')
+        .map(({ name }) => ({ name })),
+      ...known.refused
+        .filter(({ id }) => !refused.some((one) => one.id === id))
+        .map(({ name, why, inner }) => ({ name, why, inner })),
+    ];
+  }
+
+  const statesOf = (known: UploadView['known']) =>
+    typeof known === 'string'
+      ? known
+      : [...known.files.map(({ id, state }) => id + state), ...known.refused.map(({ id }) => id)]
+          .sort()
+          .join();
+
+  const isAskedIn = ({ sent, refused }: UploadedFiles) =>
+    Boolean(sent) && refused.some(({ leftOut }) => !leftOut);
+
+  /** What the list says about the wish, or nothing while it is still asked. */
+  function becameOf(known: UploadedFiles): Partial<UploadView> | undefined {
+    if (wish === undefined) {
+      return undefined;
+    }
+    if (!known.sent) {
+      // Otherwise the page itself says what happened.
+      return wish === 'replace' && known.returned === 'REPLACING'
+        ? { tookBack: view.tookBack + 1 }
+        : {};
+    }
+    if (
+      wish !== 'replace' &&
+      wish.without.every((id) => known.refused.some((one) => one.id === id && one.leftOut))
+    ) {
+      return { leftOut: view.leftOut + 1 };
+    }
+    return isAskedIn(known) ? undefined : { answerProblem: 'answered' };
   }
 
   function keep(known: UploadedFiles) {
     const wasSent = typeof view.known !== 'string' && view.known.sent;
+    const news = newsOf(known);
+    if (statesOf(known) !== statesOf(view.known) || (known.sent && !wasSent)) {
+      slowly = PAUSE;
+    }
     if (known.sent && !wasSent) {
       // By somebody else, because this page sends nothing before all of them have arrived.
       const names = jobs
         .filter(
-          ({ id, state }) => state !== 'removing' && !known.files.some((one) => one.id === id),
+          ({ id, state }) =>
+            state !== 'removing' &&
+            ![...known.files, ...known.refused].some((one) => one.id === id),
         )
         .map(({ file }) => file.name);
       set({ notSent: [...view.notSent, ...names] });
@@ -699,14 +879,44 @@ export function createUploads(link: string, hooks: Hooks) {
     if (known.sent || !known.open) {
       stopJobs();
     }
+    // Its answer was lost, and meanwhile it arrived and wasn't accepted.
+    jobs
+      .filter(({ id }) => known.refused.some((one) => one.id === id))
+      .forEach((job) => {
+        job.stop.abort();
+        drop(job);
+      });
     // Somebody else removed it, after it had arrived or while nothing was on its way.
     jobs
       .filter(({ id, state }) => id !== undefined && state !== 'sending' && state !== 'removing')
       .filter(({ id }) => !known.files.some((one) => one.id === id))
       .forEach(drop);
-    set({ known });
+    // The refusal says more than that it isn't there.
+    const notAdded = view.notAdded.filter(({ id }) => !known.refused.some((one) => one.id === id));
+    const isBack = !known.sent && Boolean(wasSent);
+    if (isBack) {
+      // The next time they are sent, that is another delivery.
+      press = crypto.randomUUID();
+    }
+    const isByOther = isBack && known.returned === 'REPLACING' && wish !== 'replace';
+    const became = becameOf(known);
+    // That somebody else answered stays true until there is another question.
+    const isSaid = (view.answerProblem === 'answered') !== isAskedIn(known);
+    set({
+      ...{ known, notAdded, ...(news.length > 0 && { news }) },
+      ...(known.sent && { cameBack: false }),
+      ...((!isSaid || !known.sent) && { answerProblem: undefined }),
+      ...(isBack && { cameBack: true, justSent: false, notSent: [], problems: [] }),
+      ...(isByOther && { problems: ['taken-back'] }),
+      ...became,
+    });
+    if (became || !view.answering) {
+      wish = undefined;
+    }
     if (known.sent && !wasSent) {
       hooks.onSent();
+    } else if (isBack) {
+      hooks.onReturned();
     }
   }
 
@@ -739,12 +949,13 @@ export function createUploads(link: string, hooks: Hooks) {
     return files.reduce((sum, one) => sum + one.size, file.size) > size ? 'TOO_LARGE' : undefined;
   }
 
-  function choose(chosen: { file: File; isFolder: boolean }[]) {
+  /** @param replaces the ID of the refused file that somebody chooses another one for */
+  function choose(chosen: { file: File; isFolder: boolean }[], replaces?: string) {
     const { known } = view;
     if (typeof known === 'string' || !known.open || view.sending) {
       return;
     }
-    set({ notAdded: [], problems: [] });
+    set({ news: [], notAdded: [], problems: [] });
     const notAdded: NotAdded[] = [];
     const begun: Job[] = [];
     const { partSize } = known.limits;
@@ -758,7 +969,7 @@ export function createUploads(link: string, hooks: Hooks) {
           lastModified === file.lastModified,
       );
       const before = isHere ? undefined : beforeOf(file, known.files);
-      if (isHere || before?.state === 'CHECKING') {
+      if (isHere || (before && before.state !== 'UPLOADING')) {
         notAdded.push({ name: file.name, why: 'TWICE' });
         continue;
       }
@@ -783,6 +994,8 @@ export function createUploads(link: string, hooks: Hooks) {
         stop: new AbortController(),
         partSize,
         isAsked: false,
+        // One is enough to take its place.
+        replaces: begun.length === 0 ? replaces : undefined,
       };
       jobs.push(job);
       begun.push(job);
@@ -830,7 +1043,7 @@ export function createUploads(link: string, hooks: Hooks) {
       job.stop.abort();
       job.onTheWay.clear();
     }
-    set({ notAdded: [], problems: [] });
+    set({ news: [], notAdded: [], problems: [] });
     if (id === undefined) {
       // The server may know it already, without having been able to say so.
       if (job) {
@@ -869,10 +1082,10 @@ export function createUploads(link: string, hooks: Hooks) {
   }
 
   /** The same press gives the same file, so that it can be removed. Otherwise its time ends it. */
-  async function forget({ key, file }: Job) {
+  async function forget({ key, file, replaces }: Job) {
     const { signal } = all;
     try {
-      const { data } = await yes((now) => addFile(link, key, file, now), signal);
+      const { data } = await yes((now) => addFile(link, key, file, replaces, now), signal);
       signal.throwIfAborted();
       removed.add(data.file);
       changes++;
@@ -884,12 +1097,100 @@ export function createUploads(link: string, hooks: Hooks) {
     await look();
   }
 
+  async function leaveOut(id: string) {
+    const name = view.refused.find((one) => one.id === id)?.name ?? '';
+    if (view.sending) {
+      return;
+    }
+    set({ news: [], notAdded: [], problems: [] });
+    const answer = await leaveOutFile(link, id).catch(() => undefined);
+    if (isOver()) {
+      return;
+    }
+    changes++;
+    if (answer?.is === 'not-signed-in') {
+      close();
+      return;
+    }
+    if (answer?.is === 'yes') {
+      keep(answer.data);
+      set({ leftOut: view.leftOut + 1 });
+      later();
+      return;
+    }
+    if (answer === undefined || answer.is === 'last-file') {
+      set({ notAdded: [{ name, why: answer ? 'LAST' : 'NOT_LEFT_OUT' }] });
+    }
+    await look();
+  }
+
+  /** What becomes of the refused files after "Send records". The next list says what it led to. */
+  async function answerAbout(
+    wanted: NonNullable<typeof wish>,
+    ask: () => Promise<Decided<UploadedFiles>>,
+  ) {
+    const isOpen = () => wish !== undefined;
+    if (view.answering) {
+      return;
+    }
+    wish = wanted;
+    set({ answering: true, answerProblem: undefined, news: [] });
+    const answer = await ask().catch((e: unknown) => ({
+      is: e instanceof TooManyCalls ? ('too-busy' as const) : ('lost' as const),
+    }));
+    if (isOver()) {
+      return;
+    }
+    changes++;
+    switch (answer.is) {
+      case 'not-signed-in':
+        close();
+        return;
+      case 'yes':
+        keep(answer.data);
+        // Something else is asked by now.
+        set({ answering: false, ...(isOpen() && { answerProblem: 'changed' }) });
+        wish = undefined;
+        later();
+        return;
+      case 'too-busy':
+      case 'lost':
+      case 'last-file':
+        set({ answering: false, answerProblem: answer.is });
+        break;
+      default:
+        set({ answering: false, answerProblem: 'changed' });
+    }
+    await look();
+  }
+
+  /** @param ids of those that somebody saw. One that is refused at this moment is asked about later */
+  const sendOthers = (ids: string[]) =>
+    answerAbout({ without: ids }, async () => {
+      let last: Decided<UploadedFiles> = { is: 'not-found' };
+      for (const id of ids) {
+        const answer = await leaveOutFile(link, id);
+        if (answer.is === 'yes') {
+          last = answer;
+          if (!answer.data.sent) {
+            // Somebody else took them back, and decides about the rest.
+            break;
+          }
+        } else if (answer.is !== 'not-found') {
+          return answer;
+        }
+      }
+      return last;
+    });
+
+  const takeBack = () => answerAbout('replace', () => takeBackFiles(link));
+
   async function send() {
     if (view.sending || typeof view.known === 'string' || !view.known.open) {
       return;
     }
     set({ sending: true, problems: [] });
-    const isWhole = () => view.files.every(({ state }) => state === 'arrived');
+    const isWhole = () => view.files.every(isArrived);
     if (!isWhole()) {
       // A colleague can have finished it on another computer.
       await look();
@@ -897,10 +1198,14 @@ export function createUploads(link: string, hooks: Hooks) {
         return;
       }
     }
-    const { files, known, kind } = view;
+    const { files, refused, known, kind } = view;
     const name = view.name.trim();
     const problems: SendProblem[] = [
-      ...(files.length === 0 ? (['no-files'] as const) : []),
+      ...(files.length === 0
+        ? (['no-files'] as const)
+        : refused.some(({ leftOut }) => !leftOut)
+          ? (['refused'] as const)
+          : []),
       ...(isWhole() ? [] : (['unfinished'] as const)),
       ...(name ? [] : (['name-missing'] as const)),
       ...(kind ? [] : (['kind-missing'] as const)),
@@ -931,10 +1236,15 @@ export function createUploads(link: string, hooks: Hooks) {
         press = crypto.randomUUID();
         set({ sending: false, justSent: true });
         keep(answer.data);
+        later();
         return;
       case 'not-signed-in':
         close();
         return;
+      case 'files-refused':
+        // The check ended just now.
+        set({ sending: false, problems: ['refused'] });
+        break;
       case 'files-changed':
       case 'name-missing':
       case 'name-too-long':
@@ -942,6 +1252,9 @@ export function createUploads(link: string, hooks: Hooks) {
         break;
       case 'files-not-ready':
         set({ sending: false, problems: ['unfinished'] });
+        break;
+      case 'upload-limit':
+        set({ sending: false, problems: ['send-limit'], sendAt: answer.nextAt });
         break;
       default:
         set({ sending: false });
@@ -951,13 +1264,13 @@ export function createUploads(link: string, hooks: Hooks) {
 
   function onLeave(event: BeforeUnloadEvent) {
     const { known, files, sending } = view;
-    const isUnsent =
-      typeof known !== 'string' && known.open && files.some(({ state }) => state === 'arrived');
+    const isUnsent = typeof known !== 'string' && known.open && files.some(isArrived);
     if (isRunning() || sending || isUnsent) {
       event.preventDefault();
     }
   }
   window.addEventListener('beforeunload', onLeave);
+  document.addEventListener('visibilitychange', onVisible);
   void look();
 
   return {
@@ -972,8 +1285,9 @@ export function createUploads(link: string, hooks: Hooks) {
     stop: () => {
       clearTimeout(next);
       window.removeEventListener('beforeunload', onLeave);
+      document.removeEventListener('visibilitychange', onVisible);
       stopJobs();
-      set({ known: 'loading', notAdded: [], notSent: [], name: '', problems: [] });
+      set({ known: 'loading', news: [], notAdded: [], notSent: [], name: '', problems: [] });
       all.abort();
     },
     look: () => {
@@ -986,6 +1300,15 @@ export function createUploads(link: string, hooks: Hooks) {
     choose,
     remove: (key: string) => {
       void remove(key);
+    },
+    leaveOut: (id: string) => {
+      void leaveOut(id);
+    },
+    sendOthers: (ids: string[]) => {
+      void sendOthers(ids);
+    },
+    takeBack: () => {
+      void takeBack();
     },
     tryAgain: (key: string) => {
       const job = jobs.find((one) => one.key === key);

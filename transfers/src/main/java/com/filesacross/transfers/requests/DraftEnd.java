@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.files.IncomingFiles;
+import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.UploadOwner;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
@@ -31,8 +32,9 @@ public class DraftEnd implements UploadOwner {
   }
 
   /**
-   * Every file of this Request that the practice doesn't have, added or sent, and the draft. Never
-   * one that was released. The Request and its practice are held, and it is safe to repeat.
+   * Every file of this Request that the practice doesn't have, added or sent, the draft, and why
+   * files weren't accepted. Never one that was released. The Request and its practice are held, and
+   * it is safe to repeat.
    *
    * <p>{@link RequestLifecycle} calls this with each status that ends them. Whoever gives a Request
    * a new link without a change of its status must call it in the same transaction.
@@ -41,9 +43,48 @@ public class DraftEnd implements UploadOwner {
     var given = 0;
     for (var delivery : DeliveryRows.of(connection, request)) {
       given += files.endAll(connection, delivery.id());
+      // After the files, so that nothing that the scanner says meanwhile leaves a name behind.
+      RefusedFiles.forget(connection, delivery.id());
     }
     DeliveryRows.deleteDraft(connection, request);
     record(connection, actor, request, given);
+  }
+
+  /**
+   * Once the address was replaced, its link never opens again, so nobody can see any more why files
+   * weren't accepted, and their names go. Not of what is sent: its checks still count there, and
+   * {@link DeliveryWork} looks at the link when they end. The files themselves have their time.
+   *
+   * <p>The end of a link by its time doesn't do this yet. Story 5.3 brings that end, and must call
+   * this then. The Request is held, or one of its files.
+   */
+  void forgetIfReplaced(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM transfers.request
+            WHERE id = ? AND address_noted = 'REPLACED' AND status <> 'BEING_CHECKED'\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        if (!answer.next()) {
+          return;
+        }
+      }
+    }
+    for (var delivery : DeliveryRows.of(connection, request)) {
+      // What a check says at this moment comes before this, or finds that it was replaced.
+      IncomingFiles.hold(connection, delivery.id());
+      RefusedFiles.forget(connection, delivery.id());
+    }
+  }
+
+  @Override
+  public void refused(Connection connection, UUID delivery) throws SQLException {
+    var request = DeliveryRows.requestOf(connection, delivery);
+    if (request.isPresent()) {
+      forgetIfReplaced(connection, request.get());
+    }
   }
 
   @Override

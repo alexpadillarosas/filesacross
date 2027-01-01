@@ -170,11 +170,16 @@ class EndpointTest {
   void noEndpointGivesStaffAnIncomingFile() throws IOException {
     var ofUploads =
         EnumSet.of(
-            Action.SEE_UPLOADS, Action.UPLOAD_FILE, Action.REMOVE_UPLOAD, Action.SEND_RECORDS);
+            Action.SEE_UPLOADS,
+            Action.UPLOAD_FILE,
+            Action.REMOVE_UPLOAD,
+            Action.LEAVE_OUT_UPLOAD,
+            Action.TAKE_BACK_UPLOADS,
+            Action.SEND_RECORDS);
     assertThat(
             endpoints()
                 .filter(endpoint -> ofUploads.contains(endpoint.access().orElseThrow().action())))
-        .hasSize(7)
+        .hasSize(9)
         .allSatisfy(endpoint -> {
           assertThat(endpoint.path()).startsWith("/api/visitor/links/{link}/");
           assertThat(endpoint.access().orElseThrow().signIn()).isEqualTo(SignIn.LINK_VISITOR);

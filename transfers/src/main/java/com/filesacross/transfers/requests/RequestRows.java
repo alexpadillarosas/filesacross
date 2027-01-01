@@ -483,6 +483,11 @@ final class RequestRows {
     return textOf(connection, request, "reference");
   }
 
+  /** The address that it went to last, or null. */
+  static String sentToOf(Connection connection, UUID request) throws SQLException {
+    return textOf(connection, request, "sent_to");
+  }
+
   /** Of the address when it was sent the last time, or null. See {@link Addresses#markOf}. */
   static UUID markOf(Connection connection, UUID request) throws SQLException {
     var mark = textOf(connection, request, "sent_mark");

@@ -1,0 +1,53 @@
+[Unit]
+Description=Look into one incoming file
+CollectMode=inactive-or-failed
+
+[Service]
+# No settings here, on purpose: whoever takes this program over finds nothing.
+ExecStart=/usr/local/lib/filesacross/check-one
+# As root, however it ended. The server gets the end of the answer only after this.
+ExecStopPost=+/usr/bin/find /var/lib/filesacross-check -mindepth 1 -delete
+StandardInput=socket
+StandardOutput=socket
+# What a library says about a file can quote it.
+StandardError=null
+User=filesacross-check
+ReadWritePaths=/var/lib/filesacross-check
+# Nor /dev/shm, where something could wait for the next file.
+InaccessiblePaths=-/etc/filesacross -/data -/var/log/filesacross -/var/lib/pgbackrest /dev/shm
+# So that it doesn't even see the sockets of the other programs.
+TemporaryFileSystem=/run:ro
+# Above the highest CHECK_TIME of 10 minutes, which the program keeps itself, and less than the 640 seconds
+# that the server waits (CheckHelper).
+RuntimeMaxSec=630
+KillSignal=SIGKILL
+
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=64
+# As much as UNPACKED_SIZE can be, for one file. All of them together are counted by the program.
+LimitFSIZE=4G
+LimitCORE=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+PrivateIPC=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077

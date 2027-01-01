@@ -4,11 +4,19 @@ import type { SentRequest } from '../../../api/sentRequest';
 import { MainButton } from '../../../shared/Buttons';
 import { Notice } from '../../../shared/Notice';
 import { TextField } from '../../../shared/TextField';
+import { momentOf } from '../time';
 import type { UploadStore, UploadView } from './uploads';
 
 const KINDS = ['FULL', 'SUMMARY'] as const;
 /** What belongs to no field. */
-const ABOUT_ALL = ['no-files', 'unfinished', 'files-changed', 'not-sent', 'too-busy'] as const;
+const ABOUT_ALL = [
+  'no-files',
+  'refused',
+  'unfinished',
+  'files-changed',
+  'not-sent',
+  'too-busy',
+] as const;
 
 interface SendFormProps {
   view: UploadView;
@@ -88,6 +96,14 @@ export function SendForm({ view, store, practice }: SendFormProps) {
       </div>
       {ABOUT_ALL.map(
         (one) => problems.includes(one) && <Notice key={one} text={t(`upload.problem.${one}`)} />,
+      )}
+      {problems.includes('send-limit') && (
+        <Notice
+          text={t('upload.problem.send-limit', {
+            ...practice,
+            time: view.sendAt === undefined ? '' : momentOf(view.sendAt),
+          })}
+        />
       )}
       <MainButton label={t(sending ? 'upload.sending' : 'upload.send')} busy={sending} />
     </form>

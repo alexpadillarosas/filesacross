@@ -5,7 +5,7 @@ curl --silent --fail --max-time 2 --output /dev/null http://169.254.169.254:8000
 # Everything that gets something through a pipe is also tried with the real command, which reaches only
 # the stand-in for AWS on this computer: always for emails and files, and for AWS KMS when the test asks
 # for it.
-if [[ $1 =~ ^(sesv2|sqs|s3api)$ ]] || [[ $1 = kms && -e /run/invented/real-kms ]]; then
+if [[ $1 =~ ^(sesv2|sqs|s3api|guardduty)$ ]] || [[ $1 = kms && -e /run/invented/real-kms ]]; then
   # What is an argument can be read by every program on the computer.
   echo "$*" >>/run/invented/arguments
   [ ! -e /run/invented/warns ] || echo "Warning: an invented one (NotAProblem)" >&2

@@ -1,6 +1,7 @@
 package com.filesacross.core.database;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -9,6 +10,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -202,19 +205,104 @@ public final class Lookups {
     }
   }
 
-  private static List<Due> due(Connection connection, String sql, Instant now) throws SQLException {
-    try (var question = connection.prepareStatement(sql)) {
+  /**
+   * The file that a result of the scanner is about.
+   *
+   * @param storedName as the store calls it
+   */
+  public static Optional<Due> incomingFile(Connection connection, UUID storedName)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT found_id, found_practice_id FROM core.find_incoming_file(?)")) {
+      question.setObject(1, storedName);
+      return read(question).stream().findFirst();
+    }
+  }
+
+  /**
+   * Some files that need a new scan, those that wait longest first.
+   *
+   * @param askedBefore the last scan was asked for before
+   * @param most how often one is asked for
+   */
+  public static List<Due> dueScans(Connection connection, Instant askedBefore, int most)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT found_id, found_practice_id FROM core.find_due_scans(?, ?)")) {
+      question.setObject(1, askedBefore.atOffset(ZoneOffset.UTC));
+      question.setInt(2, most);
+      return read(question);
+    }
+  }
+
+  /**
+   * The file that is looked into next. Nothing while another one can still be on the disk.
+   *
+   * @param lastSubject what the last one belonged to, or null. Others come first
+   * @param leftAlone those that aren't looked for now
+   */
+  public static Optional<Due> dueCheck(
+      Connection connection, Instant now, UUID lastSubject, Collection<UUID> leftAlone)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT found_id, found_practice_id FROM core.find_due_check(?, ?, ?)")) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      question.setObject(2, lastSubject, java.sql.Types.OTHER);
+      question.setArray(3, connection.createArrayOf("uuid", leftAlone.toArray()));
+      return read(question).stream().findFirst();
+    }
+  }
+
+  /** Those whose content can still be on the disk. */
+  public static List<Due> takenFiles(Connection connection, Instant now) throws SQLException {
+    return due(connection, "SELECT found_id, found_practice_id FROM core.find_taken_files(?)", now);
+  }
+
+  /**
+   * How many files wait too long, by what they wait for.
+   *
+   * @param scan those without a result that arrived before
+   * @param check those that the scanner passed before
+   * @param removal those that should have been gone since
+   */
+  public static SortedMap<String, Long> lateFiles(
+      Connection connection, Instant scan, Instant check, Instant removal) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT found_kind, found_count FROM core.count_late_files(?, ?, ?)")) {
+      question.setObject(1, scan.atOffset(ZoneOffset.UTC));
+      question.setObject(2, check.atOffset(ZoneOffset.UTC));
+      question.setObject(3, removal.atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
-        var found = new ArrayList<Due>();
+        var found = new TreeMap<String, Long>();
         while (answer.next()) {
-          found.add(
-              new Due(
-                  answer.getObject(1, UUID.class),
-                  PracticeScope.of(answer.getObject(2, UUID.class))));
+          found.put(answer.getString(1), answer.getLong(2));
         }
         return found;
       }
+    }
+  }
+
+  private static List<Due> due(Connection connection, String sql, Instant now) throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      return read(question);
+    }
+  }
+
+  private static List<Due> read(PreparedStatement question) throws SQLException {
+    try (var answer = question.executeQuery()) {
+      var found = new ArrayList<Due>();
+      while (answer.next()) {
+        found.add(
+            new Due(
+                answer.getObject(1, UUID.class),
+                PracticeScope.of(answer.getObject(2, UUID.class))));
+      }
+      return found;
     }
   }
 

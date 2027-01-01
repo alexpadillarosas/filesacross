@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: FilesAcross, the store of incoming files, its key, and what the server may do with it.
+Description: FilesAcross, the store of incoming files, its key, its virus scanner, and what the server may do with it.
 
 Parameters:
   VisitorHost:
@@ -87,11 +87,126 @@ Resources:
             Condition:
               Bool: { aws:SecureTransport: 'false' }
 
+  # The scanner of AWS looks into each file that arrives. These are the rights that AWS documents for it, on this
+  # one store, without those to write its result on the file:
+  # https://docs.aws.amazon.com/guardduty/latest/ug/malware-protection-s3-iam-policy-prerequisite.html
+  ScannerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: malware-protection-plan.guardduty.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: scan
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ManageItsOwnRule
+                Effect: Allow
+                Action: [events:PutRule, events:DeleteRule, events:PutTargets, events:RemoveTargets]
+                Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*
+                Condition:
+                  StringLike:
+                    { 'events:ManagedBy': malware-protection-plan.guardduty.amazonaws.com }
+              - Sid: LookAtItsOwnRule
+                Effect: Allow
+                Action: [events:DescribeRule, events:ListTargetsByRule]
+                Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*
+              - Sid: ReadFiles
+                Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub ${Incoming.Arn}/*
+              - Sid: HearAboutNewFiles
+                Effect: Allow
+                Action: [s3:PutBucketNotification, s3:GetBucketNotification, s3:ListBucket]
+                Resource: !GetAtt Incoming.Arn
+              - Sid: TryItsAccess
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub ${Incoming.Arn}/malware-protection-resource-validation-object
+              - Sid: UseTheKey
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt RecordsKey.Arn
+                Condition:
+                  StringLike: { 'kms:ViaService': !Sub 's3.${AWS::Region}.amazonaws.com' }
+  Scanner:
+    Type: AWS::GuardDuty::MalwareProtectionPlan
+    Properties:
+      Role: !GetAtt ScannerRole.Arn
+      ProtectedResource:
+        S3Bucket: { BucketName: !Ref Incoming }
+      # The server gets each result from the queue below, and nothing here trusts a mark on a file.
+      Actions:
+        Tagging: { Status: DISABLED }
+
+  # Every answer of the scanner goes to the queue, and infra/server/bin/scan-one reads it there.
+  ScanResultsRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: What the scanner says about incoming files
+      EventPattern:
+        source: [aws.guardduty]
+        detail-type: [GuardDuty Malware Protection Object Scan Result]
+        detail:
+          s3ObjectDetails:
+            bucketName: [!Ref Incoming]
+      Targets:
+        - Id: results
+          Arn: !GetAtt ScanResults.Arn
+  ScanResults:
+    Type: AWS::SQS::Queue
+    # A lost result is no harm: the server asks for a new scan.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      QueueName: filesacross-scan-results
+      # The longest that AWS offers, for a server that is switched off for some days.
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      # A result can come before the page has said that its upload is finished, and then comes again every 2
+      # minutes. After more than 3 hours it is put aside, and the server asks for a new scan when it needs one.
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt UnusedScanResults.Arn
+        maxReceiveCount: 100
+  UnusedScanResults:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      QueueName: filesacross-scan-results-unused
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+  ScanResultsPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref ScanResults]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyFromOurRule
+            Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt ScanResults.Arn
+            Condition:
+              ArnEquals: { aws:SourceArn: !GetAtt ScanResultsRule.Arn }
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: sqs:*
+            Resource: !GetAtt ScanResults.Arn
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+
   # infra/server.yaml gives these to the server, when "Uploads" there isn't "none".
   RecordsRights:
     Type: AWS::IAM::ManagedPolicy
     Properties:
-      Description: Lets the FilesAcross server take in and delete incoming files. It can't read them.
+      Description: Lets the FilesAcross server take in, check and delete incoming files.
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -108,7 +223,14 @@ Resources:
               - s3:AbortMultipartUpload
               - s3:DeleteObject
             Resource: !Sub '${Incoming.Arn}/*'
-          # Stronger than any right that is added elsewhere, now or later: above all no reading.
+          # Only for infra/server/bin/fetch-one, which gives a file to the program that looks into it. All
+          # programs of the server have the same rights here. What keeps the others from reading is that each
+          # has its own unit and socket, and that upload-one has no question for it.
+          - Sid: ReadFilesToCheckThem
+            Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub '${Incoming.Arn}/*'
+          # Stronger than any right that is added elsewhere, now or later.
           - Sid: NothingElse
             Effect: Deny
             NotAction:
@@ -118,7 +240,17 @@ Resources:
               - s3:ListMultipartUploadParts
               - s3:AbortMultipartUpload
               - s3:DeleteObject
+              - s3:GetObject
             Resource: [!GetAtt Incoming.Arn, !Sub '${Incoming.Arn}/*']
+          - Sid: ReadScanResults
+            Effect: Allow
+            Action: [sqs:ReceiveMessage, sqs:DeleteMessage]
+            Resource: !GetAtt ScanResults.Arn
+          # AWS knows no narrower one. It works only for stores that have a scanner, and gives no file.
+          - Sid: AskForANewScan
+            Effect: Allow
+            Action: guardduty:SendObjectMalwareScan
+            Resource: '*'
           # S3 needs both to put the parts of a file together.
           - Sid: UseTheKey
             Effect: Allow
@@ -130,6 +262,10 @@ Outputs:
     Description: Where browsers send files to. The server's stack reads this by itself.
     Value: !Sub 'https://${Incoming.RegionalDomainName}'
     Export: { Name: filesacross-records-address }
+  ScanResults:
+    Description: Where the scanner's results wait. The server's stack reads this by itself.
+    Value: !Ref ScanResults
+    Export: { Name: filesacross-records-scan-results }
   RecordsRightsArn:
     Description: What the server may do with incoming files. The server's stack reads this by itself.
     Value: !Ref RecordsRights

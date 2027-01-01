@@ -107,6 +107,39 @@ public class RequestEmails implements ModuleEmails {
     }
   }
 
+  /**
+   * Another email about a Request, to where it went last, and from the practice as above. It names
+   * the practice and the Request, and nothing else.
+   */
+  static void addWithoutLink(
+      Connection connection,
+      Outbox outbox,
+      Outbox.Subject subject,
+      Template template,
+      UUID request,
+      Instant until)
+      throws SQLException {
+    var practice = Identities.standing(connection).lastChecked().identity();
+    outbox.addFromPractice(
+        connection,
+        subject,
+        Wordings.letter(
+            connection,
+            template,
+            Map.of(
+                Field.PRACTICE_NAME,
+                practice.name(),
+                Field.PHONE,
+                FormWords.grouped(practice.phone()),
+                Field.REFERENCE,
+                RequestRows.referenceOf(connection, request)),
+            WORDS),
+        RequestRows.sentToOf(connection, request),
+        new Outbox.FromPractice(
+            new EmailSender.Sender(senderOf(practice.name()), practice.replyInbox()), null),
+        until);
+  }
+
   /** The one answer for the email and for the page behind its link (FR-18). */
   static boolean isUsbRefused(Connection connection) throws SQLException {
     return SettingValues.choice(connection, Setting.NO_USB_STICKS) == 1;
@@ -191,24 +224,38 @@ public class RequestEmails implements ModuleEmails {
         if (!answer.next() || !links.isLive(connection, email.grant(), email.subject())) {
           return Validity.NO;
         }
-        var current = Addresses.now(connection, answer.getObject(1, UUID.class), clock.instant());
-        if (!answer.getObject(2, UUID.class).equals(current.mark())) {
-          return Validity.NO;
-        }
-        return switch (current.address()) {
-          case SendingAddress.Confirmed _ -> Validity.YES;
-          case SendingAddress.None.POSSIBLE_DUPLICATE, SendingAddress.None.CHANGE_PROPOSED ->
-              Validity.WAIT;
-          case SendingAddress.None.NOT_CONFIRMED,
-              SendingAddress.None.WAITS_FOR_SECOND_PERSON,
-              SendingAddress.None.RETURNED,
-              SendingAddress.None.COMPLAINT,
-              SendingAddress.None.MERGED,
-              SendingAddress.None.REJECTED ->
-              Validity.NO;
-        };
+        return stateOf(
+            connection,
+            answer.getObject(1, UUID.class),
+            answer.getObject(2, UUID.class),
+            clock.instant());
       }
     }
+  }
+
+  /**
+   * Whether an email can go now to the address that a Request was sent to.
+   *
+   * @param mark of that address when it was sent
+   */
+  static Validity stateOf(Connection connection, UUID entry, UUID mark, Instant now)
+      throws SQLException {
+    var current = Addresses.now(connection, entry, now);
+    if (!mark.equals(current.mark())) {
+      return Validity.NO;
+    }
+    return switch (current.address()) {
+      case SendingAddress.Confirmed _ -> Validity.YES;
+      case SendingAddress.None.POSSIBLE_DUPLICATE, SendingAddress.None.CHANGE_PROPOSED ->
+          Validity.WAIT;
+      case SendingAddress.None.NOT_CONFIRMED,
+          SendingAddress.None.WAITS_FOR_SECOND_PERSON,
+          SendingAddress.None.RETURNED,
+          SendingAddress.None.COMPLAINT,
+          SendingAddress.None.MERGED,
+          SendingAddress.None.REJECTED ->
+          Validity.NO;
+    };
   }
 
   /** Not when the Request ended meanwhile, because then nobody waits for it. */

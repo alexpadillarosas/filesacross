@@ -54,7 +54,7 @@ configure() {
 
   say "users and folders"
   local user
-  for user in filesacross filesacross-migrate filesacross-dispose caddy; do
+  for user in filesacross filesacross-migrate filesacross-dispose filesacross-check caddy; do
     id "$user" >/dev/null 2>&1 ||
       useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
   done
@@ -64,7 +64,7 @@ configure() {
   say "programs and services"
   install -m 0755 bin/run-java bin/secret bin/return-unconfirmed bin/weekly-updates \
     bin/archive-one bin/make-backup bin/kms-one bin/email-one bin/file-one bin/upload-one \
-    bin/log-one \
+    bin/scan-one bin/fetch-one bin/check-one bin/log-one \
     "$PROGRAMS/"
   install -m 0755 bin/filesacross-release bin/filesacross-backup bin/filesacross-restore \
     bin/filesacross-switch bin/filesacross-account /usr/local/sbin/
@@ -94,7 +94,8 @@ configure() {
   grep -qxF "$include" "$DATA/postgresql/postgresql.conf" ||
     echo "$include" >>"$DATA/postgresql/postgresql.conf"
   systemctl enable --now filesacross-archive.socket filesacross-kms.socket filesacross-email.socket \
-    filesacross-files.socket filesacross-uploads.socket filesacross-log.socket postgresql.service
+    filesacross-files.socket filesacross-uploads.socket filesacross-scans.socket filesacross-fetch.socket \
+    filesacross-check.socket filesacross-log.socket postgresql.service
   local databases
   databases=$(runuser -u postgres -- psql -XAtc "SELECT datname FROM pg_database")
   grep -qx filesacross <<<"$databases" || runuser -u postgres -- createdb filesacross

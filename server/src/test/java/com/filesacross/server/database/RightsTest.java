@@ -381,6 +381,7 @@ class RightsTest {
             "core.practice_stop INSERT",
             "core.recovery_code DELETE INSERT SELECT",
             "core.reference_try DELETE INSERT SELECT",
+            "core.refused_file DELETE INSERT SELECT",
             "core.remembered_browser DELETE INSERT SELECT",
             "core.remembered_computer DELETE INSERT SELECT",
             "core.reply_inbox DELETE INSERT SELECT",
@@ -425,8 +426,9 @@ class RightsTest {
                 + " opened_at tries unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
-            "core.incoming_file cancelled_at delete_at etag finished_at next_try removing_since"
-                + " signed_parts state upload_id",
+            "core.incoming_file cancelled_at check_tries checking_since delete_at etag finished_at"
+                + " next_check next_try removing_since scan_asked_at scan_tries signed_parts state"
+                + " taken_until upload_id",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
             "core.link_visit ends_at",
@@ -443,6 +445,7 @@ class RightsTest {
             "core.practice_stop ended_at ended_by reminded_at",
             "core.recovery_code saved_at used_at",
             "core.reference_try done_at due_at",
+            "core.refused_file left_out_at noted replaced_by",
             "core.remembered_browser ends_at",
             "core.remembered_computer ends_at token_hash",
             "core.reply_inbox codes_sent confirmed_at state",
@@ -455,7 +458,8 @@ class RightsTest {
             "core.visitor_session ends_at",
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
-            "transfers.delivery kind press sender_name sent_at state",
+            "transfers.delivery delay_told_at given_up kind press question_told_at refused_whys"
+                + " returned_at returned_why sender_name sent_at state",
             "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.directory_entry is_rejected needs_approval same_as",
@@ -881,6 +885,35 @@ class RightsTest {
             + " sender_name, reply_to, valid_until, due_at) VALUES (gen_random_uuid(),"
             + " gen_random_uuid(), 'REQUEST_ENDED', gen_random_uuid(), 'a', 'b', 'x', 'c',"
             + " 'd@e.example', now(), now())",
+        // One about files has none either, and the one for the practice no address.
+        "INSERT INTO core.email (id, practice_id, template, about_id, subject, body, closed_link,"
+            + " sender_name, reply_to, valid_until, due_at) VALUES (gen_random_uuid(),"
+            + " gen_random_uuid(), 'FILES_NEED_ANSWER', gen_random_uuid(), 'a', 'b', 'x', 'c',"
+            + " 'd@e.example', now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, recipient, subject, body, sender_name,"
+            + " reply_to, valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'FILES_DELETED', 'a@b.example', 'a', 'b', 'c', 'd@e.example', now(), now())",
+        "INSERT INTO core.email (id, practice_id, template, about_id, recipient, subject, body,"
+            + " valid_until, due_at) VALUES (gen_random_uuid(), gen_random_uuid(),"
+            + " 'FILES_NOT_ACCEPTED', gen_random_uuid(), 'a@b.example', 'a', 'b', now(), now())",
+        // A draft says why it was sent before or nothing, and what was sent was never given back.
+        // Without the links, as below.
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, returned_why) VALUES (gen_random_uuid(),"
+            + " gen_random_uuid(), 1, now(), gen_random_uuid(), 'NO_ANSWER')",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, returned_why, returned_at) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), 'INVENTED',"
+            + " now())",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, question_told_at) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), now())",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, given_up) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), 1)",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, refused_whys) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), '{INVENTED}')",
         // The log outside the database has one counter, and knows its kinds.
         "INSERT INTO core.outside_counter VALUES (false, gen_random_uuid(), 1)",
         "INSERT INTO core.outside_counter VALUES (true, gen_random_uuid(), 1)",

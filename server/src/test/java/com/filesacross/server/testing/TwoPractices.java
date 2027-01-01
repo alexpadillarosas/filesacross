@@ -556,6 +556,15 @@ public class TwoPractices {
         practice.upload(),
         now,
         practice.id());
+    run(
+        """
+        INSERT INTO core.refused_file (id, subject_id, name, size, why, refused_at, practice_id)
+        VALUES (gen_random_uuid(), ?, ?, 3, 'DAMAGED', ?, ?)\
+        """,
+        practice.delivery(),
+        remember("Refused invented file of " + practice.id() + ".pdf"),
+        now,
+        practice.id());
   }
 
   /** One that never left, so that no test counts it. */
@@ -900,7 +909,8 @@ public class TwoPractices {
     helper.asAdministrator("UPDATE transfers.signing_pack SET someone_else_signs = false");
     helper.asAdministrator("DELETE FROM core.stored_file");
     // So nothing was sent either, and nobody sent anything back.
-    helper.asAdministrator("TRUNCATE core.incoming_file, core.incoming_part, core.upload_start");
+    helper.asAdministrator(
+        "TRUNCATE core.incoming_file, core.incoming_part, core.upload_start, core.refused_file");
     helper.asAdministrator("DELETE FROM transfers.delivery");
     helper.asAdministrator("DELETE FROM core.access_grant WHERE purpose = 'UPLOAD'");
     StoredFiles.clear();

@@ -29,6 +29,7 @@ import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.DraftEnd;
 import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.FileNotices;
 import com.filesacross.transfers.requests.NewerRequestException;
 import com.filesacross.transfers.requests.References;
 import com.filesacross.transfers.requests.RequestLifecycle;
@@ -81,6 +82,7 @@ class RequestsTest {
   @Inject AccessCodes codes;
   @Inject Outbox outbox;
   @Inject EndNotices notices;
+  @Inject FileNotices fileNotices;
   @Inject OutsideLog outside;
   @Inject DraftEnd drafts;
 
@@ -968,6 +970,7 @@ class RequestsTest {
             codes,
             outbox,
             notices,
+            fileNotices,
             outside,
             drafts);
     var other = both.other();

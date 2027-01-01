@@ -1,0 +1,141 @@
+#!/usr/bin/env -S python3 -I
+"""Writes one incoming file into the empty folder of the check (check-one). The server asks for it through
+filesacross-fetch.socket, because it can't reach AWS itself, and never sees the file. One line comes in:
+  fetch <name> <tag> <size> <room>   gives "ok" when exactly this file lies there, "no-room" when the disk
+                                     hasn't enough for it and for <room> more bytes, "missing" when the
+                                     store has no such file any more, "wrong" when the store gave another
+                                     one, or "late" when it was still coming when the time was over
+  empty                              leaves nothing in the folder, and gives "ok"
+Every other answer is "failed", and is about the store or this computer, not about the file. Only after "ok"
+something lies there. Before this program begins, systemd ends every check. Neither a name nor an address is ever in the
+log. This is the only program of the server that can read an incoming file, and it doesn't open it.
+"""
+
+import os
+import re
+import shutil
+import signal
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+from types import ModuleType
+from urllib.parse import urlsplit
+
+sys.dont_write_bytecode = True
+# How to ask the store. It can't read a file.
+uploads = ModuleType("uploads")
+SourceFileLoader("uploads", str(Path(__file__).resolve().with_name("upload-one"))).exec_module(uploads)
+Failed = uploads.Failed
+
+FOLDER = Path(os.environ.get("CHECK_FOLDER", "/var/lib/filesacross-check"))
+SIZE = r"[1-9][0-9]{0,12}"
+QUESTION = re.compile(f"fetch ({uploads.NAME}) ({uploads.TAG}) ({SIZE}) (0|{SIZE})")
+# Always stays free, so that the database never runs out of room by this.
+RESERVE = 2 * 1024 * 1024 * 1024
+BLOCK = 1024 * 1024
+# filesacross-fetch@.service ends it after 300 seconds.
+LONGEST = 290
+
+
+class Wrong(Failed):
+    """Of this file, so it would be the same with the next try."""
+
+
+class Late(Failed):
+    """The store did answer, so this file is too long for the way to it."""
+
+
+def empty():
+    for one in os.scandir(FOLDER):
+        if one.is_dir(follow_symlinks=False):
+            shutil.rmtree(one.path)
+        else:
+            os.unlink(one.path)
+
+
+def has_room(needed):
+    disk = os.statvfs(FOLDER)
+    return disk.f_bavail * disk.f_frsize >= needed + RESERVE
+
+
+def fetch(name, tag, size, room):
+    empty()
+    if not has_room(size + room):
+        return "no-room"
+    store = uploads.Store()
+    # Only exactly the object that was scanned.
+    headers = {"if-match": f'"{tag}"'}
+    parts = urlsplit(store.sign("GET", name, {}, headers, 60))
+    line = uploads.connection(parts)
+    try:
+        line.request("GET", f"{parts.path}?{parts.query}", headers=headers)
+        answer = line.getresponse()
+        if answer.status in (404, 412):
+            return "missing"
+        if answer.status != 200:
+            raise uploads.Refused(answer.status, "")
+        if (answer.getheader("ETag") or "").strip('"') != tag:
+            raise Wrong("the store gave another file")
+        if answer.getheader("Content-Length") != str(size):
+            raise Wrong("the file has another size")
+        signal.signal(signal.SIGALRM, came_too_slowly)
+        write(answer, name, size)
+    finally:
+        line.close()
+    return "ok"
+
+
+def write(answer, name, size):
+    file = os.open(FOLDER / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(file, "wb") as to:
+        # The check has a user of its own, in the group of the folder.
+        os.fchmod(to.fileno(), 0o640)
+        written = 0
+        while block := answer.read(min(BLOCK, size + 1 - written)):
+            written += len(block)
+            if written > size:
+                raise Wrong("the file is longer than it should be")
+            to.write(block)
+    if written != size:
+        raise Failed("the file didn't arrive whole")
+
+
+def came_too_slowly(*_):
+    raise Late("the file came too slowly")
+
+
+def main():
+    signal.signal(signal.SIGALRM, uploads.took_too_long)
+    # Whoever asks and then says nothing doesn't keep the place.
+    signal.alarm(2)
+    line = sys.stdin.readline(500)
+    signal.alarm(int(os.environ.get("CHECK_FETCH_SECONDS", LONGEST)))
+    if line == "empty\n":
+        empty()
+        return "ok"
+    question = QUESTION.fullmatch(line.removesuffix("\n"))
+    if not line.endswith("\n") or not question:
+        raise Failed("this is not a question")
+    return fetch(question[1], question[2], int(question[3]), int(question[4]))
+
+
+if __name__ == "__main__":
+    said = "failed"
+    try:
+        said = main()
+    except Failed as problem:
+        said = "wrong" if isinstance(problem, Wrong) else "late" if isinstance(problem, Late) else said
+        print(problem, file=sys.stderr)
+    except uploads.Refused as refusal:
+        print(f"Amazon S3 refused: {refusal.status}", file=sys.stderr)
+    except Exception as problem:  # Its text can hold an address.
+        print(f"a file could not be fetched: {type(problem).__name__}", file=sys.stderr)
+    signal.alarm(0)
+    try:
+        if said != "ok":
+            empty()
+        print(said, flush=True)
+    except OSError:
+        # Nobody waits for the file any more.
+        empty()
+        os._exit(1)

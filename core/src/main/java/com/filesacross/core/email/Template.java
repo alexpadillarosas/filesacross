@@ -33,6 +33,8 @@ public enum Template {
       EnumSet.of(Field.PRACTICE_NAME, Field.DAYS)),
   /** A stored file isn't what it was. Its ID says nothing about whom it concerns. */
   FILE_CHANGED(Audience.SUPER_ADMIN, Action.EMAIL_FILE_CHANGED, EnumSet.of(Field.FILE)),
+  /** Files wait too long for a check, over all practices. It says only how many, and for what. */
+  SCANS_LATE(Audience.SUPER_ADMIN, Action.EMAIL_SCANS_LATE, EnumSet.of(Field.LATE_FILES)),
   /** Its time to be sent is nearly over. It names the request, and nobody whom it is about. */
   REQUEST_ENDS_SOON(
       Audience.REPLY_INBOX,
@@ -76,6 +78,32 @@ public enum Template {
       Audience.OUTSIDER,
       Action.EMAIL_REQUEST_ENDED,
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+  /**
+   * To the same business, which must say whether what it sent goes on without some files. As the
+   * three below, it says nothing about the files, and has no link.
+   */
+  FILES_NEED_ANSWER(
+      Audience.OUTSIDER,
+      Action.EMAIL_ABOUT_UPLOADS,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+  /** To the same, when none of its files was accepted. */
+  FILES_NOT_ACCEPTED(
+      Audience.OUTSIDER,
+      Action.EMAIL_ABOUT_UPLOADS,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+  /** To the same, when they were deleted: without an answer, or because no check ended. */
+  FILES_DELETED(
+      Audience.OUTSIDER,
+      Action.EMAIL_ABOUT_UPLOADS,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+  /** To the same, when the checks take long. */
+  CHECK_DELAYED(
+      Audience.OUTSIDER,
+      Action.EMAIL_ABOUT_UPLOADS,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+  /** The same for the practice that waits for the files. */
+  CHECK_DELAYED_FOR_PRACTICE(
+      Audience.REPLY_INBOX, Action.EMAIL_ABOUT_UPLOADS, EnumSet.of(Field.REFERENCE)),
   /**
    * To the same business, which asked for it on the page that the link opens. It comes from us and
    * not from the practice, and says no more than it needs.
@@ -149,7 +177,17 @@ public enum Template {
    * HTML.
    */
   boolean isFromPractice() {
-    return this == REQUEST || this == REQUEST_REMINDER || this == REQUEST_ENDED;
+    return switch (this) {
+      case REQUEST,
+          REQUEST_REMINDER,
+          REQUEST_ENDED,
+          FILES_NEED_ANSWER,
+          FILES_NOT_ACCEPTED,
+          FILES_DELETED,
+          CHECK_DELAYED ->
+          true;
+      default -> false;
+    };
   }
 
   /** What the gate is asked before each one is sent. */

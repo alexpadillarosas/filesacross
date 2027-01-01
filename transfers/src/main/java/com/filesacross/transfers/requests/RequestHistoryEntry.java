@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.access.Grants.EndReason;
+import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.core.history.HistoryEntry;
 import java.time.Instant;
@@ -27,8 +28,11 @@ import java.util.UUID;
  * @param checkBefore how the Patient had been checked, or null
  * @param checkAfter how the Patient is checked since then, or null
  * @param wrongDates how many wrong dates of birth were given before that, or null
- * @param files how many the Old Practice sent, or null. Never which
+ * @param files how many the Old Practice sent, or how many of them the entry is about, or null.
+ *     Never which
  * @param sentAs what it said that they are, or null
+ * @param refused why they weren't accepted, or null
+ * @param returned why they aren't sent any more, or null
  * @param notSent why it wasn't sent after somebody had pressed "Send", or null
  * @param dayBefore the last day to sign or to send it before, or null
  * @param dayAfter the last day since then, or null
@@ -56,6 +60,8 @@ public record RequestHistoryEntry(
     Integer wrongDates,
     Integer files,
     DeliveryKind sentAs,
+    RefusedWhy refused,
+    ReturnedWhy returned,
     NotSent notSent,
     LocalDate dayBefore,
     LocalDate dayAfter,
@@ -93,8 +99,10 @@ public record RequestHistoryEntry(
         Known.of(PatientCheckKind.class, entry.oldPrivatePersonCheck()),
         Known.of(PatientCheckKind.class, entry.newPrivatePersonCheck()),
         event == RequestEvent.SIGNING_ENDED ? entry.wrongTries() : null,
-        event == RequestEvent.RECORDS_SENT ? entry.files() : null,
+        event != null && event.isAboutFiles() ? entry.files() : null,
         event == RequestEvent.RECORDS_SENT ? Known.of(DeliveryKind.class, entry.choice()) : null,
+        event == RequestEvent.FILES_REFUSED ? Known.of(RefusedWhy.class, reason) : null,
+        event == RequestEvent.FILES_RETURNED ? Known.of(ReturnedWhy.class, reason) : null,
         event == RequestEvent.SENDING_STOPPED ? Known.of(NotSent.class, reason) : null,
         entry.oldDeadline(),
         entry.newDeadline(),

@@ -77,7 +77,12 @@ class WordsCheckTest {
         "REQUEST_ENDED",
         "CHANGE_WAITS",
         "CHANGE_WAITS_FOR_SUPER_ADMIN",
-        "ADDRESS_REPLACED"
+        "ADDRESS_REPLACED",
+        "FILES_NEED_ANSWER",
+        "FILES_NOT_ACCEPTED",
+        "FILES_DELETED",
+        "CHECK_DELAYED",
+        "CHECK_DELAYED_FOR_PRACTICE"
       })
   void noFieldOfOtherReadersCanBeInAnyEmail(Template template) {
     var text = Letter.OURS.text(template);
@@ -331,7 +336,12 @@ class WordsCheckTest {
         "REQUEST_ENDED",
         "CHANGE_WAITS",
         "CHANGE_WAITS_FOR_SUPER_ADMIN",
-        "ADDRESS_REPLACED"
+        "ADDRESS_REPLACED",
+        "FILES_NEED_ANSWER",
+        "FILES_NOT_ACCEPTED",
+        "FILES_DELETED",
+        "CHECK_DELAYED",
+        "CHECK_DELAYED_FOR_PRACTICE"
       })
   void everyFixedSentenceMustStay(Template template) {
     var text = Letter.OURS.text(template);

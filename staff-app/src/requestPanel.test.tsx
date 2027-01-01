@@ -389,6 +389,24 @@ describe('a colleague', () => {
     expect(focused()).toBe('7KQ-4TX');
   });
 
+  it('says what became of the files in the panel as on the page', async () => {
+    const files = {
+      checked: { sentAt: '2026-12-24T01:00:00Z', questions: 1, told: 'NOT_TOLD' },
+      status: 'BEING_CHECKED',
+    };
+    answers[OPEN_ONE] = json(requestIn('sent', files));
+    await open();
+    await press(boat('one'));
+    const heading = inPanel().getByRole('heading', { name: words.files.title });
+    const said = heading.parentElement?.textContent;
+    expect(said).toContain('must answer a question about 1 file. We couldn');
+    cleanup();
+    await open('/requests/one');
+    expect(
+      screen.getByRole('heading', { name: words.files.title }).parentElement?.textContent,
+    ).toBe(said);
+  });
+
   it('keeps earlier entries of the History, and says when the server is away', async () => {
     const entry = (id: string) => ({
       ...{ id, event: 'SIGNING_PACK_CHANGED', at: '2026-12-19T13:30:00Z', changed: [] },

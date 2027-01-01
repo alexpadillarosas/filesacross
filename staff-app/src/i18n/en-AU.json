@@ -1098,7 +1098,17 @@
       "REMINDER_INTERVAL": "Time between reminders to an Old Practice",
       "REMINDERS": "How many reminders an Old Practice gets",
       "REMINDER_HOUR": "Hour when reminders begin to leave",
-      "REMINDERS_PER_MORNING": "Reminders to one email address each morning"
+      "REMINDERS_PER_MORNING": "Reminders to one email address each morning",
+      "SCAN_LATE": "When a virus scan is late",
+      "SCAN_TRIES": "How often a new virus scan is asked for",
+      "UNPACKED_SIZE": "How much can come out of one file",
+      "UNPACKED_FILES": "How many files one ZIP can hold",
+      "UNPACKED_LEVELS": "How deep ZIPs can be inside each other",
+      "CHECK_TIME": "Time to look into one file",
+      "CHECK_DELAY_TOLD": "When both practices are told that a check takes long",
+      "LONGEST_CHECK": "Longest time to check what was sent",
+      "QUESTION_EMAIL": "When an Old Practice is emailed about files that weren't accepted",
+      "QUESTION_UNANSWERED": "How long an Old Practice can answer about files that weren't accepted"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1169,7 +1179,17 @@
       "REMINDER_INTERVAL": "An Old Practice that hasn't answered gets a reminder this long after the Request was sent, and again this long after each reminder. Reminders leave on weekday mornings at the Old Practice.",
       "REMINDERS": "They are counted again each time that the Request is sent. When the time after the last one is over without an answer, the reminders have run out. With 0, no reminder is sent. Requests whose time is over meanwhile get none later.",
       "REMINDER_HOUR": "On weekdays, by the clock at the Old Practice: 9 means 9 am. They are spread over the morning, and none leaves after noon.",
-      "REMINDERS_PER_MORNING": "From all practices together. Urgent Requests come first, then those that have waited longest. The others wait for the next weekday, and no practice is told why."
+      "REMINDERS_PER_MORNING": "From all practices together. Urgent Requests come first, then those that have waited longest. The others wait for the next weekday, and no practice is told why.",
+      "SCAN_LATE": "When the virus scanner says nothing about a file for so long, FilesAcross asks for a new scan and emails the Super Admin, at most once a day. Until there is a result, nobody can open the file.",
+      "SCAN_TRIES": "Each time after the wait above. Then the file only waits, until it is deleted with everything else that wasn't sent or checked in time.",
+      "UNPACKED_SIZE": "Counted while a file is opened to check it, over everything in it. A file with more is refused.",
+      "UNPACKED_FILES": "Also those in ZIPs inside it. A ZIP with more is refused.",
+      "UNPACKED_LEVELS": "1 means no ZIP inside a ZIP. A ZIP with more is refused.",
+      "CHECK_TIME": "After the virus scan, FilesAcross looks into each file. One that takes longer is stopped. After 2 tries it is refused.",
+      "CHECK_DELAY_TOLD": "The time starts when somebody presses \"Send records\". If a check still goes on then, the Old Practice and the Reply Inbox get one email.",
+      "LONGEST_CHECK": "The time starts when somebody presses \"Send records\", and doesn't stand still for anything. What isn't checked by then is deleted, and the Old Practice is asked by email to send its files again.",
+      "QUESTION_EMAIL": "The time starts with the first file that wasn't accepted after \"Send records\". The page of the link asks at once. 0 means that the email leaves at once, too.",
+      "QUESTION_UNANSWERED": "The time starts with the last file that wasn't accepted after \"Send records\", and stands still while nobody can use the link. Without an answer, all files are deleted, at the latest 13 days after the first one was uploaded."
     }
   },
   "emailWords": {
@@ -1191,6 +1211,12 @@
       "PRACTICE_CHANGED": "A checked practice changed its details",
       "PRACTICE_STILL_SUSPENDED": "A practice is still suspended",
       "FILE_CHANGED": "A stored file isn't what it was",
+      "SCANS_LATE": "Files wait too long to be checked",
+      "FILES_NEED_ANSWER": "Some files weren't accepted, and the Old Practice must answer",
+      "FILES_NOT_ACCEPTED": "No file was accepted, for the Old Practice",
+      "FILES_DELETED": "Files were deleted and must be sent again, for the Old Practice",
+      "CHECK_DELAYED": "The check of files takes long, for the Old Practice",
+      "CHECK_DELAYED_FOR_PRACTICE": "The check of files takes long, for the practice",
       "REQUEST_ENDS_SOON": "A signed Request closes soon",
       "REQUEST": "Request to an Old Practice",
       "REQUEST_ENDED": "The end of a Request, for the Old Practice",
@@ -1234,6 +1260,7 @@
       "HOURS": "How many hours the link works",
       "MINUTES": "How many minutes the code works",
       "FILE": "The ID of the file",
+      "LATE_FILES": "How many files wait, and for what, in our words",
       "REFERENCE": "The reference of the Request",
       "DATE": "The day when the Request closes",
       "LINK": "The link. It stands once in the text, on a line of its own",
@@ -2197,6 +2224,34 @@
     },
     "helpRefused": "If this Request isn't wanted any more, you can end it. The link of the Old Practice has stopped already."
   },
+  "files": {
+    "title": "Files of the Old Practice",
+    "checked": "Files were sent on {{moment}} and are being checked.",
+    "question_one": "The Old Practice must answer a question about {{count}} file.",
+    "question_other": "The Old Practice must answer a question about {{count}} files.",
+    "notAccepted_one": "The file wasn't accepted: {{reasons}}.",
+    "notAccepted_other": "The files weren't accepted: {{reasons}}.",
+    "deleted": {
+      "NO_ANSWER": "Nobody answered in time what to do about the files that weren't accepted, so they were all deleted. The Old Practice must send them again.",
+      "NOT_CHECKED": "The check of the files wasn't finished in time, so they were all deleted. The Old Practice must send them again."
+    },
+    "why": {
+      "VIRUS": "{{count}} with a virus",
+      "PASSWORD": "{{count}} with a password",
+      "NOT_SCANNABLE": "{{count}} that we couldn't check",
+      "NOT_ACCEPTED": "{{count}} of a kind that we don't take",
+      "WRONG_KIND": "{{count}} of another kind than the name says",
+      "DAMAGED": "{{count}} damaged or not complete",
+      "TOO_MUCH": "{{count}} with too much in it to check",
+      "OTHER": "{{count}} for another reason"
+    },
+    "told": {
+      "EMAILED": "The Old Practice was told.",
+      "WAITING": "The Old Practice gets an email about it. It hadn't left yet when this page was loaded.",
+      "NOT_TOLD": "We couldn't tell the Old Practice by email. Please phone it: {{phone}}.",
+      "UNSURE": "We couldn't tell the Old Practice by email. Please phone it: {{phone}}."
+    }
+  },
   "history": {
     "title": "History",
     "more": "Show earlier entries",
@@ -2249,7 +2304,22 @@
       "REMINDER_NEVER_LEFT": "The last reminder never left, so it doesn't count.",
       "REMINDER_UNCLEAR": "Nobody knows whether the last reminder arrived. It counts.",
       "REMINDERS_RAN_OUT": "The reminders have run out, and the Old Practice hasn't answered.",
-      "ANSWER_TIME_OVER": "The time for an answer is over. Your practice sends no reminders."
+      "ANSWER_TIME_OVER": "The time for an answer is over. Your practice sends no reminders.",
+      "FILES_REFUSED": "Files that the Old Practice sent weren't accepted.",
+      "FILES_LEFT_OUT": "The Old Practice chose to go on without files that weren't accepted.",
+      "FILES_TAKEN_BACK": "The Old Practice took its files back, to replace those that weren't accepted.",
+      "FILES_RETURNED": "The files of the Old Practice couldn't go on, so it must send files again.",
+      "CHECK_DELAYED": "The check of the files is taking longer than usual."
+    },
+    "filesRefused": "Of the files that the Old Practice sent, these weren't accepted: {{reasons}}.",
+    "filesLeftOut_one": "The Old Practice chose to go on without {{count}} file that wasn't accepted.",
+    "filesLeftOut_other": "The Old Practice chose to go on without {{count}} files that weren't accepted.",
+    "filesReturned": {
+      "ALL_REFUSED_one": "The only file wasn't accepted, so the Old Practice must send another one.",
+      "ALL_REFUSED_other": "None of {{count}} files was accepted, so the Old Practice must send others.",
+      "NO_ANSWER": "Nobody answered in time what to do about the files that weren't accepted, so they were all deleted.",
+      "NOT_CHECKED_one": "The check of the files wasn't finished in time, so {{count}} file was deleted.",
+      "NOT_CHECKED_other": "The check of the files wasn't finished in time, so {{count}} files were deleted."
     },
     "recordsSent": {
       "FULL_one": "The Old Practice sent {{count}} file and called it the full record.",
@@ -2464,6 +2534,7 @@
       "not-found": "This Request wasn't found in your practice."
     },
     "titleAgain": "Send this Request again",
+    "deletesUnsent": "Files that the Old Practice added but hasn't sent yet will be deleted.",
     "helpAgain": "The Old Practice gets a new email with a new link, which works for the full time again. The link that it had stays closed. The email says nothing about the patient.",
     "sendAgain": "Send the Request again",
     "earlier_one": "{{count}} earlier sending",

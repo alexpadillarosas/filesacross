@@ -2,17 +2,26 @@ import type { ReactNode } from 'react';
 
 interface ButtonProps {
   label: string;
+  /** What it is about, for those who hear the page, when more than one says the same. */
+  about?: string;
   /** Without it, the button sends its form. */
   onClick?: () => void;
   /** It stays reachable while something is being sent, so the keyboard keeps its place. */
   busy?: boolean;
 }
 
-function Plain({ label, onClick, busy = false, look }: ButtonProps & { look: string }): ReactNode {
+function Plain({
+  label,
+  about,
+  onClick,
+  busy = false,
+  look,
+}: ButtonProps & { look: string }): ReactNode {
   return (
     <button
       type={onClick ? 'button' : 'submit'}
       aria-disabled={busy}
+      aria-label={about === undefined ? undefined : `${label}: ${about}`}
       onClick={busy ? undefined : onClick}
       className={`cursor-pointer aria-disabled:cursor-progress ${look}`}
     >

@@ -130,6 +130,8 @@ function answeredWith(
 }
 
 const PAUSE = 15_000;
+/** Between two questions about the same that nobody answers. */
+const LONGEST_PAUSE = 5 * 60_000;
 /** While somebody waits for a code: whether it is still on its way. */
 const PAUSE_FOR_CODE = 30_000;
 /** So long the server can wait for the news that somebody is there. */
@@ -236,6 +238,7 @@ export function createLink() {
               set({ request: answeredWith(request, undefined, []), answered: undefined });
             }
           },
+          onReturned: () => void readAnswers(of),
         }),
       });
     }
@@ -314,6 +317,31 @@ export function createLink() {
       wasRefused = false;
       startUploads(link, answer.uploads);
       set({ request: answer, formAgain: isForForm && !answer.form ? 'failed' : undefined });
+    }
+  }
+
+  /**
+   * What can be answered again. Everything else stays on the page. Until somebody says it, it asks
+   * again after a while, and each time later.
+   */
+  async function readAnswers(of: string, wait = PAUSE) {
+    const mine = reading;
+    const before = answering;
+    const isWanted = () =>
+      mine === reading && before === answering && !isStopped && typeof view.request !== 'string';
+    const answer = await seeSentRequest(of).catch(() => undefined);
+    const { request } = view;
+    if (!isWanted() || typeof request === 'string') {
+      return;
+    }
+    if (typeof answer === 'object') {
+      set({ request: answeredWith(request, answer.answer, answer.answers) });
+    } else if (answer === undefined) {
+      setTimeout(() => {
+        if (isWanted()) {
+          void readAnswers(of, Math.min(wait * 2, LONGEST_PAUSE));
+        }
+      }, wait);
     }
   }
 

@@ -66,6 +66,12 @@ public sealed interface UploadResult {
   /** The page showed other files than there are. Nothing was sent. */
   record FilesChanged() implements UploadResult {}
 
+  /** One of them wasn't accepted, and nobody said yet what to do about it. As above. */
+  record FilesRefused() implements UploadResult {}
+
+  /** Without this one, nothing would be left to send. */
+  record LastFile() implements UploadResult {}
+
   /** One of them hasn't arrived yet. As above. */
   record NotReady() implements UploadResult {}
 

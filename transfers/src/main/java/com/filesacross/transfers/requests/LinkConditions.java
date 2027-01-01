@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.access.UploadLinks.Link;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Caller;
@@ -92,6 +93,20 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
           SendingAddress.None.MERGED,
           SendingAddress.None.REJECTED ->
           new LinkConditions(LinkState.ENDED, practice);
+    };
+  }
+
+  /** Whether nobody can open the newest link of a Request ever again. */
+  static boolean isOver(
+      Connection connection, Gate gate, UploadLinks links, UUID request, Instant now)
+      throws SQLException {
+    var newest = links.newest(connection, request);
+    if (newest.isEmpty()) {
+      return true;
+    }
+    return switch (of(connection, gate, newest.get(), now).state()) {
+      case ENDED, STOPPED -> true;
+      case WORKS, LOCKED, ON_HOLD -> false;
     };
   }
 

@@ -1,6 +1,8 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.ids.Ids;
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -10,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * The rows of transfers.delivery, for the practice of the transaction. The Request is held by
@@ -19,8 +22,13 @@ final class DeliveryRows {
 
   /**
    * @param sent null for a draft
+   * @param questionToldAt when an email asked last about what isn't accepted, or null
+   * @param isDelayTold whether it was said that its checks take long
+   * @param givenUp how many files the net removed since it was sent, because this wasn't looked
+   *     after in time
    */
-  record Row(UUID id, ShownDelivery.Sent sent) {
+  record Row(
+      UUID id, ShownDelivery.Sent sent, Instant questionToldAt, boolean isDelayTold, int givenUp) {
     boolean isDraft() {
       return sent == null;
     }
@@ -33,7 +41,8 @@ final class DeliveryRows {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, sent_at, sender_name, kind FROM transfers.delivery
+            SELECT id, sent_at, sender_name, kind, question_told_at, delay_told_at IS NOT NULL, given_up
+            FROM transfers.delivery
             WHERE request_id = ? ORDER BY round DESC\
             """)) {
       question.setObject(1, request);
@@ -41,6 +50,7 @@ final class DeliveryRows {
         var found = new ArrayList<Row>();
         while (answer.next()) {
           var sentAt = answer.getObject(2, OffsetDateTime.class);
+          var toldAt = answer.getObject(5, OffsetDateTime.class);
           found.add(
               new Row(
                   answer.getObject(1, UUID.class),
@@ -49,7 +59,10 @@ final class DeliveryRows {
                       : new ShownDelivery.Sent(
                           sentAt.toInstant(),
                           answer.getString(3),
-                          Known.of(DeliveryKind.class, answer.getString(4)))));
+                          Known.of(DeliveryKind.class, answer.getString(4))),
+                  toldAt == null ? null : toldAt.toInstant(),
+                  answer.getBoolean(6),
+                  answer.getInt(7)));
         }
         return found;
       }
@@ -64,6 +77,126 @@ final class DeliveryRows {
   /** What was sent last. */
   static Optional<Row> sent(Connection connection, UUID request) throws SQLException {
     return of(connection, request).stream().filter(row -> !row.isDraft()).findFirst();
+  }
+
+  /**
+   * A draft that was sent before.
+   *
+   * @param at when it became a draft again
+   * @param refused why files weren't accepted since it was sent, once for each file. It stays so,
+   *     whatever becomes of the draft
+   */
+  record Returned(UUID delivery, Instant at, ReturnedWhy why, List<RefusedWhy> refused) {}
+
+  /** The draft of a Request, when it was sent before. */
+  static Optional<Returned> returned(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id, returned_at, returned_why, refused_whys FROM transfers.delivery
+            WHERE request_id = ? AND returned_why IS NOT NULL\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Returned(
+                    answer.getObject(1, UUID.class),
+                    answer.getObject(2, OffsetDateTime.class).toInstant(),
+                    ReturnedWhy.valueOf(answer.getString(3)),
+                    whys(answer.getArray(4))))
+            : Optional.empty();
+      }
+    }
+  }
+
+  private static List<RefusedWhy> whys(Array stored) throws SQLException {
+    return Stream.of((String[]) stored.getArray()).map(RefusedWhy::valueOf).toList();
+  }
+
+  /** Some weren't accepted after it was sent. */
+  static void addRefused(Connection connection, UUID delivery, RefusedWhy why, int count)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.delivery SET refused_whys = refused_whys || array_fill(?::text, ARRAY[?])
+            WHERE id = ?\
+            """)) {
+      change.setString(1, why.name());
+      change.setInt(2, count);
+      change.setObject(3, delivery);
+      change.executeUpdate();
+    }
+  }
+
+  /** How many weren't accepted since it was sent, also those that nobody asks about any more. */
+  static int countRefused(Connection connection, UUID delivery) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT cardinality(refused_whys) FROM transfers.delivery WHERE id = ?")) {
+      question.setObject(1, delivery);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getInt(1);
+      }
+    }
+  }
+
+  /**
+   * The net removed files of a sent one. For a draft, that is how it ends, and nothing is noted.
+   */
+  static void addGivenUp(Connection connection, UUID delivery, int files) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.delivery SET given_up = given_up + ? WHERE id = ? AND state = 'SENT'\
+            """)) {
+      change.setInt(1, files);
+      change.setObject(2, delivery);
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * The only way back of a sent one: it is the draft of the same round again. Who sent it goes, and
+   * so does its press, which can't send it a second time.
+   */
+  static void giveBack(Connection connection, UUID delivery, ReturnedWhy why, Instant now)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.delivery SET state = 'DRAFT', kind = NULL, sender_name = NULL,
+              press = NULL, sent_at = NULL, question_told_at = NULL, delay_told_at = NULL, given_up = 0,
+              returned_at = ?, returned_why = ?
+            WHERE id = ?\
+            """)) {
+      change.setObject(1, now.atOffset(ZoneOffset.UTC));
+      change.setString(2, why.name());
+      change.setObject(3, delivery);
+      change.executeUpdate();
+    }
+  }
+
+  static void noteQuestionTold(Connection connection, UUID delivery, Instant at)
+      throws SQLException {
+    note(connection, delivery, "question_told_at", at);
+  }
+
+  static void noteDelayTold(Connection connection, UUID delivery, Instant at) throws SQLException {
+    note(connection, delivery, "delay_told_at", at);
+  }
+
+  private static void note(Connection connection, UUID delivery, String column, Instant at)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.delivery SET " + column + " = ? WHERE id = ?")) {
+      change.setObject(1, at.atOffset(ZoneOffset.UTC));
+      change.setObject(2, delivery);
+      change.executeUpdate();
+    }
   }
 
   /** The draft of the next round. There is never a second one. */
@@ -96,7 +229,7 @@ final class DeliveryRows {
         connection.prepareStatement(
             """
             UPDATE transfers.delivery SET state = 'SENT', kind = ?, sender_name = ?, press = ?,
-              sent_at = ?
+              sent_at = ?, returned_at = NULL, returned_why = NULL, refused_whys = '{}'
             WHERE id = ?\
             """)) {
       change.setString(1, kind.name());

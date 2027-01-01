@@ -10,6 +10,7 @@ import com.filesacross.core.names.TypedName;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -20,9 +21,11 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -41,8 +44,8 @@ import java.util.stream.Stream;
  * <p>The row comes before the file and goes after it ({@link RemovalWork}). Whether something has
  * arrived, only the store says: neither the page nor the row of a part does.
  *
- * <p>In this story a file that has arrived whole stays {@link IncomingState#SCANNING}. Nothing
- * reads it.
+ * <p>A file that has arrived whole waits for the scanner ({@link ScanWork}) and then for our own
+ * check ({@link CheckWork}). What isn't accepted goes, and {@link RefusedFiles} keeps the reason.
  */
 @ApplicationScoped
 public class IncomingFiles {
@@ -51,6 +54,13 @@ public class IncomingFiles {
   public enum Purpose {
     RECORD
   }
+
+  /**
+   * No file stays longer before the practice gets it, whatever stands still meanwhile (D-105,
+   * open). It counts from when it was begun, as the store does. A day later comes the net of {@link
+   * #giveUpOverdue}, and at the same time the rule of the store, which asks nobody.
+   */
+  public static final Duration LONGEST_KEPT = Duration.ofDays(13);
 
   /** For the limits of a day. */
   static final Duration DAY = Duration.ofHours(24);
@@ -79,10 +89,12 @@ public class IncomingFiles {
           .toArray(Semaphore[]::new);
 
   private final UploadStore store;
+  private final Instance<UploadOwner> owners;
   private final Clock clock;
 
-  public IncomingFiles(UploadStore store, Clock clock) {
+  public IncomingFiles(UploadStore store, Instance<UploadOwner> owners, Clock clock) {
     this.store = store;
+    this.owners = owners;
     this.clock = clock;
   }
 
@@ -286,6 +298,70 @@ public class IncomingFiles {
     return read(connection, "f.subject_id = ? AND f.state <> 'REMOVING'", subject).stream()
         .map(Upload::shown)
         .toList();
+  }
+
+  /**
+   * How far the files of one subject are, without those that were given up or refused.
+   *
+   * @param there how many there are
+   * @param checking how many of them haven't passed everything
+   * @param oldest when the first of them was begun, or null without one
+   */
+  public record Progress(int there, int checking, Instant oldest) {}
+
+  public static Progress progress(Connection connection, UUID subject) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*), count(*) FILTER (WHERE state <> 'CLEARED'), min(started_at)
+            FROM core.incoming_file WHERE subject_id = ? AND state <> 'REMOVING'\
+            """)) {
+      question.setObject(1, subject);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        var oldest = answer.getObject(3, OffsetDateTime.class);
+        return new Progress(
+            answer.getInt(1), answer.getInt(2), oldest == null ? null : oldest.toInstant());
+      }
+    }
+  }
+
+  /** When the first of them is given up, unless something happens before. Null without one. */
+  public static Instant keptUntil(Connection connection, UUID subject) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT min(delete_at) FROM core.incoming_file WHERE subject_id = ? AND state <> 'REMOVING'\
+            """)) {
+      question.setObject(1, subject);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        var end = answer.getObject(1, OffsetDateTime.class);
+        return end == null ? null : end.toInstant();
+      }
+    }
+  }
+
+  /** Those that arrived so long ago that their checks take longer than usual. */
+  public static Set<UUID> late(Connection connection, UUID subject, Instant now)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id FROM core.incoming_file
+            WHERE subject_id = ? AND state IN ('SCANNING', 'CHECKING') AND finished_at <= ?\
+            """)) {
+      question.setObject(1, subject);
+      question.setObject(
+          2, now.minus(SettingValues.time(connection, Setting.SCAN_LATE)).atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        var found = new HashSet<UUID>();
+        while (answer.next()) {
+          found.add(answer.getObject(1, UUID.class));
+        }
+        return found;
+      }
+    }
   }
 
   /**
@@ -532,6 +608,7 @@ public class IncomingFiles {
         return false;
       }
     }
+    RefusedFiles.arrived(connection, file.id());
     forgetParts(connection, List.of(file.id()));
     return true;
   }
@@ -562,7 +639,7 @@ public class IncomingFiles {
     }
   }
 
-  /** They wait for their checks now, so another time counts for them. */
+  /** Another time counts for them now: they wait for their checks, or were taken back. */
   public static void keepUntil(Connection connection, UUID subject, Instant end)
       throws SQLException {
     try (var change =
@@ -610,6 +687,34 @@ public class IncomingFiles {
       }
     }
     return giveUp(connection, files);
+  }
+
+  /**
+   * Until the end of the transaction nothing changes what is found about these files, whatever the
+   * scanner or our check says at this moment. In the order of their IDs, as everybody holds them.
+   */
+  public static void hold(Connection connection, UUID subject) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT id FROM core.incoming_file WHERE subject_id = ? ORDER BY id FOR UPDATE")) {
+      question.setObject(1, subject);
+      question.execute();
+    }
+  }
+
+  /**
+   * It isn't accepted. The file goes as every other one, and its name and the reason stay for
+   * whoever sent it. The file is held.
+   *
+   * @param inner the name of the file in it that is the reason, or null
+   */
+  void refuse(Connection connection, ArrivedFile file, RefusedWhy why, String inner)
+      throws SQLException {
+    RefusedFiles.add(connection, file, why, inner, clock.instant());
+    giveUp(connection, List.of(file.id()));
+    for (var owner : owners) {
+      owner.refused(connection, file.subject());
+    }
   }
 
   /** Gives up what stayed too long, and says how many each subject had. */

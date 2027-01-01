@@ -134,7 +134,12 @@ class ChangeKindsTest {
               "REMINDER_NEVER_LEFT",
               "REMINDERS_RAN_OUT",
               "REMINDER_UNCLEAR",
-              "ANSWER_TIME_OVER"));
+              "ANSWER_TIME_OVER",
+              "FILES_REFUSED",
+              "FILES_LEFT_OUT",
+              "FILES_TAKEN_BACK",
+              "FILES_RETURNED",
+              "CHECK_DELAYED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

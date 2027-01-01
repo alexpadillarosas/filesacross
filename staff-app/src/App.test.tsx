@@ -7145,6 +7145,99 @@ describe('the Requests', () => {
     ]);
   });
 
+  it('say what became of files that were sent, by number and reason, and never which', async () => {
+    const more = {
+      a: { event: 'FILES_REFUSED', files: 2, refused: 'PASSWORD' },
+      // A later server knows another reason.
+      b: { event: 'FILES_REFUSED', files: 1, refused: 'LATER' },
+      c: { event: 'FILES_REFUSED' },
+      d: { event: 'FILES_LEFT_OUT', files: 1 },
+      e: { event: 'FILES_LEFT_OUT', files: 2 },
+      f: { event: 'FILES_TAKEN_BACK' },
+      g: { event: 'FILES_RETURNED', files: 2, returned: 'ALL_REFUSED' },
+      h: { event: 'FILES_RETURNED', files: 1, returned: 'NO_ANSWER' },
+      i: { event: 'FILES_RETURNED', files: 3, returned: 'NOT_CHECKED' },
+      j: { event: 'FILES_RETURNED', files: 3, returned: 'LATER' },
+      k: { event: 'CHECK_DELAYED' },
+    };
+    answers[OPEN] = one({ history: Object.entries(more).map(([id, what]) => entry(id, what)) });
+    await open('/requests/one');
+    expect(
+      Object.keys(more).map((id) => document.getElementById(id)?.querySelector('p')?.textContent),
+    ).toEqual([
+      "Of the files that the Old Practice sent, these weren't accepted: 2 with a password.",
+      "Of the files that the Old Practice sent, these weren't accepted: 1 for another reason.",
+      "Files that the Old Practice sent weren't accepted.",
+      "The Old Practice chose to go on without 1 file that wasn't accepted.",
+      "The Old Practice chose to go on without 2 files that weren't accepted.",
+      "The Old Practice took its files back, to replace those that weren't accepted.",
+      'None of 2 files was accepted, so the Old Practice must send others.',
+      "Nobody answered in time what to do about the files that weren't accepted, so they were all deleted.",
+      "The check of the files wasn't finished in time, so 3 files were deleted.",
+      "The files of the Old Practice couldn't go on, so it must send files again.",
+      'The check of the files is taking longer than usual.',
+    ]);
+  });
+
+  it('say that files are checked, and whether the Old Practice must answer', async () => {
+    const checked = { sentAt: '2026-12-24T01:00:00Z', questions: 0 };
+    answers[OPEN] = one({ status: 'BEING_CHECKED', checked });
+    const page = await open('/requests/one');
+    expect(screen.getByRole('heading', { name: 'Files of the Old Practice' })).toBeTruthy();
+    expect(text()).toMatch(/Files were sent on .*2026.* and are being checked\./);
+    expect(text()).not.toContain('must answer');
+    page.unmount();
+    answers[OPEN] = one({ status: 'BEING_CHECKED', checked: { ...checked, questions: 2 } });
+    await open('/requests/one');
+    expect(text()).toContain('The Old Practice must answer a question about 2 files.');
+    // Its email isn't due yet.
+    expect(text()).not.toMatch(/was told|gets an email|by email/);
+  });
+
+  it.each([
+    ['EMAILED', 'The Old Practice was told.'],
+    ['NOT_TOLD', "We couldn't tell the Old Practice by email. Please phone it: (02) 5550 1234."],
+  ])('say what became of the email while it must answer (%s)', async (told, words) => {
+    const checked = { sentAt: '2026-12-24T01:00:00Z', questions: 1, told };
+    answers[OPEN] = one({ status: 'BEING_CHECKED', checked });
+    await open('/requests/one');
+    expect(text()).toContain(`The Old Practice must answer a question about 1 file. ${words}`);
+  });
+
+  it.each([
+    [
+      'NO_ANSWER',
+      'EMAILED',
+      "Nobody answered in time what to do about the files that weren't accepted, so they were all deleted. The Old Practice must send them again. The Old Practice was told.",
+    ],
+    [
+      'NOT_CHECKED',
+      'NOT_TOLD',
+      "The check of the files wasn't finished in time, so they were all deleted. The Old Practice must send them again. We couldn't tell the Old Practice by email. Please phone it: (02) 5550 1234.",
+    ],
+  ])('say that the files were deleted, and why (%s)', async (why, told, words) => {
+    answers[OPEN] = one({ status: 'OPENED', deleted: { why, told } });
+    await open('/requests/one');
+    expect(screen.getByRole('heading', { name: 'Files of the Old Practice' })).toBeTruthy();
+    expect(text()).toContain(words);
+  });
+
+  it.each([
+    ['EMAILED', 'The Old Practice was told.'],
+    ['WAITING', 'The Old Practice gets an email about it.'],
+    ['NOT_TOLD', "We couldn't tell the Old Practice by email. Please phone it: (02) 5550 1234."],
+  ])('say that no file was accepted, and what became of the email (%s)', async (told, words) => {
+    const reasons = [
+      { why: 'VIRUS', count: 1 },
+      { why: 'PASSWORD', count: 2 },
+    ];
+    answers[OPEN] = one({ status: 'OPENED', notAccepted: { reasons, told } });
+    await open('/requests/one');
+    expect(text()).toContain(
+      `The files weren't accepted: 1 with a virus and 2 with a password. ${words}`,
+    );
+  });
+
   it('tell what happened in plain sentences', async () => {
     const change = { event: 'REQUEST_STATUS_CHANGED' };
     const ON_TABLET = { device: 'TABLET' };
@@ -9667,7 +9760,7 @@ describe('the Requests', () => {
       });
     const sending = {
       ...{ version: 3, address: 'records@harbour.example', urgent: false },
-      ...{ missing: [] as string[], others: [] },
+      ...{ missing: [] as string[], others: [], deletesUnsentFiles: true },
     };
     const refused = (more: object = {}) =>
       one({
@@ -9847,6 +9940,9 @@ describe('the Requests', () => {
       expect(has(words.stop.close)).toBe(true);
       expect(has(words.stop.withdraw)).toBe(true);
       expect(text()).toContain(words.sending.helpAgain);
+      expect(text()).toContain(
+        "Files that the Old Practice added but hasn't sent yet will be deleted.",
+      );
       // It was urgent the last time, which says nothing about this time.
       const urgent = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Mark it as urgent' });
       expect(urgent.checked).toBe(false);
@@ -9867,6 +9963,19 @@ describe('the Requests', () => {
       await press('Undo');
       expect(text()).toContain(words.sending.done.undoneAgain);
       expect(text()).not.toContain(words.sending.done.undone);
+    });
+
+    it('says nothing about unsent files while nobody can add one, or before the first time', async () => {
+      const unsent = words.sending.deletesUnsent;
+      answers[OPEN] = refused({ sending: { ...sending, deletesUnsentFiles: false } });
+      const page = await open('/requests/one');
+      expect(text()).toContain(words.sending.helpAgain);
+      expect(text()).not.toContain(unsent);
+      page.unmount();
+      answers[OPEN] = one({ status: 'READY_TO_SEND', signedForm: SIGNED_FORM, sending });
+      await open('/requests/one');
+      expect(text()).toContain(words.sending.help);
+      expect(text()).not.toContain(unsent);
     });
 
     it('is not taken for sent when a colleague ended it before it left again', async () => {

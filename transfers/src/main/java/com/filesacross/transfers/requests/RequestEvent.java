@@ -53,7 +53,12 @@ public enum RequestEvent {
   REMINDER_NEVER_LEFT,
   REMINDER_UNCLEAR,
   REMINDERS_RAN_OUT,
-  ANSWER_TIME_OVER;
+  ANSWER_TIME_OVER,
+  FILES_REFUSED,
+  FILES_LEFT_OUT,
+  FILES_TAKEN_BACK,
+  FILES_RETURNED,
+  CHECK_DELAYED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -102,8 +107,21 @@ public enum RequestEvent {
           REMINDER_NEVER_LEFT,
           REMINDER_UNCLEAR,
           REMINDERS_RAN_OUT,
-          ANSWER_TIME_OVER ->
+          ANSWER_TIME_OVER,
+          FILES_REFUSED,
+          FILES_LEFT_OUT,
+          FILES_TAKEN_BACK,
+          FILES_RETURNED,
+          CHECK_DELAYED ->
           false;
+    };
+  }
+
+  /** Whether it says how many files. */
+  boolean isAboutFiles() {
+    return switch (this) {
+      case RECORDS_SENT, FILES_REFUSED, FILES_LEFT_OUT, FILES_RETURNED -> true;
+      default -> false;
     };
   }
 }

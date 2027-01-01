@@ -76,6 +76,7 @@ public class SignInHelper {
             + " core.network_try, core.reference_try,"
             + " core.passkey, core.passkey_challenge, core.stored_file, core.outside_entry,"
             + " core.incoming_file, core.incoming_part, core.upload_start,"
+            + " core.refused_file, core.scan_alert,"
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"
             + " transfers.address_change, transfers.past_hold, transfers.stopped_mailbox,"

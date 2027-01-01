@@ -74,7 +74,14 @@ public class EmailWorker {
    * leaves when it is no news any more.
    */
   private static final Set<Template> WAITS_FOR_PRACTICE =
-      EnumSet.of(Template.REQUEST_ANSWERED, Template.REQUEST_ENDED);
+      EnumSet.of(
+          Template.REQUEST_ANSWERED,
+          Template.REQUEST_ENDED,
+          Template.FILES_NEED_ANSWER,
+          Template.FILES_NOT_ACCEPTED,
+          Template.FILES_DELETED,
+          Template.CHECK_DELAYED,
+          Template.CHECK_DELAYED_FOR_PRACTICE);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
@@ -262,7 +269,7 @@ public class EmailWorker {
         var about = answer.getObject(answer.getObject(16) == null ? 8 : 16, UUID.class);
         var email =
             isOfModule(template, grant)
-                ? new ModuleEmails.Sent(about, grant, answer.getObject(15, UUID.class))
+                ? new ModuleEmails.Sent(template, about, grant, answer.getObject(15, UUID.class))
                 : null;
         var practice = PracticeStates.current(connection);
         // Before anything is asked about its time, which doesn't run meanwhile.
@@ -605,6 +612,7 @@ public class EmailWorker {
                     .reported(
                         connection,
                         new ModuleEmails.Sent(
+                            template,
                             about == null
                                 ? links.find(connection, grant).orElseThrow().subject()
                                 : about,

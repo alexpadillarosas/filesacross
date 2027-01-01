@@ -541,7 +541,7 @@ Until this is done, the page of a practice says "please phone" as before, and no
 
 Upload `records.yaml`, name the stack `filesacross-records`, and enter the same `VisitorHost` as for the server.
 
-- **Creates:** a private store for incoming files, a key that only this store uses, and the rights of the server there. The server can take in a file and delete it. It can't read one. The key costs money each month from here on, and so do the files while they are there.
+- **Creates:** a private store for incoming files, a key that only this store uses, and the rights of the server there. Also the virus scanner of AWS for this store (GuardDuty Malware Protection for S3), and a queue for its results. The server can take in a file, read it to check it, and delete it. The key costs money each month from here on, and so do the files while they are there. The scanner costs money for each file and each GB that it scans.
 - **How long files stay:** the server deletes each at its own time. If it ever forgets one, the store removes it after 14 days, and an upload that nobody finished after 4 days. There are no older versions, so what is deleted is gone.
 - **Can't be undone:** nothing yet. Later, deleting the key makes every file unreadable.
 - **To undo:** set `Uploads` to `none` in the stack `filesacross-server` first, because it uses this one. The store and the key stay on purpose, and are charged until you delete them by hand.
@@ -549,17 +549,34 @@ Upload `records.yaml`, name the stack `filesacross-records`, and enter the same 
 Then the server needs to know the store. With `Uploads` at `closed`, the server can only delete files, and nobody can send one. With `open`, practices can.
 
 - **A new server:** choose the value of `Uploads` in `server.yaml`, also each time that you [rebuild it](#rebuild-the-server).
-- **The server that already runs** reads that only when it is new. Changing `Uploads` in the stack gives it the rights, and restarts it. Afterwards, write these two lines into `/etc/filesacross/settings`, in place of those that are there, and run `sudo systemctl restart filesacross caddy`:
+- **The server that already runs** reads that only when it is new. Changing `Uploads` in the stack gives it the rights, and restarts it. Afterwards, write these three lines into `/etc/filesacross/settings`, in place of those that are there, and run `sudo systemctl restart filesacross caddy`:
 
   ```
   UPLOADS=aws-s3
   INCOMING_ADDRESS=the IncomingAddress from the Outputs of the stack filesacross-records
+  SCAN_RESULTS=the ScanResults from the same place
   ```
 
-- **If the address is wrong:** with `UPLOADS=aws-s3`, the server doesn't start unless `INCOMING_ADDRESS` begins with `https://`. It then says so in `/var/log/filesacross/server.log`, and tries again every 2 seconds. With `UPLOADS=` empty it starts with any address, because it must also run without a store. Nobody can send a file then, but deleting also needs the address: with a wrong one nothing is deleted, and the log has an error for each file that should be gone for more than a day.
+- **If the address is wrong:** with `UPLOADS=aws-s3`, the server doesn't start unless `INCOMING_ADDRESS` begins with `https://` and `SCAN_RESULTS` is there. It then says so in `/var/log/filesacross/server.log`, and tries again every 2 seconds. With `UPLOADS=` empty it starts with any address, because it must also run without a store. Nobody can send a file then, but deleting also needs the address: with a wrong one nothing is deleted, and the log has an error for each file that should be gone for more than a day.
 - **To stop all uploads at once:** empty the line `UPLOADS=`, and run `sudo systemctl restart filesacross`. What was sent before is still deleted in time. Never set `Uploads` to `none` while files are in the store, because the server could no longer delete them.
 
 A server that was prepared before this was built also needs the new programs: run `setup.sh configure` of the new commit, or rebuild it.
+
+**What happens to each file.** The scanner of AWS looks for viruses. Only when it says that there is none, `fetch-one` writes the file into `/var/lib/filesacross-check`, and `check-one` looks into it: a program without network, keys or settings, for one file at a time. Afterwards systemd empties the folder, however the program ended. Before the next file comes, it also ends every check that is still there. While it is fetched, 2 GB of the disk stay free.
+
+**After an old practice has sent its files**, the server looks every 30 seconds at what goes on. When some aren't accepted, the page of the link asks what to do, and an email asks too after 5 minutes. When a check takes longer than 4 hours, both practices get one email. Without an answer after 72 hours, or without all results after 7 days, the files are deleted and the request is open again, as before they were sent. The 72 hours stand still while the practice is suspended or the address is on hold, but no file is kept longer than 13 days. The 5 minutes, 4 hours, 72 hours and 7 days are settings. The 13 days aren't, because they must end before the 14 days of the store.
+
+**When files wait too long**, the Super Admin gets an email, at most one a day for the same problem. It says which of these it is:
+
+- **The virus scanner gives no result.** The server asks for a new scan by itself, 30 minutes apart and at most 5 times for each file (settings). After that, the file only waits. 7 days after it was sent (a setting), it is deleted with the others, and the old practice is asked to send its files again. Look at `journalctl -t scan-one`, and in the AWS console at **GuardDuty**, **Malware Protection for S3**. A result about one of our files in a form that the server doesn't know is in that log as "unusable", with the kind of the problem. Some hours later it lies in the queue `filesacross-scan-results-unused`.
+- **Our own check doesn't get to them.** This email also comes at once when three different files after each other got no answer. Look at `/var/log/filesacross/server.log`, at `journalctl -t fetch-one`, at `systemctl status 'filesacross-check@*'`, and at the free room with `df -h /var/lib`. When the check can't begin at all, for example because a part of the release is missing, no file loses a try, and the server tries again every 5 minutes. A file that ends the check 3 times is refused by itself.
+- **They should have been deleted.** Look at `journalctl -t upload-one`.
+
+**When what an old practice sent stops moving**, nobody gets an email about it. Each server looks at everything that was sent every 30 seconds, and decides whether to ask, to go on or to delete. When that fails for one of them, `/var/log/filesacross/server.log` says `The delivery <ID> couldn't be looked at`, with the kind of the problem, at most once an hour for each. The others go on.
+
+- **Once or twice**, for example while the database restarts: nothing to do. The next run tries again.
+- **Every hour, the same ID:** its request stays at "Being checked", and nobody is asked or told. Look at the kind of the problem first: a missing right, a full disk or a timeout concerns more than this one. When only this one fails, it is a fault of ours: put a release without it on the server. The next run then does what is due, and nothing needs to be corrected by hand.
+- **Don't wait longer than its time.** One day after its time is over, its files are deleted anyway, also when the rest still fails. The request then goes back to "Opened" as soon as it can be looked at.
 
 ### Security updates
 
@@ -713,6 +730,7 @@ Tested on a developer's computer, by `./check.sh`:
 - The log of changes with the real AWS command of Amazon Linux: entries of requests, addresses and notes added through `filesacross-log.socket`, with the same stand-in for S3. Also the same entry twice, refused questions, and a store that refuses.
 - Files with the real AWS command of Amazon Linux: added, read, locked and removed through `filesacross-files.socket`, with a stand-in for S3 on the same computer. Also refused questions, a file that is there already, one that didn't arrive whole, and a store that refuses.
 - Uploads through `filesacross-uploads.socket`: started, signed, listed, put together and deleted, with a small stand-in for S3 and for the address that gives out the server's keys. The program itself also against MinIO, which refuses a part with another length or content than was signed. That no address, signature or ID of an upload is in the log.
+- Results of the virus scanner through `filesacross-scans.socket`, with the real AWS command and stand-ins for SQS and GuardDuty, and the check of files through `filesacross-fetch.socket` and `filesacross-check.socket`: that it has no network and no settings, and sees no socket of another program. That nothing is left on the disk after an answer, after a kill while a file is fetched and while a ZIP is unpacked, after its memory ran out, on a full disk, and after the server died. That a file waits when there is no room, that a check which outlives its answer is ended before the next file, and that the server answers while a ZIP that wants to fill the disk is unpacked.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on, and the search of the Directory after a restore. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
 - The weekly update with stand-ins for the package manager and the restart.
@@ -723,6 +741,7 @@ Tested on a developer's computer, by `./check.sh`:
 
 - **The public website:** its stack, its certificate, its real headers and the page for an unknown address. **The old domain:** everything, also whether Cloudflare accepts each record.
 - **The store of incoming files:** everything in the real S3: whether it accepts the rights, the key and the sums of the parts, whether a browser may send a part from our page, whether deleting is certain while a part still arrives, and the rules that remove what was forgotten.
+- **The virus scanner:** everything in the real GuardDuty: whether the plan accepts its role, whether that role can also be limited to our account with `aws:SourceAccount` (AWS doesn't document it for this role, so it isn't there), how the tag of a file looks in a result, whether a new scan gives the same kind of result, and how long scans take.
 - Creating the nine stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
 - Connecting, formatting and mounting the real database disk, making it larger, connecting a kept one, and rebuilding the server.
 - Real certificates, and opening the sites from the internet.

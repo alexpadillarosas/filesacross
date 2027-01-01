@@ -26,6 +26,7 @@ import com.filesacross.core.email.SendingAddress;
 import com.filesacross.core.email.Template;
 import com.filesacross.core.files.FilePurpose.Place;
 import com.filesacross.core.files.FileVault;
+import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.jobs.CleanUp;
@@ -108,6 +109,7 @@ class SendRequestTest {
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
+  @Inject UploadSwitch uploads;
 
   private final List<EmailReports.Report> reports = new ArrayList<>();
 
@@ -332,7 +334,8 @@ class SendRequestTest {
                   });
             });
     var opened =
-        new Requests(new Transactions(between), requestAnswers, notices, reminders, gate, clock)
+        new Requests(
+                new Transactions(between), requestAnswers, notices, reminders, uploads, gate, clock)
             .open(
                 PracticeScope.of(both.one().id()),
                 SignedIn.with(staff.id(), session),
@@ -1066,14 +1069,17 @@ class SendRequestTest {
     emails.sendDue();
     // Every email that another business ever gets. A new one must be tried too, as the code for a
     // link is in LinkTest, the end of a Request in WithdrawSentRequestTest, and the address that
-    // was
-    // replaced in AddressChangeTest.
+    // was replaced in AddressChangeTest. Those about files are in DeliveryWorkTest.
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactly(
             Template.REQUEST,
             Template.REQUEST_REMINDER,
             Template.REQUEST_ENDED,
+            Template.FILES_NEED_ANSWER,
+            Template.FILES_NOT_ACCEPTED,
+            Template.FILES_DELETED,
+            Template.CHECK_DELAYED,
             Template.UPLOAD_CODE,
             Template.ADDRESS_REPLACED);
     var email = SentEmails.all().getFirst();

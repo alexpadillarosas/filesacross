@@ -51,10 +51,23 @@ class HelperSocket {
 
   /**
    * @param question one line, without its end
+   * @throws HelperMissingException also when the program ended before it read this line
    */
   String ask(String question) {
-    var answer = ask((question + "\n").getBytes(StandardCharsets.US_ASCII), LONGEST_ANSWER);
-    return new String(answer, StandardCharsets.US_ASCII);
+    try {
+      var answer = ask((question + "\n").getBytes(StandardCharsets.US_ASCII), LONGEST_ANSWER);
+      return new String(answer, StandardCharsets.US_ASCII);
+    } catch (HelperMissingException e) {
+      throw e;
+    } catch (TemporarilyUnavailableException e) {
+      if (e.getCause() instanceof ExecutionException ended
+          && ended.getCause() instanceof IOException) {
+        // The system breaks a connection off only while something of the question lies there
+        // unread.
+        throw new HelperMissingException("The " + name + " didn't read the question", e);
+      }
+      throw e;
+    }
   }
 
   /**
@@ -83,7 +96,12 @@ class HelperSocket {
       // Such a connection has no time limit of its own. Closing it ends the other thread.
       Thread.ofVirtual().start(() -> exchange(channel, question, most, answer));
       return answer.get(longestAnswer.toNanos(), TimeUnit.NANOSECONDS);
-    } catch (IOException | ExecutionException | TimeoutException e) {
+    } catch (ExecutionException e) {
+      if (e.getCause() instanceof HelperMissingException missing) {
+        throw missing;
+      }
+      throw new TemporarilyUnavailableException("The " + name + " doesn't answer", e);
+    } catch (IOException | TimeoutException e) {
       throw new TemporarilyUnavailableException("The " + name + " doesn't answer", e);
     }
   }
@@ -92,6 +110,12 @@ class HelperSocket {
       SocketChannel channel, byte[] question, int most, CompletableFuture<byte[]> answer) {
     try {
       channel.connect(UnixDomainSocketAddress.of(socket));
+    } catch (IOException e) {
+      answer.completeExceptionally(
+          new HelperMissingException("The " + name + " can't be reached", e));
+      return;
+    }
+    try {
       var out = ByteBuffer.wrap(question);
       while (out.hasRemaining()) {
         channel.write(out);

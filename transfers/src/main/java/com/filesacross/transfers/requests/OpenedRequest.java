@@ -1,10 +1,12 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.email.EmailState;
+import com.filesacross.core.files.RefusedWhy;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.SortedMap;
 
 /**
  * One Request with everything that its page shows.
@@ -22,6 +24,9 @@ import java.util.List;
  *     still end. Each has a link of its own that goes on
  * @param sending what sending it needs, or null when it can't be sent now
  * @param sent what became of it since it was sent, or null when it never was
+ * @param checked what is known of the files while they are checked, or null
+ * @param notAccepted what to know when none of them was accepted, until it sends others, or null
+ * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param answers what the Old Practice answered, the newest first
  * @param resume what to know before letting the Old Practice go on, or null when nothing stops it
  * @param history the first part
@@ -39,6 +44,9 @@ public record OpenedRequest(
     List<SigningPack.Request> sentOthers,
     Sending sending,
     Sent sent,
+    Checked checked,
+    NotAccepted notAccepted,
+    Deleted deleted,
     List<GivenAnswer> answers,
     Resume resume,
     HistoryPart history,
@@ -64,6 +72,8 @@ public record OpenedRequest(
    * @param notSent why it wasn't sent after somebody had pressed, or null
    * @param others open Requests of the practice for the same Patient to the same Old Practice, of
    *     other signatures
+   * @param isUploadOn whether the Old Practice can have added files that it hasn't sent. Those are
+   *     deleted when the Request is sent again. It says nothing about whether there are any
    */
   public record Sending(
       int version,
@@ -73,7 +83,26 @@ public record OpenedRequest(
       boolean isUrgent,
       Pending pending,
       NotSent notSent,
-      List<ExistingRequest> others) {}
+      List<ExistingRequest> others,
+      boolean isUploadOn) {}
+
+  /**
+   * @param questions about how many files the Old Practice must say something
+   * @param told what became of the email that asks, or null as long as none was due
+   */
+  public record Checked(Instant sentAt, int questions, EndNotices.Told told) {}
+
+  /**
+   * @param reasons how many files for each one, of all that were sent. Never a name
+   * @param told what became of the email about it
+   */
+  public record NotAccepted(SortedMap<RefusedWhy, Integer> reasons, EndNotices.Told told) {}
+
+  /**
+   * @param why {@link ReturnedWhy#NO_ANSWER} or {@link ReturnedWhy#NOT_CHECKED}
+   * @param told as above
+   */
+  public record Deleted(ReturnedWhy why, EndNotices.Told told) {}
 
   /**
    * @param by the name of whoever pressed, or null without one

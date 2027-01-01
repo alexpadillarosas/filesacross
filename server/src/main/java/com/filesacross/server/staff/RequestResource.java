@@ -3,6 +3,7 @@ package com.filesacross.server.staff;
 import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.email.EmailState;
+import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.server.access.Access;
@@ -48,6 +49,7 @@ import com.filesacross.transfers.requests.RequestPage;
 import com.filesacross.transfers.requests.RequestPage.OpenOrFinished;
 import com.filesacross.transfers.requests.RequestPage.Place;
 import com.filesacross.transfers.requests.Requests;
+import com.filesacross.transfers.requests.ReturnedWhy;
 import com.filesacross.transfers.requests.SearchQuestion;
 import com.filesacross.transfers.requests.SearchQuestion.FoundPlace;
 import com.filesacross.transfers.requests.SignedBy;
@@ -502,8 +504,11 @@ public class RequestResource {
    * @param problem what the Patient said is wrong with the form. Left out without one
    * @param formEnded why the form was closed unsigned. Left out for everything else
    * @param wrongDates how many wrong dates of birth were given before that, never which. As above
-   * @param files how many the Old Practice sent, never which. Left out for everything else
+   * @param files how many the Old Practice sent, or how many of them this is about, never which.
+   *     Left out for everything else
    * @param sentAs whether it said that they are the full record or a summary. As above
+   * @param refused why they weren't accepted. As above
+   * @param returned why they aren't sent any more. As above
    * @param method how it was signed. Left out for everything else
    * @param signedBy whether the Patient signed it. As above
    * @param device that a code or a form was for. As above, and when this version doesn't know it
@@ -535,6 +540,8 @@ public class RequestResource {
       Integer wrongDates,
       Integer files,
       DeliveryKind sentAs,
+      RefusedWhy refused,
+      ReturnedWhy returned,
       SigningMethod method,
       SignedBy signedBy,
       SigningDevice device,
@@ -564,6 +571,8 @@ public class RequestResource {
           entry.wrongDates(),
           entry.files(),
           entry.sentAs(),
+          entry.refused(),
+          entry.returned(),
           entry.method(),
           entry.signedBy(),
           entry.device(),
@@ -638,10 +647,12 @@ public class RequestResource {
    *     somebody presses "Send" again
    * @param notSent why it wasn't sent after somebody had pressed "Send". Left out without a reason
    * @param others open ones, the newest first
+   * @param deletesUnsentFiles whether sending it again deletes files that the Old Practice may have
+   *     added and not sent. It doesn't say whether there are any
    */
   @Schema(
       name = "RequestSending",
-      requiredProperties = {"version", "missing", "urgent", "others"})
+      requiredProperties = {"version", "missing", "urgent", "others", "deletesUnsentFiles"})
   public record SendingAnswer(
       int version,
       String address,
@@ -650,7 +661,8 @@ public class RequestResource {
       boolean urgent,
       PendingAnswer pending,
       NotSent notSent,
-      List<OtherRequestAnswer> others) {
+      List<OtherRequestAnswer> others,
+      boolean deletesUnsentFiles) {
 
     static SendingAnswer of(OpenedRequest.Sending sending) {
       if (sending == null) {
@@ -669,7 +681,8 @@ public class RequestResource {
           sending.notSent(),
           sending.others().stream()
               .map(one -> new OtherRequestAnswer(one.id(), one.reference(), one.preparedAt()))
-              .toList());
+              .toList(),
+          sending.isUploadOn());
     }
   }
 
@@ -749,6 +762,67 @@ public class RequestResource {
   public record EarlierSendingAnswer(String address, Instant at, EmailState emailState) {}
 
   /**
+   * What the Old Practice sent is being checked.
+   *
+   * @param questions about how many files it must say something first. It is asked itself
+   * @param told whether the email that asks it has left. Left out while none is due
+   */
+  @Schema(
+      name = "CheckedFiles",
+      requiredProperties = {"sentAt", "questions"})
+  public record CheckedAnswer(Instant sentAt, int questions, Told told) {
+
+    static CheckedAnswer of(OpenedRequest.Checked checked) {
+      return checked == null
+          ? null
+          : new CheckedAnswer(checked.sentAt(), checked.questions(), checked.told());
+    }
+  }
+
+  @Schema(
+      name = "RefusedCount",
+      requiredProperties = {"why", "count"})
+  public record RefusedCountAnswer(RefusedWhy why, int count) {}
+
+  /**
+   * None of the files that the Old Practice sent was accepted, so it must send others.
+   *
+   * @param reasons never the name of a file
+   * @param told whether the email about it has left
+   */
+  @Schema(
+      name = "NotAcceptedFiles",
+      requiredProperties = {"reasons", "told"})
+  public record NotAcceptedAnswer(List<RefusedCountAnswer> reasons, Told told) {
+
+    static NotAcceptedAnswer of(OpenedRequest.NotAccepted files) {
+      return files == null
+          ? null
+          : new NotAcceptedAnswer(
+              files.reasons().entrySet().stream()
+                  .map(one -> new RefusedCountAnswer(one.getKey(), one.getValue()))
+                  .toList(),
+              files.told());
+    }
+  }
+
+  /**
+   * What the Old Practice sent was deleted before the practice got it, so it must send files again.
+   *
+   * @param why NO_ANSWER or NOT_CHECKED
+   * @param told whether the email about it has left
+   */
+  @Schema(
+      name = "DeletedFiles",
+      requiredProperties = {"why", "told"})
+  public record DeletedAnswer(ReturnedWhy why, Told told) {
+
+    static DeletedAnswer of(OpenedRequest.Deleted files) {
+      return files == null ? null : new DeletedAnswer(files.why(), files.told());
+    }
+  }
+
+  /**
    * What the Old Practice answered instead of sending the Record.
    *
    * @param kind left out when this version doesn't know it
@@ -801,6 +875,9 @@ public class RequestResource {
    * @param sentOthers of the same signature, which this Request doesn't end
    * @param sending left out when it can't be sent now
    * @param sent left out when it was never sent
+   * @param checked left out unless files are being checked
+   * @param notAccepted left out unless none of the files was accepted that were sent last
+   * @param deleted left out unless those that were sent last were deleted for another reason
    * @param answers what the Old Practice answered, the newest first
    * @param resume left out unless Staff can let the Old Practice go on
    * @param namedAs how the Signed Form names the Old Practice, when FilesAcross found that it is
@@ -863,6 +940,9 @@ public class RequestResource {
       List<SentOtherAnswer> sentOthers,
       SendingAnswer sending,
       SentAnswer sent,
+      CheckedAnswer checked,
+      NotAcceptedAnswer notAccepted,
+      DeletedAnswer deleted,
       List<GivenAnswerAnswer> answers,
       ResumeAnswer resume,
       Instant since,
@@ -911,6 +991,9 @@ public class RequestResource {
               .toList(),
           SendingAnswer.of(opened.sending()),
           SentAnswer.of(opened.sent()),
+          CheckedAnswer.of(opened.checked()),
+          NotAcceptedAnswer.of(opened.notAccepted()),
+          DeletedAnswer.of(opened.deleted()),
           opened.answers().stream().map(GivenAnswerAnswer::of).toList(),
           ResumeAnswer.of(opened.resume()),
           opened.since(),

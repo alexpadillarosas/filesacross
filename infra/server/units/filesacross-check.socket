@@ -1,0 +1,16 @@
+# The narrow way to the program that opens files of strangers. Only the user filesacross can open it.
+[Unit]
+Description=Where the FilesAcross server has a file looked into
+
+[Socket]
+ListenStream=/run/filesacross-check.sock
+SocketUser=filesacross
+SocketMode=0600
+Accept=yes
+# One file at a time (CheckHelper). The place is free only when ExecStopPost is done, too.
+MaxConnections=1
+# Otherwise systemd closes the whole socket for good after 200 connections in 2 seconds.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

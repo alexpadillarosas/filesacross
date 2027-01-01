@@ -8,7 +8,7 @@ const LINK = '0190c1a0-0000-7000-8000-000000000001';
 const MB = 1024 * 1024;
 const PART = 4;
 const RED_GUM = { name: 'Red Gum Clinic', phone: '(02) 5550 1234' };
-const SENT = 'We have your files and are checking them. You can close this page.';
+const SENT = "Your files were sent, and we're checking them. You can close this page.";
 const problem = (status: number, code: string, more = {}) =>
   Response.json({ type: 'about:blank', status, code, ...more }, { status });
 const nothing = () => new Response(null, { status: 204 });
@@ -19,8 +19,9 @@ interface Known {
   size: number;
   modified: number;
   partSize: number;
-  state: 'UPLOADING' | 'CHECKING';
+  state: 'UPLOADING' | 'CHECKING' | 'PASSED';
   begun: number[];
+  late: boolean;
 }
 // The API client keeps the "fetch" that exists when it is first loaded.
 const server = vi.hoisted(() => {
@@ -29,8 +30,20 @@ const server = vi.hoisted(() => {
   return answer;
 });
 let files: Known[];
+let refused: {
+  id: string;
+  name: string;
+  size: number;
+  why: string;
+  inner: string | null;
+  leftOut: boolean;
+  /** The file that was added in its place. */
+  by?: string;
+}[];
 let sent: { at: string; name: string; kind: string } | undefined;
 let isOpen: boolean;
+let returned: string | undefined;
+let keptUntil: string | undefined;
 let limits: {
   size: number;
   files: number;
@@ -88,10 +101,29 @@ class Call {
   }
 }
 
-const list = () => Response.json({ open: isOpen, files, limits, ...(sent && { sent }) });
+/** As the server: one is hidden while the file in its place is uploaded, and gone when that arrives. */
+function list() {
+  const inPlace = ({ by }: { by?: string }) => files.find((one) => one.id === by)?.state;
+  refused = refused.filter((one) => !['CHECKING', 'PASSED'].includes(inPlace(one) ?? ''));
+  return Response.json({
+    ...{ open: isOpen, files, limits, ...(sent && { sent }), ...(returned && { returned }) },
+    ...(!sent && files.length > 0 && keptUntil && { keptUntil }),
+    ...(sent && refused.some((one) => !one.leftOut) && { answerBy: '2026-12-27T03:30:00Z' }),
+    refused: refused.filter((one) => inPlace(one) !== 'UPLOADING'),
+  });
+}
+
+/** What was sent is a draft again. */
+function giveBack(why: string) {
+  sent = undefined;
+  isOpen = true;
+  returned = why;
+}
 
 function answer(what: string, body: Record<string, unknown>): Response {
-  const [, id = '', call = what] = /^files\/([\w-]{36})\/(\w+)$/.exec(what) ?? [];
+  const [, refusedId] = /^files\/([\w-]{36})\/leave-out$/.exec(what) ?? [];
+  const [, id = '', call = refusedId ? 'leave' : what] =
+    /^files\/([\w-]{36})\/(\w+)$/.exec(what) ?? [];
   const file = files.find((one) => one.id === id);
   if (id && !file) {
     return problem(404, 'not-found');
@@ -112,13 +144,16 @@ function answer(what: string, body: Record<string, unknown>): Response {
     case 'files/add': {
       const { name, size, modified } = body as { name: string; size: number; modified: number };
       const added = crypto.randomUUID();
+      refused.filter((one) => one.id === body.replaces).forEach((one) => (one.by = added));
+      refused.forEach((one) => (one.leftOut = false));
       files.push({
         ...{ id: added, name, size, modified, partSize: PART },
-        ...{ state: 'UPLOADING', begun: [] },
+        ...{ state: 'UPLOADING', begun: [], late: false },
       });
       return Response.json({ file: added });
     }
     case 'continue':
+      refused.filter((one) => one.id === body.replaces).forEach((one) => (one.by = id));
       return Response.json({
         whole: false,
         arrived: stored.filter((one) => one.startsWith(id)).map((one) => Number(one.slice(37))),
@@ -140,7 +175,14 @@ function answer(what: string, body: Record<string, unknown>): Response {
     case 'remove':
       files = files.filter((one) => one.id !== id);
       return nothing();
+    case 'leave':
+      refused.filter((one) => one.id === refusedId).forEach((one) => (one.leftOut = true));
+      return list();
+    case 'files/take-back':
+      giveBack('REPLACING');
+      return list();
     case 'send':
+      returned = undefined;
       sent = { at: '2026-12-24T01:00:00Z', name: String(body.name), kind: String(body.kind) };
       isOpen = false;
       return list();
@@ -206,8 +248,11 @@ beforeEach(() => {
   });
   vi.stubGlobal('XMLHttpRequest', Call);
   files = [];
+  refused = [];
   sent = undefined;
   isOpen = true;
+  returned = undefined;
+  keptUntil = undefined;
   limits = {
     ...{ size: 20, files: 3, endings: ['pdf', 'jpg', 'zip'], partSize: PART },
     unsentHours: 24,
@@ -503,7 +548,7 @@ describe('an upload that is interrupted', () => {
     files = [
       {
         ...{ id, name: 'long.pdf', size: 12, modified: 1000, partSize: PART },
-        ...{ state: 'UPLOADING', begun: [1, 2] },
+        ...{ state: 'UPLOADING', begun: [1, 2], late: false },
       },
     ];
     stored = [`${id} 1`];
@@ -527,7 +572,7 @@ describe('an upload that is interrupted', () => {
     files = [
       {
         ...{ id, name: 'long.pdf', size: 3, modified: 1000, partSize: PART },
-        ...{ state: 'UPLOADING', begun: [1] },
+        ...{ state: 'UPLOADING', begun: [1], late: false },
       },
     ];
     instead.continue = () => problem(409, 'file-changed');
@@ -542,7 +587,7 @@ describe('an upload that is interrupted', () => {
   /** A file that somebody began before. */
   const begun = (name: string, more: Partial<Known> = {}): Known => ({
     ...{ id: crypto.randomUUID(), name, size: 3, modified: 1000, partSize: PART },
-    ...{ state: 'UPLOADING', begun: [1], ...more },
+    ...{ state: 'UPLOADING', begun: [1], late: false, ...more },
   });
   const removals = () => asked.filter(({ what }) => what.endsWith('/remove'));
 
@@ -878,6 +923,35 @@ describe('a file', () => {
 });
 
 describe('"Send records"', () => {
+  it('says until when unsent files are kept, also when that is sooner than usual', async () => {
+    vi.setSystemTime(new Date('2026-12-24T01:00:00Z'));
+    keptUntil = new Date(2026, 11, 25, 14, 34, 30).toISOString();
+    await open();
+    choose(file('letters.pdf'));
+    await says('1 of 1 file has arrived.');
+    expect(text()).toContain(
+      "Files that aren't sent before 2:35 pm on Friday 25 December are deleted.",
+    );
+    expect(text()).not.toContain('24 hours');
+  });
+
+  it('says when it can be pressed again after too many times within a day', async () => {
+    vi.setSystemTime(new Date('2026-12-24T01:00:00Z'));
+    await open();
+    choose(file('letters.pdf'));
+    await says('1 of 1 file has arrived.');
+    fillIn('Priya Invented', 'Full record');
+    const nextAt = new Date(2026, 11, 25, 14, 34, 30).toISOString();
+    instead.send = () => problem(429, 'upload-limit', { nextAt });
+    await press('Send records');
+    await says(
+      "Nothing was sent, because the records were sent too often within a day. You can send them at 2:35 pm on Friday 25 December. If you can't wait, please phone Red Gum Clinic on (02) 5550 1234.",
+    );
+    delete instead.send;
+    await press('Send records');
+    await says(SENT);
+  });
+
   it('says what is missing, and sends nothing', async () => {
     await open();
     await press('Send records');
@@ -917,7 +991,7 @@ describe('"Send records"', () => {
     instead.send = () => {
       files.push({
         ...{ id: crypto.randomUUID(), name: 'other.pdf', size: 3, modified: 5, partSize: PART },
-        ...{ state: 'CHECKING', begun: [] },
+        ...{ state: 'CHECKING', begun: [], late: false },
       });
       delete instead.send;
       return problem(409, 'files-changed');
@@ -999,6 +1073,803 @@ describe('"Send records"', () => {
   });
 });
 
+/** As the check does it: the file is gone, and its reason is there. */
+function refuse(name: string, why: string, inner?: string) {
+  const at = files.findIndex((one) => one.name === name);
+  const [gone] = files.splice(at, 1);
+  if (!gone) {
+    throw new Error(`Not there: ${name}`);
+  }
+  refused.push({
+    // The server says "null" for what isn't there.
+    ...{ id: gone.id, name, size: gone.size, why, inner: inner ?? null, leftOut: false },
+  });
+}
+const passed = (name: string) => {
+  files.filter((one) => one.name === name).forEach((one) => (one.state = 'PASSED'));
+};
+const news = () => document.querySelector('p.sr-only[aria-live=polite]')?.textContent;
+const looks = () => asked.filter(({ what }) => what === 'files').length;
+const seen = (state: DocumentVisibilityState) => {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+};
+
+describe('the check of a file', () => {
+  const inFile = (name: string) => {
+    const item = screen.getAllByRole('listitem').find((one) => one.textContent.includes(name));
+    if (!item) {
+      throw new Error(`Not shown: ${name}`);
+    }
+    return within(item);
+  };
+
+  beforeEach(() => {
+    const shown = vi.fn(function (this: HTMLDialogElement) {
+      this.open = true;
+    });
+    HTMLDialogElement.prototype.showModal = shown;
+    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+      this.open = false;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows each result by itself, and says it once', async () => {
+    await open();
+    choose(file('good.pdf'), file('bad.zip', 'other'));
+    await says('2 of 2 files have arrived.');
+    expect(inFile('good.pdf').getByText('Checking the file…')).toBeTruthy();
+    passed('good.pdf');
+    await pass(5000);
+    expect(inFile('good.pdf').getByText('No viruses found')).toBeTruthy();
+    expect(news()).toBe('good.pdf: No viruses found.');
+    refuse('bad.zip', 'PASSWORD');
+    await pass(5000);
+    expect(news()).toBe('bad.zip: Not accepted: this ZIP has a password.');
+    expect(text()).toContain('1 of 1 file has arrived.');
+    const now = looks();
+    // Nothing goes on any more, so nobody asks.
+    await pass(300_000);
+    expect(looks()).toBe(now);
+  });
+
+  it.each([
+    ['a.zip', 'VIRUS', undefined, 'we found a virus', 'The file was deleted. Ask whoever'],
+    ['a.zip', 'PASSWORD', undefined, 'this ZIP has a password', 'Make the ZIP again without'],
+    ['a.PDF', 'PASSWORD', undefined, 'this PDF has a password', 'Save it again without a'],
+    [
+      'a.zip',
+      'PASSWORD',
+      'in/b.pdf',
+      'a file in it has a password',
+      'The problem is in "in/b.pdf".',
+    ],
+    [
+      'a.zip',
+      'NOT_ACCEPTED',
+      undefined,
+      "we don't take this",
+      'You can send PDF, JPG, ZIP and XML files.',
+    ],
+    [
+      'a.zip',
+      'NOT_ACCEPTED',
+      'b.exe',
+      "we don't take this",
+      'Take it out of the ZIP, then add the',
+    ],
+    ['a.pdf', 'NOT_ACCEPTED', 'b.exe', "we don't take this", '"b.exe", which is attached to it.'],
+    ['a.pdf', 'WRONG_KIND', undefined, "isn't what its name says", 'Export or save it again'],
+    ['a.pdf', 'DAMAGED', undefined, 'is damaged or not complete', 'Export or save it again'],
+    ['a.zip', 'TOO_MUCH', undefined, 'holds too much to check', 'in several smaller ZIPs'],
+    ['a.pdf', 'NOT_SCANNABLE', undefined, "we couldn't check this file", 'Save it as a PDF'],
+    [
+      'a.xml',
+      'NOT_ACCEPTED',
+      'b.exe',
+      "we don't take this",
+      'which is part of it. Export it again',
+    ],
+    ['a.xml', 'PASSWORD', undefined, 'a file in it has a password', 'Export it again without that'],
+    ['a.xml', 'NOT_ACCEPTED', undefined, "we don't take this", 'Export it again without attached'],
+    ['a.pdf', 'NOT_ACCEPTED', undefined, "we don't take this", 'Save it as a new PDF without it'],
+    ['a.pdf', 'TOO_MUCH', undefined, 'holds too much to check', 'Split it into several smaller'],
+    ...['__MACOSX/a/._b.pdf', 'a/._b.pdf', '.DS_Store', 'a/b/.DS_Store'].map(
+      (inner): [string, string, string, string, string] => [
+        ...(['a.zip', 'NOT_ACCEPTED', inner, "we don't take this"] as const),
+        'Your Mac added hidden files to this ZIP. Add the files one by one instead, without a ZIP.',
+      ],
+    ),
+    ['a.zip', 'NOT_ACCEPTED', 'a._b/c', "we don't take this", 'The problem is in "a._b/c".'],
+  ])(
+    'says what is wrong with %s (%s, %s), and what helps',
+    async (name, why, inner, title, help) => {
+      limits.endings.push('xml');
+      await open();
+      choose(file(name));
+      await says('1 of 1 file has arrived.');
+      refuse(name, why, inner);
+      await pass(5000);
+      const item = inFile(name);
+      expect(item.getByText(new RegExp(`^Not accepted: .*${title}`))).toBeTruthy();
+      expect(text()).toContain(help);
+    },
+  );
+
+  it('says when it takes longer than usual, before and after Send, and stops nobody', async () => {
+    const words = "The check is taking longer than usual. You don't need to do anything.";
+    await open();
+    choose(file('good.pdf'));
+    await says('1 of 1 file has arrived.');
+    expect(text()).not.toContain(words);
+    files.forEach((one) => (one.late = true));
+    await pass(5000);
+    expect(inFile('good.pdf').getByText(words)).toBeTruthy();
+    fillIn('Priya Invented', 'Full record');
+    await press('Send records');
+    await says(SENT);
+    // Now nobody needs to stay, so the page says once how they would hear of it.
+    expect(text()).toContain(`${words} We'll email you if we need you.`);
+    files.forEach((one) => (one.late = false));
+    passed('good.pdf');
+    await pass(5000);
+    expect(text()).not.toContain(words);
+  });
+
+  it('never says that there is nothing to do while another file is asked about', async () => {
+    await open();
+    choose(file('slow.pdf'), file('bad.zip', 'bad'));
+    await says('2 of 2 files have arrived.');
+    files.forEach((one) => (one.late = true));
+    refuse('bad.zip', 'PASSWORD');
+    await pass(5000);
+    expect(inFile('slow.pdf').getByText('The check is taking longer than usual.')).toBeTruthy();
+    expect(text()).not.toContain("You don't need to do anything");
+    // It was left out, so nothing is asked any more.
+    refused.forEach((one) => (one.leftOut = true));
+    await pass(8000);
+    expect(text()).toContain("You don't need to do anything");
+    fillIn('Priya Invented', 'Full record');
+    await press('Send records');
+    await says(SENT);
+    expect(text()).toContain("You don't need to do anything");
+    refused.forEach((one) => (one.leftOut = false));
+    await pass(8000);
+    expect(text()).toContain('The check of the other files is taking longer than usual.');
+    expect(text()).not.toContain("You don't need to do anything");
+  });
+
+  it('is shown once when the answer about its arrival was lost', async () => {
+    await open();
+    // This one is being checked, so the list is asked for again and again.
+    choose(file('good.pdf', 'fine'));
+    await says('1 of 1 file has arrived.');
+    let isLost = true;
+    instead.finish = () => {
+      files.forEach((one) => (one.state = 'CHECKING'));
+      return isLost ? Promise.reject(new TypeError('lost')) : problem(404, 'not-found');
+    };
+    choose(file('bad.zip'));
+    await settle(() => bodies('finish').length === 2);
+    refuse('bad.zip', 'DAMAGED');
+    await pass(5000);
+    // The answer is still lost, and the list already says what became of the file.
+    await says('is damaged or not complete');
+    expect(screen.getAllByText('bad.zip')).toHaveLength(1);
+    isLost = false;
+    await pass(60_000);
+    expect(screen.getAllByText('bad.zip')).toHaveLength(1);
+    expect(text()).not.toContain("isn't here any more");
+  });
+
+  it('is asked for less often while it takes long, and not while nobody sees the page', async () => {
+    await open();
+    choose(file('good.pdf'));
+    await says('1 of 1 file has arrived.');
+    const start = looks();
+    await pass(5000);
+    expect(looks()).toBe(start + 1);
+    await pass(7000);
+    expect(looks()).toBe(start + 1);
+    await pass(600_000);
+    const later = looks();
+    const active = bodies('active').length;
+    await pass(300_000);
+    expect(looks()).toBe(later + 10);
+    // That is no sign of somebody who is there.
+    expect(bodies('active')).toHaveLength(active);
+    seen('hidden');
+    await pass(600_000);
+    expect(looks()).toBe(later + 10);
+    seen('visible');
+    await pass(0);
+    expect(looks()).toBe(later + 11);
+  });
+
+  it('goes on after the records were sent, and shows what becomes of them', async () => {
+    await open();
+    choose(file('good.pdf'), file('bad.zip', 'other'));
+    await says('2 of 2 files have arrived.');
+    fillIn('Priya Invented', 'Full record');
+    await press('Send records');
+    await says(SENT);
+    expect(inFile('good.pdf').getByText('Checking the file…')).toBeTruthy();
+    passed('good.pdf');
+    refuse('bad.zip', 'VIRUS');
+    await pass(5000);
+    expect(inFile('good.pdf').getByText('No viruses found')).toBeTruthy();
+    expect(inFile('bad.zip').getByText('Not accepted: we found a virus')).toBeTruthy();
+    expect(news()).toBe('good.pdf: No viruses found. bad.zip: Not accepted: we found a virus.');
+    expect(screen.queryByRole('button', { name: /Choose another|Continue without/ })).toBeNull();
+    expect(text()).toContain("We couldn't accept 1 of your files. Send the others, or replace it.");
+    // Nobody can close the page yet.
+    expect(text()).not.toContain(SENT);
+    // Sent by this page, so nothing came too late.
+    expect(text()).not.toContain('Somebody else sent');
+  });
+
+  it('keeps the keyboard at a file that is refused', async () => {
+    await open();
+    choose(file('bad.zip'), file('good.pdf', 'fine'));
+    await says('2 of 2 files have arrived.');
+    button('Remove bad.zip').focus();
+    refuse('bad.zip', 'DAMAGED');
+    await pass(5000);
+    expect(document.activeElement?.textContent).toContain('bad.zip');
+    expect(document.activeElement?.tagName).toBe('LI');
+  });
+});
+
+describe('a refused file', () => {
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+  });
+
+  async function withRefused(...names: string[]) {
+    await open();
+    choose(...names.map((name) => file(name)), file('good.pdf', 'fine'));
+    await says(`${String(names.length + 1)} of ${String(names.length + 1)} files have arrived.`);
+    names.forEach((name) => {
+      refuse(name, name.endsWith('.zip') ? 'PASSWORD' : 'DAMAGED');
+    });
+    await pass(5000);
+    fillIn('Priya Invented', 'Full record');
+  }
+
+  it('stops Send until it is left out, and the keyboard goes on beside Send', async () => {
+    await withRefused('bad.zip');
+    await press('Send records');
+    expect(text()).toContain('Replace the refused file, or choose "Continue without it".');
+    expect(bodies('send')).toEqual([]);
+    await press('Continue without it: bad.zip');
+    const dialog = within(screen.getByRole('dialog', { name: 'The record will be incomplete' }));
+    expect(
+      dialog.getByText(
+        "bad.zip won't be sent. We'll tell Red Gum Clinic that a file was left out, and it may ask you for it later.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Leave it out' }));
+    await pass(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const words =
+      "This record is incompletebad.zip was left out. We'll tell Red Gum Clinic. To include it, add the file again without a password.";
+    expect(document.activeElement?.textContent).toBe(words);
+    expect(text()).not.toContain('Replace the refused file');
+    await press('Send records');
+    await says(SENT);
+    expect(bodies('send')[0]?.files).toEqual(files.map(({ id }) => id));
+    expect(text()).toContain(
+      "This record is incompletebad.zip was left out. Not accepted: this ZIP has a password. We'll tell Red Gum Clinic.",
+    );
+    // Once, and not also among those that were sent.
+    expect(
+      screen.getAllByRole('listitem').filter((one) => one.textContent.includes('bad')),
+    ).toEqual([]);
+  });
+
+  it('is asked about again when somebody goes back, or adds another file', async () => {
+    await withRefused('bad.pdf');
+    await press('Continue without it: bad.pdf');
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    await pass(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await press('Continue without it: bad.pdf');
+    await press('Go back');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(bodies('leave-out')).toEqual([]);
+    await press('Continue without it: bad.pdf');
+    await press('Leave it out');
+    expect(text()).toContain('To include it, add a copy that we can accept.');
+    choose(file('more.pdf', 'more'));
+    await says('2 of 2 files have arrived.');
+    expect(text()).not.toContain('This record is incomplete');
+    expect(button('Continue without it: bad.pdf')).toBeTruthy();
+  });
+
+  it('is replaced by the file that is chosen for it, and by no later one', async () => {
+    await withRefused('bad.zip', 'worse.zip');
+    const [bad] = refused;
+    await press('Choose another file: bad.zip');
+    choose(file('new.zip', 'new'), file('more.pdf', 'more'));
+    await settle(() => bodies('files/add').length === 5);
+    expect(bodies('files/add').map(({ replaces }) => replaces)).toEqual([
+      ...[undefined, undefined, undefined],
+      ...[bad?.id, undefined],
+    ]);
+    await says('3 of 3 files have arrived.');
+    expect(text()).not.toContain('bad.zip');
+    expect(button('Choose another file: worse.zip')).toBeTruthy();
+  });
+
+  it.each(['on its way', 'not known yet'])(
+    'is there again when the file in its place is removed while it is %s',
+    async (how) => {
+      await withRefused('bad.zip');
+      let known: (() => void) | undefined;
+      if (how === 'on its way') {
+        store = () => 'waits';
+      } else {
+        instead['files/add'] = (body: Record<string, unknown>) => {
+          const said = answer('files/add', body);
+          // The answer is on its way when somebody removes the file.
+          return known
+            ? said
+            : new Promise(
+                (resolve) =>
+                  (known = () => {
+                    resolve(said);
+                  }),
+              );
+        };
+      }
+      await press('Choose another file: bad.zip');
+      choose(file('new.zip', 'new'));
+      await settle(() => (how === 'on its way' ? calls.length > 0 : known !== undefined));
+      if (how === 'on its way') {
+        await settle(() => screen.queryByRole('button', { name: /Choose another/ }) === null);
+      }
+      if (how === 'not known yet') {
+        // The same press again gives the same file.
+        instead['files/add'] = () => Response.json({ file: files.at(-1)?.id });
+      }
+      await press('Remove new.zip');
+      known?.();
+      await settle(() => bodies('remove').length === 1);
+      await settle(() => screen.queryByRole('button', { name: /Choose another/ }) !== null);
+      expect(text()).not.toContain('new.zip');
+      await press('Send records');
+      expect(text()).toContain('Replace the refused file, or choose "Continue without it".');
+      expect(bodies('send')).toEqual([]);
+    },
+  );
+
+  it('is replaced by a file whose upload had stopped before, too', async () => {
+    const half = crypto.randomUUID();
+    files.push({
+      ...{ id: half, name: 'new.zip', size: 3, modified: 1000, partSize: PART },
+      ...{ state: 'UPLOADING', begun: [1], late: false },
+    });
+    await open();
+    choose(file('bad.zip'));
+    await says('1 of 2 files have arrived.');
+    refuse('bad.zip', 'PASSWORD');
+    await pass(5000);
+    const [bad] = refused;
+    await press('Choose another file: bad.zip');
+    choose(file('new.zip', 'new'));
+    await says('1 of 1 file has arrived.');
+    expect(bodies('continue').map(({ replaces }) => replaces)).toEqual([bad?.id]);
+    expect(text()).not.toContain('bad.zip');
+  });
+
+  it('that was given up when choosing is not replaced by the next file', async () => {
+    await withRefused('bad.zip');
+    await press('Choose another file: bad.zip');
+    await press('Add another file');
+    choose(file('more.pdf', 'more'));
+    await says('2 of 2 files have arrived.');
+    expect(bodies('files/add').at(-1)).not.toHaveProperty('replaces');
+    expect(button('Choose another file: bad.zip')).toBeTruthy();
+  });
+
+  it('can not be left out when it is the only one', async () => {
+    await open();
+    choose(file('bad.zip'));
+    await says('1 of 1 file has arrived.');
+    refuse('bad.zip', 'PASSWORD');
+    await pass(5000);
+    expect(screen.queryByRole('button', { name: /^Continue without/ })).toBeNull();
+    expect(button('Choose another file: bad.zip')).toBeTruthy();
+    fillIn('Priya Invented', 'Full record');
+    await press('Send records');
+    expect(text()).toContain('Add at least one file.');
+  });
+
+  it.each([
+    [() => problem(409, 'last-file'), "bad.zip wasn't left out, because there's no other file"],
+    [() => problem(500, 'internal'), "We don't know whether bad.zip was left out."],
+    [() => problem(404, 'not-found'), 'Continue without it'],
+  ])('stays when the server does not leave it out', async (said, words) => {
+    await withRefused('bad.zip');
+    instead['leave-out'] = said;
+    await press('Continue without it: bad.zip');
+    await press('Leave it out');
+    await says(words);
+    expect(text()).not.toContain('This record is incomplete');
+  });
+
+  it('that nobody saw before Send is shown then', async () => {
+    await open();
+    choose(file('bad.zip'), file('good.pdf', 'fine'));
+    await says('2 of 2 files have arrived.');
+    fillIn('Priya Invented', 'Full record');
+    refuse('bad.zip', 'PASSWORD');
+    instead.send = () => problem(409, 'files-refused');
+    await press('Send records');
+    await says('Replace the refused file, or choose "Continue without it".');
+    expect(button('Continue without it: bad.zip')).toBeTruthy();
+  });
+});
+
+describe('files that were sent', () => {
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.open = true;
+    });
+    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+      this.open = false;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** One that is fine, and those that aren't accepted after they were sent. */
+  async function asked(...bad: string[]) {
+    await open();
+    choose(file('good.pdf'), ...bad.map((name) => file(name, name.slice(0, 2))));
+    await says(`${String(bad.length + 1)} of ${String(bad.length + 1)} files have arrived.`);
+    fillIn('Priya Invented', 'Full record');
+    await press('Send records');
+    await says(SENT);
+    passed('good.pdf');
+    bad.forEach((name) => {
+      refuse(name, 'PASSWORD');
+    });
+    await pass(5000);
+  }
+  const alerts = () => screen.getAllByRole('alert').map((one) => one.textContent);
+  const countOf = (what: string) => bodies(what).length;
+  const ids = (what: string) =>
+    server.mock.calls.map(([{ url }]) => url).filter((url) => url.endsWith(what));
+
+  it('can go on without the refused ones, after a warning that names each', async () => {
+    await asked('one.zip', 'two.zip');
+    expect(alerts()).toContain(
+      "We couldn't accept 2 of your files. Send the others, or replace them.",
+    );
+    expect(text()).toMatch(/Please choose before .+ Without an answer, we delete all/);
+    await press('Send the others');
+    const dialog = within(screen.getByRole('dialog', { name: 'The record will be incomplete' }));
+    expect(
+      dialog.getByText(
+        "one.zip and two.zip won't be sent. We'll tell Red Gum Clinic that 2 files were left out, and it may ask you for them later.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Go back' }));
+    expect(ids('leave-out')).toHaveLength(0);
+    await press('Send the others');
+    // One that nobody saw isn't answered about.
+    files.push({
+      ...{ id: crypto.randomUUID(), name: 'new.zip', size: 3, modified: 5, partSize: PART },
+      ...{ state: 'CHECKING', begun: [], late: false },
+    });
+    refuse('new.zip', 'VIRUS');
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Send the others' }),
+    );
+    await settle(() => ids('leave-out').length === 2);
+    await says("We couldn't accept 1 of your files.");
+    expect(text()).toContain('This record is incomplete');
+    expect(document.activeElement?.textContent).toContain('one.zip was left out.');
+    await press('Send the others');
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Send the others' }),
+    );
+    await says(SENT);
+    expect(text()).toContain(
+      "new.zip was left out. Not accepted: we found a virus. We'll tell Red Gum Clinic.",
+    );
+    expect(screen.queryByRole('button', { name: 'Replace files' })).toBeNull();
+    // Everything has ended, so nobody asks any more.
+    const now = looks();
+    await pass(300_000);
+    expect(looks()).toBe(now);
+  });
+
+  it('can be taken back to replace one, and sent again', async () => {
+    await asked('bad.zip');
+    await press('Replace files');
+    await settle(() => screen.queryByRole('button', { name: 'Send records' }) !== null);
+    expect(document.activeElement?.textContent).toContain('bad.zip');
+    // Whoever did it knows why, and the others are still there.
+    expect(text()).not.toContain('Please add them again');
+    expect(text()).toContain('No viruses found');
+    expect(text()).not.toContain('Somebody else sent');
+    // It can be answered in another way again, too.
+    expect(screen.getByRole('button', { name: "I can't send this" })).toBeTruthy();
+    const [input] = document.querySelectorAll('input[type=file]');
+    await press('Choose another file: bad.zip');
+    fireEvent.change(input ?? document, { target: { files: [file('better.zip', 'better')] } });
+    await says('2 of 2 files have arrived.');
+    fillIn('Priya Invented', 'Full record');
+    await press('Send records');
+    await says(SENT);
+    const [first, second] = bodies('send');
+    expect(second?.press).not.toBe(first?.press);
+    expect(text()).not.toContain('bad.zip');
+  });
+
+  it('say so when nobody knows whether the answer arrived, and it can be given again', async () => {
+    await asked('bad.zip');
+    instead['files/take-back'] = () => Promise.reject(new TypeError('lost'));
+    await press('Replace files');
+    await says("We don't know whether your answer arrived. Please try again.");
+    delete instead['files/take-back'];
+    await press('Replace files');
+    await settle(() => screen.queryByRole('button', { name: 'Send records' }) !== null);
+    expect(text()).not.toContain("We don't know whether your answer arrived");
+  });
+
+  it('show how it is now when a colleague answered first', async () => {
+    await asked('bad.zip');
+    // The server takes nothing back then, and says how it is.
+    instead['files/take-back'] = () => {
+      refused.forEach((one) => (one.leftOut = true));
+      return list();
+    };
+    await press('Replace files');
+    await says(SENT);
+    expect(text()).toContain('bad.zip was left out.');
+    expect(text()).not.toContain("We don't know whether");
+    // The button is gone, so the keyboard goes on where the page says why.
+    const words = 'Somebody else has already answered, so your answer changed nothing.';
+    expect(document.activeElement?.textContent).toBe(words);
+    files.forEach((one) => (one.late = true));
+    await pass(10_000);
+    expect(text()).toContain(words);
+  });
+
+  /** Presses it, and says yes to the warning when there is one. */
+  async function answerWith(name: string) {
+    await press(name);
+    const dialog = screen.queryByRole('dialog');
+    if (dialog) {
+      fireEvent.click(within(dialog).getByRole('button', { name }));
+      await pass(0);
+    }
+  }
+  const BOTH = [
+    ['Send the others', 'leave-out'],
+    ['Replace files', 'files/take-back'],
+  ] as const;
+
+  it.each(
+    BOTH.flatMap(([name, what]) => [
+      [name, what, () => problem(429, 'too-many-calls'), 'too much traffic from your network'],
+      [name, what, () => problem(500, 'internal'), "We don't know whether your answer arrived."],
+      [name, what, () => problem(503, 'temporarily-unavailable'), "We don't know whether"],
+      [name, what, () => problem(409, 'files-closed'), "Your answer wasn't taken"],
+      [name, what, () => problem(409, 'uploads-off'), "Your answer wasn't taken"],
+    ]),
+  )('say why "%s" was refused (%#)', async (name, what, said, words) => {
+    await asked('bad.zip');
+    instead[what] = said;
+    await answerWith(name);
+    await says(words);
+    // It can be answered again, and the keyboard is still there.
+    expect(button(name).getAttribute('aria-disabled')).toBe('false');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(text()).not.toMatch(/This record is incomplete/);
+    instead = {};
+    await answerWith(name);
+    await settle(() => screen.queryByRole('button', { name: 'Replace files' }) === null);
+    expect(text()).not.toContain(words);
+  });
+
+  it('say that the refused ones can only be replaced when no other one is left', async () => {
+    await asked('bad.zip');
+    instead['leave-out'] = () => problem(409, 'last-file');
+    refuse('good.pdf', 'DAMAGED');
+    await answerWith('Send the others');
+    await says("The others can't be sent, because there's no other file left.");
+    expect(screen.queryByRole('button', { name: 'Send the others' })).toBeNull();
+    expect(button('Replace files')).toBeTruthy();
+  });
+
+  it.each(BOTH)('say what happened when the time was over before "%s"', async (name, what) => {
+    await asked('bad.zip');
+    instead[what] = () => {
+      instead = {};
+      files = [];
+      giveBack('NO_ANSWER');
+      return name === 'Replace files' ? list() : problem(409, 'last-file');
+    };
+    await answerWith(name);
+    const words = 'The time to answer is over, so we deleted your files. Please add them again.';
+    await says(words);
+    expect(document.activeElement?.textContent).toBe(words);
+    expect(text()).not.toMatch(/Your files were sent|can't be sent/);
+  });
+
+  it.each(BOTH)(
+    'forget that "%s" got lost as soon as they show what it did',
+    async (name, what) => {
+      await asked('bad.zip');
+      instead[what] = () => {
+        instead = {};
+        if (name === 'Replace files') {
+          giveBack('REPLACING');
+        } else {
+          refused.forEach((one) => (one.leftOut = true));
+        }
+        throw new TypeError('lost');
+      };
+      await answerWith(name);
+      await settle(() => screen.queryByRole('button', { name: 'Replace files' }) === null);
+      await pass(0);
+      expect(text()).not.toContain("We don't know whether");
+      expect(document.activeElement?.textContent).toContain('bad.zip');
+      if (name === 'Replace files') {
+        await press('Continue without it: bad.zip');
+        await press('Leave it out');
+        fillIn('Priya Invented', 'Full record');
+        await press('Send records');
+        await says(SENT);
+        expect(text()).not.toContain("We don't know whether");
+      }
+    },
+  );
+
+  it.each([true, false])('say that nothing is sent once a colleague took them back', async (is) => {
+    await asked('bad.zip', 'two.zip');
+    giveBack('REPLACING');
+    if (is) {
+      await answerWith('Send the others');
+      // Whoever took them back decides about the rest.
+      expect(ids('leave-out')).toHaveLength(1);
+    } else {
+      button('Replace files').focus();
+      await pass(10_000);
+    }
+    const words = 'Nothing is sent at the moment, because somebody else took the files back';
+    await says(words);
+    expect(document.activeElement?.textContent).toContain(words);
+    expect(text()).not.toMatch(/Your files were sent/);
+    await press('Continue without it: two.zip');
+    await press('Leave it out');
+    await says('two.zip');
+    expect(text()).not.toContain(words);
+  });
+
+  it('close the warning when a colleague answered, and open none by themselves', async () => {
+    await asked('bad.zip');
+    // Somebody who didn't send them here, while another check still goes on.
+    leave();
+    files.forEach((one) => (one.state = 'CHECKING'));
+    await open();
+    button('Send the others').focus();
+    await press('Send the others');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    refused.forEach((one) => (one.leftOut = true));
+    await pass(10_000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement?.textContent).toContain('bad.zip was left out.');
+    files.push({
+      ...{ id: crypto.randomUUID(), name: 'new.zip', size: 3, modified: 5, partSize: PART },
+      ...{ state: 'CHECKING', begun: [], late: false },
+    });
+    refuse('new.zip', 'VIRUS');
+    await pass(60_000);
+    await says("We couldn't accept 1 of your files.");
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await press('Send the others');
+    expect(screen.getByRole('dialog').textContent).toContain("new.zip won't be sent.");
+  });
+
+  it('can be answered in another way again, also when that could not be read at first', async () => {
+    await asked('bad.zip');
+    instead.request = () => problem(500, 'internal');
+    await press('Replace files');
+    await settle(() => screen.queryByRole('button', { name: 'Send records' }) !== null);
+    await pass(20_000);
+    expect(screen.queryByRole('button', { name: "I can't send this" })).toBeNull();
+    delete instead.request;
+    await pass(60_000);
+    expect(button("I can't send this")).toBeTruthy();
+    const now = countOf('request');
+    await pass(600_000);
+    expect(countOf('request')).toBe(now);
+  });
+
+  it.each([
+    ['ALL_REFUSED', "We couldn't accept your files. Please add them again."],
+    ['NO_ANSWER', 'The time to answer is over, so we deleted your files. Please add them again.'],
+    [
+      'NOT_CHECKED',
+      "We couldn't finish checking your files, so we deleted them. Please add them again.",
+    ],
+  ])('that came back (%s) are named so, also to those who come later', async (why, words) => {
+    await asked('bad.zip');
+    files = [];
+    giveBack(why);
+    await pass(10_000);
+    await says(words);
+    expect(text()).not.toMatch(/We have your files|Your files were sent/);
+    expect(document.activeElement?.textContent).toBe(words);
+    expect(text()).toContain('Not accepted: this ZIP has a password');
+    // It still stops Send, so the page says what to do about it.
+    const each = "For each file that wasn't accepted, choose another file.";
+    expect(text()).toContain(each);
+    leave();
+    await open();
+    expect(alerts()).toContain(words);
+    // The page was opened just now, so its title is read first.
+    expect(document.activeElement?.tagName).toBe('H1');
+    choose(file('new.pdf'));
+    await says('1 of 1 file has arrived.');
+    expect(text()).not.toContain(words);
+    expect(text()).toContain(each);
+    await press('Continue without it: bad.zip');
+    await press('Leave it out');
+    await says('This record is incomplete');
+    expect(text()).not.toContain(each);
+  });
+
+  it('are asked about while a question waits, and that is no activity', async () => {
+    await asked('bad.zip');
+    await pass(300_000);
+    const now = looks();
+    const active = bodies('active').length;
+    await pass(300_000);
+    expect(looks()).toBe(now + 10);
+    expect(bodies('active')).toHaveLength(active);
+    seen('hidden');
+    await pass(300_000);
+    expect(looks()).toBe(now + 10);
+    seen('visible');
+    await pass(0);
+    expect(looks()).toBe(now + 11);
+  });
+
+  it('of which none was accepted can only be replaced', async () => {
+    await open();
+    choose(file('bad.zip'));
+    await says('1 of 1 file has arrived.');
+    fillIn('Priya Invented', 'Full record');
+    await press('Send records');
+    await says(SENT);
+    refuse('bad.zip', 'VIRUS');
+    await pass(5000);
+    expect(alerts()).toContain("We couldn't accept your files. Please add them again.");
+    expect(screen.queryByRole('button', { name: 'Send the others' })).toBeNull();
+    await press('Replace files');
+    await settle(() => screen.queryByRole('button', { name: 'Send records' }) !== null);
+  });
+});
+
 describe('the page', () => {
   it('forgets every name when the request closes', async () => {
     store = () => 'waits';
@@ -1073,7 +1944,7 @@ describe('the page', () => {
     files = [
       {
         ...{ id: crypto.randomUUID(), name: 'a.pdf', size: 2.5 * MB, modified: 1, partSize: PART },
-        ...{ state: 'CHECKING', begun: [] },
+        ...{ state: 'CHECKING', begun: [], late: false },
       },
     ];
     await open();

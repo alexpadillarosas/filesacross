@@ -26,7 +26,7 @@ class StoreSharesTest {
 
   private final CountDownLatch waiting = new CountDownLatch(2);
   private final CountDownLatch end = new CountDownLatch(1);
-  private final IncomingFiles files = new IncomingFiles(new SlowStore(), Clock.systemUTC());
+  private final IncomingFiles files = new IncomingFiles(new SlowStore(), null, Clock.systemUTC());
 
   /** Answers nothing about an upload that is called "slow" until the end of the test. */
   private final class SlowStore implements UploadStore {

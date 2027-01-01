@@ -468,6 +468,14 @@ describe('the log outside the database', () => {
 
 describe('the store of incoming files', () => {
   const { Incoming, IncomingPolicy, RecordsKey, RecordsRights } = records.Resources;
+  const {
+    ScannerRole,
+    Scanner,
+    ScanResultsRule,
+    ScanResults,
+    UnusedScanResults,
+    ScanResultsPolicy,
+  } = records.Resources;
   const rights = RecordsRights.Properties.PolicyDocument.Statement;
 
   it('is private, encrypted with its own key, and keeps nothing that was deleted', () => {
@@ -533,7 +541,7 @@ describe('the store of incoming files', () => {
     ]);
   });
 
-  it('can never be read by the server, nor can its rules be changed', () => {
+  it('can be read by the server only to check a file, and its rules can never be changed', () => {
     const known = [
       's3:ListBucket',
       's3:ListBucketMultipartUploads',
@@ -541,13 +549,26 @@ describe('the store of incoming files', () => {
       's3:ListMultipartUploadParts',
       's3:AbortMultipartUpload',
       's3:DeleteObject',
+      's3:GetObject',
     ];
     /** @param {string} effect */
     const withEffect = (effect) =>
       rights.filter((/** @type {Loose} */ { Effect }) => Effect === effect);
     expect(
       withEffect('Allow').flatMap((/** @type {Loose} */ { Action }) => [Action].flat()),
-    ).toEqual([...known, 'kms:Decrypt', 'kms:GenerateDataKey']);
+    ).toEqual([
+      ...known,
+      'sqs:ReceiveMessage',
+      'sqs:DeleteMessage',
+      'guardduty:SendObjectMalwareScan',
+      'kms:Decrypt',
+      'kms:GenerateDataKey',
+    ]);
+    expect(
+      withEffect('Allow')
+        .filter((/** @type {Loose} */ { Action }) => /GetObject|sqs|guardduty/.test(String(Action)))
+        .map((/** @type {Loose} */ { Resource }) => Resource),
+    ).toEqual(['Sub:${Incoming.Arn}/*', 'GetAtt:ScanResults.Arn', '*']);
     const [refused, ...others] = withEffect('Deny');
     expect(others).toEqual([]);
     expect(refused).toEqual({
@@ -555,6 +576,70 @@ describe('the store of incoming files', () => {
       Effect: 'Deny',
       NotAction: known,
       Resource: ['GetAtt:Incoming.Arn', 'Sub:${Incoming.Arn}/*'],
+    });
+  });
+
+  it('has a scanner that can read this store and nothing else, and marks no file', () => {
+    expect(Scanner.Properties).toEqual({
+      Role: 'GetAtt:ScannerRole.Arn',
+      ProtectedResource: { S3Bucket: { BucketName: 'Ref:Incoming' } },
+      Actions: { Tagging: { Status: 'DISABLED' } },
+    });
+    // Only the scanner itself can have this role.
+    expect(ScannerRole.Properties.AssumeRolePolicyDocument.Statement).toEqual([
+      {
+        Effect: 'Allow',
+        Principal: { Service: 'malware-protection-plan.guardduty.amazonaws.com' },
+        Action: 'sts:AssumeRole',
+      },
+    ]);
+    expect(Object.keys(ScannerRole.Properties).sort()).toEqual([
+      'AssumeRolePolicyDocument',
+      'Policies',
+    ]);
+    const [{ PolicyDocument }, ...others] = ScannerRole.Properties.Policies;
+    expect(others).toEqual([]);
+    const rule =
+      'Sub:arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*';
+    expect(
+      PolicyDocument.Statement.map((/** @type {Loose} */ { Action, Resource }) => [
+        [Action].flat().join(' '),
+        Resource,
+      ]),
+    ).toEqual([
+      ['events:PutRule events:DeleteRule events:PutTargets events:RemoveTargets', rule],
+      ['events:DescribeRule events:ListTargetsByRule', rule],
+      ['s3:GetObject s3:GetObjectVersion', 'Sub:${Incoming.Arn}/*'],
+      ['s3:PutBucketNotification s3:GetBucketNotification s3:ListBucket', 'GetAtt:Incoming.Arn'],
+      ['s3:PutObject', 'Sub:${Incoming.Arn}/malware-protection-resource-validation-object'],
+      ['kms:Decrypt kms:GenerateDataKey', 'GetAtt:RecordsKey.Arn'],
+    ]);
+  });
+
+  it('gives each result of the scanner to a queue that nobody else can write to', () => {
+    const { EventPattern, Targets } = ScanResultsRule.Properties;
+    expect(EventPattern).toEqual({
+      source: ['aws.guardduty'],
+      'detail-type': ['GuardDuty Malware Protection Object Scan Result'],
+      detail: { s3ObjectDetails: { bucketName: ['Ref:Incoming'] } },
+    });
+    expect(Targets).toEqual([{ Id: 'results', Arn: 'GetAtt:ScanResults.Arn' }]);
+    for (const queue of [ScanResults, UnusedScanResults]) {
+      expect(queue.Properties.SqsManagedSseEnabled).toBe(true);
+    }
+    expect(ScanResults.Properties.RedrivePolicy.deadLetterTargetArn).toBe(
+      'GetAtt:UnusedScanResults.Arn',
+    );
+    const [write, encrypted, ...others] = ScanResultsPolicy.Properties.PolicyDocument.Statement;
+    expect(others).toEqual([]);
+    expect(write).toMatchObject({
+      Effect: 'Allow',
+      Action: 'sqs:SendMessage',
+      Condition: { ArnEquals: { 'aws:SourceArn': 'GetAtt:ScanResultsRule.Arn' } },
+    });
+    expect(encrypted).toMatchObject({
+      Effect: 'Deny',
+      Condition: { Bool: { 'aws:SecureTransport': 'false' } },
     });
   });
 
@@ -567,6 +652,13 @@ describe('the store of incoming files', () => {
     expect(server.Conditions.UploadsOpen).toEqual(['Ref:Uploads', 'open']);
     const [script, values] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
     expect(script).toContain('\nUPLOADS=${UploadStore}\nINCOMING_ADDRESS=${IncomingAddress}\n');
+    expect(script).toContain('\nSCAN_RESULTS=${ScanResults}\n');
+    expect(values.ScanResults).toEqual([
+      'HasIncomingStore',
+      'ImportValue:filesacross-records-scan-results',
+      '',
+    ]);
+    expect(records.Outputs.ScanResults.Export.Name).toBe('filesacross-records-scan-results');
     expect(values.UploadStore).toEqual(['UploadsOpen', 'aws-s3', '']);
     expect(values.IncomingAddress).toEqual([
       'HasIncomingStore',
@@ -594,9 +686,17 @@ describe('the store of incoming files', () => {
       expect(start({ UPLOADS, INCOMING_ADDRESS })).toMatchObject({ status: 1, stdout: says });
     }
     expect(start({ UPLOADS })).toMatchObject({ status: 1, stdout: says });
+    // Nor without the place where the results of the virus scanner are.
+    for (const more of [{}, { SCAN_RESULTS: '' }]) {
+      expect(start({ UPLOADS, INCOMING_ADDRESS: good, ...more })).toMatchObject({
+        status: 1,
+        stdout:
+          "FAILED: UPLOADS is set, but SCAN_RESULTS isn't, so no file would ever pass its virus scan\n",
+      });
+    }
     // Without uploads it starts with any address, and nothing else asks for one.
     for (const [settings, what] of /** @type {[Record<string, string>, string][]} */ ([
-      [{ UPLOADS, INCOMING_ADDRESS: good }, 'server'],
+      [{ UPLOADS, INCOMING_ADDRESS: good, SCAN_RESULTS: 'https://invented.example/1/q' }, 'server'],
       [{ UPLOADS: '', INCOMING_ADDRESS: 'http://127.0.0.1:4566/invented' }, 'server'],
       [{}, 'server'],
       [{ UPLOADS }, 'dispose'],
@@ -632,9 +732,106 @@ describe('the store of incoming files', () => {
       ) ?? [];
     const [, stops] =
       /TimeoutStopSec=(\d+)/.exec(read('infra/server/units/filesacross.service')) ?? [];
-    const jobs = Number(emails) + Number(place) + Number(waits) + Number(more);
+    const scanner = read('server/src/main/java/com/filesacross/server/aws/ScanHelper.java');
+    const [, scanWaits] = /LONGEST_ANSWER = Duration\.ofSeconds\((\d+)\)/.exec(scanner) ?? [];
+    const [, scanPlace] = /LONGEST_WAIT = Duration\.ofSeconds\((\d+)\)/.exec(scanner) ?? [];
+    const checks = read('server/src/main/java/com/filesacross/server/files/CheckSchedule.java');
+    const [, scanMore] =
+      /LONGEST_STOP = ScanHelper\.LONGEST_QUESTION\.plusSeconds\((\d+)\)/.exec(checks) ?? [];
+    const [, words] = /LAST_WORDS = Duration\.ofSeconds\((\d+)\)/.exec(checks) ?? [];
+    const [, deliveries] =
+      /LONGEST_STOP = Duration\.ofSeconds\((\d+)\)/.exec(
+        read('server/src/main/java/com/filesacross/server/files/DeliverySchedule.java'),
+      ) ?? [];
+    const jobs = [emails, place, waits, more, scanWaits, scanPlace, scanMore, words, deliveries]
+      .map(Number)
+      .reduce((sum, one) => sum + one);
     expect(jobs).toBeGreaterThan(Number(waits));
     expect(Number(stops)).toBeGreaterThan(jobs);
+  });
+});
+
+describe('the check of incoming files', () => {
+  /** @param {string} name */
+  const unit = (name) => read(`infra/server/units/filesacross-${name}@.service`);
+  /** @param {string} text @param {RegExp} form */
+  const number = (text, form) => Number((form.exec(text) ?? [])[1]);
+  const helper = read('server/src/main/java/com/filesacross/server/aws/CheckHelper.java');
+
+  it('has no network, no setting, no key and a user of its own', () => {
+    const lines = unit('check').split('\n');
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        'User=filesacross-check',
+        'PrivateNetwork=yes',
+        'IPAddressDeny=any',
+        'MemoryMax=256M',
+        'MemorySwapMax=0',
+        'LimitCORE=0',
+        'StandardError=null',
+        'ReadWritePaths=/var/lib/filesacross-check',
+        'TemporaryFileSystem=/run:ro',
+      ]),
+    );
+    expect(unit('check')).not.toMatch(/^Environment/m);
+  });
+
+  it('leaves nothing on the disk, however it ends', () => {
+    const empties = '/var/lib/filesacross-check -mindepth 1 -delete';
+    for (const one of [
+      unit('check'),
+      unit('fetch'),
+      read('infra/server/units/filesacross.service'),
+    ]) {
+      expect(one).toMatch(new RegExp(`^ExecStopPost=.*${empties}`, 'm'));
+    }
+    expect(read('infra/server/etc/tmpfiles.conf')).toContain(
+      '\nD /var/lib/filesacross-check 2770 filesacross-check filesacross-check\n',
+    );
+    // Nor does an earlier check, also one that doesn't end by itself.
+    expect(unit('fetch')).toContain(
+      '\nExecStartPre=+/usr/bin/systemctl --quiet stop filesacross-check@*.service\n',
+    );
+    // Another file is fetched only when that is done.
+    for (const name of ['fetch', 'check']) {
+      expect(read(`infra/server/units/filesacross-${name}.socket`)).toContain(
+        '\nMaxConnections=1\n',
+      );
+    }
+  });
+
+  it('is waited for by the server for longer than each program may take', () => {
+    const fetches = number(unit('fetch'), /RuntimeMaxSec=(\d+)/);
+    expect(number(read('infra/server/bin/fetch-one'), /LONGEST = (\d+)/)).toBeLessThan(fetches);
+    expect(fetches).toBeLessThan(number(helper, /LONGEST_FETCH = Duration\.ofSeconds\((\d+)\)/));
+    const [, longest] =
+      /CHECK_TIME\(\s*"upload\.check-time", Type\.MINUTES, \d+, \d+, (\d+),/.exec(
+        read('core/src/main/java/com/filesacross/core/settings/Setting.java'),
+      ) ?? [];
+    const checks = number(unit('check'), /RuntimeMaxSec=(\d+)/);
+    expect(Number(longest) * 60).toBeLessThan(checks);
+    expect(checks).toBeLessThan(number(helper, /LONGEST_CHECK = Duration\.ofSeconds\((\d+)\)/));
+    const scans = read('server/src/main/java/com/filesacross/server/aws/ScanHelper.java');
+    expect(number(unit('scans'), /RuntimeMaxSec=(\d+)/)).toBeLessThan(
+      number(scans, /LONGEST_ANSWER = Duration\.ofSeconds\((\d+)\)/),
+    );
+    expect(
+      number(read('infra/server/units/filesacross-scans.socket'), /MaxConnections=(\d+)/),
+    ).toBe(number(scans, /AT_ONCE = (\d+);/) + 1);
+  });
+
+  it('can write the largest file that can be uploaded, and what can come out of one', () => {
+    const settings = read('core/src/main/java/com/filesacross/core/settings/Setting.java');
+    /** @param {string} name */
+    const highest = (name) =>
+      number(
+        settings,
+        new RegExp(`${name}\\([^)]*?Type\\.MEGABYTES,\\s*\\d+,\\s*\\d+,\\s*([\\d_]+),`),
+      );
+    expect(highest('UPLOAD_SIZE')).toBeLessThan(number(unit('fetch'), /LimitFSIZE=(\d+)M/));
+    expect(highest('UNPACKED_SIZE')).toBeLessThanOrEqual(
+      number(unit('check'), /LimitFSIZE=(\d+)G/) * 1024,
+    );
   });
 });
 

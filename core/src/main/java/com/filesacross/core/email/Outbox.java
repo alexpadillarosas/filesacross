@@ -40,11 +40,17 @@ public class Outbox {
       LINK_CODE(Template.UPLOAD_CODE, "access_code_id"),
       CHECKED_DETAILS(Template.PRACTICE_CHANGED, "practice_identity_id"),
       CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
+      LATE_FILES(Template.SCANS_LATE, "about_id"),
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
       ANSWER(Template.REQUEST_ANSWERED, "about_id"),
       REQUEST(Template.REQUEST, "about_id"),
       REMINDER(Template.REQUEST_REMINDER, "about_id"),
       ENDED_REQUEST(Template.REQUEST_ENDED, "about_id"),
+      FILES_TO_ANSWER(Template.FILES_NEED_ANSWER, "about_id"),
+      REFUSED_FILES(Template.FILES_NOT_ACCEPTED, "about_id"),
+      DELETED_FILES(Template.FILES_DELETED, "about_id"),
+      DELAYED_CHECK(Template.CHECK_DELAYED, "about_id"),
+      DELAYED_CHECK_FOR_PRACTICE(Template.CHECK_DELAYED_FOR_PRACTICE, "about_id"),
       SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
       WAITING_CHANGE(Template.CHANGE_WAITS, "about_id"),
       CHANGE_FOR_SUPER_ADMIN(Template.CHANGE_WAITS_FOR_SUPER_ADMIN, "about_id"),
@@ -108,6 +114,31 @@ public class Outbox {
       return new Subject(Kind.ENDED_REQUEST, id);
     }
 
+    /** A request whose sender must answer something about its files. */
+    public static Subject filesToAnswer(UUID id) {
+      return new Subject(Kind.FILES_TO_ANSWER, id);
+    }
+
+    /** A request for which no file was accepted. */
+    public static Subject refusedFiles(UUID id) {
+      return new Subject(Kind.REFUSED_FILES, id);
+    }
+
+    /** A request whose files were deleted before the practice got them. */
+    public static Subject deletedFiles(UUID id) {
+      return new Subject(Kind.DELETED_FILES, id);
+    }
+
+    /** A request whose files are checked for long, for their sender. */
+    public static Subject delayedCheck(UUID id) {
+      return new Subject(Kind.DELAYED_CHECK, id);
+    }
+
+    /** The same for the practice. */
+    public static Subject delayedCheckForPractice(UUID id) {
+      return new Subject(Kind.DELAYED_CHECK_FOR_PRACTICE, id);
+    }
+
     /** One time that a practice was suspended. */
     public static Subject suspension(UUID id) {
       return new Subject(Kind.SUSPENSION, id);
@@ -126,6 +157,11 @@ public class Outbox {
     /** The address that such a proposal replaced. */
     public static Subject replacedAddress(UUID id) {
       return new Subject(Kind.REPLACED_ADDRESS, id);
+    }
+
+    /** One alert that files wait too long. */
+    public static Subject lateFiles(UUID id) {
+      return new Subject(Kind.LATE_FILES, id);
     }
 
     /** A stored file that isn't what it was. */
@@ -391,6 +427,48 @@ public class Outbox {
             : Optional.empty();
       }
     }
+  }
+
+  /** The same, when only those count that were made since then. */
+  public static Optional<EmailState> stateOf(Connection connection, Subject subject, Instant since)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT %s FROM core.email e WHERE e.%s = ? AND e.template = ? AND e.id >= ?
+            ORDER BY e.id DESC LIMIT 1\
+            """
+                .formatted(EmailState.SQL, subject.kind().column))) {
+      question.setObject(1, subject.id());
+      question.setString(2, subject.kind().template.name());
+      question.setObject(3, Ids.first(since));
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(EmailState.valueOf(answer.getString(1)))
+            : Optional.empty();
+      }
+    }
+  }
+
+  /** How many there are of these that were made since then. One that was removed is none. */
+  public static int countSince(Connection connection, Collection<Subject> subjects, Instant since)
+      throws SQLException {
+    var count = 0;
+    for (var subject : subjects) {
+      try (var question =
+          connection.prepareStatement(
+              "SELECT count(*) FROM core.email WHERE %s = ? AND template = ? AND id >= ?"
+                  .formatted(subject.kind().column))) {
+        question.setObject(1, subject.id());
+        question.setString(2, subject.kind().template.name());
+        question.setObject(3, Ids.first(since));
+        try (var answer = question.executeQuery()) {
+          answer.next();
+          count += answer.getInt(1);
+        }
+      }
+    }
+    return count;
   }
 
   /** Whether the last one never went out, and nothing tries it again. */

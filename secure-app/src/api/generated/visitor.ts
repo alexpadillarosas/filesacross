@@ -306,6 +306,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/links/{link}/files/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take Back */
+        post: operations["takeBack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/links/{link}/files/{file}/continue": {
         parameters: {
             query?: never;
@@ -334,6 +351,23 @@ export interface paths {
         put?: never;
         /** Finish File */
         post: operations["finishFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/links/{link}/files/{file}/leave-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave Out File */
+        post: operations["leaveOutFile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -521,6 +555,7 @@ export interface components {
             size: number;
             /** Format: int64 */
             modified: number;
+            replaces?: components["schemas"]["UUID"];
         };
         AddedFile: {
             file: components["schemas"]["UUID"];
@@ -547,6 +582,7 @@ export interface components {
         Authority: "PARENT" | "GUARDIAN" | "ATTORNEY" | "OTHER";
         ContinueRequest: {
             parts: components["schemas"]["PartRequest"][];
+            replaces?: components["schemas"]["UUID"];
         };
         ContinuedFile: {
             whole: boolean;
@@ -568,7 +604,7 @@ export interface components {
             remember: boolean;
         };
         /** @enum {string} */
-        FileState: "UPLOADING" | "CHECKING";
+        FileState: "UPLOADING" | "CHECKING" | "PASSED";
         FormDetail: {
             label: string;
             value: string;
@@ -687,6 +723,17 @@ export interface components {
             reference: string;
             press: components["schemas"]["UUID"];
         };
+        RefusedFile: {
+            id: components["schemas"]["UUID"];
+            name: string;
+            /** Format: int64 */
+            size: number;
+            why: components["schemas"]["RefusedWhy"];
+            inner?: string;
+            leftOut: boolean;
+        };
+        /** @enum {string} */
+        RefusedWhy: "VIRUS" | "PASSWORD" | "NOT_SCANNABLE" | "NOT_ACCEPTED" | "WRONG_KIND" | "DAMAGED" | "TOO_MUCH";
         ResumeLinkRequest: {
             reopen: boolean;
         };
@@ -695,6 +742,8 @@ export interface components {
             version: number;
             problem: components["schemas"]["FormProblem"];
         };
+        /** @enum {string} */
+        ReturnedWhy: "REPLACING" | "ALL_REFUSED" | "NO_ANSWER" | "NOT_CHECKED";
         SendRequest: {
             press: components["schemas"]["UUID"];
             files: string[];
@@ -842,11 +891,16 @@ export interface components {
             partSize: number;
             state: components["schemas"]["FileState"];
             begun: number[];
+            late: boolean;
         };
         UploadedFiles: {
             open: boolean;
             files: components["schemas"]["UploadedFile"][];
+            refused: components["schemas"]["RefusedFile"][];
             sent?: components["schemas"]["SentRecords"];
+            returned?: components["schemas"]["ReturnedWhy"];
+            answerBy?: components["schemas"]["Instant"];
+            keptUntil?: components["schemas"]["Instant"];
             limits: components["schemas"]["UploadLimits"];
         };
         WasAnswered: {
@@ -2187,6 +2241,73 @@ export interface operations {
             };
         };
     };
+    takeBack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How it is now. The files can be changed and sent again, unless nothing is asked any more */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedFiles"];
+                };
+            };
+            /** @description not-signed-in, when the link isn't open in this browser any more, whatever the reason */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description files-closed, when the Request went on, or uploads-off, when nobody can send files here yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     continueFile: {
         parameters: {
             query?: never;
@@ -2324,6 +2445,74 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long or the store doesn't answer. The page tries again */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    leaveOutFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: components["schemas"]["UUID"];
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The others can be sent without it, or go on when they were sent, now or since before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedFiles"];
+                };
+            };
+            /** @description not-signed-in, when the link isn't open in this browser any more, whatever the reason */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for what isn't one of the refused files of this Request, or was replaced */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description last-file, when no other file would be left to send, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2690,7 +2879,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description files-changed, when the page showed other files than there are, files-not-ready, when one hasn't arrived yet, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet. Nothing was sent */
+            /** @description files-refused, when one wasn't accepted and is neither replaced nor left out, files-changed, when the page showed other files than there are, files-not-ready, when one hasn't arrived yet, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet. Nothing was sent */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2708,13 +2897,13 @@ export interface operations {
                     "application/problem+json": components["schemas"]["UploadProblem"];
                 };
             };
-            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            /** @description upload-limit, when this Request was sent too often within a day, and when it can be sent again. Nothing was sent. Or too-many-calls from this address in this minute. Retry-After says for how long */
             429: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["UploadProblem"];
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long */

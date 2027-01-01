@@ -42,7 +42,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
  * <p>As a program, for tests by hand (infra/upload-test): a name writes that file to the standard
  * output, and "letters" with a folder writes scanned letters into it.
  */
-final class InventedFiles {
+public final class InventedFiles {
 
   /** How a letter came out of the scanner. Nobody's handwriting can be made here. */
   enum Look {
@@ -51,7 +51,7 @@ final class InventedFiles {
     CROOKED
   }
 
-  static final String PASSWORD = "only zebedee and the test know";
+  public static final String PASSWORD = "only zebedee and the test know";
 
   private static final DateTimeFormatter AUSTRALIAN = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -62,7 +62,7 @@ final class InventedFiles {
   private InventedFiles() {}
 
   /** One of every kind that a scanner has to answer for, by file name. */
-  static final Map<String, Maker> KINDS = kinds();
+  public static final Map<String, Maker> KINDS = kinds();
 
   private static Map<String, Maker> kinds() {
     InventedPatient patient = InventedPatient.ZEBEDEE;
@@ -89,7 +89,7 @@ final class InventedFiles {
     return kinds;
   }
 
-  static byte[] textPdf(InventedPatient patient) throws IOException {
+  public static byte[] textPdf(InventedPatient patient) throws IOException {
     try (PDDocument document = new PDDocument()) {
       addTextPage(document, patient);
       return bytes(document);
@@ -97,7 +97,7 @@ final class InventedFiles {
   }
 
   /** Opens only with the password. */
-  static byte[] protectedPdf(InventedPatient patient) throws IOException {
+  public static byte[] protectedPdf(InventedPatient patient) throws IOException {
     try (PDDocument document = new PDDocument()) {
       addTextPage(document, patient);
       StandardProtectionPolicy policy =
@@ -109,7 +109,7 @@ final class InventedFiles {
   }
 
   /** A page that is only a picture, as scanners make it. */
-  static byte[] scannedPdf(InventedPatient patient) throws IOException {
+  public static byte[] scannedPdf(InventedPatient patient) throws IOException {
     return scannedPdf(patient, Look.CLEAN, 1);
   }
 
@@ -132,7 +132,7 @@ final class InventedFiles {
   /**
    * @param format png, jpg or tiff
    */
-  static byte[] image(InventedPatient patient, String format) throws IOException {
+  public static byte[] image(InventedPatient patient, String format) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     if (!ImageIO.write(scan(patient, Look.CLEAN, 1), format, out)) {
       throw new IOException("This Java can't write " + format);
@@ -141,7 +141,7 @@ final class InventedFiles {
   }
 
   /** An invented form, with a file inside as text. Real exports will look different. */
-  static byte[] xmlExport(InventedPatient patient, byte[] attachment) {
+  public static byte[] xmlExport(InventedPatient patient, byte[] attachment) {
     return """
     <?xml version="1.0" encoding="UTF-8"?>
     <inventedExport version="1">
@@ -157,7 +157,7 @@ final class InventedFiles {
   }
 
   /** Asks its reader to put the contents of another file into it. */
-  static byte[] xmlWithOutsideReference(String address) {
+  public static byte[] xmlWithOutsideReference(String address) {
     return """
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE inventedExport [<!ENTITY outside SYSTEM "%s">]>
@@ -167,7 +167,7 @@ final class InventedFiles {
         .getBytes(UTF_8);
   }
 
-  static byte[] plainZip(InventedPatient patient) throws IOException {
+  public static byte[] plainZip(InventedPatient patient) throws IOException {
     Map<String, byte[]> files = new LinkedHashMap<>();
     files.put("export.xml", xmlExport(patient, textPdf(patient)));
     files.put("letters/letter.pdf", textPdf(patient));
@@ -178,7 +178,7 @@ final class InventedFiles {
   /**
    * @param levels how many ZIPs are around the given one
    */
-  static byte[] nestedZip(byte[] inner, int levels) throws IOException {
+  public static byte[] nestedZip(byte[] inner, int levels) throws IOException {
     byte[] nested = inner;
     for (int level = 0; level < levels; level++) {
       nested = zip(Map.of("inner.zip", nested));
@@ -186,7 +186,7 @@ final class InventedFiles {
     return nested;
   }
 
-  static byte[] zip(Map<String, byte[]> files) throws IOException {
+  public static byte[] zip(Map<String, byte[]> files) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     try (ZipOutputStream zip = new ZipOutputStream(out)) {
       for (Map.Entry<String, byte[]> file : files.entrySet()) {
@@ -199,7 +199,7 @@ final class InventedFiles {
   }
 
   /** Some kilobytes for each megabyte that comes out: about 1,000 times smaller. */
-  static byte[] extremeZip(int megabytes) throws IOException {
+  public static byte[] extremeZip(int megabytes) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     try (ZipOutputStream zip = new ZipOutputStream(out)) {
       zip.putNextEntry(new ZipEntry("export.xml"));
@@ -213,7 +213,7 @@ final class InventedFiles {
     return out.toByteArray();
   }
 
-  static byte[] zipOfMany(int files) throws IOException {
+  public static byte[] zipOfMany(int files) throws IOException {
     Map<String, byte[]> empty = new LinkedHashMap<>();
     for (int file = 0; file < files; file++) {
       empty.put("empty-" + file + ".xml", new byte[0]);
@@ -222,12 +222,13 @@ final class InventedFiles {
   }
 
   /** The old protection of ZIP files, which every program knows and Java can't write. */
-  static byte[] protectedZip(String name, byte[] content, String password) throws IOException {
+  public static byte[] protectedZip(String name, byte[] content, String password)
+      throws IOException {
     return ProtectedZip.of(name, content, password);
   }
 
   /** The first two thirds, as after a broken connection. */
-  static byte[] cutOff(byte[] file) {
+  public static byte[] cutOff(byte[] file) {
     return Arrays.copyOf(file, file.length * 2 / 3);
   }
 
@@ -235,7 +236,7 @@ final class InventedFiles {
    * The harmless text that every virus scanner reports, from eicar.org. Never write it in one piece
    * or store it as a file: scanners would then report this repository.
    */
-  static byte[] virusTest() {
+  public static byte[] virusTest() {
     return String.join(
             "", "X5O!P%@AP[4\\PZX54(P^)7CC)7}$", "EICAR-STANDARD-", "ANTIVIRUS-TEST-FILE!", "$H+H*")
         .getBytes(UTF_8);
@@ -325,7 +326,7 @@ final class InventedFiles {
 
   /** Makes one file. */
   @FunctionalInterface
-  interface Maker {
+  public interface Maker {
     byte[] make() throws IOException;
 
     default byte[] file() {

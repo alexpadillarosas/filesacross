@@ -7,6 +7,9 @@ type Schemas = components['schemas'];
 /** The files so far, or what was sent. The names are private, so they are only ever kept in memory. */
 export type UploadedFiles = Schemas['UploadedFiles'];
 export type UploadedFile = Schemas['UploadedFile'];
+/** One that wasn't accepted. Nothing else of it is left. */
+export type RefusedFile = Schemas['RefusedFile'];
+export type RefusedWhy = Schemas['RefusedWhy'];
 export type DeliveryKind = Schemas['DeliveryKind'];
 export type Why = Schemas['Why'];
 
@@ -21,6 +24,8 @@ const NO = [
   'file-stuck',
   'parts-missing',
   'files-changed',
+  'files-refused',
+  'last-file',
   'files-not-ready',
   'name-missing',
   'name-too-long',
@@ -79,12 +84,24 @@ export const seeFiles = (link: string, signal: AbortSignal) =>
     }),
   );
 
-/** @param press made once for one file, and the same whenever this is asked again */
-export const addFile = (link: string, press: string, file: File, signal: AbortSignal) =>
+/**
+ * @param press made once for one file, and the same whenever this is asked again
+ * @param replaces the ID of the refused file that it takes the place of
+ */
+export const addFile = (
+  link: string,
+  press: string,
+  file: File,
+  replaces: string | undefined,
+  signal: AbortSignal,
+) =>
   decided(
     api.POST('/api/visitor/links/{link}/files/add', {
       params: { path: { link } },
-      body: { press, name: file.name, size: file.size, modified: file.lastModified },
+      body: {
+        ...{ press, name: file.name, size: file.size, modified: file.lastModified },
+        ...(replaces !== undefined && { replaces }),
+      },
       signal: signalOf(signal),
     }),
   );
@@ -94,12 +111,22 @@ export interface PartSum {
   checksum: string;
 }
 
-/** Whether it is the same file as the one that was begun, and what of it needn't be sent again. */
-export const continueFile = (link: string, file: string, parts: PartSum[], signal: AbortSignal) =>
+/**
+ * Whether it is the same file as the one that was begun, and what of it needn't be sent again.
+ *
+ * @param replaces as for a new file
+ */
+export const continueFile = (
+  link: string,
+  file: string,
+  parts: PartSum[],
+  replaces: string | undefined,
+  signal: AbortSignal,
+) =>
   decided(
     api.POST('/api/visitor/links/{link}/files/{file}/continue', {
       params: { path: { link, file } },
-      body: { parts },
+      body: { parts, ...(replaces !== undefined && { replaces }) },
       signal: signalOf(signal),
     }),
   );
@@ -126,6 +153,24 @@ export const removeFile = (link: string, file: string) =>
   decided(
     api.POST('/api/visitor/links/{link}/files/{file}/remove', {
       params: { path: { link, file } },
+      signal: signalOf(),
+    }),
+  );
+
+/** The others can be sent without this refused one. */
+export const leaveOutFile = (link: string, file: string) =>
+  decided(
+    api.POST('/api/visitor/links/{link}/files/{file}/leave-out', {
+      params: { path: { link, file } },
+      signal: signalOf(),
+    }),
+  );
+
+/** What was sent is a draft again, so that refused files can be replaced. Only while that is asked. */
+export const takeBackFiles = (link: string) =>
+  decided(
+    api.POST('/api/visitor/links/{link}/files/take-back', {
+      params: { path: { link } },
       signal: signalOf(),
     }),
   );

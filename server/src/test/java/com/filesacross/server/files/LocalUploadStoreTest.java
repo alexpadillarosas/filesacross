@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.files.ScanResults;
 import com.filesacross.core.files.UploadStore;
 import com.filesacross.server.testing.TestUploads;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,6 +24,9 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -84,7 +90,7 @@ class LocalUploadStoreTest extends UploadStoreCases {
 
   /**
    * What the file for AWS lets the server do, so that a question that needs more fails here, too.
-   * MinIO doesn't know the rights for the key.
+   * MinIO doesn't know the rights for the key, the queue and the scanner.
    */
   private static String rights() throws IOException, InterruptedException {
     var program =
@@ -96,7 +102,8 @@ class LocalUploadStoreTest extends UploadStoreCases {
                 import { template } from './infra/tests/template.mjs';
                 const { PolicyDocument } = template('records').Resources.RecordsRights.Properties;
                 PolicyDocument.Statement =
-                  PolicyDocument.Statement.filter(({ Sid }) => Sid !== 'UseTheKey');
+                  PolicyDocument.Statement.filter(({ Sid }) =>
+                    !['UseTheKey', 'ReadScanResults', 'AskForANewScan'].includes(Sid));
                 console.log(JSON.stringify(PolicyDocument).replace(
                   /GetAtt:Incoming\\.Arn|Sub:\\$\\{Incoming\\.Arn\\}/g, 'arn:aws:s3:::%s'));\
                 """
@@ -193,6 +200,105 @@ class LocalUploadStoreTest extends UploadStoreCases {
     assertThat(signed).contains("X-Amz-Expires=300");
     assertThat(status("PUT", signed.replace("Expires=300", "Expires=900"), content, sum))
         .isEqualTo(403);
+  }
+
+  private static final Path FETCH = Path.of("..").resolve(LocalFiles.FETCH);
+
+  private static LocalFiles files() {
+    return new LocalFiles(
+        FETCH,
+        Path.of("..").resolve(LocalFiles.CHECK),
+        address(),
+        Map.of("INCOMING_KEY", KEY, "INCOMING_SECRET", SECRET));
+  }
+
+  private UUID whole(byte[] content) throws Exception {
+    var name = UUID.randomUUID();
+    var sum = TestUploads.sha256(content);
+    var upload = store().start(name);
+    assertThat(status("PUT", store().sign(name, upload, 1, content.length, sum), content, sum))
+        .isEqualTo(200);
+    assertThat(store().complete(name, upload, store().parts(name, upload).orElseThrow())).isTrue();
+    return name;
+  }
+
+  /** Story 4.3: with the same rights, one program can get a file for its check. */
+  @Test
+  void theCheckGetsExactlyTheFileThatWasScanned() throws Exception {
+    var content = "Invented content".getBytes(StandardCharsets.UTF_8);
+    var name = whole(content);
+    var tag = store().find(name).orElseThrow().tag();
+    var folder = new Path[1];
+    var read =
+        files()
+            .with(
+                name,
+                tag,
+                content.length,
+                0,
+                file -> {
+                  folder[0] = file.getParent();
+                  try {
+                    return Files.readAllBytes(file);
+                  } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                  }
+                });
+    assertThat(read).isEqualTo(content);
+    assertThat(folder[0]).doesNotExist();
+    assertThatThrownBy(() -> files().with(name, "another", content.length, 0, file -> file))
+        .isInstanceOf(TemporarilyUnavailableException.class);
+    store().cancel(name, null);
+    assertThatThrownBy(() -> files().with(name, tag, content.length, 0, file -> file))
+        .isInstanceOf(TemporarilyUnavailableException.class);
+  }
+
+  /** The stand-in for development. Its result comes again until it is removed. */
+  @Test
+  void theStandInForTheScannerKnowsOnlyTheTextThatEverybodyUses() throws Exception {
+    var keys = Map.of("INCOMING_KEY", KEY, "INCOMING_SECRET", SECRET);
+    var scanner =
+        new LocalScanner(
+            question -> LocalUploadStore.ask(HELPER, address(), keys, question, true), files());
+    assertThat(scanner.next()).isEmpty();
+    // In parts, so that no scanner finds it in this repository.
+    var known = "X5O!P%@AP[4\\PZX54(P^)7CC)7}" + "$EICAR-STANDARD-" + "ANTIVIRUS-TEST-FILE!$H+H*";
+    var bad = whole((" ".repeat((1 << 16) - 20) + known).getBytes(StandardCharsets.US_ASCII));
+    scanner.note(bad);
+    // It takes some seconds, so that something can happen before.
+    assertThat(scanner.next()).isEmpty();
+    var result = first(scanner);
+    assertThat(result.storedName()).isEqualTo(bad);
+    assertThat(result.tag()).isEqualTo(store().find(bad).orElseThrow().tag());
+    assertThat(result.result()).isEqualTo("THREATS_FOUND");
+    assertThat(scanner.next()).isEmpty();
+    scanner.remove(result);
+    var good = whole("Invented".getBytes(StandardCharsets.US_ASCII));
+    scanner.scanAgain(good);
+    assertThat(scanner.next().getFirst().result()).isEqualTo("NO_THREATS_FOUND");
+    scanner.note(UUID.randomUUID());
+    assertThat(scanner.next()).isEmpty();
+    // As a program that packs without making smaller, it leaves the text in a ZIP as it is.
+    var packed = new ByteArrayOutputStream();
+    try (var zip = new ZipOutputStream(packed)) {
+      zip.setLevel(Deflater.NO_COMPRESSION);
+      zip.putNextEntry(new ZipEntry("invented.txt"));
+      zip.write(known.getBytes(StandardCharsets.US_ASCII));
+    }
+    var inZip = whole(packed.toByteArray());
+    scanner.note(inZip);
+    assertThat(first(scanner).result()).isEqualTo("THREATS_FOUND");
+  }
+
+  private static ScanResults.Result first(LocalScanner scanner) throws InterruptedException {
+    for (var tries = 0; tries < 100; tries++) {
+      var found = scanner.next();
+      if (!found.isEmpty()) {
+        return found.getFirst();
+      }
+      Thread.sleep(100);
+    }
+    throw new AssertionError("No result within 10 seconds");
   }
 
   /** The program says why in its own log, and nobody here learns whether something happened. */

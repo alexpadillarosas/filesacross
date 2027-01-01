@@ -85,6 +85,9 @@ public class RemovalWork {
     var due =
         transactions.run(
             PracticeScope.NONE, connection -> Lookups.dueRemovals(connection, clock.instant()));
+    if (!due.isEmpty()) {
+      decideFirst();
+    }
     // First what stands only in the database, so that nothing waits for the store.
     for (var practice : due) {
       try {
@@ -105,6 +108,18 @@ public class RemovalWork {
         }
       } catch (RuntimeException e) {
         LOG.errorf("Files of a practice couldn't be removed: %s", ErrorSummary.of(e));
+      }
+    }
+  }
+
+  /** After a server was away for long, the time of a file can be over that still counts. */
+  private void decideFirst() {
+    for (var owner : owners) {
+      try {
+        owner.beforeGivingUp();
+      } catch (RuntimeException e) {
+        // Their time ends them all the same, or a fault would keep them for ever.
+        LOG.errorf("Nothing was decided about files that are over: %s", ErrorSummary.of(e));
       }
     }
   }

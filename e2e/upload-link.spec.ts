@@ -775,6 +775,9 @@ for (const mode of MODES) {
     await test.step('Staff send it again, with another link', async () => {
       await desk.reload();
       await expect(ofStaff('Send this Request again')).toBeVisible();
+      await expect(
+        desk.getByText("Files that the Old Practice added but hasn't sent yet will be deleted."),
+      ).toBeVisible();
       await expectScreen(desk, 'Request', mode);
       await expectAccessibleOnPhone(desk);
       await button(desk, 'Send the Request again').press('Enter');

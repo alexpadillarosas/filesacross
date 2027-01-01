@@ -5,6 +5,9 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.EmailState;
+import com.filesacross.core.email.Outbox;
+import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.History;
@@ -30,6 +33,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -68,6 +72,7 @@ public class Requests {
   private final RequestAnswers answers;
   private final EndNotices notices;
   private final ReminderPlans reminders;
+  private final UploadSwitch uploads;
   private final Gate gate;
   private final Clock clock;
 
@@ -76,10 +81,12 @@ public class Requests {
       RequestAnswers answers,
       EndNotices notices,
       ReminderPlans reminders,
+      UploadSwitch uploads,
       Gate gate,
       Clock clock) {
     this.notices = notices;
     this.reminders = reminders;
+    this.uploads = uploads;
     this.answers = answers;
     this.transactions = transactions;
     this.gate = gate;
@@ -223,6 +230,10 @@ public class Requests {
                   .filter(other -> other.id().equals(request))
                   .findAny()
                   .orElseThrow();
+          var returned =
+              one.status() != null && one.status().isWaitingForAnswer()
+                  ? DeliveryRows.returned(connection, request).orElse(null)
+                  : null;
           return new OpenedRequest(
               one,
               pack,
@@ -240,6 +251,9 @@ public class Requests {
                   ? sending(connection, who, pack, one)
                   : null,
               sent(connection, request),
+              one.status() == Status.BEING_CHECKED ? checked(connection, request) : null,
+              notAccepted(connection, request, returned),
+              deleted(connection, request, returned),
               AnswerRows.of(connection, request),
               answers.resumeOf(connection, request, one.status()),
               history,
@@ -288,9 +302,50 @@ public class Requests {
                 && (one.status() == Status.READY_TO_SEND || answer.getObject(4) != null),
             pending(connection, answer),
             Known.of(NotSent.class, answer.getString(3)),
-            others);
+            others,
+            uploads.isOn());
       }
     }
+  }
+
+  private OpenedRequest.Checked checked(Connection connection, UUID request) throws SQLException {
+    var sent = DeliveryRows.sent(connection, request);
+    if (sent.isEmpty()) {
+      return null;
+    }
+    var progress = DeliveryProgress.of(connection, request, sent.get(), clock.instant());
+    var asked = sent.get().questionToldAt();
+    return new OpenedRequest.Checked(
+        sent.get().sent().at(),
+        progress.hasQuestion() ? progress.refused().count() : 0,
+        progress.hasQuestion() && asked != null
+            ? FileNotices.toldOf(connection, Outbox.Subject.filesToAnswer(request), asked)
+            : null);
+  }
+
+  /** Until others are sent. What is in the draft now isn't said, and changes nothing here. */
+  private static OpenedRequest.NotAccepted notAccepted(
+      Connection connection, UUID request, DeliveryRows.Returned returned) throws SQLException {
+    if (returned == null || returned.why() != ReturnedWhy.ALL_REFUSED) {
+      return null;
+    }
+    var reasons = new TreeMap<RefusedWhy, Integer>();
+    returned.refused().forEach(why -> reasons.merge(why, 1, Integer::sum));
+    return new OpenedRequest.NotAccepted(
+        reasons,
+        FileNotices.toldOf(connection, Outbox.Subject.refusedFiles(request), returned.at()));
+  }
+
+  /** As above. */
+  private static OpenedRequest.Deleted deleted(
+      Connection connection, UUID request, DeliveryRows.Returned returned) throws SQLException {
+    return returned != null
+            && (returned.why() == ReturnedWhy.NO_ANSWER
+                || returned.why() == ReturnedWhy.NOT_CHECKED)
+        ? new OpenedRequest.Deleted(
+            returned.why(),
+            FileNotices.toldOf(connection, Outbox.Subject.deletedFiles(request), returned.at()))
+        : null;
   }
 
   private OpenedRequest.Pending pending(Connection connection, ResultSet answer)

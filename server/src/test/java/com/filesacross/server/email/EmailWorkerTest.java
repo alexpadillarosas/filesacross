@@ -498,7 +498,8 @@ class EmailWorkerTest {
           PRACTICE_STILL_SUSPENDED,
           CHANGE_WAITS,
           CHANGE_WAITS_FOR_SUPER_ADMIN,
-          ADDRESS_REPLACED ->
+          ADDRESS_REPLACED,
+          CHECK_DELAYED_FOR_PRACTICE ->
           columns.put("about_id", "gen_random_uuid()");
       case REQUEST, REQUEST_REMINDER -> {
         columns.put("about_id", "gen_random_uuid()");
@@ -506,7 +507,7 @@ class EmailWorkerTest {
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");
       }
-      case REQUEST_ENDED -> {
+      case REQUEST_ENDED, FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");
@@ -516,6 +517,11 @@ class EmailWorkerTest {
         columns.put("reader_id", "gen_random_uuid()");
       }
       case SIGN_IN_RESET, PASSWORD_CHANGED -> putAccount(columns);
+      case SCANS_LATE -> {
+        columns.put("about_id", "gen_random_uuid()");
+        // About files of all practices, so of none.
+        columns.put("practice_id", "NULL");
+      }
       case SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED -> {
         putAccount(columns);
         // Of the platform, and not of a practice.
@@ -557,7 +563,9 @@ class EmailWorkerTest {
         "PRACTICE_STILL_SUSPENDED",
         "REQUEST_ANSWERED",
         "CHANGE_WAITS",
-        "CHANGE_WAITS_FOR_SUPER_ADMIN"
+        "CHANGE_WAITS_FOR_SUPER_ADMIN",
+        "SCANS_LATE",
+        "CHECK_DELAYED_FOR_PRACTICE"
       })
   void aNoticeIsStoredWithoutAnAddress(Template template) {
     assertThatThrownBy(() ->
@@ -565,10 +573,14 @@ class EmailWorkerTest {
                 """
                 INSERT INTO core.email (id, practice_id, template, about_id, recipient, subject,
                   valid_until, due_at)
-                VALUES (gen_random_uuid(), '%s', '%s', gen_random_uuid(), 'reader@clinic.example',
+                VALUES (gen_random_uuid(), %s, '%s', gen_random_uuid(), 'reader@clinic.example',
                   'Invented', now(), now())\
                 """
-                    .formatted(practices.add().one().id(), template)))
+                    .formatted(
+                        template == Template.SCANS_LATE
+                            ? "NULL"
+                            : "'" + practices.add().one().id() + "'",
+                        template)))
         .hasMessageContaining("email_about_reader_check");
   }
 

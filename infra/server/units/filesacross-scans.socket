@@ -1,0 +1,17 @@
+# The narrow way from the server to the results of the virus scanner. Only the user filesacross can open it.
+# All it can ask is to read and remove a result, and to scan a file again. It gives no file.
+[Unit]
+Description=Where the FilesAcross server asks for results of the virus scanner
+
+[Socket]
+ListenStream=/run/filesacross-scans.sock
+SocketUser=filesacross
+SocketMode=0600
+Accept=yes
+# One more than the server asks at once (ScanHelper).
+MaxConnections=2
+# Otherwise systemd closes the whole socket for good after 200 connections in 2 seconds.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

@@ -363,6 +363,7 @@
     "count_other": "{{arrived}} of {{count}} files have arrived.",
     "notYet_one": "Nothing is sent until you press \"Send records\". Files that aren't sent are deleted {{count}} hour after they were added.",
     "notYet_other": "Nothing is sent until you press \"Send records\". Files that aren't sent are deleted {{count}} hours after they were added.",
+    "notYetUntil": "Nothing is sent until you press \"Send records\". Files that aren't sent before {{time}} are deleted.",
     "waiting": "Waiting for the connection. We'll go on by ourselves.",
     "keepOpen": "Please keep this page open until every file has arrived.",
     "progress": "Uploading {{file}}",
@@ -370,7 +371,8 @@
     "remove": "Remove {{file}}",
     "state": {
       "sending": "Uploading: {{percent}}%",
-      "arrived": "This file has arrived.",
+      "checking": "Checking the file…",
+      "passed": "No viruses found",
       "unfinished": "This file hasn't arrived whole. To go on, choose the same file again. If a colleague is uploading it now, wait for them.",
       "failed": "This file couldn't be uploaded. Please try again. If that doesn't help, phone {{name}} on {{phone}}.",
       "stuck": "This file couldn't be uploaded, although we tried many times. Please remove it, or phone {{name}} on {{phone}}.",
@@ -388,7 +390,9 @@
       "TWICE": "{{file}} is already on the page.",
       "GONE": "{{file}} isn't here any more. Somebody removed it, or its time was over.",
       "LIMIT": "{{file}} wasn't added, because too much was uploaded for this request within a day. You can add it at {{time}}. The files that have arrived can still be sent.",
-      "NOT_REMOVED": "We don't know whether {{file}} was removed. Please try again."
+      "NOT_REMOVED": "We don't know whether {{file}} was removed. Please try again.",
+      "NOT_LEFT_OUT": "We don't know whether {{file}} was left out. Please try again.",
+      "LAST": "{{file}} wasn't left out, because there's no other file to send. Add another file."
     },
     "name": "Your name",
     "kind": "What are you sending?",
@@ -403,20 +407,90 @@
     "sending": "Sending the records",
     "problem": {
       "no-files": "Add at least one file.",
+      "refused": "Replace the refused file, or choose \"Continue without it\".",
       "unfinished": "Wait until every file has arrived, or remove what isn't finished.",
       "name-missing": "Type your name.",
       "name-too-long": "This name is too long. Please use 200 characters at most.",
       "kind-missing": "Choose full record or summary.",
       "files-changed": "Nothing was sent, because somebody added or removed a file. Look at the files again, and then send them.",
       "not-sent": "We don't know whether the records were sent. Please press \"Send records\" again. They're never sent twice.",
-      "too-busy": "Nothing was sent, because there's too much traffic from your network at the moment. Please try again in a minute."
+      "too-busy": "Nothing was sent, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "send-limit": "Nothing was sent, because the records were sent too often within a day. You can send them at {{time}}. If you can't wait, please phone {{name}} on {{phone}}.",
+      "taken-back": "Nothing is sent at the moment, because somebody else took the files back to replace some of them. Look at the files again, and then send them."
     },
-    "sent": "We have your files and are checking them. You can close this page.",
+    "sent": "Your files were sent, and we're checking them. You can close this page.",
+    "sentLate": "The check is taking longer than usual. You don't need to do anything. We'll email you if we need you.",
+    "asked": {
+      "text_one": "We couldn't accept {{count}} of your files. Send the others, or replace it.",
+      "text_other": "We couldn't accept {{count}} of your files. Send the others, or replace them.",
+      "until": "Please choose before {{time}}. Without an answer, we delete all of these files, and you'd have to add them again.",
+      "sendOthers": "Send the others",
+      "replace": "Replace files",
+      "lost": "We don't know whether your answer arrived. Please try again.",
+      "too-busy": "Your answer isn't complete, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "last-file": "The others can't be sent, because there's no other file left. Please replace the files.",
+      "changed": "Your answer wasn't taken, because something has changed. Look at the files again.",
+      "answered": "Somebody else has already answered, so your answer changed nothing.",
+      "late": "The check of the other files is taking longer than usual."
+    },
+    "returned": {
+      "ALL_REFUSED": "We couldn't accept your files. Please add them again.",
+      "NO_ANSWER": "The time to answer is over, so we deleted your files. Please add them again.",
+      "NOT_CHECKED": "We couldn't finish checking your files, so we deleted them. Please add them again.",
+      "each": "For each file that wasn't accepted, choose another file. When you have added other files, you can also continue without it."
+    },
     "notSent": "Somebody else sent the records before these files were added: {{files}}. They weren't sent. If they are missing, please phone {{name}} on {{phone}}.",
     "sentAt": "Sent",
     "sentBy": "Sent by",
     "kindSent": "What was sent",
-    "question": "If something is missing or wrong, please phone {{name}} on {{phone}}."
+    "question": "If something is missing or wrong, please phone {{name}} on {{phone}}.",
+    "refused": {
+      "VIRUS": "Not accepted: we found a virus",
+      "PASSWORD_ZIP": "Not accepted: this ZIP has a password",
+      "PASSWORD_PDF": "Not accepted: this PDF has a password",
+      "PASSWORD_INSIDE": "Not accepted: a file in it has a password",
+      "NOT_ACCEPTED": "Not accepted: we don't take this kind of file",
+      "WRONG_KIND": "Not accepted: the file isn't what its name says",
+      "DAMAGED": "Not accepted: the file is damaged or not complete",
+      "TOO_MUCH": "Not accepted: this file holds too much to check",
+      "NOT_SCANNABLE": "Not accepted: we couldn't check this file"
+    },
+    "help": {
+      "VIRUS": "The file was deleted. Ask whoever looks after your computers to check it, then send a clean copy.",
+      "PASSWORD_ZIP": "We can't check it for viruses. Make the ZIP again without a password, then add it here.",
+      "PASSWORD_PDF": "We can't check it for viruses. Save it again without a password, then add it here.",
+      "PASSWORD_XML": "We can't check it for viruses. Export it again without that file, then add it here.",
+      "NOT_ACCEPTED": "You can send {{endings}} files.",
+      "NOT_ACCEPTED_PDF": "There's something in it that we don't take. Save it as a new PDF without it, then add that here.",
+      "NOT_ACCEPTED_XML": "There's something in it that we don't take. Export it again without attached files, then add it here.",
+      "WRONG_KIND": "Export or save it again, then add it here.",
+      "DAMAGED": "Export or save it again, then add it here.",
+      "TOO_MUCH": "Send its files in several smaller ZIPs, or one by one.",
+      "TOO_MUCH_ALONE": "Split it into several smaller files, then add them here.",
+      "NOT_SCANNABLE": "Save it as a PDF, then add it here.",
+      "IN_ZIP": "The problem is in \"{{inner}}\". Take it out of the ZIP, then add the ZIP again.",
+      "IN_PDF": "The problem is in \"{{inner}}\", which is attached to it. Save the PDF without it, then add it here.",
+      "IN_XML": "The problem is in \"{{inner}}\", which is part of it. Export it again without this file, then add it here.",
+      "OF_MAC": "Your Mac added hidden files to this ZIP. Add the files one by one instead, without a ZIP."
+    },
+    "another": "Choose another file",
+    "without": "Continue without it",
+    "leaveOut": {
+      "title": "The record will be incomplete",
+      "text_one": "{{files}} won't be sent. We'll tell {{practice}} that a file was left out, and it may ask you for it later.",
+      "text_other": "{{files}} won't be sent. We'll tell {{practice}} that {{count}} files were left out, and it may ask you for them later.",
+      "yes": "Leave it out",
+      "back": "Go back"
+    },
+    "incomplete": {
+      "about": "This record is incomplete",
+      "PASSWORD": "{{file}} was left out. We'll tell {{practice}}. To include it, add the file again without a password.",
+      "text": "{{file}} was left out. We'll tell {{practice}}. To include it, add a copy that we can accept."
+    },
+    "news": "{{file}}: {{result}}.",
+    "late": "The check is taking longer than usual. You don't need to do anything.",
+    "lateOnly": "The check is taking longer than usual.",
+    "sentWithout": "{{file}} was left out. {{reason}}. We'll tell {{practice}}."
   },
   "reference": {
     "title": "Received a request for records?",

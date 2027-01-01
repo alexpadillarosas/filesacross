@@ -11,6 +11,7 @@ import { useMomentText } from '../../shared/useMomentText';
 import { PartsEnd } from './PartsEnd';
 import { useDeviceText } from './useDeviceText';
 import { partOf, useParts } from './useParts';
+import { useRefusedText } from './useRefusedText';
 
 interface RequestHistoryProps {
   practice: string;
@@ -87,6 +88,7 @@ function useWho() {
 function useSentence() {
   const { t, i18n } = useTranslation();
   const deviceText = useDeviceText();
+  const refusedText = useRefusedText();
   return (entry: HistoryEntry): string => {
     const { event, from, to, closedReason, changed, problem, formEnded, signedBy } = entry;
     const device = deviceText(entry.device);
@@ -173,6 +175,20 @@ function useSentence() {
     const sent = `history.recordsSent.${entry.sentAs ?? ''}`;
     if (event === 'RECORDS_SENT' && entry.files && i18n.exists(sent, { count: entry.files })) {
       return t(sent as 'history.recordsSent.FULL', { count: entry.files });
+    }
+    const { files, refused, returned } = entry;
+    if (event === 'FILES_REFUSED' && files && refused) {
+      return t('history.filesRefused', { reasons: refusedText([{ why: refused, count: files }]) });
+    }
+    if (event === 'FILES_LEFT_OUT' && files) {
+      return t('history.filesLeftOut', { count: files });
+    }
+    const why = `history.filesReturned.${returned ?? ''}`;
+    if (event === 'FILES_RETURNED' && returned === 'NO_ANSWER') {
+      return t('history.filesReturned.NO_ANSWER');
+    }
+    if (event === 'FILES_RETURNED' && files && i18n.exists(why, { count: files })) {
+      return t(why as 'history.filesReturned.NOT_CHECKED', { count: files });
     }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {
