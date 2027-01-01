@@ -1003,7 +1003,10 @@ END
   # $1: a unit, such as filesacross-check
   is_running() { box systemctl is-active --quiet "$1@*.service"; }
   local good=0190c1a0-0000-7000-8000-0000000000f3 bad=0190c1a0-0000-7000-8000-0000000000f4 record
-  local limits="PDF,PNG,JPG,TIFF,XML,ZIP 2147483648 5000 3 60"
+  # Without anybody to compare a file with, and with an invented person.
+  local most="PDF,PNG,JPG,TIFF,XML,ZIP 2147483648 5000 3 60 20000 50000" person
+  person=$(printf 'Zebedee Quillfeather' | base64)
+  local limits="$most - - -" comparing="$most $person - 1984-03-09"
   record='<?xml version="1.0"?><record>Invented</record>'
   box mkdir -p -m 1777 /run/invented/incoming
   printf %s "$record" | docker exec -i "$BOX" sh -c "cat >/run/invented/incoming/$good"
@@ -1047,6 +1050,17 @@ ok"
   check "it is looked into" test "$(echo "$good XML $limits" | ask_one check)" = "STARTED
 PASSED"
   check "and nothing is left when the answer is there" nothing_is_left
+  # $1: the name and $2: the date in an export of the invented form, $3: the answer after the first word
+  compared_with() {
+    printf '<inventedExport version="1"><patient><name>%s</name><dateOfBirth>%s</dateOfBirth></patient></inventedExport>' \
+      "$1" "$2" | docker exec -i "$BOX" sh -c "cat >/var/lib/filesacross-check/$good &&
+        chgrp filesacross-check /var/lib/filesacross-check/$good && chmod 640 /var/lib/filesacross-check/$good"
+    [ "$(echo "$good XML $comparing" | ask_one check)" = "STARTED
+$3" ] && nothing_is_left
+  }
+  check "the right person is found" compared_with "Quillfeather, Zebedee" 1984-03-09 "PASSED MATCHED"
+  check "a part of the name is a question" compared_with "Zebedee Thistlewood" 1984-03-09 "PASSED DIFFERENT"
+  check "somebody else is refused" compared_with "Marigold Thistlewood" 1951-11-27 "REFUSED OTHER_PERSON"
   # At once after each other, so that nothing of the one before can take the next one away.
   one_after_the_other() {
     for _ in 1 2 3; do
@@ -1153,21 +1167,35 @@ REFUSED NOT_SCANNABLE"
     put_file "$1" && echo "$trap $2 $limits" | ask_one check >"$work/said" &&
       { echo STARTED; [ -z "$3" ] || echo "$3"; } | cmp - "$work/said" && nothing_is_left
   }
+  # $1: which, $2: what it says. Whatever a PDF has or hasn't, the search never ends the program.
+  searched() {
+    put_file "$1" && echo "$trap PDF $comparing" | ask_one check >"$work/said" &&
+      grep -qxE "$2" "$work/said" && nothing_is_left
+  }
   local what
   check "100 ZIPs in each other are refused" answers_to levels ZIP "REFUSED TOO_MUCH $(printf records.zip | base64)"
   check "and one with 5,001 files" answers_to names ZIP "REFUSED TOO_MUCH"
   for what in pages objects packed protected; do
     check "a long PDF passes with the memory of the unit: $what" answers_to "$what" PDF PASSED
+    [ "$what" = pages ] ||
+      check "and its pages can be searched there, too: $what" searched "$what" 'PASSED (NOT_FOUND|NOT_READABLE)'
   done
+  check "and whoever stands on the last of 5,000 pages is found" searched pages 'PASSED MATCHED'
   # So little that only this file is too much for it.
   change_check 'MemoryMax=64M'
   check "a check without enough memory ends without an answer" answers_to objects PDF ""
   change_check
   put_file bomb
-  echo "$trap ZIP $limits" | ask_one check >"$work/killed" &
+  echo "$trap ZIP $comparing" | ask_one check >"$work/killed" &
   looks=$!
   unpacks() { box sh -c '[ "$(find /var/lib/filesacross-check -type f -size +50M | wc -l)" -gt 0 ]'; }
   WAIT=30 check "a ZIP is being unpacked" wait_until unpacks
+  # From a file, so that the search doesn't find itself.
+  printf '%s\n' Zebedee Quillfeather 1984-03-09 "$person" |
+    docker exec -i "$BOX" sh -c 'cat >/run/invented/person'
+  check "whoever the file must be about isn't in the list of programs" box sh -c \
+    '! cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr "\0" "\n" | grep -F -f /run/invented/person'
+  check "while the check still runs" is_running filesacross-check
   box systemctl kill --signal=KILL 'filesacross-check@*.service'
   wait "$looks" 2>/dev/null
   check "a check that is killed then has said only its first word" test "$(cat "$work/killed")" = STARTED
@@ -1228,7 +1256,7 @@ REFUSED NOT_SCANNABLE"
   check "it was still taken by the server before" test "$(remove_in_database \
     "SELECT taken_until > now() + interval '5 minutes' FROM core.incoming_file WHERE id = '$good'")" = t
   box systemctl start filesacross.service
-  WAIT=90 check "after the start it has its turn at once" wait_until stands "$good" "CLEARED 1"
+  WAIT=90 check "after the start it has its turn at once" wait_until stands "$good" "NEEDS_CONFIRMATION 1"
   check "nothing is left on the disk" nothing_is_left
   check "the next one waits, too" arrived "$bad" "$bad_size"
   refused() {
@@ -1255,7 +1283,7 @@ REFUSED NOT_SCANNABLE"
   WAIT=90 check "and it runs again" wait_until server_answers
   check_not "no file, name, tag or virus is in the log" sh -c \
     "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
-      grep -E 'Invented.xml|Invented.zip|Invented-Threat|invented-scans|<record>|DOCTYPE'\""
+      grep -E 'Invented.xml|Invented.zip|Invented-Threat|invented-scans|<record>|DOCTYPE|Zebedee|Quillfeather|Marigold|$person'\""
   check_not "nor is a name in the logs of the programs" sh -c \
     "docker exec '$BOX' journalctl --no-pager -t scan-one -t fetch-one -t check-one | grep -E '$good|$bad|$trap'"
 

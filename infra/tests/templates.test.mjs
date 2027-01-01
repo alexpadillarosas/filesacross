@@ -755,7 +755,7 @@ describe('the check of incoming files', () => {
   /** @param {string} name */
   const unit = (name) => read(`infra/server/units/filesacross-${name}@.service`);
   /** @param {string} text @param {RegExp} form */
-  const number = (text, form) => Number((form.exec(text) ?? [])[1]);
+  const number = (text, form) => Number((form.exec(text) ?? [])[1]?.replaceAll('_', ''));
   const helper = read('server/src/main/java/com/filesacross/server/aws/CheckHelper.java');
 
   it('has no network, no setting, no key and a user of its own', () => {
@@ -832,6 +832,27 @@ describe('the check of incoming files', () => {
     expect(highest('UNPACKED_SIZE')).toBeLessThanOrEqual(
       number(unit('check'), /LimitFSIZE=(\d+)G/) * 1024,
     );
+  });
+
+  // Otherwise the program takes the question for a wrong one, and no file is looked into any more.
+  it('is asked for no more than its program allows', () => {
+    const settings = read('core/src/main/java/com/filesacross/core/settings/Setting.java');
+    const program = read(
+      'transfers/src/main/java/com/filesacross/transfers/filecheck/CheckProgram.java',
+    );
+    for (const [setting, most] of [
+      ['UNPACKED_FILES', 'MOST_FILES'],
+      ['UNPACKED_LEVELS', 'MOST_LEVELS'],
+      ['SEARCHED_PAGES', 'MOST_PAGES'],
+      ['SEARCHED_LETTERS', 'MOST_LETTERS'],
+    ]) {
+      const highest = new RegExp(
+        `${setting}\\([^)]*?Type\\.COUNT,\\s*[\\d_]+,\\s*[\\d_]+,\\s*([\\d_]+),`,
+      );
+      expect(number(settings, highest), setting).toBeLessThanOrEqual(
+        number(program, new RegExp(`${most} = ([\\d_]+);`)),
+      );
+    }
   });
 });
 

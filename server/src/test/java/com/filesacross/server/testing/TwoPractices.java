@@ -569,6 +569,17 @@ public class TwoPractices {
         remember("Refused invented file of " + practice.id() + ".pdf"),
         now,
         practice.id());
+    run(
+        """
+        INSERT INTO transfers.file_confirmation (id, request_id, file_id, compared, name, said_at,
+          practice_id)
+        VALUES (gen_random_uuid(), ?, ?, 'NOT_READABLE', ?, ?, ?)\
+        """,
+        practice.request(),
+        practice.upload(),
+        remember("Invented sender of " + practice.id()),
+        now,
+        practice.id());
   }
 
   /** One that never left, so that no test counts it. */

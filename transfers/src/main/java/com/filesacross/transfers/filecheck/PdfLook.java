@@ -65,6 +65,9 @@ final class PdfLook {
   /** Attached files whose list is an object of its own. */
   private final List<Elsewhere> elsewhere = new ArrayList<>();
 
+  /** Those that say themselves that they are attached. A name for one can still follow. */
+  private final List<COSObjectKey> unnamed = new ArrayList<>();
+
   private record Elsewhere(List<String> names, COSObjectKey files) {}
 
   PdfLook(Examination examination, Unpacking unpacking, ZipsAtEnd zips) {
@@ -82,7 +85,7 @@ final class PdfLook {
         }
         find(document.getDocument(), document.isEncrypted());
       }
-      if (!attached.isEmpty() || !elsewhere.isEmpty()) {
+      if (!attached.isEmpty() || !elsewhere.isEmpty() || !unnamed.isEmpty()) {
         // Read anew, because nothing of the first look is kept.
         try (var document = open(file)) {
           for (var one : elsewhere) {
@@ -90,6 +93,7 @@ final class PdfLook {
               note(one.names(), files);
             }
           }
+          unnamed.forEach(key -> attached.putIfAbsent(key, ""));
           for (var one : attached.entrySet()) {
             lookAt(document.getDocument(), one.getKey(), one.getValue(), depth);
           }
@@ -134,7 +138,6 @@ final class PdfLook {
    * reads a stream of objects as a whole, and keeps each of them until somebody asks for it.
    */
   private void find(COSDocument document, boolean isEncrypted) {
-    var unnamed = new ArrayList<COSObjectKey>();
     var keys = new ArrayList<>(document.getXrefTable().keySet());
     keys.sort(Comparator.comparingLong(document.getXrefTable()::get));
     for (var key : keys) {
@@ -152,7 +155,6 @@ final class PdfLook {
         document.getObjectFromPool(key).setToNull();
       }
     }
-    unnamed.forEach(key -> attached.putIfAbsent(key, ""));
   }
 
   /**

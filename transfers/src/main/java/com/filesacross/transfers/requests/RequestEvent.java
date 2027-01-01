@@ -64,7 +64,10 @@ public enum RequestEvent {
   REMINDER_CHOSEN,
   LINK_EXTENDED,
   SIGNING_LINK_EMAILED,
-  SIGNING_LINK_RETURNED;
+  SIGNING_LINK_RETURNED,
+  FILES_CONFIRMED,
+  FILE_NOT_THEIRS,
+  SENT_FILE_REMOVED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -124,7 +127,10 @@ public enum RequestEvent {
           REMINDER_CHOSEN,
           LINK_EXTENDED,
           SIGNING_LINK_EMAILED,
-          SIGNING_LINK_RETURNED ->
+          SIGNING_LINK_RETURNED,
+          FILES_CONFIRMED,
+          FILE_NOT_THEIRS,
+          SENT_FILE_REMOVED ->
           false;
     };
   }
@@ -132,7 +138,14 @@ public enum RequestEvent {
   /** Whether it says how many files. */
   boolean isAboutFiles() {
     return switch (this) {
-      case RECORDS_SENT, FILES_REFUSED, FILES_LEFT_OUT, FILES_RETURNED -> true;
+      case RECORDS_SENT,
+          FILES_REFUSED,
+          FILES_LEFT_OUT,
+          FILES_RETURNED,
+          FILES_CONFIRMED,
+          FILE_NOT_THEIRS,
+          SENT_FILE_REMOVED ->
+          true;
       default -> false;
     };
   }

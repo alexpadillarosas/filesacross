@@ -27,10 +27,15 @@ final class XmlLook {
 
   private final Examination examination;
   private final Unpacking unpacking;
+  private final Comparison comparison;
 
-  XmlLook(Examination examination, Unpacking unpacking) {
+  /**
+   * @param comparison null when nothing is compared
+   */
+  XmlLook(Examination examination, Unpacking unpacking, Comparison comparison) {
     this.examination = examination;
     this.unpacking = unpacking;
+    this.comparison = comparison;
   }
 
   void look(Path file, Depth depth) {
@@ -70,6 +75,7 @@ final class XmlLook {
     // What each element around this place says about its own text. That goes on after an inner one.
     var around = new ArrayDeque<Said>();
     var text = new TextFile(examination, unpacking, depth);
+    var form = new FormReader(comparison);
     try (text) {
       while (reader.hasNext()) {
         switch (reader.next()) {
@@ -93,21 +99,29 @@ final class XmlLook {
             var said = new Said(saysItIsAFile(reader), nameOf(reader));
             around.push(said);
             text.begin(said.isFile(), said.name());
+            form.begin(reader);
           }
           case XMLStreamConstants.END_ELEMENT -> {
             text.end();
             around.pop();
+            form.end();
             if (!around.isEmpty()) {
               text.begin(around.peek().isFile(), around.peek().name());
             }
           }
-          case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE ->
-              text.add(reader.getTextCharacters(), reader.getTextStart(), reader.getTextLength());
+          case XMLStreamConstants.CHARACTERS,
+              XMLStreamConstants.CDATA,
+              XMLStreamConstants.SPACE -> {
+            var signs = reader.getTextCharacters();
+            text.add(signs, reader.getTextStart(), reader.getTextLength());
+            form.add(signs, reader.getTextStart(), reader.getTextLength());
+          }
           default -> {
             // Comments and the ends of the document say nothing.
           }
         }
       }
+      form.finish();
     }
   }
 

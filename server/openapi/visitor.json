@@ -88,6 +88,15 @@
         "type" : "string",
         "enum" : [ "PARENT", "GUARDIAN", "ATTORNEY", "OTHER" ]
       },
+      "CancelRequest" : {
+        "required" : [ "sentAt" ],
+        "type" : "object",
+        "properties" : {
+          "sentAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
       "ChosenReminder" : {
         "required" : [ "first", "last" ],
         "type" : "object",
@@ -103,6 +112,22 @@
           },
           "comesOn" : {
             "$ref" : "#/components/schemas/LocalDate"
+          }
+        }
+      },
+      "Compared" : {
+        "type" : "string",
+        "enum" : [ "MATCHED", "DIFFERENT", "NOT_FOUND", "NOT_READABLE" ]
+      },
+      "ConfirmRequest" : {
+        "required" : [ "theirs" ],
+        "type" : "object",
+        "properties" : {
+          "theirs" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
           }
         }
       },
@@ -182,7 +207,7 @@
       },
       "FileState" : {
         "type" : "string",
-        "enum" : [ "UPLOADING", "CHECKING", "PASSED" ]
+        "enum" : [ "UPLOADING", "CHECKING", "QUESTION", "CONFIRMED", "PASSED" ]
       },
       "FormDetail" : {
         "required" : [ "label", "value" ],
@@ -526,7 +551,7 @@
       },
       "RefusedFile" : {
         "type" : "object",
-        "required" : [ "id", "name", "size", "why", "leftOut" ],
+        "required" : [ "id", "size", "why", "leftOut" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
@@ -551,7 +576,7 @@
       },
       "RefusedWhy" : {
         "type" : "string",
-        "enum" : [ "VIRUS", "PASSWORD", "NOT_SCANNABLE", "NOT_ACCEPTED", "WRONG_KIND", "DAMAGED", "TOO_MUCH" ]
+        "enum" : [ "VIRUS", "PASSWORD", "NOT_SCANNABLE", "NOT_ACCEPTED", "WRONG_KIND", "DAMAGED", "TOO_MUCH", "OTHER_PERSON", "SEVERAL_PEOPLE", "NOT_THEIRS" ]
       },
       "ReminderDayProblem" : {
         "required" : [ "type", "status", "code", "why", "first", "last" ],
@@ -611,16 +636,24 @@
       },
       "ReturnedWhy" : {
         "type" : "string",
-        "enum" : [ "REPLACING", "ALL_REFUSED", "NO_ANSWER", "NOT_CHECKED" ]
+        "enum" : [ "REPLACING", "ALL_REFUSED", "NO_ANSWER", "NOT_CHECKED", "NOT_THEIRS", "CANCELLED" ]
       },
       "SendRequest" : {
-        "required" : [ "press", "files", "name", "kind" ],
+        "required" : [ "press", "files", "confirmedFiles", "name", "kind" ],
         "type" : "object",
         "properties" : {
           "press" : {
             "$ref" : "#/components/schemas/UUID"
           },
           "files" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          },
+          "confirmedFiles" : {
             "type" : "array",
             "items" : {
               "type" : "string",
@@ -1061,6 +1094,9 @@
           },
           "state" : {
             "$ref" : "#/components/schemas/FileState"
+          },
+          "compared" : {
+            "$ref" : "#/components/schemas/Compared"
           },
           "begun" : {
             "type" : "array",
@@ -2836,6 +2872,105 @@
         "x-roles" : [ ]
       }
     },
+    "/api/visitor/links/{link}/files/cancel" : {
+      "post" : {
+        "operationId" : "cancelSending",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CancelRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "How it is now. Nothing changes when they were sent at another moment than the page showed",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadedFiles"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for what is no ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Cancel Sending",
+        "tags" : [ "Upload Resource" ],
+        "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
     "/api/visitor/links/{link}/files/take-back" : {
       "post" : {
         "operationId" : "takeBack",
@@ -2910,6 +3045,208 @@
           }
         },
         "summary" : "Take Back",
+        "tags" : [ "Upload Resource" ],
+        "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/links/{link}/files/{file}/ask-again" : {
+      "post" : {
+        "operationId" : "askAgain",
+        "parameters" : [ {
+          "name" : "file",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "How it is now. The question is open, now or since before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadedFiles"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for a file that isn't one of this Request, or that nobody was asked about",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "files-closed, when the files were sent or the Request went on, or uploads-off, when nobody can send files here yet",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Ask Again",
+        "tags" : [ "Upload Resource" ],
+        "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/links/{link}/files/{file}/confirm" : {
+      "post" : {
+        "operationId" : "confirmFile",
+        "parameters" : [ {
+          "name" : "file",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "How it is now. A repeat of the same answer changes nothing",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadedFiles"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for a file that isn't one of this Request, or that nobody is or was asked about",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "file-answered, when somebody gave the other answer before, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadProblem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "name-missing or name-too-long, only for a yes after the files were sent. Nothing was kept",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Confirm File",
         "tags" : [ "Upload Resource" ],
         "x-sign-in" : "LINK_VISITOR",
         "x-roles" : [ ]
@@ -3140,7 +3477,7 @@
             }
           },
           "404" : {
-            "description" : "not-found, for what isn't one of the refused files of this Request, or was replaced",
+            "description" : "not-found, for what wasn't one of the files of this Request in the last day, or wasn't refused",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -3335,7 +3672,7 @@
             }
           },
           "409" : {
-            "description" : "files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+            "description" : "last-file, when this is the only file that was sent, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -3693,7 +4030,7 @@
         },
         "responses" : {
           "200" : {
-            "description" : "They are sent, now or by this press before",
+            "description" : "They are sent, now or by this press before. When this press was stopped or taken back since, nothing is sent, and the files are open",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -3733,7 +4070,7 @@
             }
           },
           "409" : {
-            "description" : "files-refused, when one wasn't accepted and is neither replaced nor left out, files-changed, when the page showed other files than there are, files-not-ready, when one hasn't arrived yet, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet. Nothing was sent",
+            "description" : "files-refused, when one wasn't accepted and is neither replaced nor left out, files-waiting, when nobody has said yet whose one of them is, files-changed, when the page showed other files than there are or others as confirmed, files-not-ready, when one hasn't arrived yet, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet. Nothing was sent",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

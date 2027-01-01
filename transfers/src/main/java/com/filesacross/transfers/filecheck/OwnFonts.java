@@ -1,4 +1,4 @@
-package com.filesacross.transfers.files;
+package com.filesacross.transfers.filecheck;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,7 +19,7 @@ import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
  * fonts of the computer, for up to a minute, and writes a list of them into the home folder. Text
  * is found without the right shapes.
  */
-final class OwnFonts implements FontMapper {
+public final class OwnFonts implements FontMapper {
 
   private final TrueTypeFont font;
 
@@ -33,7 +33,7 @@ final class OwnFonts implements FontMapper {
     }
   }
 
-  static void use() {
+  public static void use() {
     if (!(FontMappers.instance() instanceof OwnFonts)) {
       FontMappers.set(new OwnFonts());
     }

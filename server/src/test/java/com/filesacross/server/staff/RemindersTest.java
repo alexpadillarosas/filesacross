@@ -1279,8 +1279,16 @@ class RemindersTest {
   }
 
   /** While files are checked, nobody is reminded. Once they came back, the whole time begins. */
-  @Test
-  void filesThatCameBackGiveTheWholeTimeAgain() {
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          ALL_REFUSED | The page behind this link shows you why. Please send them again.
+          CANCELLED | and then took them back, so we don't have them.
+          NOT_THEIRS | and then took them back, so we don't have them.
+          """)
+  void filesThatCameBackGiveTheWholeTimeAgain(String why, String says) {
     var which = sent();
     requests.enter(which.link());
     at("2026-12-28T15:00");
@@ -1291,17 +1299,19 @@ class RemindersTest {
         """
         INSERT INTO transfers.delivery (id, practice_id, request_id, round, made_at, returned_at,
           returned_why)
-        VALUES (gen_random_uuid(), '%1$s', '%2$s', 1, '%3$s', '%3$s', 'ALL_REFUSED')\
+        VALUES (gen_random_uuid(), '%1$s', '%2$s', 1, '%3$s', '%3$s', '%4$s')\
         """
-            .formatted(which.practice().id(), which.request(), clock.instant()));
+            .formatted(which.practice().id(), which.request(), clock.instant(), why));
     move(which, Status.OPENED);
     assertThat(shown(which)).isEqualTo("0 4 2027-01-04 -");
     assertThat(remindedAt("2026-12-31T11:00")).isEmpty();
     var left = remindedAt("2027-01-04T11:00");
     assertThat(left).hasSize(1);
     assertThat(left.getFirst().text())
-        .contains("You sent files for our signed request", "Please send them again.")
+        .contains("You sent files for our signed request", says)
         .doesNotContain("You have opened our signed request");
+    assertThat(left.getFirst().text().contains("shows you why"))
+        .isEqualTo(why.equals("ALL_REFUSED"));
   }
 
   /** Opening it for the first time moves nothing, also when they have run out. */

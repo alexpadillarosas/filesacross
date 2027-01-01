@@ -19,6 +19,7 @@ import com.filesacross.core.settings.SettingValues;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -233,6 +234,11 @@ public class CheckWork {
       // Nobody can add a file any more. Those that are there go on by what they are.
       inside.addAll(EnumSet.allOf(FileKind.class));
     }
+    // The search in PDFs needs the most of the program. So the last try goes without it: a right
+    // file isn't refused because the search can't bear it, and a person is asked. What a known form
+    // says is compared each time.
+    var isLast = file.checkTries() + 1 >= MOST_TRIES;
+    var wanted = file.isRecord() ? files.wanted(connection, file.subject()) : null;
     return Optional.of(
         new Question(
             file.storedName(),
@@ -243,7 +249,10 @@ public class CheckWork {
             SettingValues.bytes(connection, Setting.UNPACKED_SIZE),
             SettingValues.count(connection, Setting.UNPACKED_FILES),
             SettingValues.count(connection, Setting.UNPACKED_LEVELS),
-            SettingValues.time(connection, Setting.CHECK_TIME)));
+            SettingValues.time(connection, Setting.CHECK_TIME),
+            isLast ? 0 : SettingValues.count(connection, Setting.SEARCHED_PAGES),
+            SettingValues.count(connection, Setting.SEARCHED_LETTERS),
+            wanted));
   }
 
   private void askTheGate(Connection connection) throws SQLException {
@@ -280,7 +289,7 @@ public class CheckWork {
 
   private void decide(Connection connection, ArrivedFile file, Answer answer) throws SQLException {
     switch (answer) {
-      case Answer.Passed() -> clear(connection, file);
+      case Answer.Passed(var compared) -> pass(connection, file, compared);
       case Answer.Refused(var why, var inner) ->
           files.refuse(connection, file, why, cleaned(inner));
       case Answer.TimeOver() -> {
@@ -334,16 +343,39 @@ public class CheckWork {
     }
   }
 
-  private static void clear(Connection connection, ArrivedFile file) throws SQLException {
+  /**
+   * It is safe. Only one that is certainly about the right person goes on by itself, and what is no
+   * record, because nobody is there that it must be about.
+   *
+   * @param compared null when it wasn't, and then nobody knows whose it is
+   */
+  private void pass(Connection connection, ArrivedFile file, Compared compared)
+      throws SQLException {
+    var result = compared == null && file.isRecord() ? Compared.NOT_FOUND : compared;
+    var next =
+        result == null || result == Compared.MATCHED
+            ? IncomingState.CLEARED
+            : IncomingState.NEEDS_CONFIRMATION;
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE core.incoming_file SET state = 'CLEARED'
+            UPDATE core.incoming_file SET state = ?, compared = ?, asked_at = ?
             WHERE id = ? AND state = 'CHECKING' AND etag = ?\
             """)) {
-      change.setObject(1, file.id());
-      change.setString(2, file.tag());
+      change.setString(1, next.name());
+      change.setString(2, result == null ? null : result.name());
+      change.setObject(
+          3,
+          next == IncomingState.NEEDS_CONFIRMATION
+              ? clock.instant().atOffset(ZoneOffset.UTC)
+              : null,
+          Types.TIMESTAMP_WITH_TIMEZONE);
+      change.setObject(4, file.id());
+      change.setString(5, file.tag());
       change.executeUpdate();
+    }
+    if (next == IncomingState.CLEARED) {
+      RefusedFiles.isRight(connection, file.id());
     }
   }
 

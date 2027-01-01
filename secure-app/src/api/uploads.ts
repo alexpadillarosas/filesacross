@@ -10,6 +10,8 @@ export type UploadedFile = Schemas['UploadedFile'];
 /** One that wasn't accepted. Nothing else of it is left. */
 export type RefusedFile = Schemas['RefusedFile'];
 export type RefusedWhy = Schemas['RefusedWhy'];
+/** What came of comparing a file with the patient. It never says what was found. */
+export type Compared = Schemas['Compared'];
 export type DeliveryKind = Schemas['DeliveryKind'];
 export type Why = Schemas['Why'];
 
@@ -25,6 +27,8 @@ const NO = [
   'parts-missing',
   'files-changed',
   'files-refused',
+  'files-waiting',
+  'file-answered',
   'last-file',
   'files-not-ready',
   'name-missing',
@@ -171,6 +175,39 @@ export const takeBackFiles = (link: string) =>
   decided(
     api.POST('/api/visitor/links/{link}/files/take-back', {
       params: { path: { link } },
+      signal: signalOf(),
+    }),
+  );
+
+/**
+ * Whose the file is, says somebody who looked into it. Only while that is asked.
+ *
+ * @param name only needed for a yes after the files were sent
+ */
+export const confirmFile = (link: string, file: string, theirs: boolean, name?: string) =>
+  decided(
+    api.POST('/api/visitor/links/{link}/files/{file}/confirm', {
+      params: { path: { link, file } },
+      body: { theirs, ...(name !== undefined && { name }) },
+      signal: signalOf(),
+    }),
+  );
+
+/** A yes is taken back, before it is sent. */
+export const askAgainAbout = (link: string, file: string) =>
+  decided(
+    api.POST('/api/visitor/links/{link}/files/{file}/ask-again', {
+      params: { path: { link, file } },
+      signal: signalOf(),
+    }),
+  );
+
+/** What was sent is a draft again, whatever is asked. Only what was sent at this moment. */
+export const cancelSending = (link: string, sentAt: string) =>
+  decided(
+    api.POST('/api/visitor/links/{link}/files/cancel', {
+      params: { path: { link } },
+      body: { sentAt },
       signal: signalOf(),
     }),
   );

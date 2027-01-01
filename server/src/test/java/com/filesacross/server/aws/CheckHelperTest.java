@@ -1,13 +1,16 @@
 package com.filesacross.server.aws;
 
+import static com.filesacross.server.testing.TestPeople.ZEBEDEE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
 import com.filesacross.core.files.FileCheck.Question;
 import com.filesacross.core.files.FileKind;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.files.Wanted;
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
@@ -17,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.EnumSet;
@@ -40,11 +44,36 @@ class CheckHelperTest {
           456,
           7,
           2,
-          Duration.ofMinutes(5));
+          Duration.ofMinutes(5),
+          300,
+          6000,
+          null);
+
+  private static final Question COMPARING = comparing(ZEBEDEE);
+
+  private static Question comparing(Wanted wanted) {
+    return new Question(
+        QUESTION.storedName(),
+        QUESTION.tag(),
+        QUESTION.size(),
+        QUESTION.kind(),
+        QUESTION.inside(),
+        QUESTION.unpackedSize(),
+        QUESTION.unpackedFiles(),
+        QUESTION.unpackedLevels(),
+        QUESTION.time(),
+        QUESTION.searchedPages(),
+        QUESTION.searchedLetters(),
+        wanted);
+  }
 
   private final List<String> asked = new ArrayList<>();
 
   private Answer look(String fetched, String said) {
+    return look(QUESTION, fetched, said);
+  }
+
+  private Answer look(Question asking, String fetched, String said) {
     return new CheckHelper(
             question -> {
               asked.add(question);
@@ -54,16 +83,16 @@ class CheckHelperTest {
               asked.add(question);
               return said;
             })
-        .look(QUESTION);
+        .look(asking);
   }
 
   @Test
   void theFileIsFetchedAndThenLookedInto() {
-    assertThat(look("ok\n", "STARTED\nPASSED\n")).isEqualTo(new Answer.Passed());
+    assertThat(look("ok\n", "STARTED\nPASSED\n")).isEqualTo(new Answer.Passed(null));
     assertThat(asked)
         .containsExactly(
             "fetch 0190c1a0-0000-4000-8000-0000000000f1 invented-1 123 456",
-            "0190c1a0-0000-4000-8000-0000000000f1 ZIP PDF,XML 456 7 2 300");
+            "0190c1a0-0000-4000-8000-0000000000f1 ZIP PDF,XML 456 7 2 300 300 6000 - - -");
   }
 
   @ParameterizedTest
@@ -90,9 +119,64 @@ class CheckHelperTest {
 
   @ParameterizedTest
   @EnumSource(RefusedWhy.class)
-  void eachReasonIsKnownButOnlyTheScannerFindsAVirus(RefusedWhy why) {
+  void eachReasonIsKnownButNotWhatTheScannerOrAPersonSays(RefusedWhy why) {
+    var isForeign = why == RefusedWhy.VIRUS || why == RefusedWhy.NOT_THEIRS;
     assertThat(look("ok\n", "STARTED\nREFUSED " + why + "\n"))
-        .isEqualTo(why == RefusedWhy.VIRUS ? new Answer.Nothing() : new Answer.Refused(why, null));
+        .isEqualTo(
+            isForeign || why.isAboutAnother()
+                ? new Answer.Nothing()
+                : new Answer.Refused(why, null));
+    // About a person it can only say something when it was asked.
+    assertThat(look(COMPARING, "ok\n", "STARTED\nREFUSED " + why + "\n"))
+        .isEqualTo(isForeign ? new Answer.Nothing() : new Answer.Refused(why, null));
+    // The name of an inner file would be the one of somebody else.
+    assertThat(look(COMPARING, "ok\n", "STARTED\nREFUSED " + why + " eA==\n"))
+        .isEqualTo(
+            isForeign || why.isAboutAnother()
+                ? new Answer.Nothing()
+                : new Answer.Refused(why, "x"));
+  }
+
+  @ParameterizedTest
+  @EnumSource(Compared.class)
+  void eachResultIsKnownWhenItWasAsked(Compared compared) {
+    var said = "STARTED\nPASSED " + compared + "\n";
+    assertThat(look(COMPARING, "ok\n", said)).isEqualTo(new Answer.Passed(compared));
+    assertThat(look("ok\n", said)).isEqualTo(new Answer.Nothing());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "PASSED\n",
+        "PASSED \n",
+        "PASSED matched\n",
+        "PASSED MATCHED",
+        "PASSED MATCHED MATCHED\n",
+        "PASSED MATCHED\nPASSED MATCHED\n",
+        "PASSED Zebedee\n"
+      })
+  void anythingElseThanAResultIsNoAnswer(String said) {
+    assertThat(look(COMPARING, "ok\n", "STARTED\n" + said)).isEqualTo(new Answer.Nothing());
+  }
+
+  /** The socket carries only plain letters, and would turn others into question marks. */
+  @Test
+  void thePersonTravelsInTheQuestionAndNowhereElse() {
+    var wanted = new Wanted("Zo\u00eb \u738b", "O'Brien -", LocalDate.of(1984, 3, 9));
+    look(comparing(wanted), "ok\n", "STARTED\nPASSED MATCHED\n");
+    assertThat(asked.get(0))
+        .isEqualTo("fetch 0190c1a0-0000-4000-8000-0000000000f1 invented-1 123 456");
+    var parts = asked.get(1).split(" ");
+    assertThat(parts).hasSize(12);
+    assertThat(asked.get(1)).matches("[!-~ ]+");
+    assertThat(new String(Base64.getDecoder().decode(parts[9]), StandardCharsets.UTF_8))
+        .isEqualTo(wanted.name());
+    assertThat(new String(Base64.getDecoder().decode(parts[10]), StandardCharsets.UTF_8))
+        .isEqualTo(wanted.previous());
+    assertThat(parts[11]).isEqualTo("1984-03-09");
+    look(COMPARING, "ok\n", "STARTED\nPASSED MATCHED\n");
+    assertThat(asked.get(3)).endsWith(" - 1984-03-09");
   }
 
   private static String inner(byte[] name) {

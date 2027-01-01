@@ -461,7 +461,10 @@ class DisposalTest {
             RequestEvent.FILES_LEFT_OUT,
             RequestEvent.FILES_TAKEN_BACK,
             RequestEvent.FILES_RETURNED,
-            RequestEvent.CHECK_DELAYED);
+            RequestEvent.CHECK_DELAYED,
+            RequestEvent.FILES_CONFIRMED,
+            RequestEvent.FILE_NOT_THEIRS,
+            RequestEvent.SENT_FILE_REMOVED);
     assertThat(
             helper.asAdministrator(
                 """

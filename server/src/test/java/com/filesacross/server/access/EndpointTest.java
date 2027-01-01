@@ -175,11 +175,12 @@ class EndpointTest {
             Action.REMOVE_UPLOAD,
             Action.LEAVE_OUT_UPLOAD,
             Action.TAKE_BACK_UPLOADS,
+            Action.CONFIRM_FILE,
             Action.SEND_RECORDS);
     assertThat(
             endpoints()
                 .filter(endpoint -> ofUploads.contains(endpoint.access().orElseThrow().action())))
-        .hasSize(9)
+        .hasSize(12)
         .allSatisfy(endpoint -> {
           assertThat(endpoint.path()).startsWith("/api/visitor/links/{link}/");
           assertThat(endpoint.access().orElseThrow().signIn()).isEqualTo(SignIn.LINK_VISITOR);

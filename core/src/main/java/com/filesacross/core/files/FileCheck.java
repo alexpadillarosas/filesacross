@@ -18,6 +18,9 @@ public interface FileCheck {
    * @param tag which object of that name
    * @param kind what its name says
    * @param inside the kinds that can be in it
+   * @param searchedPages of a PDF, and the letters of one page, that are read for the comparison.
+   *     With no pages, no PDF is searched, and everything else is compared
+   * @param wanted whom all of it must be about, or null when that isn't compared
    */
   record Question(
       UUID storedName,
@@ -28,9 +31,12 @@ public interface FileCheck {
       long unpackedSize,
       int unpackedFiles,
       int unpackedLevels,
-      Duration time) {
+      Duration time,
+      int searchedPages,
+      int searchedLetters,
+      Wanted wanted) {
 
-    /** Nothing that names the file. */
+    /** Nothing that names the file or the person. */
     @Override
     public String toString() {
       return "Question " + kind + " " + size;
@@ -40,7 +46,10 @@ public interface FileCheck {
   /** What came of it. In each case nothing of the file is on the disk any more. */
   sealed interface Answer {
 
-    record Passed() implements Answer {}
+    /**
+     * @param compared null when nothing was compared
+     */
+    record Passed(Compared compared) implements Answer {}
 
     /**
      * @param inner the name of the file in it that is the reason, or null. It comes from the file,

@@ -109,7 +109,9 @@ public enum Running {
           LONGEST_LINK,
           DATE_CHANGES_PER_DAY,
           FORM_EMAILS_PER_DAY,
-          FORM_EMAILS_PER_PRACTICE ->
+          FORM_EMAILS_PER_PRACTICE,
+          SEARCHED_PAGES,
+          SEARCHED_LETTERS ->
           NOTHING;
     };
   }

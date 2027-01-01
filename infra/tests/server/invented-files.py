@@ -3,7 +3,7 @@
   bomb      a ZIP of some megabytes whose one file becomes 3 GB
   levels    100 ZIPs, each in the next one
   names     a ZIP with 5,001 files
-  pages     a PDF with 5,000 pages of text
+  pages     a PDF with 5,000 pages of text, and somebody's name and date of birth on the last one
   objects   a PDF with 200,000 objects
   packed    a PDF with 50,000 objects, and all but the texts in streams of objects
   pictures  a PDF of 1 GB, with a large picture on each page
@@ -152,7 +152,8 @@ def page(pdf, resources, content):
 
 def pages(to):
     pdf = Pdf(to)
-    pdf.end([page(pdf, FONT, TEXT) for _ in range(5000)])
+    last = TEXT.replace(b"ET", b"(Patient: Zebedee Quillfeather, born 9 March 1984) '\nET")
+    pdf.end([page(pdf, FONT, one) for one in [TEXT] * 4999 + [last]])
 
 
 def objects(to, count=200_000, packed=False):

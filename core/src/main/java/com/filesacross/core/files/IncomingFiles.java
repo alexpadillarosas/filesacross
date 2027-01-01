@@ -13,7 +13,9 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import java.security.MessageDigest;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -148,7 +150,7 @@ public class IncomingFiles {
             LEFT JOIN core.incoming_file f ON f.id = s.id AND f.subject_id = ?
             WHERE s.subject_id = ? AND s.press = ?\
             """)) {
-      question.setObject(1, subject, java.sql.Types.OTHER);
+      question.setObject(1, subject, Types.OTHER);
       question.setObject(2, limitedBy);
       question.setObject(3, press);
       try (var answer = question.executeQuery()) {
@@ -304,24 +306,121 @@ public class IncomingFiles {
    * How far the files of one subject are, without those that were given up or refused.
    *
    * @param there how many there are
-   * @param checking how many of them haven't passed everything
+   * @param checking how many of them are still being checked
+   * @param asking about how many somebody must say whose they are
+   * @param asked when the last of these questions came, or null without one
    * @param oldest when the first of them was begun, or null without one
    */
-  public record Progress(int there, int checking, Instant oldest) {}
+  public record Progress(int there, int checking, int asking, Instant asked, Instant oldest) {}
 
   public static Progress progress(Connection connection, UUID subject) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT count(*), count(*) FILTER (WHERE state <> 'CLEARED'), min(started_at)
+            SELECT count(*), count(*) FILTER (WHERE state NOT IN ('CLEARED', 'NEEDS_CONFIRMATION')),
+              count(asked_at), max(asked_at), min(started_at)
             FROM core.incoming_file WHERE subject_id = ? AND state <> 'REMOVING'\
             """)) {
       question.setObject(1, subject);
       try (var answer = question.executeQuery()) {
         answer.next();
-        var oldest = answer.getObject(3, OffsetDateTime.class);
         return new Progress(
-            answer.getInt(1), answer.getInt(2), oldest == null ? null : oldest.toInstant());
+            answer.getInt(1),
+            answer.getInt(2),
+            answer.getInt(3),
+            instant(answer, 4),
+            instant(answer, 5));
+      }
+    }
+  }
+
+  private static Instant instant(ResultSet answer, int column) throws SQLException {
+    var at = answer.getObject(column, OffsetDateTime.class);
+    return at == null ? null : at.toInstant();
+  }
+
+  /**
+   * When the first of those questions came that are open and newer than this, or null without one.
+   *
+   * @param after null for all of them
+   */
+  public static Instant firstAsked(Connection connection, UUID subject, Instant after)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT min(asked_at) FROM core.incoming_file
+            WHERE subject_id = ? AND asked_at > coalesce(?, '-infinity'::timestamptz)\
+            """)) {
+      question.setObject(1, subject);
+      question.setObject(
+          2, after == null ? null : after.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return instant(answer, 1);
+      }
+    }
+  }
+
+  /**
+   * Somebody looked into it and said that it is about the right person. The file is held.
+   *
+   * @return whether that was asked
+   */
+  public static boolean confirm(Connection connection, UUID file) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET state = 'CLEARED', asked_at = NULL
+            WHERE id = ? AND state = 'NEEDS_CONFIRMATION'\
+            """)) {
+      change.setObject(1, file);
+      return change.executeUpdate() > 0;
+    }
+  }
+
+  /**
+   * That isn't said any more, so it is asked again. The file is held.
+   *
+   * @return whether somebody had said it
+   */
+  public boolean askAgain(Connection connection, UUID file) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET state = 'NEEDS_CONFIRMATION', asked_at = ?
+            WHERE id = ? AND state = 'CLEARED' AND purpose = 'RECORD' AND compared <> 'MATCHED'\
+            """)) {
+      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setObject(2, file);
+      return change.executeUpdate() > 0;
+    }
+  }
+
+  /**
+   * Somebody said that it is about somebody else. It goes at once, as one that wasn't accepted. The
+   * file is held, and somebody was asked about it.
+   */
+  public void notTheirs(Connection connection, UUID subject, Upload.Shown file)
+      throws SQLException {
+    RefusedFiles.addNotTheirs(connection, subject, file, clock.instant());
+    giveUp(connection, List.of(file.id()));
+  }
+
+  /**
+   * Whether there was a file with this ID, whatever became of it. It is known for a day.
+   *
+   * @param limitedBy as when it was begun
+   */
+  public static boolean wasThere(Connection connection, UUID limitedBy, UUID file)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM core.upload_start WHERE subject_id = ? AND id = ?")) {
+      question.setObject(1, limitedBy);
+      question.setObject(2, file);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
       }
     }
   }
@@ -380,7 +479,7 @@ public class IncomingFiles {
         connection.prepareStatement(
             """
             SELECT f.id, f.name, f.size, f.modified, f.part_size, f.state, f.stored_name,
-              f.upload_id, f.signed_parts,
+              f.upload_id, f.signed_parts, f.compared, f.purpose,
               ARRAY(SELECT p.number FROM core.incoming_part p WHERE p.file_id = f.id
                 ORDER BY p.number),
               ARRAY(SELECT p.checksum FROM core.incoming_part p WHERE p.file_id = f.id
@@ -393,9 +492,10 @@ public class IncomingFiles {
       }
       try (var answer = question.executeQuery()) {
         while (answer.next()) {
-          var numbers = (Integer[]) answer.getArray(10).getArray();
-          var sums = (byte[][]) answer.getArray(11).getArray();
+          var numbers = (Integer[]) answer.getArray(12).getArray();
+          var sums = (byte[][]) answer.getArray(13).getArray();
           var checksums = new TreeMap<Integer, byte[]>();
+          var compared = answer.getString(10);
           for (var at = 0; at < numbers.length; at++) {
             checksums.put(numbers[at], sums[at]);
           }
@@ -408,6 +508,8 @@ public class IncomingFiles {
                       answer.getLong(4),
                       answer.getInt(5),
                       IncomingState.valueOf(answer.getString(6)),
+                      Purpose.valueOf(answer.getString(11)),
+                      compared == null ? null : Compared.valueOf(compared),
                       List.of(numbers)),
                   answer.getObject(7, UUID.class),
                   answer.getString(8),
@@ -608,7 +710,6 @@ public class IncomingFiles {
         return false;
       }
     }
-    RefusedFiles.arrived(connection, file.id());
     forgetParts(connection, List.of(file.id()));
     return true;
   }
@@ -702,6 +803,17 @@ public class IncomingFiles {
     }
   }
 
+  /** Whom the files of a subject must be about, or null when nobody can say so. */
+  Wanted wanted(Connection connection, UUID subject) throws SQLException {
+    for (var owner : owners) {
+      var wanted = owner.wanted(connection, subject);
+      if (wanted.isPresent()) {
+        return wanted.get();
+      }
+    }
+    return null;
+  }
+
   /**
    * It isn't accepted. The file goes as every other one, and its name and the reason stay for
    * whoever sent it. The file is held.
@@ -713,7 +825,7 @@ public class IncomingFiles {
     RefusedFiles.add(connection, file, why, inner, clock.instant());
     giveUp(connection, List.of(file.id()));
     for (var owner : owners) {
-      owner.refused(connection, file.subject());
+      owner.refused(connection, file.subject(), why);
     }
   }
 
@@ -737,17 +849,20 @@ public class IncomingFiles {
       }
     }
     giveUp(connection, files);
+    RefusedFiles.forgetNotTheirsLeft(connection);
     return subjects;
   }
 
   /** The database forgets the names at the same moment. */
   private int giveUp(Connection connection, List<UUID> files) throws SQLException {
-    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    var at = clock.instant();
+    var now = at.atOffset(ZoneOffset.UTC);
     int given;
     try (var change =
         connection.prepareStatement(
             """
-            UPDATE core.incoming_file SET state = 'REMOVING', removing_since = ?, next_try = ?
+            UPDATE core.incoming_file SET state = 'REMOVING', removing_since = ?, next_try = ?,
+              asked_at = NULL
             WHERE id = ANY (?) AND state <> 'REMOVING'\
             """)) {
       change.setObject(1, now);
@@ -756,6 +871,7 @@ public class IncomingFiles {
       given = change.executeUpdate();
     }
     forgetParts(connection, files);
+    RefusedFiles.goesAgain(connection, files, at);
     return given;
   }
 

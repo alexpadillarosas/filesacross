@@ -10,11 +10,11 @@ public enum IncomingState {
   SCANNING,
   /** The scanner found no virus in exactly this file. Our own check looks into it next. */
   CHECKING,
-  /** Our check has a question about it. Nothing asks one yet. */
+  /** It is safe, and nothing says for certain whose it is, so whoever sends it is asked. */
   NEEDS_CONFIRMATION,
   /**
-   * Everything that is checked today is right. Nothing takes it further yet, so it goes with those
-   * whose checks don't end.
+   * Everything that is checked today is right, or somebody said whose it is. Nothing takes it
+   * further yet, so it goes with those whose checks don't end.
    */
   CLEARED,
   /** Given up. It never comes back, and stays until the store has nothing left of it. */

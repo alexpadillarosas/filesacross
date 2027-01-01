@@ -6,16 +6,23 @@ import { useRefusedText } from './useRefusedText';
 
 type Told = NonNullable<OpenedRequest['notAccepted']>['told'];
 
+const TAKEN_BACK = ['NOT_THEIRS', 'CANCELLED'] as const;
+/** What a file was refused for when it was about the wrong people. */
+const ABOUT_PEOPLE = ['OTHER_PERSON', 'SEVERAL_PEOPLE'] as const;
+
 /**
  * What the practice must know of files that it hasn't got: that they are checked, that none was
- * accepted, or that they were deleted. Never a name of one, because nobody has said yet that they are for this practice.
+ * accepted, that they were deleted or taken back, or that this Request may be wrong. Never a name of
+ * one, because nobody has said yet that they are for this practice.
  */
 export function FilesPart({ request }: { request: OpenedRequest }) {
   const { t } = useTranslation();
   const momentText = useMomentText();
   const refusedText = useRefusedText();
-  const { checked, notAccepted, deleted, oldPractice } = request;
-  if (!checked && !notAccepted && !deleted) {
+  const { checked, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } = request;
+  // A later server can know another way, and then there is nothing to say.
+  const takenBack = TAKEN_BACK.find((one) => one === request.takenBack);
+  if (!checked && !notAccepted && !deleted && !takenBack && perhapsWrong.length === 0) {
     return null;
   }
   const toldText = (told: Told) =>
@@ -33,6 +40,23 @@ export function FilesPart({ request }: { request: OpenedRequest }) {
             </p>
           )}
         </>
+      )}
+      {takenBack && (
+        <p>
+          {t(`files.takenBack.${takenBack}`)}
+          {refusedToo.length > 0 &&
+            ` ${t('files.refusedToo', { reasons: refusedText(refusedToo) })}`}
+        </p>
+      )}
+      {perhapsWrong.length > 0 && (
+        <p className="rounded-xl bg-needbg px-4 py-3 text-need">
+          {ABOUT_PEOPLE.map((why) => ({ why, one: perhapsWrong.find((some) => some.why === why) }))
+            .flatMap(({ why, one }) =>
+              one ? [t(`files.perhapsWrong.${why}`, { count: one.count })] : [],
+            )
+            .join(' ')}{' '}
+          {t('files.perhapsWrong.compare')}
+        </p>
       )}
       {notAccepted && (
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">

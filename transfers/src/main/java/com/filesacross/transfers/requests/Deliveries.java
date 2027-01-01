@@ -11,6 +11,7 @@ import com.filesacross.core.files.IncomingFiles.NewUpload;
 import com.filesacross.core.files.IncomingFiles.Purpose;
 import com.filesacross.core.files.IncomingState;
 import com.filesacross.core.files.RefusedFiles;
+import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.Upload;
 import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
@@ -73,6 +74,12 @@ public class Deliveries {
    * writes several entries in the History of the practice.
    */
   static final int SENT_A_DAY = 20;
+
+  /** The same for what the History says about files that somebody took away. */
+  static final int GONE_A_DAY = 20;
+
+  private static final List<HistoryEvent> GONE =
+      List.of(HistoryEvent.FILE_NOT_THEIRS, HistoryEvent.SENT_FILE_REMOVED);
 
   private static final Duration DAY = Duration.ofDays(1);
 
@@ -216,6 +223,12 @@ public class Deliveries {
     UploadResult run(Connection connection, UUID request) throws SQLException;
   }
 
+  /** What to do with the files that were added or sent last. Nothing changes them meanwhile. */
+  private interface WithDelivery {
+    UploadResult run(Connection connection, UUID request, UUID delivery, boolean isSent)
+        throws SQLException;
+  }
+
   /** What to do with one file of its draft. */
   private interface WithFile {
     UploadResult run(Connection connection, Upload file) throws SQLException;
@@ -259,6 +272,30 @@ public class Deliveries {
             isOpen(RequestRows.statusOf(connection, request))
                 ? work.run(connection, request)
                 : new UploadResult.Closed());
+  }
+
+  /** Before or after "Send records". */
+  private UploadResult withDelivery(Visitor by, Action action, WithDelivery work) {
+    return withHeld(
+        by,
+        action,
+        false,
+        (connection, request) -> {
+          var status = RequestRows.statusOf(connection, request);
+          var isSent = status == Status.BEING_CHECKED;
+          if (!isSent && !isOpen(status)) {
+            return new UploadResult.Closed();
+          }
+          var delivery =
+              isSent
+                  ? DeliveryRows.sent(connection, request).map(DeliveryRows.Row::id)
+                  : DeliveryRows.draft(connection, request);
+          if (delivery.isEmpty()) {
+            return new UploadResult.NoSuchFile();
+          }
+          IncomingFiles.hold(connection, delivery.get());
+          return work.run(connection, request, delivery.get(), isSent);
+        });
   }
 
   private UploadResult withFile(Visitor by, Action action, UUID file, WithFile work) {
@@ -308,6 +345,7 @@ public class Deliveries {
             before = Optional.of(files.begin(connection, Purpose.RECORD, delivery, request, file));
             if (before.get() instanceof AddedFile.Begun begun) {
               RefusedFiles.addedAnother(connection, delivery);
+              forgetIfOnlyNotTheirs(connection, delivery, begun.file());
               if (replaces != null) {
                 RefusedFiles.replace(connection, replaces, begun.file());
               }
@@ -320,6 +358,16 @@ public class Deliveries {
             case AddedFile.Gone() -> new UploadResult.NoSuchFile();
           };
         });
+  }
+
+  /** Whoever begins again with another file doesn't need what was somebody else's any more. */
+  private static void forgetIfOnlyNotTheirs(Connection connection, UUID delivery, UUID begun)
+      throws SQLException {
+    if (IncomingFiles.of(connection, delivery).stream().allMatch(file -> file.id().equals(begun))
+        && RefusedFiles.of(connection, delivery).stream()
+            .allMatch(refused -> refused.why() == RefusedWhy.NOT_THEIRS)) {
+      RefusedFiles.forgetNotTheirs(connection, delivery);
+    }
   }
 
   /** Takes it out of the transaction. */
@@ -513,17 +561,154 @@ public class Deliveries {
                 : new UploadResult.NoSuchFile());
   }
 
-  /** Whoever has the Request open can remove any file of the draft. */
+  /**
+   * Whoever has the Request open can remove any file, also after "Send records". Then one must be
+   * left: without any, {@link #cancel} is what they want.
+   */
   public UploadResult remove(Visitor by, UUID file) {
-    return withFile(
+    return withDelivery(
         by,
         Action.REMOVE_UPLOAD,
-        file,
-        (connection, found) -> {
-          if (found.state() != IncomingState.REMOVING) {
-            files.remove(connection, found);
+        (connection, request, delivery, isSent) -> {
+          var found = IncomingFiles.find(connection, delivery, file);
+          if (found.isEmpty()) {
+            return new UploadResult.NoSuchFile();
+          }
+          if (found.get().state() == IncomingState.REMOVING) {
+            return new UploadResult.Done();
+          }
+          if (isSent && IncomingFiles.of(connection, delivery).size() == 1) {
+            return new UploadResult.LastFile();
+          }
+          files.remove(connection, found.get());
+          if (isSent) {
+            recordGone(connection, HistoryEvent.SENT_FILE_REMOVED, request, clock.instant());
+            if (found.get().state() == IncomingState.NEEDS_CONFIRMATION) {
+              noteAnswered(connection, request, delivery);
+            }
           }
           return new UploadResult.Done();
+        });
+  }
+
+  /**
+   * That a file is gone, for whoever asked for it. Somebody who adds and removes very many doesn't
+   * fill the History.
+   */
+  private void recordGone(Connection connection, HistoryEvent event, UUID request, Instant now)
+      throws SQLException {
+    var most = History.nthLast(connection, request, GONE, GONE_A_DAY);
+    if (most.isEmpty() || !now.isBefore(most.get().plus(DAY))) {
+      recordOne(connection, event, request, now);
+    }
+  }
+
+  private void recordOne(Connection connection, HistoryEvent event, UUID request, Instant now)
+      throws SQLException {
+    history.recordAt(
+        connection, now, event, Actor.VISITOR, request, Detail.of(Detail.Name.FILES, 1));
+  }
+
+  /** What the email asks is asked as long as anything of it is open. */
+  private void noteAnswered(Connection connection, UUID request, UUID delivery)
+      throws SQLException {
+    DeliveryRows.noteAnswered(connection, delivery, clock.instant());
+    if (RefusedFiles.open(connection, delivery).count() == 0
+        && IncomingFiles.progress(connection, delivery).asking() == 0) {
+      notices.endQuestion(connection, request);
+    }
+  }
+
+  /**
+   * Somebody looked into a file and says whether it is about the Patient. Only a file with a
+   * question has an answer, and the first one counts. The same one again changes nothing.
+   *
+   * <p>In a draft, a "yes" is only how the file stands: whoever sends it says so with their name.
+   * After "Send records" it counts at once, so it needs the name of whoever gives it. After a "no",
+   * the file is deleted at once.
+   *
+   * @param typed the name, or null. Only needed for a "yes" after "Send records"
+   */
+  public UploadResult confirm(Visitor by, UUID file, boolean isTheirs, String typed) {
+    var name = TypedName.clean(typed == null ? "" : typed);
+    return withDelivery(
+        by,
+        Action.CONFIRM_FILE,
+        (connection, request, delivery, isSent) -> {
+          var found =
+              IncomingFiles.of(connection, delivery).stream()
+                  .filter(one -> one.id().equals(file))
+                  .findFirst();
+          if (found.isEmpty() || found.get().state() != IncomingState.NEEDS_CONFIRMATION) {
+            return answeredBefore(connection, request, delivery, file, isTheirs);
+          }
+          var now = clock.instant();
+          if (!isTheirs) {
+            files.notTheirs(connection, delivery, found.get());
+            recordGone(connection, HistoryEvent.FILE_NOT_THEIRS, request, now);
+          } else {
+            if (isSent && TypedName.isMissing(name)) {
+              return new UploadResult.NameMissing();
+            }
+            if (isSent && TypedName.isTooLong(name)) {
+              return new UploadResult.NameTooLong();
+            }
+            IncomingFiles.confirm(connection, file);
+            if (isSent) {
+              RefusedFiles.isRight(connection, file);
+              ConfirmationRows.add(connection, request, List.of(found.get()), name, now);
+              recordOne(connection, HistoryEvent.FILES_CONFIRMED, request, now);
+            }
+          }
+          if (isSent) {
+            if (IncomingFiles.of(connection, delivery).isEmpty()) {
+              giveBack(connection, request, delivery, ReturnedWhy.NOT_THEIRS);
+            } else {
+              noteAnswered(connection, request, delivery);
+            }
+          }
+          return new UploadResult.Shown(shown(connection, request));
+        });
+  }
+
+  /** Nothing is asked about it now. */
+  private UploadResult answeredBefore(
+      Connection connection, UUID request, UUID delivery, UUID file, boolean isTheirs)
+      throws SQLException {
+    var isConfirmed =
+        IncomingFiles.of(connection, delivery).stream()
+            .anyMatch(one -> one.id().equals(file) && one.isConfirmed());
+    var isNotTheirs =
+        RefusedFiles.of(connection, delivery).stream()
+            .anyMatch(one -> one.id().equals(file) && one.why() == RefusedWhy.NOT_THEIRS);
+    if (!isConfirmed && !isNotTheirs) {
+      return new UploadResult.NoSuchFile();
+    }
+    return isConfirmed == isTheirs
+        ? new UploadResult.Shown(shown(connection, request))
+        : new UploadResult.Answered();
+  }
+
+  /** Takes a "yes" back. Once it was sent, somebody has said it with their name, and it stays. */
+  public UploadResult askAgain(Visitor by, UUID file) {
+    return withDelivery(
+        by,
+        Action.CONFIRM_FILE,
+        (connection, request, delivery, isSent) -> {
+          if (isSent) {
+            return new UploadResult.Closed();
+          }
+          var isAsked =
+              IncomingFiles.of(connection, delivery).stream()
+                  .anyMatch(one ->
+                      one.id().equals(file)
+                          && (one.state() == IncomingState.NEEDS_CONFIRMATION
+                              || one.isConfirmed()));
+          if (!isAsked) {
+            return new UploadResult.NoSuchFile();
+          }
+          files.askAgain(connection, file);
+          return new UploadResult.Shown(shown(connection, request));
         });
   }
 
@@ -532,33 +717,33 @@ public class Deliveries {
    * see that the Record isn't complete. What was sent goes on once nothing is asked any more.
    */
   public UploadResult leaveOut(Visitor by, UUID file) {
-    return withHeld(
+    return withDelivery(
         by,
         Action.LEAVE_OUT_UPLOAD,
-        false,
-        (connection, request) -> {
-          var status = RequestRows.statusOf(connection, request);
-          var isSent = status == Status.BEING_CHECKED;
-          if (!isSent && !isOpen(status)) {
-            return new UploadResult.Closed();
+        (connection, request, delivery, isSent) -> {
+          var refused =
+              RefusedFiles.of(connection, delivery).stream()
+                  .filter(one -> one.id().equals(file))
+                  .findFirst();
+          if (refused.isEmpty()) {
+            // The first time can have forgotten it, and then this finds it done.
+            return IncomingFiles.wasThere(connection, request, file)
+                    && !RefusedFiles.isReplaced(connection, delivery, file)
+                    && IncomingFiles.of(connection, delivery).stream()
+                        .noneMatch(one -> one.id().equals(file))
+                ? new UploadResult.Shown(shown(connection, request))
+                : new UploadResult.NoSuchFile();
           }
-          var delivery =
-              isSent
-                  ? DeliveryRows.sent(connection, request).map(DeliveryRows.Row::id)
-                  : DeliveryRows.draft(connection, request);
-          if (delivery.isEmpty()
-              || RefusedFiles.of(connection, delivery.get()).stream()
-                  .noneMatch(refused -> refused.id().equals(file))) {
-            return new UploadResult.NoSuchFile();
-          }
-          // So the last one can't be refused at the same moment.
-          IncomingFiles.hold(connection, delivery.get());
-          if (IncomingFiles.of(connection, delivery.get()).isEmpty()) {
+          // All of them are held, so the last one can't be refused at the same moment.
+          if (IncomingFiles.of(connection, delivery).isEmpty()) {
             return new UploadResult.LastFile();
           }
-          RefusedFiles.leaveOut(connection, delivery.get(), file, clock.instant());
           if (isSent) {
-            noteLeftOut(connection, request, delivery.get());
+            DeliveryWork.noteRefused(connection, history, request, delivery);
+          }
+          RefusedFiles.leaveOut(connection, delivery, refused.get(), clock.instant());
+          if (isSent) {
+            noteLeftOut(connection, request, delivery);
           }
           return new UploadResult.Shown(shown(connection, request));
         });
@@ -569,12 +754,11 @@ public class Deliveries {
    * is still asked, {@link DeliveryWork} asks again about what was refused since the last email.
    */
   private void noteLeftOut(Connection connection, UUID request, UUID delivery) throws SQLException {
-    DeliveryWork.noteRefused(connection, history, request, delivery);
-    if (RefusedFiles.open(connection, delivery).count() > 0) {
-      return;
+    if (RefusedFiles.open(connection, delivery).count() == 0) {
+      recordLeftOut(connection, request, delivery);
     }
-    recordLeftOut(connection, request, delivery);
-    notices.endQuestion(connection, request);
+    RefusedFiles.forgetNames(connection, delivery);
+    noteAnswered(connection, request, delivery);
   }
 
   /** The practice hears of each file that was left out, once, whenever that was. */
@@ -593,7 +777,7 @@ public class Deliveries {
 
   /**
    * Whoever wants to replace what wasn't accepted after "Send records" goes on with a draft: with
-   * the same files, their results, and the time of new ones. Only an open question allows that.
+   * the same files, their results, and the time of new ones. Only an open refusal allows that.
    * Whoever comes too late, or a second time, sees how it is now.
    */
   public UploadResult takeBack(Visitor by) {
@@ -615,16 +799,46 @@ public class Deliveries {
           }
           IncomingFiles.hold(connection, sent.get());
           if (RefusedFiles.open(connection, sent.get()).count() > 0) {
-            giveBack(connection, request, sent.get());
+            giveBack(connection, request, sent.get(), ReturnedWhy.REPLACING);
           }
           return new UploadResult.Shown(shown(connection, request));
         });
   }
 
-  private void giveBack(Connection connection, UUID request, UUID delivery) throws SQLException {
+  /**
+   * Nothing is sent after all, whatever the checks say. The files, their results and the answers
+   * stay, in a draft. Only what the page showed is stopped: a colleague can have sent it again.
+   *
+   * @param sentAt when that was sent
+   */
+  public UploadResult cancel(Visitor by, Instant sentAt) {
+    return withHeld(
+        by,
+        Action.TAKE_BACK_UPLOADS,
+        false,
+        (connection, request) -> {
+          var status = RequestRows.statusOf(connection, request);
+          if (!isOpen(status) && status != Status.BEING_CHECKED) {
+            return new UploadResult.Closed();
+          }
+          var sent =
+              status == Status.BEING_CHECKED
+                  ? DeliveryRows.sent(connection, request)
+                      .filter(row -> row.sent().at().equals(sentAt))
+                  : Optional.<DeliveryRows.Row>empty();
+          if (sent.isPresent()) {
+            IncomingFiles.hold(connection, sent.get().id());
+            giveBack(connection, request, sent.get().id(), ReturnedWhy.CANCELLED);
+          }
+          return new UploadResult.Shown(shown(connection, request));
+        });
+  }
+
+  private void giveBack(Connection connection, UUID request, UUID delivery, ReturnedWhy why)
+      throws SQLException {
     var now = clock.instant();
     DeliveryWork.noteRefused(connection, history, request, delivery);
-    DeliveryRows.giveBack(connection, delivery, ReturnedWhy.REPLACING, now);
+    DeliveryRows.giveBack(connection, delivery, why, now);
     var end = now.plus(SettingValues.time(connection, Setting.UNSENT_UPLOAD));
     var oldest = IncomingFiles.progress(connection, delivery).oldest();
     if (oldest != null) {
@@ -632,20 +846,30 @@ public class Deliveries {
       IncomingFiles.keepUntil(connection, delivery, end.isBefore(latest) ? end : latest);
     }
     lifecycle.change(connection, Actor.VISITOR, request, Status.OPENED, null);
-    history.record(connection, HistoryEvent.FILES_TAKEN_BACK, Actor.VISITOR, request);
+    if (why != ReturnedWhy.NOT_THEIRS) {
+      history.record(connection, HistoryEvent.FILES_TAKEN_BACK, Actor.VISITOR, request);
+    }
   }
 
   /**
    * "Send records": all files of the draft become one Delivery, however often it comes and from how
    * many windows. It doesn't wait for the checks of the files, but one that wasn't accepted must be
-   * replaced or left out first.
+   * replaced or left out first, and one that somebody must look at can't be sent before. Whoever
+   * sends them says, with their name, whose those are that somebody had to look at.
    *
    * @param shown the files that the page showed, so that nobody sends one that they didn't see
+   * @param confirmed those of them that the page showed as confirmed. Whoever sends them says so
+   *     with their name, and a colleague can have said so since
    * @param typed the name of whoever sends it
    * @param press made by the page before its first try, and the same with each repeat
    */
   public UploadResult send(
-      Visitor by, UUID press, Collection<UUID> shown, String typed, DeliveryKind kind) {
+      Visitor by,
+      UUID press,
+      Collection<UUID> shown,
+      Collection<UUID> confirmed,
+      String typed,
+      DeliveryKind kind) {
     var name = TypedName.clean(typed);
     return withHeld(
         by,
@@ -672,25 +896,30 @@ public class Deliveries {
           }
           var draft = DeliveryRows.draft(connection, request);
           if (draft.isPresent()) {
-            // Either this sees a refusal, or whoever refuses sees what was sent. One that is being
-            // replaced isn't found here, and then the file in its place isn't ready below.
+            // Either this sees a refusal, or whoever refuses sees what was sent. One in whose place
+            // another file came isn't found here. It counts again when that one goes.
             IncomingFiles.hold(connection, draft.get());
             if (RefusedFiles.of(connection, draft.get()).stream()
-                .anyMatch(refused -> !refused.isLeftOut())) {
+                .anyMatch(
+                    refused -> !refused.isLeftOut() && refused.why() != RefusedWhy.NOT_THEIRS)) {
               return new UploadResult.FilesRefused();
             }
           }
           var there =
               draft.isEmpty() ? List.<Upload.Shown>of() : IncomingFiles.of(connection, draft.get());
-          if (there.isEmpty()
-              || !there.stream()
-                  .map(Upload.Shown::id)
-                  .collect(Collectors.toSet())
-                  .equals(Set.copyOf(shown))) {
+          if (there.isEmpty() || !idsOf(there).equals(Set.copyOf(shown))) {
             return new UploadResult.FilesChanged();
           }
           if (there.stream().anyMatch(file -> file.state() == IncomingState.UPLOADING)) {
             return new UploadResult.NotReady();
+          }
+          // They are held since above. A question that comes later finds what was sent.
+          if (there.stream().anyMatch(file -> file.state() == IncomingState.NEEDS_CONFIRMATION)) {
+            return new UploadResult.FilesWaiting();
+          }
+          var vouchedFor = there.stream().filter(Upload.Shown::isConfirmed).toList();
+          if (!idsOf(vouchedFor).equals(Set.copyOf(confirmed))) {
+            return new UploadResult.FilesChanged();
           }
           DeliveryRows.send(connection, draft.get(), kind, name, press, now);
           var progress =
@@ -707,8 +936,28 @@ public class Deliveries {
               Detail.of(Detail.Name.CHOICE, kind));
           // Also what was left out before anybody but the sender could hear of it.
           recordLeftOut(connection, request, draft.get());
+          RefusedFiles.forgetNames(connection, draft.get());
+          RefusedFiles.forgetNotTheirs(connection, draft.get());
+          if (!vouchedFor.isEmpty()) {
+            for (var file : vouchedFor) {
+              // Before, the yes could still be taken back.
+              RefusedFiles.isRight(connection, file.id());
+            }
+            ConfirmationRows.add(connection, request, vouchedFor, name, now);
+            history.recordAt(
+                connection,
+                now,
+                HistoryEvent.FILES_CONFIRMED,
+                Actor.VISITOR,
+                request,
+                Detail.of(Detail.Name.FILES, vouchedFor.size()));
+          }
           return new UploadResult.Shown(shown(connection, request));
         });
+  }
+
+  private static Set<UUID> idsOf(List<Upload.Shown> files) {
+    return files.stream().map(Upload.Shown::id).collect(Collectors.toSet());
   }
 
   private UploadResult run(Visitor by, Transactions.Work<UploadResult> work) {

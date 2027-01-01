@@ -23,12 +23,18 @@ final class DeliveryRows {
   /**
    * @param sent null for a draft
    * @param questionToldAt when an email asked last about what isn't accepted, or null
+   * @param answeredAt when somebody answered last since it was sent, or null
    * @param isDelayTold whether it was said that its checks take long
    * @param givenUp how many files the net removed since it was sent, because this wasn't looked
    *     after in time
    */
   record Row(
-      UUID id, ShownDelivery.Sent sent, Instant questionToldAt, boolean isDelayTold, int givenUp) {
+      UUID id,
+      ShownDelivery.Sent sent,
+      Instant questionToldAt,
+      Instant answeredAt,
+      boolean isDelayTold,
+      int givenUp) {
     boolean isDraft() {
       return sent == null;
     }
@@ -41,7 +47,8 @@ final class DeliveryRows {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, sent_at, sender_name, kind, question_told_at, delay_told_at IS NOT NULL, given_up
+            SELECT id, sent_at, sender_name, kind, question_told_at, delay_told_at IS NOT NULL, given_up,
+              answered_at
             FROM transfers.delivery
             WHERE request_id = ? ORDER BY round DESC\
             """)) {
@@ -51,6 +58,7 @@ final class DeliveryRows {
         while (answer.next()) {
           var sentAt = answer.getObject(2, OffsetDateTime.class);
           var toldAt = answer.getObject(5, OffsetDateTime.class);
+          var answeredAt = answer.getObject(8, OffsetDateTime.class);
           found.add(
               new Row(
                   answer.getObject(1, UUID.class),
@@ -61,6 +69,7 @@ final class DeliveryRows {
                           answer.getString(3),
                           Known.of(DeliveryKind.class, answer.getString(4))),
                   toldAt == null ? null : toldAt.toInstant(),
+                  answeredAt == null ? null : answeredAt.toInstant(),
                   answer.getBoolean(6),
                   answer.getInt(7)));
         }
@@ -168,8 +177,8 @@ final class DeliveryRows {
         connection.prepareStatement(
             """
             UPDATE transfers.delivery SET state = 'DRAFT', kind = NULL, sender_name = NULL,
-              press = NULL, sent_at = NULL, question_told_at = NULL, delay_told_at = NULL, given_up = 0,
-              returned_at = ?, returned_why = ?
+              presses = presses || press, press = NULL, sent_at = NULL, question_told_at = NULL, delay_told_at = NULL,
+              answered_at = NULL, given_up = 0, returned_at = ?, returned_why = ?
             WHERE id = ?\
             """)) {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
@@ -182,6 +191,10 @@ final class DeliveryRows {
   static void noteQuestionTold(Connection connection, UUID delivery, Instant at)
       throws SQLException {
     note(connection, delivery, "question_told_at", at);
+  }
+
+  static void noteAnswered(Connection connection, UUID delivery, Instant at) throws SQLException {
+    note(connection, delivery, "answered_at", at);
   }
 
   static void noteDelayTold(Connection connection, UUID delivery, Instant at) throws SQLException {
@@ -241,10 +254,11 @@ final class DeliveryRows {
     }
   }
 
+  /** Whether it sent something before, also when that isn't sent any more. */
   static boolean hasPress(Connection connection, UUID request, UUID press) throws SQLException {
     try (var question =
         connection.prepareStatement(
-            "SELECT 1 FROM transfers.delivery WHERE request_id = ? AND press = ?")) {
+            "SELECT 1 FROM transfers.delivery WHERE request_id = ? AND ? = ANY (presses || press)")) {
       question.setObject(1, request);
       question.setObject(2, press);
       try (var answer = question.executeQuery()) {

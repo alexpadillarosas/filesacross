@@ -109,7 +109,7 @@ class RequestsTest {
     valley = entry("Valley Rooms", "0755502222");
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.delivery,"
+            + " transfers.delivery, transfers.file_confirmation,"
             + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signing_pack, transfers.signer, transfers.signer_check,"

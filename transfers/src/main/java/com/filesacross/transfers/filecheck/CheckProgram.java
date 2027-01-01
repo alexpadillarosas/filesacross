@@ -3,10 +3,15 @@ package com.filesacross.transfers.filecheck;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
@@ -18,16 +23,20 @@ import java.util.regex.Pattern;
 /**
  * Its own start, without the server. It reads one line and says "STARTED", so that the server can
  * tell a file that ends the program from a program that never began. Then it looks into one file of
- * its folder, and writes one line more: "PASSED", or "REFUSED" with a word of {@link Why} and, when
- * a file inside is the reason, the name of that one in Base64, or "TIME_OVER". Whatever goes wrong
- * with the program itself ends it without that line, and the server tries it again.
+ * its folder, and writes one line more: "PASSED", with a word of {@link Compared} when it was asked
+ * to compare, or "REFUSED" with a word of {@link Why} and, when a file inside is the reason, the
+ * name of that one in Base64, or "TIME_OVER". Whatever goes wrong with the program itself ends it
+ * without that line, and the server tries it again.
  *
  * <p>The line: the name of the file in the folder, its kind, the kinds that can be inside with
- * commas, the most bytes, files and levels, and the most seconds.
+ * commas, the most bytes, files and levels, and the most seconds. Then how many pages of a PDF and
+ * letters of a page are read, with no pages when no PDF is searched, and whom the file must be
+ * about: the name of now and the one of before in Base64, and the date of birth. Each of these
+ * three is "-" when it isn't there, and without a date nothing is compared.
  */
 public final class CheckProgram {
 
-  private static final int LONGEST_LINE = 300;
+  private static final int LONGEST_LINE = 2600;
   private static final int LONGEST_NAME = 200;
 
   private static final Pattern UNSEEN = Pattern.compile("[\\p{C}\\p{Z}]+");
@@ -38,6 +47,11 @@ public final class CheckProgram {
   private static final int MOST_FILES = 10_000;
   private static final int MOST_LEVELS = 5;
   private static final int MOST_SECONDS = 600;
+  private static final int MOST_PAGES = 20_000;
+  private static final int MOST_LETTERS = 50_000;
+
+  /** In the question, for what isn't there. */
+  private static final String NONE = "-";
 
   private CheckProgram() {}
 
@@ -57,15 +71,20 @@ public final class CheckProgram {
     }
   }
 
-  /** One file to look into. */
-  record Question(String name, Kind kind, Limits limits, int seconds) {
+  /**
+   * One file to look into.
+   *
+   * @param wanted null when nothing is compared
+   */
+  record Question(
+      String name, Kind kind, Limits limits, int seconds, int pages, int letters, Wanted wanted) {
 
     /**
      * @throws IllegalArgumentException when it is anything else than such a line
      */
     static Question of(String line) {
       var parts = line.split(" ", -1);
-      if (parts.length != 7) {
+      if (parts.length != 12) {
         throw new IllegalArgumentException("Not a question");
       }
       var name = UUID.fromString(parts[0]).toString();
@@ -82,7 +101,48 @@ public final class CheckProgram {
               (int) number(parts[4], MOST_FILES),
               (int) number(parts[5], MOST_LEVELS),
               accepted),
-          (int) number(parts[6], MOST_SECONDS));
+          (int) number(parts[6], MOST_SECONDS),
+          parts[7].equals("0") ? 0 : (int) number(parts[7], MOST_PAGES),
+          (int) number(parts[8], MOST_LETTERS),
+          wanted(parts[9], parts[10], parts[11]));
+    }
+
+    private static Wanted wanted(String name, String previous, String birth) {
+      if (birth.equals(NONE)) {
+        if (!name.equals(NONE) || !previous.equals(NONE)) {
+          throw new IllegalArgumentException("Not a person");
+        }
+        return null;
+      }
+      if (name.equals(NONE)) {
+        throw new IllegalArgumentException("Not a person");
+      }
+      try {
+        return new Wanted(text(name), text(previous), LocalDate.parse(birth));
+      } catch (DateTimeParseException | CharacterCodingException _) {
+        // Their texts quote what was asked.
+        throw new IllegalArgumentException("Not a person");
+      }
+    }
+
+    private static String text(String coded) throws CharacterCodingException {
+      if (coded.equals(NONE)) {
+        return null;
+      }
+      var text =
+          StandardCharsets.UTF_8
+              .newDecoder()
+              .decode(ByteBuffer.wrap(Base64.getDecoder().decode(coded)))
+              .toString();
+      if (text.codePointCount(0, text.length()) > LONGEST_NAME) {
+        throw new IllegalArgumentException("Not a name");
+      }
+      return text;
+    }
+
+    /** The other half of the time is for the rules, which decide first. */
+    PdfSearch.Limits searched() {
+      return new PdfSearch.Limits(pages, letters, Duration.ofSeconds(seconds).dividedBy(2));
     }
 
     private static long number(String text, long most) {
@@ -147,8 +207,10 @@ public final class CheckProgram {
       throw new DiskException();
     }
     try {
-      new Examination(question.limits(), folder).look(file, question.kind());
-      return "PASSED";
+      var compared =
+          new Examination(question.limits(), folder, question.wanted(), question.searched())
+              .look(file, question.kind());
+      return compared == null ? "PASSED" : "PASSED " + compared;
     } catch (RefusedException e) {
       var inner = clean(e.inner());
       return "REFUSED "

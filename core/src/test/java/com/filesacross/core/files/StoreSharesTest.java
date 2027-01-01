@@ -81,6 +81,8 @@ class StoreSharesTest {
             0,
             PartPlan.PART,
             IncomingState.UPLOADING,
+            IncomingFiles.Purpose.RECORD,
+            null,
             List.of());
     return files.sign(
         practice,

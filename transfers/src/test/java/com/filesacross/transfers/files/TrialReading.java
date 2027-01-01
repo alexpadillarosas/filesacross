@@ -2,6 +2,7 @@ package com.filesacross.transfers.files;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 
+import com.filesacross.transfers.filecheck.OwnFonts;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;

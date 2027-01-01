@@ -85,6 +85,32 @@ public class History {
     }
   }
 
+  /** When the last entry of this kind with one of these reasons was written. */
+  public static Optional<Instant> lastWith(
+      Connection connection,
+      HistoryEvent event,
+      UUID subjectId,
+      Collection<? extends Enum<?>> reasons)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at FROM core.history
+            WHERE subject_id = ? AND type = ? AND details ->> 'REASON' = ANY (?)
+            ORDER BY happened_at DESC LIMIT 1\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setArray(
+          3, connection.createArrayOf("text", reasons.stream().map(Enum::name).toArray()));
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
+            : Optional.empty();
+      }
+    }
+  }
+
   /** Whether any of these ever got this status, also when it has another one now. */
   public static boolean everHad(Connection connection, Collection<UUID> subjects, Enum<?> status)
       throws SQLException {

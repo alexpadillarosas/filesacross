@@ -145,7 +145,17 @@ export function RequestPage({ view, store }: RequestProps) {
       </Part>
       <Part title={t('link.request.sending')}>
         {view.uploads ? (
-          <Files store={view.uploads} practice={practice} />
+          <Files
+            store={view.uploads}
+            people={{ practice, patient }}
+            others={{
+              answers: request.answers,
+              onAnswer: (kind) => {
+                store.askAnother();
+                setAsking(kind);
+              },
+            }}
+          />
         ) : (
           <p>{t('link.request.phone', practice)}</p>
         )}

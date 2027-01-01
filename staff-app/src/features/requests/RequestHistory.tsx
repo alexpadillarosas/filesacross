@@ -30,7 +30,7 @@ const part = ({ history, moreHistory }: Pick<OpenedRequest, 'history' | 'moreHis
 export function RequestHistory({ practice, page, opened, onSessionChanged }: RequestHistoryProps) {
   const { t } = useTranslation();
   const momentText = useMomentText();
-  const sentence = useSentence();
+  const sentence = useSentence(opened);
   const who = useWho();
   const { id } = opened;
   const load = useCallback(
@@ -89,7 +89,7 @@ const daysOf = ({ dayBefore, dayAfter }: HistoryEntry) =>
   !dayAfter ? 'ended' : !dayBefore ? 'first' : dayBefore === dayAfter ? 'same' : 'changed';
 
 /** Never a code, also when the server knows something that this page doesn't know yet. */
-function useSentence() {
+function useSentence({ patient, oldPractice }: OpenedRequest) {
   const { t, i18n } = useTranslation();
   const deviceText = useDeviceText();
   const refusedText = useRefusedText();
@@ -213,6 +213,12 @@ function useSentence() {
     }
     if (event === 'FILES_LEFT_OUT' && files) {
       return t('history.filesLeftOut', { count: files });
+    }
+    if (event === 'FILES_CONFIRMED' && files) {
+      const names = { count: files, practice: oldPractice.name, patient };
+      return entry.saidBy
+        ? t('history.filesConfirmedBy', { ...names, name: entry.saidBy })
+        : t('history.filesConfirmed', names);
     }
     const why = `history.filesReturned.${returned ?? ''}`;
     if (event === 'FILES_RETURNED' && returned === 'NO_ANSWER') {

@@ -6919,6 +6919,8 @@ describe('the Requests', () => {
     missing: [],
     sentOthers: [],
     filesDeleted: false,
+    perhapsWrong: [],
+    refusedToo: [],
     oldPractice: {
       ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
       ...{ phone: '0255501234', listing: 'https://a.example/', emailState: 'NOT_CONFIRMED' },
@@ -7151,6 +7153,8 @@ describe('the Requests', () => {
       // A later server knows another reason.
       b: { event: 'FILES_REFUSED', files: 1, refused: 'LATER' },
       c: { event: 'FILES_REFUSED' },
+      c1: { event: 'FILES_REFUSED', files: 1, refused: 'OTHER_PERSON' },
+      c2: { event: 'FILES_REFUSED', files: 2, refused: 'SEVERAL_PEOPLE' },
       d: { event: 'FILES_LEFT_OUT', files: 1 },
       e: { event: 'FILES_LEFT_OUT', files: 2 },
       f: { event: 'FILES_TAKEN_BACK' },
@@ -7159,24 +7163,63 @@ describe('the Requests', () => {
       i: { event: 'FILES_RETURNED', files: 3, returned: 'NOT_CHECKED' },
       j: { event: 'FILES_RETURNED', files: 3, returned: 'LATER' },
       k: { event: 'CHECK_DELAYED' },
+      l: { event: 'FILES_CONFIRMED', files: 1, saidBy: 'Rita Receptionist' },
+      m: { event: 'FILES_CONFIRMED', files: 2, saidBy: 'Rita Receptionist' },
+      n: { event: 'FILES_CONFIRMED', files: 2 },
+      o: { event: 'FILE_NOT_THEIRS', files: 1 },
+      p: { event: 'SENT_FILE_REMOVED', files: 1 },
     };
     answers[OPEN] = one({ history: Object.entries(more).map(([id, what]) => entry(id, what)) });
     await open('/requests/one');
     expect(
       Object.keys(more).map((id) => document.getElementById(id)?.querySelector('p')?.textContent),
     ).toEqual([
-      "Of the files that the Old Practice sent, these weren't accepted: 2 with a password.",
-      "Of the files that the Old Practice sent, these weren't accepted: 1 for another reason.",
-      "Files that the Old Practice sent weren't accepted.",
+      "These files from the Old Practice weren't accepted: 2 with a password.",
+      "These files from the Old Practice weren't accepted: 1 for another reason.",
+      "Files from the Old Practice weren't accepted.",
+      "These files from the Old Practice weren't accepted: 1 that seemed to be for another patient.",
+      "These files from the Old Practice weren't accepted: 2 that seemed to be about more than one patient.",
       "The Old Practice chose to go on without 1 file that wasn't accepted.",
       "The Old Practice chose to go on without 2 files that weren't accepted.",
-      "The Old Practice took its files back, to replace those that weren't accepted.",
+      'The Old Practice took its files back.',
       'None of 2 files was accepted, so the Old Practice must send others.',
-      "Nobody answered in time what to do about the files that weren't accepted, so they were all deleted.",
+      'Nobody answered in time what was asked about the files, so they were all deleted.',
       "The check of the files wasn't finished in time, so 3 files were deleted.",
       "The files of the Old Practice couldn't go on, so it must send files again.",
       'The check of the files is taking longer than usual.',
+      "Rita Receptionist at Harbour Medical said that 1 file is Zoë Invented's.",
+      "Rita Receptionist at Harbour Medical said that 2 files are Zoë Invented's.",
+      "Somebody at Harbour Medical said that 2 files are Zoë Invented's.",
+      "The Old Practice removed a file, because it was someone else's.",
+      'The Old Practice removed a file that it had sent.',
     ]);
+  });
+
+  it.each([
+    ['NOT_THEIRS', "The Old Practice removed its files, because they were someone else's."],
+    ['CANCELLED', 'The Old Practice stopped its sending and took its files back.'],
+  ])('say why the files were taken back: %s', async (takenBack, says) => {
+    answers[OPEN] = one({ status: 'OPENED', takenBack });
+    const page = await open('/requests/one');
+    expect(text()).toContain(says);
+    page.unmount();
+    // A later server knows another reason.
+    answers[OPEN] = one({ status: 'OPENED', takenBack: 'LATER' });
+    await open('/requests/one');
+    expect(text()).not.toContain('took its files');
+    expect(screen.queryByRole('heading', { name: 'Files of the Old Practice' })).toBeNull();
+  });
+
+  it('say what else was not accepted when the last file was for somebody else', async () => {
+    const refusedToo = [
+      { why: 'PASSWORD', count: 2 },
+      { why: 'VIRUS', count: 1 },
+    ];
+    answers[OPEN] = one({ status: 'OPENED', takenBack: 'NOT_THEIRS', refusedToo });
+    await open('/requests/one');
+    expect(text()).toContain(
+      "The Old Practice removed its files, because they were someone else's. These other files weren't accepted: 2 with a password and 1 with a virus.",
+    );
   });
 
   it('say that files are checked, and whether the Old Practice must answer', async () => {
@@ -7208,7 +7251,7 @@ describe('the Requests', () => {
     [
       'NO_ANSWER',
       'EMAILED',
-      "Nobody answered in time what to do about the files that weren't accepted, so they were all deleted. The Old Practice must send them again. The Old Practice was told.",
+      'Nobody answered in time what was asked about the files, so they were all deleted. The Old Practice must send them again. The Old Practice was told.',
     ],
     [
       'NOT_CHECKED',
@@ -7237,6 +7280,38 @@ describe('the Requests', () => {
       `The files weren't accepted: 1 with a virus and 2 with a password. ${words}`,
     );
   });
+
+  it.each(['SENT', 'OPENED', 'BEING_CHECKED'])(
+    'say that they may be wrong themselves when a file was for somebody else (%s)',
+    async (status) => {
+      const words =
+        'Compare the name and date of birth in this request with your own file. If they are wrong, the patient must sign a new form.';
+      const of = (why: string, count: number) => ({ why, count });
+      for (const [perhapsWrong, says] of [
+        [
+          [of('OTHER_PERSON', 1)],
+          "A file wasn't accepted, because it seemed to be for another patient.",
+        ],
+        [
+          [of('SEVERAL_PEOPLE', 1)],
+          "A file wasn't accepted, because it seemed to be about more than one patient.",
+        ],
+        [
+          [of('SEVERAL_PEOPLE', 2), of('OTHER_PERSON', 3)],
+          "3 files weren't accepted, because they seemed to be for another patient. 2 files weren't accepted, because they seemed to be about more than one patient.",
+        ],
+      ] as const) {
+        answers[OPEN] = one({ status, perhapsWrong });
+        await open('/requests/one');
+        expect(screen.getByRole('heading', { name: 'Files of the Old Practice' })).toBeTruthy();
+        expect(text()).toContain(`${says} ${words}`);
+        cleanup();
+      }
+      answers[OPEN] = one({ status });
+      await open('/requests/one');
+      expect(text()).not.toContain(words);
+    },
+  );
 
   it('tell what happened in plain sentences', async () => {
     const change = { event: 'REQUEST_STATUS_CHANGED' };

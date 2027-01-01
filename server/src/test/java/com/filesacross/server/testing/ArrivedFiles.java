@@ -36,9 +36,9 @@ public class ArrivedFiles {
         SET session_replication_role = replica;
         INSERT INTO core.incoming_file (id, practice_id, purpose, subject_id, stored_name, name, size,
           modified, part_size, started_at, delete_at, state, finished_at, etag, removing_since,
-          next_try, checking_since, next_check)
+          next_try, checking_since, next_check, asked_at, compared)
         VALUES ('%s', '%s', 'RECORD', '%s', '%s', %s, 123, 1, 16777216, %s,
-          %s::timestamptz + interval '3 days', '%s', %s, %s, %s, %s, %s, %s);
+          %s::timestamptz + interval '3 days', '%s', %s, %s, %s, %s, %s, %s, %s, %s);
         SET session_replication_role = DEFAULT\
         """
             .formatted(
@@ -55,7 +55,13 @@ public class ArrivedFiles {
                 isRemoving ? now : "NULL",
                 isRemoving ? now : "NULL",
                 isChecking ? now : "NULL",
-                isChecking ? now : "NULL"));
+                isChecking ? now : "NULL",
+                state.equals("NEEDS_CONFIRMATION") ? now : "NULL",
+                switch (state) {
+                  case "CLEARED" -> "'MATCHED'";
+                  case "NEEDS_CONFIRMATION" -> "'NOT_FOUND'";
+                  default -> "NULL";
+                }));
     return id;
   }
 

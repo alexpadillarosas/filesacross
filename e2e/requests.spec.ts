@@ -584,8 +584,10 @@ for (const mode of MODES) {
       expect(email).toContain(`\nReply-To: inbox.${practice.id}@clinic.example\n`);
       expect(email).toMatch(/\nhttps:\/\/secure\.localhost:\d+\/upload#[\w-]{43}\n/);
       expect(email).toContain('\n**If you charge a fee, the patient pays it, not us.**\n');
+      // The characters of these two are random, so they can hold any year.
+      const written = email.replace(practice.id, '').replace(/#\S+/, '');
       for (const about of [patient, '1961', '@patient.example', staff.name]) {
-        expect(email).not.toContain(about);
+        expect(written).not.toContain(about);
       }
       const visitor = await open(browser, mode);
       await visitor.page.goto(/^https:\S+\/upload#\S+$/m.exec(email)?.[0] ?? '');

@@ -330,13 +330,22 @@ public enum HistoryEvent {
   FILES_REFUSED,
   /** By the Old Practice, which answered that the others go on without them. How many, as above. */
   FILES_LEFT_OUT,
-  /** By the Old Practice, which wants to replace what wasn't accepted, so nothing is sent now. */
+  /** By the Old Practice, which wants to change what it had sent, so nothing is sent now. */
   FILES_TAKEN_BACK,
   /**
    * By the server. What was sent can't go on, so it isn't sent any more. Why is the reason, and how
    * many files were refused or deleted a detail.
    */
   FILES_RETURNED,
+  /**
+   * By the Old Practice: it looked into files that nobody else could tell apart, and said that they
+   * are about the right person. How many is a detail. Who said it stands beside the History.
+   */
+  FILES_CONFIRMED,
+  /** By the Old Practice, which said that they are about somebody else. They are deleted. */
+  FILE_NOT_THEIRS,
+  /** By the Old Practice, after it had sent them. They are deleted. */
+  SENT_FILE_REMOVED,
   /** Their checks take long, and both sides were told. Once for each time that they were sent. */
   CHECK_DELAYED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */

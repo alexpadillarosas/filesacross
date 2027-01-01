@@ -43,6 +43,9 @@ public class ReminderEmails implements ModuleEmails {
   /** Its files came back. Neither why nor how many, as in every email about files. */
   private static final String SENT_BEFORE = RequestEmails.WORDS.line("so-far.returned");
 
+  /** The Old Practice took them back itself. The page says nothing about that. */
+  private static final String TAKEN_BACK = RequestEmails.WORDS.line("so-far.taken-back");
+
   private final Outbox outbox;
   private final UploadLinks links;
   private final RequestEmails first;
@@ -89,10 +92,12 @@ public class ReminderEmails implements ModuleEmails {
             plan.isUrgent(),
             RequestEmails.isUsbRefused(connection)));
     // Never who chose the day. Whoever sent files that we don't have hears that first.
+    var returned =
+        plan.wasOpened() ? DeliveryRows.returned(connection, request).orElse(null) : null;
     var soFar =
-        plan.wasOpened() && DeliveryRows.returned(connection, request).isPresent()
-            ? SENT_BEFORE
-            : isAsked ? ASKED : plan.wasOpened() ? OPENED : NOT_OPENED;
+        returned == null
+            ? isAsked ? ASKED : plan.wasOpened() ? OPENED : NOT_OPENED
+            : returned.why().isBySender() ? TAKEN_BACK : SENT_BEFORE;
     values.put(
         Field.SO_FAR,
         ReminderPlans.canChooseDay(connection, plan) ? soFar + " " + MORE_TIME : soFar);

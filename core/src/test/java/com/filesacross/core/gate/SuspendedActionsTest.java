@@ -81,6 +81,7 @@ class SuspendedActionsTest {
           REMOVE_UPLOAD,
           LEAVE_OUT_UPLOAD,
           TAKE_BACK_UPLOADS,
+          CONFIRM_FILE,
           SEND_RECORDS,
           EMAIL_LINK_CODE,
           UNLOCK_LINK,

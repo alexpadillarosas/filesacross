@@ -12,5 +12,9 @@ enum Why {
   WRONG_KIND,
   DAMAGED,
   /** More comes out of it than is allowed. */
-  TOO_MUCH
+  TOO_MUCH,
+  /** It is about another person than it must be. */
+  OTHER_PERSON,
+  /** It is about more than one person. */
+  SEVERAL_PEOPLE
 }

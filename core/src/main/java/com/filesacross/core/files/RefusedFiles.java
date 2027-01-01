@@ -1,5 +1,6 @@
 package com.filesacross.core.files;
 
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -8,6 +9,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -20,6 +22,18 @@ import java.util.UUID;
 public final class RefusedFiles {
 
   /**
+   * Those that count now. One in whose place another file came waits for what becomes of that one,
+   * and counts again when it goes ({@link #goesAgain}).
+   */
+  private static final String COUNTS =
+      """
+      NOT EXISTS (SELECT FROM core.incoming_file f
+        WHERE f.id = refused_file.replaced_by AND f.state <> 'REMOVING')\
+      """;
+
+  /**
+   * @param name null for one about somebody else that was sent without it: the name can be the one
+   *     of that person
    * @param inner the name of the file in it that is the reason, or null
    * @param isLeftOut whether the sender goes on without it
    */
@@ -56,18 +70,87 @@ public final class RefusedFiles {
   }
 
   /**
-   * All of one subject, in the order in which they were added, without those in whose place another
-   * file is being uploaded. When that one is given up, the sender hears of this one again.
+   * Nothing was wrong with it but whose it is. It was written down when somebody said so, so it is
+   * noted already.
    */
+  static void addNotTheirs(Connection connection, UUID subject, Upload.Shown file, Instant now)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO core.refused_file (id, subject_id, name, size, why, refused_at, noted)
+            VALUES (?, ?, ?, ?, 'NOT_THEIRS', ?, 'REFUSED')\
+            """)) {
+      change.setObject(1, file.id());
+      change.setObject(2, subject);
+      change.setString(3, file.name());
+      change.setLong(4, file.size());
+      change.setObject(5, now.atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * Those that somebody said aren't about the right person. Once the sender goes on, nobody needs
+   * their names.
+   */
+  public static void forgetNotTheirs(Connection connection, UUID subject) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.refused_file WHERE subject_id = ? AND why = 'NOT_THEIRS'")) {
+      change.setObject(1, subject);
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * The same once its own time would be over, when no file is left with which somebody could go on.
+   * {@link IncomingFiles#forgetStarts} comes first.
+   */
+  static void forgetNotTheirsLeft(Connection connection) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            DELETE FROM core.refused_file WHERE why = 'NOT_THEIRS'
+              AND NOT EXISTS (SELECT FROM core.upload_start s WHERE s.id = refused_file.id)
+              AND NOT EXISTS (SELECT FROM core.incoming_file f
+                WHERE f.subject_id = refused_file.subject_id AND f.state <> 'REMOVING')\
+            """)) {
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * Once the sender went on without a file about somebody else, only that it is missing counts. Its
+   * name can be the one of that person.
+   */
+  public static void forgetNames(Connection connection, UUID subject) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.refused_file SET name = NULL
+            WHERE subject_id = ? AND why = ANY (?) AND left_out_at IS NOT NULL\
+            """)) {
+      change.setObject(1, subject);
+      change.setArray(2, aboutAnother(connection));
+      change.executeUpdate();
+    }
+  }
+
+  private static Array aboutAnother(Connection connection) throws SQLException {
+    return connection.createArrayOf(
+        "text", RefusedWhy.ABOUT_ANOTHER.stream().map(Enum::name).toArray());
+  }
+
+  /** All of one subject that count now, in the order in which they were added. */
   public static List<Shown> of(Connection connection, UUID subject) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT r.id, r.name, r.size, r.why, r.inner_name, r.left_out_at FROM core.refused_file r
-            WHERE r.subject_id = ? AND NOT EXISTS (SELECT FROM core.incoming_file f
-              WHERE f.id = r.replaced_by AND f.state = 'UPLOADING')
-            ORDER BY r.id\
-            """)) {
+            SELECT id, name, size, why, inner_name, left_out_at FROM core.refused_file
+            WHERE subject_id = ? AND %s ORDER BY id\
+            """
+                .formatted(COUNTS))) {
       question.setObject(1, subject);
       try (var answer = question.executeQuery()) {
         var found = new ArrayList<Shown>();
@@ -86,9 +169,37 @@ public final class RefusedFiles {
     }
   }
 
-  /** The sender goes on without it. The first time counts. */
-  public static void leaveOut(Connection connection, UUID subject, UUID file, Instant now)
+  /** Whether another file came in its place, and nobody knows yet whether that is the right one. */
+  public static boolean isReplaced(Connection connection, UUID subject, UUID file)
       throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM core.refused_file WHERE subject_id = ? AND id = ? AND NOT " + COUNTS)) {
+      question.setObject(1, subject);
+      question.setObject(2, file);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /**
+   * The sender goes on without it. The first time counts. Nothing stays of one that makes nothing
+   * incomplete.
+   */
+  public static void leaveOut(Connection connection, UUID subject, Shown refused, Instant now)
+      throws SQLException {
+    var file = refused.id();
+    if (!refused.why().makesIncomplete()) {
+      try (var change =
+          connection.prepareStatement(
+              "DELETE FROM core.refused_file WHERE subject_id = ? AND id = ?")) {
+        change.setObject(1, subject);
+        change.setObject(2, file);
+        change.executeUpdate();
+      }
+      return;
+    }
     try (var change =
         connection.prepareStatement(
             """
@@ -103,7 +214,8 @@ public final class RefusedFiles {
   }
 
   /**
-   * A file takes the place of one that wasn't accepted. It counts only when it arrives.
+   * A file takes the place of one that wasn't accepted, and with it of those in whose place that
+   * one had come.
    *
    * @param replaced nothing happens when it isn't one of the same subject
    */
@@ -112,7 +224,8 @@ public final class RefusedFiles {
         connection.prepareStatement(
             """
             UPDATE core.refused_file SET replaced_by = ?
-            WHERE id = ? AND subject_id = (SELECT subject_id FROM core.incoming_file WHERE id = ?)\
+            WHERE ? IN (id, replaced_by)
+              AND subject_id = (SELECT subject_id FROM core.incoming_file WHERE id = ?)\
             """)) {
       change.setObject(1, file);
       change.setObject(2, replaced);
@@ -121,8 +234,29 @@ public final class RefusedFiles {
     }
   }
 
-  /** What it took the place of isn't missing any more. */
-  static void arrived(Connection connection, UUID file) throws SQLException {
+  /**
+   * These files go, whatever for. So what they took the place of is missing again, and the sender
+   * is asked about it from now on.
+   */
+  static void goesAgain(Connection connection, Collection<UUID> files, Instant now)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.refused_file SET refused_at = ?, left_out_at = NULL
+            WHERE replaced_by = ANY (?)\
+            """)) {
+      change.setObject(1, now.atOffset(ZoneOffset.UTC));
+      change.setArray(2, connection.createArrayOf("uuid", files.toArray()));
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * The file is certainly the right one, so what it took the place of isn't missing any more. Not
+   * before that, or nobody would know of it when this one goes, too.
+   */
+  public static void isRight(Connection connection, UUID file) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
@@ -164,8 +298,9 @@ public final class RefusedFiles {
         connection.prepareStatement(
             """
             SELECT count(*), min(refused_at), max(refused_at) FROM core.refused_file
-            WHERE subject_id = ? AND left_out_at IS NULL\
-            """)) {
+            WHERE subject_id = ? AND left_out_at IS NULL AND %s\
+            """
+                .formatted(COUNTS))) {
       question.setObject(1, subject);
       try (var answer = question.executeQuery()) {
         answer.next();
@@ -180,30 +315,48 @@ public final class RefusedFiles {
   }
 
   /**
-   * When the first of those was refused that the sender must still be asked about by email, or null
-   * without one. After an email, a later one is asked about only when somebody has answered since:
-   * whoever answers nothing gets one email.
-   *
-   * @param asked when the last email asked, or null
+   * How many of them seemed to be about somebody else, for each such reason, while the sender has
+   * neither left them out nor sent another one. Then what was asked for can be wrong, which only
+   * the practice can know. It hears nothing else of such a file.
    */
-  public static Instant unasked(Connection connection, UUID subject, Instant asked)
+  public static SortedMap<RefusedWhy, Integer> waitForStaff(Connection connection, UUID subject)
       throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT min(refused_at) FILTER (WHERE left_out_at IS NULL
-                AND (a.at IS NULL OR refused_at > a.at)),
-              a.at IS NULL OR coalesce(bool_or(left_out_at >= a.at), false)
-            FROM core.refused_file, (SELECT ?::timestamptz AS at) a
-            WHERE subject_id = ? GROUP BY a.at\
-            """)) {
-      question.setObject(
-          1, asked == null ? null : asked.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(2, subject);
+            SELECT why FROM core.refused_file
+            WHERE subject_id = ? AND why = ANY (?) AND left_out_at IS NULL AND %s\
+            """
+                .formatted(COUNTS))) {
+      question.setObject(1, subject);
+      question.setArray(2, aboutAnother(connection));
       try (var answer = question.executeQuery()) {
-        if (!answer.next() || !answer.getBoolean(2)) {
-          return null;
-        }
+        return count(answer);
+      }
+    }
+  }
+
+  /**
+   * When the first of those was refused that the sender hasn't answered about and that are newer
+   * than this, or null without one.
+   *
+   * @param after null for all of them
+   */
+  public static Instant firstOpen(Connection connection, UUID subject, Instant after)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT min(refused_at) FROM core.refused_file WHERE subject_id = ?
+              AND left_out_at IS NULL AND refused_at > coalesce(?, '-infinity'::timestamptz)
+              AND %s\
+            """
+                .formatted(COUNTS))) {
+      question.setObject(1, subject);
+      question.setObject(
+          2, after == null ? null : after.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
+      try (var answer = question.executeQuery()) {
+        answer.next();
         var first = answer.getObject(1, OffsetDateTime.class);
         return first == null ? null : first.toInstant();
       }
@@ -217,8 +370,9 @@ public final class RefusedFiles {
         connection.prepareStatement(
             """
             UPDATE core.refused_file SET noted = 'REFUSED'
-            WHERE subject_id = ? AND noted IS NULL RETURNING why\
-            """)) {
+            WHERE subject_id = ? AND noted IS NULL AND %s RETURNING why\
+            """
+                .formatted(COUNTS))) {
       change.setObject(1, subject);
       try (var answer = change.executeQuery()) {
         return count(answer);

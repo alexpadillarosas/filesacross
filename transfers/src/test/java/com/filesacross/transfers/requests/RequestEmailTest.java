@@ -212,6 +212,10 @@ class RequestEmailTest {
             + " sent to us.",
         "so-far.opened | You have opened our signed request for a patient's records. You can upload"
             + " the record with this link, and you can wait until any fee is paid.",
+        "so-far.returned | You sent files for our signed request for a patient's records, but we"
+            + " don't have them. The page behind this link shows you why. Please send them again.",
+        "so-far.taken-back | You sent files for our signed request for a patient's records and then"
+            + " took them back, so we don't have them. Please send us the record with this link.",
         "so-far.asked | You asked us to remind you of our signed request for a patient's records. You"
             + " can upload the record with this link, and you can wait until any fee is paid."
       },
@@ -355,20 +359,20 @@ class RequestEmailTest {
   void theQuestionAboutFilesReadsAsAgreed() {
     var letter = aboutFiles(Template.FILES_NEED_ANSWER, "Invented Harbour Practice");
     assertThat(letter.subject())
-        .isEqualTo("Records request 7KQ-4TX: please tell us what to do with your files");
+        .isEqualTo("Records request 7KQ-4TX: please answer a question about your files");
     assertThat(letter.body())
         .isEqualTo(
             """
             Hello,
 
             You sent files for our records request with the reference 7KQ-4TX, and we \
-            couldn't accept some of them. Please choose whether to send the others without \
-            them, or to replace them.
+            need your answer about some of them. The page shows you which ones, and what to \
+            choose.
 
             Use the link in our earlier email, or go to secure.filesacross.com and type the \
             reference.
 
-            Until you choose, we don't get any of the files. If nobody chooses in time, all \
+            Until you answer, we don't get any of the files. If nobody answers in time, all \
             of them are deleted.
 
             Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number \

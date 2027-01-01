@@ -87,7 +87,7 @@ class FileCheckTest {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    return CheckProgram.answer(folder, new Question(name.toString(), kind, limits, 60));
+    return CheckProgram.answer(folder, new Question(name.toString(), kind, limits, 60, 1, 1, null));
   }
 
   private static String refused(Why why) {
@@ -862,7 +862,7 @@ class FileCheckTest {
   /** What Java can't read is no damage of the file, and its reader for XML would say so. */
   @Test
   void aDiskThatFailsIsNoDamage() {
-    var look = new XmlLook(null, null);
+    var look = new XmlLook(null, null, null);
     assertThatThrownBy(() -> look.look(folder, Examination.Depth.OUTSIDE))
         .isInstanceOf(DiskException.class);
   }
@@ -1313,19 +1313,43 @@ class FileCheckTest {
   @ValueSource(
       strings = {
         "",
-        "../../etc/passwd PDF PDF 1 1 1 1",
-        "0197E000-0000-7000-8000-0000000000AA PDF PDF 1 1 1 1",
-        "0197e000-0000-7000-8000-0000000000aa EXE PDF 1 1 1 1",
-        "0197e000-0000-7000-8000-0000000000aa PDF  1 1 1 1",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 0 1 1 1",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 4294967297 1 1 1",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 10001 1 1",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 6 1",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 601",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1"
+        "../../etc/passwd PDF PDF 1 1 1 1 1 1 - - -",
+        "0197E000-0000-7000-8000-0000000000AA PDF PDF 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa EXE PDF 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF  1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 0 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 4294967297 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 10001 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 6 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 601 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 0 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 20001 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 50001 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 - - 1984-03-09",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 WmViZWRlZQ== - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 - WmViZWRlZQ== -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 WmViZWRlZQ== - 1984-02-30",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 WmViZWRlZQ== - 9/3/1984",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 Zebedee! - 1984-03-09",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 /w== - 1984-03-09",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1"
       })
   void onlyARightQuestionIsAnswered(String line) {
-    assertThatThrownBy(() -> Question.of(line)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Question.of(line))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContainingAny("Zebedee", "1984");
+  }
+
+  @Test
+  void aNameInAQuestionIsNotEndless() {
+    var line = "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 %s - 1984-03-09";
+    var longest = Base64.getEncoder().encodeToString("\u00e4".repeat(200).getBytes(UTF_8));
+    assertThat(Question.of(line.formatted(longest)).wanted()).isNotNull();
+    var more = Base64.getEncoder().encodeToString("\u00e4".repeat(201).getBytes(UTF_8));
+    assertThatThrownBy(() -> Question.of(line.formatted(more)))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

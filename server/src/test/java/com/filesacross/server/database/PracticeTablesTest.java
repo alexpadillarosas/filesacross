@@ -520,7 +520,8 @@ class PracticeTablesTest {
           'SIGNED_FORM_NOT_READABLE', 'ENDED_EMAIL_NOT_DELIVERED',
           'NOTE_DELETED', 'RECORDS_SENT', 'UNSENT_FILES_DELETED', 'FILES_REFUSED', 'FILES_LEFT_OUT',
           'FILES_TAKEN_BACK', 'FILES_RETURNED', 'CHECK_DELAYED',
-          'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED']) type\
+          'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
+          'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -968,7 +969,7 @@ class PracticeTablesTest {
             "core.access_grant SELECT id practice_id token_hash",
             "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
                 + " template try_failed",
-            "core.incoming_file SELECT cancelled_at check_tries checking_since delete_at finished_at"
+            "core.incoming_file SELECT asked_at cancelled_at check_tries checking_since delete_at finished_at"
                 + " id next_check next_try practice_id removing_since scan_asked_at scan_tries state"
                 + " stored_name subject_id taken_until",
             "core.invitation SELECT email expires_at id practice_id state",
@@ -984,7 +985,7 @@ class PracticeTablesTest {
             "core.practice_product SELECT practice_id product switched_on",
             "core.practice_stop SELECT ended_at ended_by id kind practice_id reason started_at"
                 + " started_by",
-            "core.refused_file SELECT left_out_at noted refused_at subject_id",
+            "core.refused_file SELECT left_out_at noted refused_at replaced_by subject_id",
             "core.remembered_computer SELECT id practice_id",
             "core.reply_inbox SELECT address practice_id state",
             "core.session SELECT expires_at id person_id practice_id step token_hash",
@@ -994,7 +995,7 @@ class PracticeTablesTest {
             "transfers.address_change SELECT decide_by ended_at entry_id id new_address new_mark"
                 + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
                 + " reversed_at second_by_platform state",
-            "transfers.delivery SELECT delay_told_at id practice_id question_told_at request_id round"
+            "transfers.delivery SELECT answered_at delay_told_at id practice_id question_told_at request_id round"
                 + " sent_at state",
             "transfers.directory_addition SELECT added_at added_by entry_id practice_id",
             "transfers.directory_address SELECT address entry_id mark problem",

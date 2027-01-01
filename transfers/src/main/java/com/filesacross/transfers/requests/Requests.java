@@ -6,6 +6,7 @@ import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.Outbox;
+import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
@@ -33,6 +34,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -254,6 +256,11 @@ public class Requests {
               one.status() == Status.BEING_CHECKED ? checked(connection, request) : null,
               notAccepted(connection, request, returned),
               deleted(connection, request, returned),
+              returned != null && returned.why().isBySender() ? returned.why() : null,
+              returned != null && returned.why() == ReturnedWhy.NOT_THEIRS
+                  ? countOf(returned.refused())
+                  : new TreeMap<>(),
+              perhapsWrong(connection, request, one.status()),
               AnswerRows.of(connection, request),
               answers.resumeOf(connection, request, one.status()),
               one.status() == Status.WAITING_FOR_SIGNATURE
@@ -262,6 +269,18 @@ public class Requests {
               history,
               Notes.newest(connection, request));
         });
+  }
+
+  /** The Delivery that the sender works on now, sent or not. */
+  private static SortedMap<RefusedWhy, Integer> perhapsWrong(
+      Connection connection, UUID request, Status status) throws SQLException {
+    if (status == null || !status.isWaitingForAnswer() && status != Status.BEING_CHECKED) {
+      return new TreeMap<>();
+    }
+    var newest = DeliveryRows.of(connection, request).stream().findFirst();
+    return newest.isPresent()
+        ? RefusedFiles.waitForStaff(connection, newest.get().id())
+        : new TreeMap<>();
   }
 
   private static boolean isStopped(SigningPack.Request one) {
@@ -320,7 +339,7 @@ public class Requests {
     var asked = sent.get().questionToldAt();
     return new OpenedRequest.Checked(
         sent.get().sent().at(),
-        progress.hasQuestion() ? progress.refused().count() : 0,
+        progress.questions(),
         progress.hasQuestion() && asked != null
             ? FileNotices.toldOf(connection, Outbox.Subject.filesToAnswer(request), asked)
             : null);
@@ -332,11 +351,15 @@ public class Requests {
     if (returned == null || returned.why() != ReturnedWhy.ALL_REFUSED) {
       return null;
     }
-    var reasons = new TreeMap<RefusedWhy, Integer>();
-    returned.refused().forEach(why -> reasons.merge(why, 1, Integer::sum));
     return new OpenedRequest.NotAccepted(
-        reasons,
+        countOf(returned.refused()),
         FileNotices.toldOf(connection, Outbox.Subject.refusedFiles(request), returned.at()));
+  }
+
+  private static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
+    var reasons = new TreeMap<RefusedWhy, Integer>();
+    refused.forEach(why -> reasons.merge(why, 1, Integer::sum));
+    return reasons;
   }
 
   /** As above. */
@@ -520,9 +543,13 @@ public class Requests {
           var now = RequestRows.hold(connection, request).orElseThrow();
           for (var tries = 1; ; tries++) {
             var entries = History.about(connection, about, before, MOST + 1);
+            var names = ConfirmationRows.names(connection, request);
             var history =
                 new HistoryPart(
-                    entries.stream().limit(MOST).map(RequestHistoryEntry::of).toList(),
+                    entries.stream()
+                        .limit(MOST)
+                        .map(entry -> RequestHistoryEntry.of(entry, names))
+                        .toList(),
                     entries.size() > MOST);
             var opened = shown.of(connection, now, history);
             var after = RequestRows.hold(connection, request).orElseThrow();

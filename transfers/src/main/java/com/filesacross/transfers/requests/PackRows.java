@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.files.Wanted;
 import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.core.history.History;
 import com.filesacross.transfers.directory.Directory;
@@ -100,6 +101,26 @@ final class PackRows {
                 isSigned && wasSent(connection, requests),
                 signedForm(connection, pack, patient, answer),
                 requests));
+      }
+    }
+  }
+
+  /** Whom the Record of a Request is about, or nothing without a date of birth. */
+  static Optional<Wanted> wanted(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT p.patient_name, p.previous_name, p.date_of_birth
+            FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+            WHERE r.id = ? AND p.date_of_birth IS NOT NULL\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Wanted(
+                    answer.getString(1), answer.getString(2), answer.getObject(3, LocalDate.class)))
+            : Optional.empty();
       }
     }
   }

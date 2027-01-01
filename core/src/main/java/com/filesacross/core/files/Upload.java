@@ -1,5 +1,6 @@
 package com.filesacross.core.files;
 
+import com.filesacross.core.files.IncomingFiles.Purpose;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.UUID;
@@ -11,6 +12,8 @@ public final class Upload {
    * What the pages may know of it.
    *
    * @param modified when the file was last changed, as the browser said it, in milliseconds
+   * @param purpose what it was sent for
+   * @param compared what came of comparing it, or null until then
    * @param begun the numbers of the parts that were signed. Whether they arrived, only the store
    *     knows
    */
@@ -21,7 +24,17 @@ public final class Upload {
       long modified,
       int partSize,
       IncomingState state,
+      Purpose purpose,
+      Compared compared,
       List<Integer> begun) {
+
+    /** Whether it goes on only because somebody said that it is about the right person. */
+    public boolean isConfirmed() {
+      return state == IncomingState.CLEARED
+          && purpose == Purpose.RECORD
+          && compared != null
+          && compared != Compared.MATCHED;
+    }
 
     /** Never the name, because this can get into a log. */
     @Override

@@ -240,7 +240,19 @@ class UploadTest {
 
   private static Response send(
       Opened by, UUID press, List<String> files, String name, String kind) {
-    return by.post("/send", Map.of("press", press, "files", files, "name", name, "kind", kind));
+    return by.post(
+        "/send",
+        Map.of(
+            "press",
+            press,
+            "files",
+            files,
+            "confirmedFiles",
+            List.of(),
+            "name",
+            name,
+            "kind",
+            kind));
   }
 
   private static Response send(Opened by, List<String> files) {
@@ -403,10 +415,11 @@ class UploadTest {
               sign(by, file, 1, CONTENT),
               finish(by, file),
               goOn(by, file, List.of()),
-              remove(by, file),
               send(by, List.of(file)))) {
         assertProblem(answer, 409, "files-closed");
       }
+      // One of several can go (Story 4.5), and the only one stays.
+      assertProblem(remove(by, file), 409, "last-file");
     }
     assertThat(stateOf(file)).isEqualTo("SCANNING");
     assertThat(count("transfers.delivery")).isEqualTo("1");
@@ -1381,6 +1394,9 @@ class UploadTest {
             remove(opened, whole),
             opened.post("/files/" + whole + "/leave-out", null),
             opened.post("/files/take-back", null),
+            opened.post("/files/" + whole + "/confirm", Map.of("theirs", true)),
+            opened.post("/files/" + whole + "/ask-again", null),
+            opened.post("/files/cancel", Map.of("sentAt", clock.instant().toString())),
             send(opened, List.of(whole, half)))) {
       assertProblem(answer, 401, "not-signed-in");
     }
@@ -1401,7 +1417,17 @@ class UploadTest {
         .filter(change -> !change.equals("HOLD"))
         .flatMap(change ->
             Stream.of(
-                    "send", "sign", "add", "finish", "continue", "remove", "leave-out", "take-back")
+                    "send",
+                    "sign",
+                    "add",
+                    "finish",
+                    "continue",
+                    "remove",
+                    "leave-out",
+                    "take-back",
+                    "confirm",
+                    "ask-again",
+                    "cancel")
                 .filter(call -> call.equals("send") || !change.contains("directory_entry"))
                 .map(call -> Arguments.of(change, call)));
   }
@@ -1426,6 +1452,11 @@ class UploadTest {
           case "continue" -> () -> goOn(opened, other, List.of());
           case "leave-out" -> () -> opened.post("/files/" + file + "/leave-out", null);
           case "take-back" -> () -> opened.post("/files/take-back", null);
+          case "confirm" ->
+              () -> opened.post("/files/" + file + "/confirm", Map.of("theirs", false));
+          case "ask-again" -> () -> opened.post("/files/" + file + "/ask-again", null);
+          case "cancel" ->
+              () -> opened.post("/files/cancel", Map.of("sentAt", clock.instant().toString()));
           default -> () -> remove(opened, file);
         };
     var before = count("core.incoming_file");
@@ -1658,6 +1689,9 @@ class UploadTest {
             remove(opened, file),
             opened.post("/files/" + file + "/leave-out", null),
             opened.post("/files/take-back", null),
+            opened.post("/files/" + file + "/confirm", Map.of("theirs", true)),
+            opened.post("/files/" + file + "/ask-again", null),
+            opened.post("/files/cancel", Map.of("sentAt", clock.instant().toString())),
             send(opened, List.of(file)))) {
       assertProblem(answer, 409, "uploads-off");
     }

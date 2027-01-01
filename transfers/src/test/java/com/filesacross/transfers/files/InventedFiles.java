@@ -2,6 +2,7 @@ package com.filesacross.transfers.files;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.filesacross.transfers.filecheck.OwnFonts;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;

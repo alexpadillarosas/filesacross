@@ -104,7 +104,9 @@ public enum SettingGroup {
           CHECK_DELAY_TOLD,
           LONGEST_CHECK,
           QUESTION_EMAIL,
-          QUESTION_UNANSWERED ->
+          QUESTION_UNANSWERED,
+          SEARCHED_PAGES,
+          SEARCHED_LETTERS ->
           UPLOADS;
     };
   }

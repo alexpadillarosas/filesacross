@@ -463,9 +463,9 @@ class AccessTest {
   /** What an endpoint of a link says that was reached without a body. */
   private static int reachedWithoutBody(String path) {
     return switch (path.substring(path.lastIndexOf('/') + 1)) {
-      case "answer", "reminder", "add", "part", "continue", "send" -> 400;
-      // Its files can't be changed yet, none was refused, and nothing was sent.
-      case "finish", "remove", "leave-out", "take-back" -> 409;
+      case "answer", "reminder", "add", "part", "continue", "send", "confirm", "cancel" -> 400;
+      // Its files can't be changed yet, none was refused or confirmed, and nothing was sent.
+      case "finish", "remove", "leave-out", "take-back", "ask-again" -> 409;
       default -> 200;
     };
   }

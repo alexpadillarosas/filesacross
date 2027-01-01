@@ -125,6 +125,8 @@ class SettingTest {
     assertRange(Setting.LONGEST_CHECK, 7, 2, 7);
     assertRange(Setting.QUESTION_EMAIL, 5, 0, 60);
     assertRange(Setting.QUESTION_UNANSWERED, 72, 24, 72);
+    assertRange(Setting.SEARCHED_PAGES, 20_000, 100, 20_000);
+    assertRange(Setting.SEARCHED_LETTERS, 50_000, 5_000, 50_000);
     assertThat(Setting.CHECK_DELAY_TOLD.type()).isEqualTo(Setting.Type.HOURS);
     assertThat(Setting.LONGEST_CHECK.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.QUESTION_EMAIL.type()).isEqualTo(Setting.Type.MINUTES);

@@ -10,6 +10,7 @@ import java.util.UUID;
  *
  * @param storedName as the store calls it
  * @param tag which object that is, or null before it has arrived
+ * @param isRecord whether somebody is there that it must be about
  * @param name null when it was given up
  */
 record ArrivedFile(
@@ -17,6 +18,7 @@ record ArrivedFile(
     UUID subject,
     UUID storedName,
     String tag,
+    boolean isRecord,
     String name,
     long size,
     IncomingState state,
@@ -27,7 +29,7 @@ record ArrivedFile(
     try (var question =
         connection.prepareStatement(
             """
-            SELECT subject_id, stored_name, etag, name, size, state, check_tries
+            SELECT subject_id, stored_name, etag, name, size, state, check_tries, purpose = 'RECORD'
             FROM core.incoming_file WHERE id = ? FOR UPDATE\
             """)) {
       question.setObject(1, id);
@@ -39,6 +41,7 @@ record ArrivedFile(
                     answer.getObject(1, UUID.class),
                     answer.getObject(2, UUID.class),
                     answer.getString(3),
+                    answer.getBoolean(8),
                     answer.getString(4),
                     answer.getLong(5),
                     IncomingState.valueOf(answer.getString(6)),

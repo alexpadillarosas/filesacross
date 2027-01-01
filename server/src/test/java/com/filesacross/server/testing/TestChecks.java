@@ -1,5 +1,6 @@
 package com.filesacross.server.testing;
 
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.Alternative;
@@ -9,7 +10,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-/** Takes the place of our own look into files. It passes each one until a test says otherwise. */
+/**
+ * Takes the place of our own look into files. It passes each one as that of the right person, until
+ * a test says otherwise.
+ */
 @Alternative
 @Priority(1)
 @Singleton
@@ -18,7 +22,7 @@ public class TestChecks implements FileCheck {
   public static final Duration LONGEST = Duration.ofMinutes(16);
 
   private final List<Question> asked = new ArrayList<>();
-  private Function<Question, Answer> answer = _ -> new Answer.Passed();
+  private Function<Question, Answer> answer = TestChecks::passed;
   private boolean isEnding = true;
   private int ended;
 
@@ -26,7 +30,12 @@ public class TestChecks implements FileCheck {
     asked.clear();
     isEnding = true;
     ended = 0;
-    answer = _ -> new Answer.Passed();
+    answer = TestChecks::passed;
+  }
+
+  /** As the program does when everything is right: without a question about it, it says nothing. */
+  public static Answer passed(Question question) {
+    return new Answer.Passed(question.wanted() == null ? null : Compared.MATCHED);
   }
 
   /** From now on. It can also do something first, or fail. */

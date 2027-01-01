@@ -297,7 +297,9 @@ final class ArchitectureRules {
                 root + ".transfers.filecheck..",
                 "java..",
                 "javax.xml.stream..",
-                "org.apache.pdfbox.."))
+                "org.apache.pdfbox..",
+                // The part of PDFBox for fonts, which it takes as they are.
+                "org.apache.fontbox.."))
         .orShould()
         .dependOnClassesThat(resideInAnyPackage("java.net..", "java.sql.."))
         .allowEmptyShould(true);

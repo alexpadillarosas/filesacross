@@ -2,7 +2,9 @@ package com.filesacross.transfers.requests;
 
 import com.filesacross.core.files.IncomingFiles;
 import com.filesacross.core.files.RefusedFiles;
+import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.UploadOwner;
+import com.filesacross.core.files.Wanted;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
@@ -10,6 +12,9 @@ import com.filesacross.core.history.HistoryEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import org.jboss.logging.Logger;
 
@@ -23,12 +28,17 @@ public class DraftEnd implements UploadOwner {
 
   private static final Logger LOG = Logger.getLogger(DraftEnd.class);
 
+  /** A sender who tries the same file many times doesn't fill the History. */
+  static final Duration NOTED_AGAIN = Duration.ofHours(24);
+
   private final IncomingFiles files;
   private final History history;
+  private final Clock clock;
 
-  public DraftEnd(IncomingFiles files, History history) {
+  public DraftEnd(IncomingFiles files, History history, Clock clock) {
     this.files = files;
     this.history = history;
+    this.clock = clock;
   }
 
   /**
@@ -79,11 +89,42 @@ public class DraftEnd implements UploadOwner {
     }
   }
 
+  /** What was signed never changes, so nothing is held for it. Never whoever signed for them. */
   @Override
-  public void refused(Connection connection, UUID delivery) throws SQLException {
+  public Optional<Wanted> wanted(Connection connection, UUID delivery) throws SQLException {
+    var request = DeliveryRows.requestOf(connection, delivery);
+    return request.isEmpty() ? Optional.empty() : PackRows.wanted(connection, request.get());
+  }
+
+  @Override
+  public void refused(Connection connection, UUID delivery, RefusedWhy why) throws SQLException {
     var request = DeliveryRows.requestOf(connection, delivery);
     if (request.isPresent()) {
+      if (why.isAboutAnother()
+          && DeliveryRows.draft(connection, request.get()).filter(delivery::equals).isPresent()) {
+        noteAboutAnother(connection, request.get(), why);
+      }
       forgetIfReplaced(connection, request.get());
+    }
+  }
+
+  /**
+   * Staff hear nothing else of what isn't sent yet. But here their own Request can be wrong. What
+   * was sent is written down by {@link DeliveryWork}.
+   */
+  private void noteAboutAnother(Connection connection, UUID request, RefusedWhy why)
+      throws SQLException {
+    var now = clock.instant();
+    var last =
+        History.lastWith(connection, HistoryEvent.FILES_REFUSED, request, RefusedWhy.ABOUT_ANOTHER);
+    if (last.isEmpty() || !now.isBefore(last.get().plus(NOTED_AGAIN))) {
+      history.record(
+          connection,
+          HistoryEvent.FILES_REFUSED,
+          Actor.JOB,
+          request,
+          Detail.of(Detail.Name.FILES, 1),
+          Detail.of(Detail.Name.REASON, why));
     }
   }
 
@@ -91,6 +132,8 @@ public class DraftEnd implements UploadOwner {
   public void gaveUp(Connection connection, UUID delivery, int files) throws SQLException {
     var request = DeliveryRows.requestOf(connection, delivery);
     if (request.isPresent()) {
+      // Nobody went on with the files, so nobody needs the name of somebody else's.
+      RefusedFiles.forgetNotTheirs(connection, delivery);
       if (DeliveryRows.of(connection, request.get()).stream()
           .anyMatch(row -> row.id().equals(delivery) && !row.isDraft())) {
         // Somebody sent them and was told that they are being checked.

@@ -54,7 +54,7 @@ public class FileNotices implements ModuleEmails {
     this.clock = clock;
   }
 
-  /** Some weren't accepted, and nobody has answered. */
+  /** Some weren't accepted, or somebody must say whose they are, and nobody has answered. */
   void ask(Connection connection, UUID request) throws SQLException {
     // One that still waits would say the same.
     endQuestion(connection, request);
@@ -90,7 +90,7 @@ public class FileNotices implements ModuleEmails {
   /** What was sent isn't sent any more, and only the Old Practice can do something about it. */
   void tellReturn(Connection connection, UUID request, ReturnedWhy why) throws SQLException {
     switch (why) {
-      case REPLACING -> {
+      case REPLACING, NOT_THEIRS, CANCELLED -> {
         // Whoever did it knows.
       }
       case ALL_REFUSED ->

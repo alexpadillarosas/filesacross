@@ -13,6 +13,7 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.files.CheckWork;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
 import com.filesacross.core.files.IncomingFiles;
 import com.filesacross.core.files.RefusedWhy;
@@ -200,6 +201,8 @@ class DeliveryWorkTest {
             UUID.randomUUID(),
             "files",
             List.of(files),
+            "confirmedFiles",
+            List.of(),
             "name",
             "Rita Receptionist",
             "kind",
@@ -235,6 +238,15 @@ class DeliveryWorkTest {
     say(file, "NO_THREATS_FOUND");
     scans.runDue();
     checks.answer(new Answer.Refused(why, INNER));
+    work.runDue();
+    checks.clear();
+  }
+
+  /** Only a person can tell whose it is. */
+  private void ask(String file) {
+    say(file, "NO_THREATS_FOUND");
+    scans.runDue();
+    checks.answer(new Answer.Passed(Compared.NOT_FOUND));
     work.runDue();
     checks.clear();
   }
@@ -799,22 +811,7 @@ class DeliveryWorkTest {
     pass(files.get(0));
     refuse(files.get(1));
     var asked = clock.instant();
-    clock.forward(Duration.ofHours(1));
-    if (stop.equals("SUSPENSION") || stop.equals("BOTH")) {
-      suspend();
-    }
-    clock.forward(Duration.ofHours(stop.equals("BOTH") ? 5 : 0));
-    if (stop.equals("HOLD") || stop.equals("BOTH")) {
-      practices.proposeAddress(practice, CLINIC.entry(), "new@middle.example");
-    }
-    clock.forward(Duration.ofHours(stop.equals("BOTH") ? 5 : 10));
-    if (stop.equals("SUSPENSION") || stop.equals("BOTH")) {
-      endSuspension();
-    }
-    clock.forward(Duration.ofHours(stop.equals("BOTH") ? 5 : 0));
-    if (stop.equals("HOLD") || stop.equals("BOTH")) {
-      practices.takeBackAddress(CLINIC.entry());
-    }
+    pause(stop);
     deliveries.runDue();
     var end = asked.plus(TO_ANSWER).plus(Duration.ofHours(hours));
 
@@ -845,6 +842,99 @@ class DeliveryWorkTest {
     assertThat(staffPage.getString("deleted.told")).isEqualTo("EMAILED");
     assertThat(staffPage.getInt(RETURNED + ".files")).isEqualTo(1);
     assertThat(staffPage.getString(RETURNED + ".returned")).isEqualTo("NO_ANSWER");
+  }
+
+  private void pause(String stop) {
+    clock.forward(Duration.ofHours(1));
+    if (stop.equals("SUSPENSION") || stop.equals("BOTH")) {
+      suspend();
+    }
+    clock.forward(Duration.ofHours(stop.equals("BOTH") ? 5 : 0));
+    if (stop.equals("HOLD") || stop.equals("BOTH")) {
+      practices.proposeAddress(practice, CLINIC.entry(), "new@middle.example");
+    }
+    clock.forward(Duration.ofHours(stop.equals("BOTH") ? 5 : 10));
+    if (stop.equals("SUSPENSION") || stop.equals("BOTH")) {
+      endSuspension();
+    }
+    clock.forward(Duration.ofHours(stop.equals("BOTH") ? 5 : 0));
+    if (stop.equals("HOLD") || stop.equals("BOTH")) {
+      practices.takeBackAddress(CLINIC.entry());
+    }
+  }
+
+  /** Story 4.5: a question that only a person can answer is the same as a refusal here. */
+  @ParameterizedTest
+  @MethodSource("stops")
+  void withoutAnAnswerAboutWhoseFileItIsEverythingIsDeletedToo(String stop, int hours) {
+    var files = sent("a.pdf", NAME);
+    pass(files.get(0));
+    ask(files.get(1));
+    var asked = clock.instant();
+    assertThat(Instant.parse(files(opened).getString("answerBy"))).isEqualTo(asked.plus(TO_ANSWER));
+    pause(stop);
+    var end = asked.plus(TO_ANSWER).plus(Duration.ofHours(hours));
+    runAt(end.minus(SECOND));
+    removals.runDue();
+    assertThat(status()).isEqualTo("BEING_CHECKED");
+    assertThat(kept()).containsExactlyInAnyOrder("CLEARED", "NEEDS_CONFIRMATION");
+    runAt(end);
+    assertThat(status()).isEqualTo("OPENED");
+    assertThat(delivery()).isEqualTo("DRAFT NO_ANSWER");
+    assertThat(kept()).isEmpty();
+    assertThat(waiting()).containsExactly("FILES_DELETED");
+    assertThat(history())
+        .last()
+        .isEqualTo("FILES_RETURNED JOB {\"FILES\": 2, \"REASON\": \"NO_ANSWER\"}");
+    removals.runDue();
+    assertThat(store.countFiles()).isZero();
+  }
+
+  /** Its check has ended, so nobody hears that a check takes long while everybody waits. */
+  @Test
+  void aQuestionIsNoCheckThatTakesLong() {
+    var files = sent("a.pdf", NAME);
+    pass(files.get(0));
+    ask(files.get(1));
+    clock.forward(TO_EMAIL);
+    deliveries.runDue();
+    emails.sendDue();
+    clock.forward(Duration.ofHours(4));
+    deliveries.runDue();
+    assertThat(waiting()).isEmpty();
+    assertThat(history()).noneMatch(line -> line.startsWith("CHECK_DELAYED"));
+    // Nor does the longest time of a check end it.
+    set(Setting.LONGEST_CHECK, 2);
+    clock.forward(Duration.ofDays(2));
+    deliveries.runDue();
+    assertThat(delivery()).isEqualTo("SENT");
+    clock.forward(TO_ANSWER);
+    deliveries.runDue();
+    assertThat(delivery()).isEqualTo("DRAFT NO_ANSWER");
+  }
+
+  /** One email asks about both, and everything must be answered. */
+  @Test
+  void aQuestionAndARefusalAreAskedAboutTogether() {
+    var files = sent("a.pdf", NAME, "c.pdf");
+    pass(files.get(0));
+    refuse(files.get(1));
+    clock.forward(TO_EMAIL.minus(SECOND));
+    ask(files.get(2));
+    assertThat(page().getInt("checked.questions")).isEqualTo(2);
+    clock.forward(SECOND);
+    deliveries.runDue();
+    assertThat(waiting()).containsExactly("FILES_NEED_ANSWER");
+    leaveOut(files.get(1)).then().statusCode(200);
+    assertThat(waiting()).containsExactly("FILES_NEED_ANSWER");
+    assertThat(page().getInt("checked.questions")).isEqualTo(1);
+    opened
+        .post("/files/" + files.get(2) + "/confirm", Map.of("theirs", true, "name", "Rita"))
+        .then()
+        .statusCode(200)
+        .body("answerBy", nullValue());
+    assertThat(waiting()).isEmpty();
+    assertThat(page().getInt("checked.questions")).isZero();
   }
 
   /** D-105: the rule of the store deletes what is 14 days old, so this is a day before it. */
@@ -1460,10 +1550,10 @@ class DeliveryWorkTest {
     assertThat(waiting()).containsExactly(isResultFirst ? "FILES_NOT_ACCEPTED" : "FILES_DELETED");
   }
 
-  /** A refusal and "take back": the draft has it in both orders. */
+  /** A refusal and "take back" or "Cancel sending": the draft has it in both orders. */
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void aRefusalAtTheMomentOfTakingBack(boolean isRefusalFirst) throws Exception {
+  @CsvSource({"true, false", "false, false", "true, true", "false, true"})
+  void aRefusalAtTheMomentOfTakingBack(boolean isRefusalFirst, boolean isCancel) throws Exception {
     var files = sent("a.pdf", NAME, "c.pdf");
     refuse(files.get(1));
     say(files.get(2), "THREATS_FOUND");
@@ -1472,7 +1562,8 @@ class DeliveryWorkTest {
           scans.runDue();
           return null;
         };
-    Callable<Response> back = this::takeBack;
+    var sentAt = Map.of("sentAt", files(opened).getString("sent.at"));
+    Callable<Response> back = () -> isCancel ? opened.post("/files/cancel", sentAt) : takeBack();
     for (var one :
         helper.whileAllWait(
             holding(files.get(2)),
@@ -1480,7 +1571,7 @@ class DeliveryWorkTest {
             () -> {})) {
       one.get();
     }
-    assertThat(delivery()).isEqualTo("DRAFT REPLACING");
+    assertThat(delivery()).isEqualTo("DRAFT " + (isCancel ? "CANCELLED" : "REPLACING"));
     assertThat(files(opened).getList("refused.id")).containsExactly(files.get(1), files.get(2));
     // The History has what was refused while it was sent, and nothing about a draft.
     assertThat(history())

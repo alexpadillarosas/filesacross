@@ -38,9 +38,10 @@ import org.jboss.logging.Logger;
 
 /**
  * Sees to it that no sent Delivery waits without an end (AD-7, AD-8): it asks the Old Practice
- * about files that weren't accepted, says when the checks take long, and makes it a draft again
- * when it can't go on. What passed everything goes on by itself. The story that releases it to the
- * practice does so here. Until then it ends when its oldest file can't stay any longer.
+ * about files that weren't accepted and those that only a person can tell apart, says when the
+ * checks take long, and makes it a draft again when it can't go on. What passed everything goes on
+ * by itself. The story that releases it to the practice does so here. Until then it ends when its
+ * oldest file can't stay any longer.
  *
  * <p>Each Delivery has a transaction of its own that does one thing. Everything is written down
  * together, so a crash leaves nothing half done, and the next run finds the rest.
@@ -244,14 +245,32 @@ public class DeliveryWork implements UploadOwner {
       notices.tellDelay(connection, request, progress.hasQuestion());
       return;
     }
-    var unasked =
-        progress.hasQuestion()
-            ? RefusedFiles.unasked(connection, sent.id(), sent.questionToldAt())
-            : null;
+    var unasked = progress.hasQuestion() ? unasked(connection, sent) : null;
     if (unasked != null && isOver(connection, Setting.QUESTION_EMAIL, unasked, now)) {
       DeliveryRows.noteQuestionTold(connection, sent.id(), now);
       notices.ask(connection, request);
     }
+  }
+
+  /**
+   * When the first question came that the Old Practice must still hear of by email, or null without
+   * one. After an email, a later one is asked only when somebody has answered since: whoever
+   * answers nothing gets one email.
+   */
+  private static Instant unasked(Connection connection, DeliveryRows.Row sent) throws SQLException {
+    var told = sent.questionToldAt();
+    if (told != null && (sent.answeredAt() == null || sent.answeredAt().isBefore(told))) {
+      return null;
+    }
+    var refused = RefusedFiles.firstOpen(connection, sent.id(), told);
+    var asked = IncomingFiles.firstAsked(connection, sent.id(), told);
+    if (asked == null) {
+      return refused;
+    }
+    if (asked.isBefore(sent.sent().at())) {
+      asked = sent.sent().at();
+    }
+    return refused == null || asked.isBefore(refused) ? asked : refused;
   }
 
   private static boolean isOver(Connection connection, Setting time, Instant start, Instant now)
@@ -278,6 +297,10 @@ public class DeliveryWork implements UploadOwner {
         Detail.of(Detail.Name.REASON, why));
     // After the change, which ends every email about how things were before.
     notices.tellReturn(connection, request, why);
+    if (why == ReturnedWhy.NO_ANSWER || why == ReturnedWhy.NOT_CHECKED) {
+      // All of it was deleted, and nobody has to do anything about somebody else's file.
+      RefusedFiles.forgetNotTheirs(connection, delivery);
+    }
     if (LinkConditions.isOver(connection, gate, links, request, clock.instant())) {
       // Nobody can open the page any more that shows their names.
       RefusedFiles.forget(connection, delivery);

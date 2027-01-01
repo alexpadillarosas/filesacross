@@ -122,6 +122,7 @@ public final class EndpointRegistry {
           "seenStandard",
           "seenValue",
           "seenVersion",
+          "sentAt",
           "setting",
           "signature",
           "signer",
@@ -138,6 +139,7 @@ public final class EndpointRegistry {
           "telling",
           "template",
           "text",
+          "theirs",
           "ticked",
           "timeZone",
           "timesRecorded",
@@ -625,13 +627,18 @@ public final class EndpointRegistry {
           // And that it doesn't reach the refused ones is in RefusedUploadTest.
           fileOfLink("/leave-out"),
           link("POST", "/files/take-back", SignIn.LINK_VISITOR, 401),
+          // And that nobody answers for the file of another link is in ConfirmationTest.
+          fileOfLink("/confirm"),
+          fileOfLink("/ask-again"),
+          link("POST", "/files/cancel", SignIn.LINK_VISITOR, 401),
           link(
               "POST",
               "/send",
               SignIn.LINK_VISITOR,
               401,
               new Id("press", Practice::upload),
-              new Id("files", practice -> List.of(practice.upload()))),
+              new Id("files", practice -> List.of(practice.upload())),
+              new Id("confirmedFiles", practice -> List.of(practice.upload()))),
           // Only the page that made a press knows it, so nobody has the one of another practice.
           // For
           // any other, it says "no", also with a link that exists. More is in AnswerTest.

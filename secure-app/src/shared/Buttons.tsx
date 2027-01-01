@@ -34,6 +34,14 @@ export const MainButton = (props: ButtonProps) => (
   <Plain {...props} look="w-full rounded-xl bg-act px-4 py-3 font-bold text-on hover:bg-act2" />
 );
 
+/** One of several that weigh the same, so that none of them looks like the one to press. */
+export const ChoiceButton = (props: ButtonProps) => (
+  <Plain
+    {...props}
+    look="size-full rounded-xl border-2 border-act bg-paper px-4 py-3 font-bold text-act"
+  />
+);
+
 const TEXT = 'justify-self-start rounded py-1 text-left text-act underline';
 
 /** For what is less important than the main button. */

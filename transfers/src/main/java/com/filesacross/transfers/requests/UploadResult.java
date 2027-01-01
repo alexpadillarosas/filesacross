@@ -69,6 +69,12 @@ public sealed interface UploadResult {
   /** One of them wasn't accepted, and nobody said yet what to do about it. As above. */
   record FilesRefused() implements UploadResult {}
 
+  /** About one of them, somebody must say whose it is first. As above. */
+  record FilesWaiting() implements UploadResult {}
+
+  /** Somebody else said something else about it before, and that counts. */
+  record Answered() implements UploadResult {}
+
   /** Without this one, nothing would be left to send. */
   record LastFile() implements UploadResult {}
 

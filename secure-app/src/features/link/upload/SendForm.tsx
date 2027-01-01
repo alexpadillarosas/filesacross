@@ -1,10 +1,10 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SentRequest } from '../../../api/sentRequest';
 import { MainButton } from '../../../shared/Buttons';
 import { Notice } from '../../../shared/Notice';
 import { TextField } from '../../../shared/TextField';
 import { momentOf } from '../time';
+import { namesOf, type People } from './result';
 import type { UploadStore, UploadView } from './uploads';
 
 const KINDS = ['FULL', 'SUMMARY'] as const;
@@ -12,6 +12,7 @@ const KINDS = ['FULL', 'SUMMARY'] as const;
 const ABOUT_ALL = [
   'no-files',
   'refused',
+  'waiting',
   'unfinished',
   'files-changed',
   'not-sent',
@@ -21,14 +22,16 @@ const ABOUT_ALL = [
 interface SendFormProps {
   view: UploadView;
   store: UploadStore;
-  practice: SentRequest['practice'];
+  people: People;
 }
 
 /** Who sends the files, and what they are. Then they become one delivery. */
-export function SendForm({ view, store, practice }: SendFormProps) {
+export function SendForm({ view, store, people }: SendFormProps) {
   const { t } = useTranslation();
+  const { practice } = people;
   const { sending, problems, kind } = view;
   const id = useId();
+  const confirmed = view.files.filter(({ state }) => state === 'confirmed');
   return (
     <form
       noValidate
@@ -94,6 +97,15 @@ export function SendForm({ view, store, practice }: SendFormProps) {
           {kind === 'SUMMARY' && t('upload.summary', practice)}
         </p>
       </div>
+      {confirmed.length > 0 && (
+        <p>
+          {t('upload.whose.sending', {
+            ...namesOf(people),
+            count: confirmed.length,
+            files: new Intl.ListFormat('en-AU').format(confirmed.map(({ name }) => name)),
+          })}
+        </p>
+      )}
       {ABOUT_ALL.map(
         (one) => problems.includes(one) && <Notice key={one} text={t(`upload.problem.${one}`)} />,
       )}

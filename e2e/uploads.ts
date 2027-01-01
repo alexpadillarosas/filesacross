@@ -55,6 +55,8 @@ export async function newSent(
   const [pack, request] = [randomUUID(), randomUUID()];
   const address = secret(`records.${label.toLowerCase().replaceAll(' ', '.')}@old.example`);
   const patient = secret(more.patient ?? `Wanted ${label}`);
+  // As the files of a test write it, too.
+  ['1961-04-23', '23/04/1961'].forEach(secret);
   const reference = newReference();
   const oldPractice = `Possum ${label}`;
   const person = `(SELECT id FROM core.person WHERE email = '${staff.email}')`;
@@ -135,8 +137,20 @@ export async function type(page: Page, code: string) {
   await field(page, CODE).press('Enter');
 }
 
-/** A PDF of one empty page, which also holds something. No program of a practice was a model. */
-export function pdf(held: Buffer | string = ''): Buffer {
+/** What a letter says about this patient. */
+export const aboutPatient = (patient: string) => `Patient: ${patient}, born 23/04/1961`;
+
+/** An export that says whom it is about. No program of a practice was a model. */
+export const xml = (patient: string, born = '1961-04-23') =>
+  '<?xml version="1.0"?><inventedExport version="1"><patient>' +
+  `<name>${patient}</name><dateOfBirth>${born}</dateOfBirth></patient></inventedExport>`;
+
+/**
+ * A PDF of one page, which also holds something. No program of a practice was a model.
+ *
+ * @param text the line on the page, in plain English letters. Without one it is like a scan
+ */
+export function pdf(held: Buffer | string = '', text = ''): Buffer {
   const parts: Buffer[] = [Buffer.from('%PDF-1.7\n')];
   const places: number[] = [];
   let length = parts[0]?.length ?? 0;
@@ -148,20 +162,26 @@ export function pdf(held: Buffer | string = ''): Buffer {
     }
   };
   const content = Buffer.from(held);
+  const line = text && `BT /F1 12 Tf 40 780 Td (${text}) Tj ET`;
   [
     ['<< /Type /Catalog /Pages 2 0 R >>'],
     ['<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
-    ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Held 4 0 R >>'],
+    [
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Held 4 0 R' +
+        ' /Contents 5 0 R /Resources << /Font << /F1 6 0 R >> >> >>',
+    ],
     [`<< /Length ${String(content.length)} >>\nstream\n`, content, '\nendstream'],
+    [`<< /Length ${String(line.length)} >>\nstream\n${line}\nendstream`],
+    ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'],
   ].forEach((object, i) => {
     places.push(length);
     add(`${String(i + 1)} 0 obj\n`, ...object, '\nendobj\n');
   });
   const start = length;
   add(
-    'xref\n0 5\n0000000000 65535 f \n',
+    'xref\n0 7\n0000000000 65535 f \n',
     ...places.map((place) => `${String(place).padStart(10, '0')} 00000 n \n`),
-    `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${String(start)}\n%%EOF\n`,
+    `trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${String(start)}\n%%EOF\n`,
   );
   return Buffer.concat(parts);
 }

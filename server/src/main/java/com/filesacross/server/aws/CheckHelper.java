@@ -1,8 +1,10 @@
 package com.filesacross.server.aws;
 
 import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.files.Wanted;
 import com.filesacross.core.log.ErrorSummary;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -106,7 +108,7 @@ public class CheckHelper implements FileCheck {
     try {
       return read(
           check.ask(
-              "%s %s %s %d %d %d %d"
+              "%s %s %s %d %d %d %d %d %d %s"
                   .formatted(
                       question.storedName(),
                       question.kind(),
@@ -114,7 +116,11 @@ public class CheckHelper implements FileCheck {
                       question.unpackedSize(),
                       question.unpackedFiles(),
                       question.unpackedLevels(),
-                      question.time().toSeconds())));
+                      question.time().toSeconds(),
+                      question.searchedPages(),
+                      question.searchedLetters(),
+                      person(question.wanted()))),
+          question.wanted() != null);
     } catch (HelperMissingException e) {
       LOG.errorf("The check of files didn't start: %s", ErrorSummary.of(e));
       // Whoever fetches the next file empties the folder too, and so does the start of the
@@ -122,6 +128,22 @@ public class CheckHelper implements FileCheck {
       endAll();
       return new Answer.NotNow();
     }
+  }
+
+  /**
+   * With letters that the socket carries. The program hears of a person only here: others can read
+   * how a program was started, and what its files are called.
+   */
+  private static String person(Wanted wanted) {
+    return wanted == null
+        ? "- - -"
+        : coded(wanted.name()) + " " + coded(wanted.previous()) + " " + wanted.birth();
+  }
+
+  private static String coded(String name) {
+    return name == null || name.isEmpty()
+        ? "-"
+        : Base64.getEncoder().encodeToString(name.getBytes(StandardCharsets.UTF_8));
   }
 
   /** Before it empties the folder, systemd ends every check (filesacross-fetch@.service). */
@@ -135,15 +157,26 @@ public class CheckHelper implements FileCheck {
     }
   }
 
-  static Answer read(String all) {
+  /**
+   * @param isCompared whether it was asked to compare. Then it must say what came of it, and
+   *     otherwise it can't say anything about that
+   */
+  static Answer read(String all, boolean isCompared) {
     if (!all.startsWith(STARTED)) {
       // Whoever opened a file has said this before.
       LOG.error("The check of files didn't start");
       return new Answer.NotNow();
     }
     var said = all.substring(STARTED.length());
-    if (said.equals("PASSED\n")) {
-      return new Answer.Passed();
+    if (!isCompared && said.equals("PASSED\n")) {
+      return new Answer.Passed(null);
+    }
+    if (isCompared) {
+      for (var compared : Compared.values()) {
+        if (said.equals("PASSED " + compared + "\n")) {
+          return new Answer.Passed(compared);
+        }
+      }
     }
     if (said.equals("TIME_OVER\n")) {
       return new Answer.TimeOver();
@@ -153,7 +186,8 @@ public class CheckHelper implements FileCheck {
       return new Answer.Nothing();
     }
     var why = why(refused.group(1));
-    if (why.isEmpty()) {
+    if (why.isEmpty() || why.get().isAboutAnother() && (!isCompared || refused.group(2) != null)) {
+      // The name of a file about somebody else can be their name, so it never comes along.
       return new Answer.Nothing();
     }
     if (refused.group(2) == null) {
@@ -170,10 +204,10 @@ public class CheckHelper implements FileCheck {
     }
   }
 
-  /** Whether there is a virus, only the scanner says. */
+  /** Never what only the scanner or a person can say. */
   private static Optional<RefusedWhy> why(String word) {
     for (var why : RefusedWhy.values()) {
-      if (why != RefusedWhy.VIRUS && why.name().equals(word)) {
+      if (why.isOfOurCheck() && why.name().equals(word)) {
         return Optional.of(why);
       }
     }

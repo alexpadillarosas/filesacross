@@ -205,6 +205,7 @@ final class PracticeTables {
           "transfers.directory_addition",
           "transfers.directory_call",
           "transfers.delivery",
+          "transfers.file_confirmation",
           "transfers.patient_check",
           "transfers.request",
           "transfers.request_answer",
@@ -251,7 +252,10 @@ final class PracticeTables {
    *       stored_file.subject_id
    *   <li>refused_file.replaced_by: the file that was added in its place. That one can go first
    *   <li>incoming_file.stored_name: as stored_file.stored_name
-   *   <li>upload_start.press, delivery.press: made by the browser for one file, and for sending all
+   *   <li>upload_start.press, delivery.press, delivery.presses: made by the browser for one file,
+   *       and for sending all
+   *   <li>file_confirmation.file_id: of another module, and the file can go long before what was
+   *       said about it
    *   <li>email.about_id: what the email is about is in another module, as above
    *   <li>outside_entry.subject_id: what ended is in another module, as above
    *   <li>outside_entry.line_id, outside_counter.line_id: made by chance for one line of numbers
@@ -282,6 +286,7 @@ final class PracticeTables {
           "core.email_wording.made_by",
           "core.stored_file.subject_id",
           "core.stored_file.stored_name",
+          "transfers.delivery.presses",
           "core.incoming_file.subject_id",
           "core.incoming_file.stored_name",
           "core.upload_start.subject_id",
@@ -325,6 +330,7 @@ final class PracticeTables {
           "transfers.request_opening.page_id",
           "transfers.request_answer.press",
           "transfers.delivery.press",
+          "transfers.file_confirmation.file_id",
           "transfers.request_note.press",
           "transfers.request_note_deletion.press");
 

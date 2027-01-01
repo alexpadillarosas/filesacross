@@ -9,12 +9,26 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
-import { button, expectScreen, field, MODES, open } from './screens';
-import { expectHeading, fromDatabase, inDatabase, secret, STAFF } from './steps';
-import { codeFor, enter, newSent, OPENED, pdf, png, tiff, type, zip } from './uploads';
+import { button, expectScreen, field, link, MODES, open } from './screens';
+import { expectHeading, fromDatabase, inDatabase, secret, STAFF, tabTo } from './steps';
+import {
+  aboutPatient,
+  codeFor,
+  enter,
+  newSent,
+  OPENED,
+  pdf,
+  png,
+  tiff,
+  type,
+  xml,
+  zip,
+} from './uploads';
 
 const STORE = 'https://127.0.0.1:24333/incoming/';
 const MB = 1024 * 1024;
+/** Of each practice that checkCompletely was told of. */
+const PHONE = '(02) 5550 1999';
 const SENT = "Your files were sent, and we're checking them. You can close this page.";
 
 // The trace of a failed test is kept, and would hold signed addresses and what is in the files.
@@ -31,7 +45,8 @@ function newFile(label: string, name: string, content: Buffer | string): string 
 }
 
 /** With content that can't be made smaller, and a little below the size, so that the parts are full. */
-const bigZip = (megabytes: number) => zip('invented.pdf', pdf(randomBytes(megabytes * MB - 1024)));
+const bigZip = (megabytes: number, patient: string) =>
+  zip('invented.pdf', pdf(randomBytes(megabytes * MB - 2048), aboutPatient(patient)));
 
 /** Which parts were sent to the store, and with which address. */
 function watch(context: BrowserContext) {
@@ -87,8 +102,8 @@ for (const mode of MODES) {
 
     await test.step('a refused file is named, and the others arrive', async () => {
       const [large, small, wrong] = [
-        newFile(label, 'invented-export-of-everything.zip', bigZip(17)),
-        newFile(label, 'invented-letters.PDF', pdf()),
+        newFile(label, 'invented-export-of-everything.zip', bigZip(17, sent.patient)),
+        newFile(label, 'invented-letters.PDF', pdf('', aboutPatient(sent.patient))),
         newFile(label, 'invented-record.docx', 'Invented record'),
       ];
       await choose(page, 'Choose files', large, small, wrong);
@@ -116,7 +131,7 @@ for (const mode of MODES) {
           transfer.items.add(new File([content], name));
           return transfer;
         },
-        [dropped, pdf().toString('latin1')] as const,
+        [dropped, pdf('', aboutPatient(sent.patient)).toString('latin1')] as const,
       );
       await page.locator('[data-choose]').dispatchEvent('drop', { dataTransfer: data });
       await arrived(page, 3);
@@ -168,6 +183,11 @@ for (const mode of MODES) {
     const title = `The records of ${sent.patient}`;
     const { context, page, mistakes } = await open(browser, mode);
     await enter(page, sent);
+    const mine = () => pdf('', aboutPatient(sent.patient));
+    const right: Record<string, Buffer | string> = {
+      zip: zip('a.pdf', mine()),
+      xml: xml(sent.patient),
+    };
     const refused = () =>
       fromDatabase(
         `SELECT count(*) || ' ' || count(left_out_at) FROM core.refused_file
@@ -178,13 +198,17 @@ for (const mode of MODES) {
       await choose(
         page,
         'Choose files',
-        newFile(label, 'invented-good.pdf', pdf()),
+        newFile(label, 'invented-good.pdf', mine()),
         newFile(label, 'invented-virus.pdf', pdf(virus())),
         newFile(label, 'invented-locked.zip', zip('a.pdf', pdf(), { hasPassword: true })),
         newFile(label, 'invented-program.zip', zip(secret('invented-tool.exe'), Buffer.from('MZ'))),
+        newFile(label, 'invented-other.xml', xml(secret('Ottoline Quokkasson'))),
       );
       for (const words of [
         'No viruses found',
+        'Name and date of birth found',
+        'Not accepted: this file seems to be for a different patient',
+        `We deleted it. Choose ${sent.patient}'s file. If the name or date of birth in this request is wrong, phone ${practice.name} on ${PHONE}.`,
         'Not accepted: we found a virus',
         'Not accepted: this ZIP has a password',
         "Not accepted: we don't take this kind of file",
@@ -192,7 +216,30 @@ for (const mode of MODES) {
       ]) {
         await expect(page.getByText(words, { exact: true })).toBeVisible({ timeout: 60_000 });
       }
-      expect(refused()).toBe('3 0');
+      expect(refused()).toBe('4 0');
+      await expect(page.getByText('Quokkasson')).toHaveCount(0);
+      // What was found is nowhere, and only that it was somebody else.
+      const all = ['core.incoming_file', 'core.refused_file', 'core.history', 'core.email'];
+      const rows = all.map((table) => `SELECT one::text AS row FROM ${table} one`);
+      const count = (words: string) =>
+        fromDatabase(
+          `SELECT count(*) FROM (${rows.join(' UNION ALL ')}) a WHERE row LIKE '%${words}%'`,
+        );
+      expect(count('Quokkasson')).toBe('0');
+      expect(count('invented-other.xml')).not.toBe('0');
+      // The practice that asks may have a wrong name or date of birth in its Request.
+      const desk = await open(browser, mode);
+      await signInAs(desk.context, staff);
+      await desk.page.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(
+        desk.page.getByText(
+          /^A file wasn't accepted, because it seemed to be for another patient\. Compare /,
+        ),
+      ).toBeVisible();
+      await expect(desk.page.getByText(/invented-|Quokkasson/)).toHaveCount(0);
+      await expectScreen(desk.page, 'Request', mode);
+      expect(desk.mistakes).toEqual([]);
+      await desk.context.close();
       // On a phone, nothing is wider than the screen.
       const size = page.viewportSize();
       await page.setViewportSize({ width: 320, height: 568 });
@@ -216,15 +263,18 @@ for (const mode of MODES) {
     });
 
     await test.step('another file takes the place of one', async () => {
-      for (const name of ['invented-virus.pdf', 'invented-program.zip']) {
+      for (const name of ['invented-virus.pdf', 'invented-program.zip', 'invented-other.xml']) {
         await choose(
           page,
           `Choose another file: ${name}`,
-          newFile(label, `better-${name}`, name.endsWith('.zip') ? zip('a.pdf', pdf()) : pdf()),
+          newFile(label, `better-${name}`, right[name.slice(-3)] ?? mine()),
         );
         await expect(button(page, `Choose another file: ${name}`)).toHaveCount(0);
       }
-      await expect(page.getByText('No viruses found', { exact: true })).toHaveCount(3, {
+      await expect(page.getByText('Name and date of birth match', { exact: true })).toHaveCount(2, {
+        timeout: 60_000,
+      });
+      await expect(page.getByText('Name and date of birth found', { exact: true })).toHaveCount(2, {
         timeout: 60_000,
       });
       expect(refused()).toBe('1 0');
@@ -251,7 +301,7 @@ for (const mode of MODES) {
     await test.step('the others are sent', async () => {
       await button(page, 'Send records').press('Enter');
       await expect(page.getByText(SENT)).toBeFocused();
-      await expect(page.getByText('No viruses found', { exact: true })).toHaveCount(3);
+      await expect(page.getByText('No viruses found', { exact: true })).toHaveCount(4);
       const left = page.getByText('invented-locked.zip was left out.');
       await expect(left).toContainText('Not accepted: this ZIP has a password');
       await expect(left).toContainText(practice.name);
@@ -297,6 +347,7 @@ for (const mode of MODES) {
       await expect(desk.page.getByText('invented-')).toHaveCount(0);
       await expectScreen(desk.page, 'Request', mode);
     };
+    const mine = (held: string) => pdf(held, aboutPatient(sent.patient));
     const passed = (files: number) =>
       expect(page.getByText('No viruses found', { exact: true })).toHaveCount(files, {
         timeout: 60_000,
@@ -313,9 +364,9 @@ for (const mode of MODES) {
       await choose(
         page,
         'Choose files',
-        newFile(label, 'invented-first.pdf', pdf()),
-        newFile(label, 'invented-second.pdf', pdf('second')),
-        newFile(label, 'invented-third.pdf', pdf('the third')),
+        newFile(label, 'invented-first.pdf', mine('')),
+        newFile(label, 'invented-second.pdf', mine('second')),
+        newFile(label, 'invented-third.pdf', mine('the third')),
       );
       await passed(3);
       await send();
@@ -338,7 +389,7 @@ for (const mode of MODES) {
       await choose(
         page,
         'Choose another file: invented-second.pdf',
-        newFile(label, 'invented-better.pdf', pdf('better')),
+        newFile(label, 'invented-better.pdf', mine('better')),
       );
       await passed(3);
       await send();
@@ -404,7 +455,7 @@ test('a virus in a ZIP that is found after Send is asked about', async ({ browse
   await choose(
     page,
     'Choose files',
-    newFile(label, 'invented-fine.pdf', pdf()),
+    newFile(label, 'invented-fine.pdf', pdf('', aboutPatient(sent.patient))),
     newFile(label, 'invented-export.zip', zip('a.pdf', pdf(virus()))),
   );
   await arrived(page, 2);
@@ -434,7 +485,7 @@ test('a virus in a ZIP that is found after Send is asked about', async ({ browse
   await context.close();
 });
 
-test('pictures and an export pass every check', async ({ browser }, { project }) => {
+test('pictures and an unknown export are asked about', async ({ browser }, { project }) => {
   if (project.name !== 'running') {
     // It depends on the server, not on the browser.
     return;
@@ -460,13 +511,377 @@ test('pictures and an export pass every check', async ({ browser }, { project })
   await expect(page.getByText('No viruses found', { exact: true })).toHaveCount(3, {
     timeout: 60_000,
   });
+  await expect(page.getByText('Please check this file yourself', { exact: true })).toHaveCount(2);
+  await expect(
+    page.getByText(`We couldn't find ${sent.patient}'s name and date of birth`, { exact: true }),
+  ).toBeVisible();
   await field(page, 'Your name').fill('Priya Invented');
   await page.getByRole('radio', { name: 'Full record' }).press('Space');
   await button(page, 'Send records').press('Enter');
-  await expect(page.getByText(SENT)).toBeVisible();
+  await expect(page.getByText('Open the marked file and say whose it is.')).toBeVisible();
+  await expect(page.getByText('Open the file first.')).toHaveCount(3);
+  await expect(page.getByText(SENT)).toHaveCount(0);
+  // Only what a browser shows and never runs has an address here.
+  await expect(page.locator('a[href^="blob:"]')).toHaveCount(1);
+  await expect(link(page, 'Open the file: invented-photo.png')).toBeVisible();
+  for (const name of ['invented-photo.png', 'invented-scan.tiff', 'invented-export.xml']) {
+    await button(page, `I've opened it: ${name}`).press('Enter');
+    await button(page, yes(sent.patient, name)).press('Enter');
+    await expect(button(page, `Change: ${name}`)).toBeFocused();
+  }
+  await expect(page.locator('a[href^="blob:"]')).toHaveCount(0);
+  await button(page, 'Send records').press('Enter');
+  await expect(page.getByText(SENT)).toBeFocused();
   expect(mistakes).toEqual([]);
   await context.close();
 });
+
+const yes = (patient: string, file: string) => `Yes, it's ${patient}'s: ${file}`;
+const no = (file: string) => `No, it's someone else's: ${file}`;
+
+/** The two answers weigh the same: nothing but their words tells them apart. */
+async function expectAlike(page: Page, patient: string, file: string) {
+  const looks = await Promise.all(
+    [button(page, yes(patient, file)), button(page, no(file))].map(async (one) => ({
+      box: await one.boundingBox(),
+      style: await one.evaluate((element) => {
+        const { color, backgroundColor, borderColor, fontSize, fontWeight } =
+          getComputedStyle(element);
+        return { color, backgroundColor, borderColor, fontSize, fontWeight };
+      }),
+    })),
+  );
+  const [first, second] = looks;
+  expect(first?.style).toEqual(second?.style);
+  expect(first?.box?.width).toBeCloseTo(second?.box?.width ?? 0, 0);
+  expect(first?.box?.height).toBeCloseTo(second?.box?.height ?? 0, 0);
+}
+
+for (const mode of MODES) {
+  test(`somebody says whose a file is with the keyboard in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(300_000);
+    const label = `Whose ${project.name} ${mode}`;
+    const practice = newPractice(`${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, label);
+    const title = `The records of ${sent.patient}`;
+    const question = `Is this ${sent.patient}, born 23 April 1961?`;
+    const { context, page, mistakes } = await open(browser, mode);
+    const desk = await open(browser, mode);
+    await signInAs(desk.context, staff);
+    await enter(page, sent);
+    const rows = () =>
+      fromDatabase(
+        `SELECT string_agg(compared || ' ' || name, ', ' ORDER BY said_at) FROM
+          transfers.file_confirmation WHERE practice_id = '${practice.id}'`,
+      );
+    const group = page.getByRole('group', { name: question });
+    const last = 'No files left. Nothing was sent.';
+    const another = (name: string) => button(page, `Choose another file: ${name}`);
+
+    await test.step('a file that we cannot read is opened first', async () => {
+      await choose(page, 'Choose files', newFile(label, 'invented-photo.png', png()));
+      await expect(page.getByText('Please check this file yourself', { exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(group).toHaveCount(0);
+      await expectScreen(page, title, mode);
+      const opening = link(page, 'Open the file: invented-photo.png');
+      const shown = context.waitForEvent('page');
+      await opening.press('Enter');
+      const tab = await shown;
+      // Each browser asks for the picture in its own way, and none sends anything anywhere.
+      await expect.poll(() => tab.url()).toMatch(/^blob:/);
+      expect(await tab.evaluate(() => document.contentType)).toBe('image/png');
+      await expect
+        .poll(() => tab.evaluate(() => document.querySelector('img')?.naturalWidth))
+        .toBe(1);
+      await tab.close();
+      await expect(group).toBeFocused();
+      await expectAlike(page, sent.patient, 'invented-photo.png');
+      await expectScreen(page, title, mode);
+    });
+
+    await test.step("it is someone else's, and nothing is left", async () => {
+      await tabTo(page, button(page, yes(sent.patient, 'invented-photo.png')));
+      await tabTo(page, button(page, no('invented-photo.png')));
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading', { name: last })).toBeFocused();
+      await expect(
+        page.getByText(`Search your system for ${sent.patient}, born 23 April 1961.`),
+      ).toBeVisible();
+      await expectScreen(page, title, mode);
+      // Loaded again, it says the same.
+      await page.reload();
+      await expect(page.getByRole('heading', { name: last })).toBeVisible();
+      await button(page, 'Not a patient here').press('Enter');
+      await expectHeading(page, `Tell ${practice.name} that ${sent.patient} isn't your patient?`);
+      await button(page, 'Go back').press('Enter');
+      await button(page, 'Go back').press('Enter');
+      await expectHeading(page, title);
+    });
+
+    await test.step('the right ones are chosen', async () => {
+      await choose(
+        page,
+        'Choose another file',
+        newFile(label, 'invented-good.pdf', pdf('', aboutPatient(sent.patient))),
+        newFile(label, 'invented-scan.pdf', pdf()),
+        newFile(label, 'invented-wrong.pdf', pdf('wrong')),
+      );
+      await expect(page.getByText(last)).toHaveCount(0);
+      await expect(page.getByText('Please check this file yourself', { exact: true })).toHaveCount(
+        2,
+        { timeout: 60_000 },
+      );
+      await button(page, "I've opened it: invented-wrong.pdf").press('Enter');
+      await button(page, no('invented-wrong.pdf')).press('Enter');
+      await expect(another('invented-wrong.pdf')).toBeFocused();
+      await expect(page.getByText('Removed. Nothing was sent.')).toBeVisible();
+      await expectScreen(page, title, mode);
+      await button(page, 'Continue without it: invented-wrong.pdf').press('Enter');
+      await expect(another('invented-wrong.pdf')).toHaveCount(0);
+      await expect(page.getByText('This record is incomplete')).toHaveCount(0);
+    });
+
+    await test.step('a yes can be changed, and is said with a name', async () => {
+      // This page was loaded after the first file, and has this one.
+      await expect(link(page, 'Open the file: invented-scan.pdf')).toBeVisible();
+      await button(page, "I've opened it: invented-scan.pdf").press('Enter');
+      await button(page, yes(sent.patient, 'invented-scan.pdf')).press('Enter');
+      const change = button(page, 'Change: invented-scan.pdf');
+      await expect(change).toBeFocused();
+      await change.press('Enter');
+      await expect(group).toBeFocused();
+      await field(page, 'Your name').fill('Priya Invented');
+      await page.getByRole('radio', { name: 'Full record' }).press('Space');
+      await button(page, 'Send records').press('Enter');
+      await expect(page.getByText('Answer the question above.')).toBeVisible();
+      await expectAccessible(page);
+      await button(page, yes(sent.patient, 'invented-scan.pdf')).press('Enter');
+      await expect(
+        page.getByText(
+          `You're also saying that this file is ${sent.patient}'s: invented-scan.pdf. ${practice.name} sees your name with this.`,
+        ),
+      ).toBeVisible();
+      await expectScreen(page, title, mode);
+      await button(page, 'Send records').press('Enter');
+      await expect(page.getByText(SENT)).toBeFocused();
+      expect(rows()).toBe('NOT_READABLE Priya Invented');
+    });
+
+    /** As if its check had ended only now. Here it can't be told when to answer. */
+    const askNow = async () => {
+      inDatabase(
+        "UPDATE core.incoming_file SET state = 'NEEDS_CONFIRMATION', asked_at = now()" +
+          ` WHERE practice_id = '${practice.id}' AND name = 'invented-scan.pdf' AND state = 'CLEARED'`,
+      );
+      await page.reload();
+      await expect(
+        page.getByText(`We need you to look at 1 file before ${practice.name} can get your files.`),
+      ).toBeVisible();
+    };
+
+    await test.step('a question after Send needs a name, too', async () => {
+      await askNow();
+      await expect(page.getByText(SENT)).toHaveCount(0);
+      await expect(
+        page.getByText('Open invented-scan.pdf on your computer and check whose it is.'),
+      ).toBeVisible();
+      await button(page, "I've opened it: invented-scan.pdf").press('Enter');
+      await expect(group).toBeFocused();
+      await expectScreen(page, title, mode);
+      await button(page, yes(sent.patient, 'invented-scan.pdf')).press('Enter');
+      await expect(page.getByText('Type your name.')).toBeVisible();
+      await field(page, 'Your name').fill('Casey Invented');
+      await button(page, yes(sent.patient, 'invented-scan.pdf')).press('Enter');
+      await expect(page.getByText(SENT)).toBeVisible();
+      expect(rows()).toBe('NOT_READABLE Priya Invented, NOT_READABLE Casey Invented');
+      await desk.page.goto(`${STAFF}/requests/${sent.request}`);
+      for (const name of ['Priya', 'Casey']) {
+        await expect(
+          desk.page.getByText(
+            `${name} Invented at ${sent.oldPractice} said that 1 file is ${sent.patient}'s.`,
+          ),
+        ).toBeVisible();
+      }
+      await expect(desk.page.getByText('invented-')).toHaveCount(0);
+      await expectScreen(desk.page, 'Request', mode);
+    });
+
+    await test.step('the sending is cancelled, and the files stay', async () => {
+      const cancel = button(page, 'Cancel sending');
+      await cancel.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Cancel sending' });
+      await expect(dialog).toContainText('The files stay here for 24 hours');
+      await expectAccessible(page);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(cancel).toBeFocused();
+      await cancel.press('Enter');
+      await dialog.getByRole('button', { name: 'Cancel sending' }).press('Enter');
+      await expect(button(page, 'Change: invented-scan.pdf')).toBeVisible();
+      await expectScreen(page, title, mode);
+      await desk.page.reload();
+      await expect(
+        desk.page.getByText('The Old Practice stopped its sending and took its files back.'),
+      ).toBeVisible();
+      await expectScreen(desk.page, 'Request', mode);
+    });
+
+    await test.step("after Send, one is someone else's, and the others go on", async () => {
+      await field(page, 'Your name').fill('Priya Invented');
+      await page.getByRole('radio', { name: 'Full record' }).press('Space');
+      await button(page, 'Send records').press('Enter');
+      await expect(page.getByText(SENT)).toBeFocused();
+      const remove = button(page, 'Remove invented-scan.pdf');
+      await remove.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Remove invented-scan.pdf?' });
+      await expect(dialog).toContainText(`${practice.name} won't get it.`);
+      await expectAccessible(page);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(remove).toBeFocused();
+      await askNow();
+      await button(page, "I've opened it: invented-scan.pdf").press('Enter');
+      await button(page, no('invented-scan.pdf')).press('Enter');
+      await expect(
+        page.getByText(`We've deleted invented-scan.pdf. ${practice.name} doesn't get it.`),
+      ).toBeVisible();
+      await expectScreen(page, title, mode);
+      await button(page, 'Send the others').press('Enter');
+      await expect(page.getByText(SENT)).toBeVisible();
+      await expect(page.getByText('invented-scan.pdf')).toHaveCount(0);
+      await expect(page.getByText('This record is incomplete')).toHaveCount(0);
+    });
+    expect(mistakes).toEqual([]);
+    expect(desk.mistakes).toEqual([]);
+    await context.close();
+    await desk.context.close();
+  });
+}
+
+test('what is opened is shown, and never runs', async ({ browser, browserName, playwright }, {
+  project,
+}) => {
+  test.setTimeout(180_000);
+  const label = `Shown ${project.name}`;
+  const practice = newPractice(`${label} Clinic`);
+  checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
+  const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
+  const sent = await newSent(browser, practice.id, staff, label);
+  // Without these, Playwright's browsers keep a PDF as a download, which no browser of a person does.
+  const own = await playwright[browserName].launch({
+    ...(browserName === 'chromium' && { channel: 'chromium' }),
+    ...(browserName === 'firefox' && { firefoxUserPrefs: { 'pdfjs.disabled': false } }),
+  });
+  try {
+    const { context, page, mistakes } = await open(own, 'light');
+    await enter(page, sent);
+    // The server refuses a page that says it is a picture. Here it asks about it, as if it had passed.
+    await page.route('**/files', async (route) => {
+      const response = await route.fetch();
+      const list = (await response.json()) as { files: object[]; refused: { why: string }[] };
+      const asked = list.refused
+        .filter(({ why }) => why === 'WRONG_KIND')
+        .map((one) => ({
+          ...{ ...one, modified: 1, partSize: 1, begun: [], late: false },
+          ...{ state: 'QUESTION', compared: 'NOT_READABLE' },
+        }));
+      await route.fulfill({
+        response,
+        json: { ...list, files: [...list.files, ...asked], refused: [] },
+      });
+    });
+    await choose(
+      page,
+      'Choose files',
+      newFile(label, 'invented-scan.pdf', pdf('', 'Invented line of a letter')),
+      newFile(
+        label,
+        'invented-page.png',
+        '<!DOCTYPE html><script>localStorage.setItem("ran", "yes")</script><p>A page</p>',
+      ),
+    );
+    const show = async (name: string) => {
+      const opening = link(page, `Open the file: ${name}`);
+      await expect(opening).toBeVisible({ timeout: 60_000 });
+      const shown = context.waitForEvent('page');
+      await opening.press('Enter');
+      const tab = await shown;
+      await expect.poll(() => tab.url()).toMatch(/^blob:/);
+      return tab;
+    };
+    const letter = await show('invented-scan.pdf');
+    // Firefox draws it into the page, WebKit has it in an element, and Chromium in frames of its viewer.
+    await expect
+      .poll(async () =>
+        letter.frames().some((frame) => frame.url().startsWith('chrome-extension://'))
+          ? 'viewer'
+          : letter.evaluate(
+              () =>
+                document.querySelector('.textLayer')?.textContent ??
+                document.querySelector('embed')?.type ??
+                '',
+            ),
+      )
+      .toMatch(/^(Invented line of a letter|application\/pdf|viewer)$/);
+    await letter.close();
+    const picture = await show('invented-page.png');
+    expect(await picture.evaluate(() => document.contentType)).toBe('image/png');
+    await expect(picture.getByText('A page')).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('ran'))).toBeNull();
+    expect(mistakes).toEqual([]);
+  } finally {
+    await own.close();
+  }
+});
+
+for (const [what, patient] of [
+  ['of 200 letters', `Wilhelmina ${'Quokkington-'.repeat(15)}Invented`.padEnd(200, 'x')],
+  ['from right to left', 'نورة المخترعة'],
+] as const) {
+  test(`a name ${what} leaves the question readable on a phone`, async ({ browser }, {
+    project,
+  }) => {
+    const label = `Name ${what} ${project.name}`;
+    const practice = newPractice(`${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, label, { patient });
+    const { context, page, mistakes } = await open(browser, 'dark', {
+      viewport: { width: 320, height: 568 },
+    });
+    await enter(page, sent);
+    await choose(page, 'Choose files', newFile(label, 'invented-scan.tiff', tiff()));
+    await expect(page.getByText('Please check this file yourself', { exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    await button(page, "I've opened it: invented-scan.tiff").press('Enter');
+    await expect(
+      page.getByRole('group', { name: `Is this ${patient}, born 23 April 1961?` }),
+    ).toBeFocused();
+    await expectAlike(page, patient, 'invented-scan.tiff');
+    const isWide = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(await isWide()).toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+    await button(page, yes(patient, 'invented-scan.tiff')).press('Enter');
+    await expect(page.getByText(`Confirmed: this file is ${patient}'s`)).toBeVisible();
+    await button(page, 'Change: invented-scan.tiff').press('Enter');
+    await button(page, no('invented-scan.tiff')).press('Enter');
+    await expect(
+      page.getByText(`Search your system for ${patient}, born 23 April 1961.`),
+    ).toBeVisible();
+    expect(await isWide()).toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+}
 
 /** Lets only the first part of a file through, until it is told otherwise. */
 async function holdAfterFirst(context: BrowserContext) {
@@ -498,7 +913,7 @@ test('an upload goes on after the connection was lost, and after the page was cl
   checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
   const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
   const sent = await newSent(browser, practice.id, staff, label);
-  const path = newFile(label, 'invented-long-export.zip', bigZip(40));
+  const path = newFile(label, 'invented-long-export.zip', bigZip(40, sent.patient));
   const opened = await open(browser, 'light');
   const code = await test.step('the connection is lost after the first part', async () => {
     const { context, page } = opened;

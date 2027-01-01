@@ -3,13 +3,12 @@ import { useTranslation } from 'react-i18next';
 import type { SentRequest } from '../../../api/sentRequest';
 import type { RefusedFile, RefusedWhy, UploadedFiles } from '../../../api/uploads';
 import { MainButton, TextButton } from '../../../shared/Buttons';
+import { isPdf, nameOf, namesOf, resultOf, type People, type Words } from './result';
 import { sizeOf } from './size';
 import type { CheckNews, ShownRefusal } from './uploads';
 
-type Words = ReturnType<typeof useTranslation>['t'];
 type Endings = UploadedFiles['limits']['endings'];
 
-const isPdf = (name: string) => name.toLowerCase().endsWith('.pdf');
 const isXml = (name: string) => name.toLowerCase().endsWith('.xml');
 const isZip = (name: string) => name.toLowerCase().endsWith('.zip');
 
@@ -19,7 +18,11 @@ const isOfMac = (inner: string) => /(?:^|\/)(?:__MACOSX\/|\._[^/]*$|\.DS_Store$)
 /** Why it wasn't accepted, in one line. */
 export function reasonOf(
   t: Words,
-  { name, why, inner }: { name: string; why: RefusedWhy; inner?: string | undefined },
+  {
+    name = '',
+    why,
+    inner,
+  }: { name?: string | undefined; why: RefusedWhy; inner?: string | undefined },
 ) {
   if (why !== 'PASSWORD') {
     return t(`upload.refused.${why}`);
@@ -31,7 +34,12 @@ export function reasonOf(
 }
 
 /** What helps. */
-export function helpFor(t: Words, { name, why, inner }: RefusedFile, endings: Endings) {
+export function helpFor(
+  t: Words,
+  { name = '', why, inner }: RefusedFile,
+  endings: Endings,
+  people: People,
+) {
   if (inner) {
     if (isPdf(name)) {
       return t('upload.help.IN_PDF', { inner });
@@ -57,8 +65,13 @@ export function helpFor(t: Words, { name, why, inner }: RefusedFile, endings: En
   if (why === 'NOT_ACCEPTED' && isXml(name)) {
     return t('upload.help.NOT_ACCEPTED_XML');
   }
+  if (why === 'NOT_THEIRS') {
+    // It says itself what happened, and there is nothing to repair.
+    return '';
+  }
   const list = new Intl.ListFormat('en-AU');
   return t(`upload.help.${why}`, {
+    ...namesOf(people),
     endings: list.format(endings.map((ending) => ending.toUpperCase())),
   });
 }
@@ -66,6 +79,7 @@ export function helpFor(t: Words, { name, why, inner }: RefusedFile, endings: En
 interface OneRefusedProps {
   file: ShownRefusal;
   endings: Endings;
+  people: People;
   /** Whether another file would be left to send. */
   hasOthers: boolean;
   onReplace: (id: string) => void;
@@ -73,9 +87,17 @@ interface OneRefusedProps {
 }
 
 /** A file that wasn't accepted, until somebody replaces it or leaves it out. */
-export function OneRefused({ file, endings, hasOthers, onReplace, onLeaveOut }: OneRefusedProps) {
+export function OneRefused({
+  file,
+  endings,
+  people,
+  hasOthers,
+  onReplace,
+  onLeaveOut,
+}: OneRefusedProps) {
   const { t } = useTranslation();
-  const { id, key, name, size } = file;
+  const { id, key, size } = file;
+  const name = nameOf(t, file);
   return (
     <li
       data-file={key}
@@ -86,7 +108,7 @@ export function OneRefused({ file, endings, hasOthers, onReplace, onLeaveOut }: 
         <bdi className="font-semibold">{name}</bdi> ({sizeOf(size)})
       </p>
       <p className="rounded-xl bg-needbg px-3 py-2 font-semibold text-need">{reasonOf(t, file)}</p>
-      <p>{helpFor(t, file, endings)}</p>
+      <p>{helpFor(t, file, endings, people)}</p>
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         <TextButton
           label={t('upload.another')}
@@ -157,7 +179,7 @@ export function LeaveOut({
         <p id={`${id}-text`}>
           {t('upload.leaveOut.text', {
             count: files.length,
-            files: new Intl.ListFormat('en-AU').format(files.map(({ name }) => name)),
+            files: new Intl.ListFormat('en-AU').format(files.map((file) => nameOf(t, file))),
             practice: practice.name,
           })}
         </p>
@@ -203,11 +225,13 @@ export function Incomplete({ files, practice, time }: IncompleteProps) {
       }
     >
       {files.length > 0 && <p className="font-semibold">{t('upload.incomplete.about')}</p>}
-      {files.map(({ id, name, why, inner }) => (
-        <p key={id}>
+      {files.map((file) => (
+        <p key={file.id}>
           {t(
-            why === 'PASSWORD' && !inner ? 'upload.incomplete.PASSWORD' : 'upload.incomplete.text',
-            { file: name, practice: practice.name },
+            file.why === 'PASSWORD' && !file.inner
+              ? 'upload.incomplete.PASSWORD'
+              : 'upload.incomplete.text',
+            { file: nameOf(t, file), practice: practice.name },
           )}
         </p>
       ))}
@@ -216,15 +240,17 @@ export function Incomplete({ files, practice, time }: IncompleteProps) {
 }
 
 /** Says each result once, to those who hear the page. The others see it at the file. */
-export function News({ news }: { news: CheckNews[] }) {
+export function News({ news, people }: { news: CheckNews[]; people: People }) {
   const { t } = useTranslation();
   return (
     <p aria-live="polite" className="sr-only">
       {news
-        .map(({ name, why, inner }) =>
+        .map(({ name, why, inner, compared }) =>
           t('upload.news', {
-            file: name,
-            result: why ? reasonOf(t, { name, why, inner }) : t('upload.state.passed'),
+            file: nameOf(t, { name }),
+            result: why
+              ? reasonOf(t, { name, why, inner })
+              : compared && resultOf(t, name ?? '', compared, people),
           }),
         )
         .join(' ')}

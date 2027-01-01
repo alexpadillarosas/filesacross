@@ -203,11 +203,13 @@ public enum Action implements Gate.Rule {
   SEE_UPLOADS(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** Adding one, each part of it, and its end. */
   UPLOAD_FILE(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
-  /** Before it was sent. Whoever has the link open can remove each one. */
+  /** Before or after it was sent. Whoever has the link open can remove each one. */
   REMOVE_UPLOAD(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** One that wasn't accepted, so that the others can be sent without it. */
   LEAVE_OUT_UPLOAD(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
-  /** What was sent, because some of it wasn't accepted and will be replaced. */
+  /** To say whose a file is that nobody else can tell, and to take that back. */
+  CONFIRM_FILE(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** What was sent, so that it isn't sent any more. The files stay. */
   TAKE_BACK_UPLOADS(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /** All of them together. */
   SEND_RECORDS(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),

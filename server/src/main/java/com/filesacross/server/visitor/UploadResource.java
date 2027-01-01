@@ -1,8 +1,8 @@
 package com.filesacross.server.visitor;
 
 import com.filesacross.core.files.AddedFile;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.IncomingFiles.NewUpload;
-import com.filesacross.core.files.IncomingState;
 import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.Upload;
@@ -107,12 +107,35 @@ public class UploadResource {
   }
 
   /**
+   * @param theirs whether it is about the patient
+   * @param name of whoever says so. Only needed for a yes after the files were sent
+   */
+  @Schema(requiredProperties = {"theirs"})
+  public record ConfirmRequest(Boolean theirs, String name) {
+
+    /** As above. */
+    @Override
+    public String toString() {
+      return "ConfirmRequest " + theirs;
+    }
+  }
+
+  /**
+   * @param sentAt when the files were sent that the page shows
+   */
+  @Schema(requiredProperties = {"sentAt"})
+  public record CancelRequest(Instant sentAt) {}
+
+  /**
    * @param press as above
    * @param files all that the page shows
+   * @param confirmedFiles those of them that the page shows as confirmed. Whoever sends them says
+   *     with their name that these are about the patient
    * @param name of whoever sends them
    */
-  @Schema(requiredProperties = {"press", "files", "name", "kind"})
-  public record SendRequest(UUID press, List<UUID> files, String name, DeliveryKind kind) {
+  @Schema(requiredProperties = {"press", "files", "confirmedFiles", "name", "kind"})
+  public record SendRequest(
+      UUID press, List<UUID> files, List<UUID> confirmedFiles, String name, DeliveryKind kind) {
 
     /** Never the name, because this can get into a log. */
     @Override
@@ -126,14 +149,22 @@ public class UploadResource {
     UPLOADING,
     /** It has arrived whole. Whether anything is wrong with it, nobody knows yet. */
     CHECKING,
+    /** It is safe, and somebody must say whose it is. */
+    QUESTION,
+    /** Somebody said that it is about the patient, whose name the comparison hadn't found. */
+    CONFIRMED,
     /** No virus was found, and our own check is content. */
     PASSED;
 
-    private static FileState of(IncomingState state) {
-      return switch (state) {
+    private static FileState of(Upload.Shown file) {
+      if (file.isConfirmed()) {
+        return CONFIRMED;
+      }
+      return switch (file.state()) {
         case UPLOADING -> UPLOADING;
         // Never shown as passed before everything has passed.
-        case SCANNING, CHECKING, NEEDS_CONFIRMATION, REMOVING -> CHECKING;
+        case SCANNING, CHECKING, REMOVING -> CHECKING;
+        case NEEDS_CONFIRMATION -> QUESTION;
         case CLEARED -> PASSED;
       };
     }
@@ -142,13 +173,14 @@ public class UploadResource {
   /**
    * A file that wasn't accepted. It is deleted, and only this is left of it.
    *
+   * @param name left out for one about somebody else that was sent without it
    * @param size in bytes
    * @param inner the name of the file in it that is the reason. Left out when it is the file itself
    * @param leftOut whether the others are sent without it
    */
   @Schema(
       name = "RefusedFile",
-      requiredProperties = {"id", "name", "size", "why", "leftOut"})
+      requiredProperties = {"id", "size", "why", "leftOut"})
   public record RefusedAnswer(
       UUID id, String name, long size, RefusedWhy why, String inner, boolean leftOut) {
 
@@ -168,6 +200,8 @@ public class UploadResource {
    * @param size in bytes
    * @param modified in milliseconds since 1970
    * @param partSize in bytes, of each part but the last
+   * @param compared what came of comparing it with the patient. Left out until its check ended. It
+   *     never says what was found
    * @param begun the parts whose checksums must fit when somebody chooses the file again
    * @param late whether its check takes longer than usual
    */
@@ -181,6 +215,7 @@ public class UploadResource {
       long modified,
       int partSize,
       FileState state,
+      Compared compared,
       List<Integer> begun,
       boolean late) {
 
@@ -191,7 +226,8 @@ public class UploadResource {
           file.size(),
           file.modified(),
           file.partSize(),
-          FileState.of(file.state()),
+          FileState.of(file),
+          file.compared(),
           file.begun(),
           isLate);
     }
@@ -233,8 +269,9 @@ public class UploadResource {
    * @param sent left out while nothing is sent
    * @param returned why they were sent before and aren't any more. Left out until that happens, and
    *     when they are sent again
-   * @param answerBy until when somebody can say what to do about the refused files. After that, all
-   *     files are deleted. Left out unless something is sent and asked. It can still get later
+   * @param answerBy until when somebody can answer about the files that were refused or that have a
+   *     question. After that, all files are deleted. Left out unless something is sent and asked.
+   *     It can still get later
    * @param keptUntil when the first of the files is deleted unless somebody sends them. Left out
    *     when there is none, or when they are sent
    */
@@ -585,7 +622,7 @@ public class UploadResource {
   @APIResponse(
       responseCode = "404",
       description =
-          "not-found, for what isn't one of the refused files of this Request, or was replaced",
+          "not-found, for what wasn't one of the files of this Request in the last day, or wasn't refused",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -653,10 +690,23 @@ public class UploadResource {
     return answer(deliveries.takeBack(by()));
   }
 
+  /** Only for a file with a question. The first answer counts, whoever gives it. */
   @POST
-  @Path("{link}/files/{file}/remove")
-  @Access(action = Action.REMOVE_UPLOAD, signIn = SignIn.LINK_VISITOR)
-  @APIResponse(responseCode = "204", description = "It is given up, now or before")
+  @Path("{link}/files/{file}/confirm")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.CONFIRM_FILE, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description = "How it is now. A repeat of the same answer changes nothing",
+      content = @Content(schema = @Schema(implementation = FilesAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "401",
       description =
@@ -667,7 +717,8 @@ public class UploadResource {
               schema = @Schema(implementation = Problem.class)))
   @APIResponse(
       responseCode = "404",
-      description = "not-found, for a file that isn't one of this Request, or that was removed",
+      description =
+          "not-found, for a file that isn't one of this Request, or that nobody is or was asked about",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -675,7 +726,15 @@ public class UploadResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+          "file-answered, when somebody gave the other answer before, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "422",
+      description =
+          "name-missing or name-too-long, only for a yes after the files were sent. Nothing was kept",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -687,18 +746,68 @@ public class UploadResource {
           @Content(
               mediaType = Problem.MEDIA_TYPE,
               schema = @Schema(implementation = Problem.class)))
-  public Response removeFile(@PathParam("link") UUID link, @PathParam("file") UUID file) {
-    return answer(deliveries.remove(by(), file));
+  public Response confirmFile(
+      @PathParam("link") UUID link, @PathParam("file") UUID file, ConfirmRequest request) {
+    var asked = ProblemException.unlessPresent(request);
+    return answer(
+        deliveries.confirm(
+            by(), file, ProblemException.unlessPresent(asked.theirs()), asked.name()));
   }
 
+  /** Takes a yes back, before it is sent. */
   @POST
-  @Path("{link}/send")
-  @Consumes(MediaType.APPLICATION_JSON)
+  @Path("{link}/files/{file}/ask-again")
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.SEND_RECORDS, signIn = SignIn.LINK_VISITOR)
+  @Access(action = Action.CONFIRM_FILE, signIn = SignIn.LINK_VISITOR)
   @APIResponse(
       responseCode = "200",
-      description = "They are sent, now or by this press before",
+      description = "How it is now. The question is open, now or since before",
+      content = @Content(schema = @Schema(implementation = FilesAnswer.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description =
+          "not-found, for a file that isn't one of this Request, or that nobody was asked about",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "files-closed, when the files were sent or the Request went on, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response askAgain(@PathParam("link") UUID link, @PathParam("file") UUID file) {
+    return answer(deliveries.askAgain(by(), file));
+  }
+
+  /** What was sent isn't sent any more. The files and the answers about them stay. */
+  @POST
+  @Path("{link}/files/cancel")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.TAKE_BACK_UPLOADS, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "How it is now. Nothing changes when they were sent at another moment than the page showed",
       content = @Content(schema = @Schema(implementation = FilesAnswer.class)))
   @APIResponse(
       responseCode = "400",
@@ -725,7 +834,99 @@ public class UploadResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "files-refused, when one wasn't accepted and is neither replaced nor left out, files-changed, when the page showed other files than there are, files-not-ready, when one hasn't arrived yet, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet. Nothing was sent",
+          "files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response cancelSending(@PathParam("link") UUID link, CancelRequest request) {
+    return answer(
+        deliveries.cancel(
+            by(),
+            ProblemException.unlessPresent(ProblemException.unlessPresent(request).sentAt())));
+  }
+
+  @POST
+  @Path("{link}/files/{file}/remove")
+  @Access(action = Action.REMOVE_UPLOAD, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(responseCode = "204", description = "It is given up, now or before")
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for a file that isn't one of this Request, or that was removed",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "last-file, when this is the only file that was sent, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = UploadProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable, or temporarily-unavailable when it takes too long",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response removeFile(@PathParam("link") UUID link, @PathParam("file") UUID file) {
+    return answer(deliveries.remove(by(), file));
+  }
+
+  @POST
+  @Path("{link}/send")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEND_RECORDS, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "They are sent, now or by this press before. When this press was stopped or taken back since, nothing is sent, and the files are open",
+      content = @Content(schema = @Schema(implementation = FilesAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for what is no ID",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "files-refused, when one wasn't accepted and is neither replaced nor left out, files-waiting, when nobody has said yet whose one of them is, files-changed, when the page showed other files than there are or others as confirmed, files-not-ready, when one hasn't arrived yet, files-closed, when the Request went on, or uploads-off, when nobody can send files here yet. Nothing was sent",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -756,11 +957,14 @@ public class UploadResource {
     var asked = ProblemException.unlessPresent(request);
     var files = ProblemException.unlessPresent(asked.files());
     files.forEach(ProblemException::unlessPresent);
+    var confirmed = ProblemException.unlessPresent(asked.confirmedFiles());
+    confirmed.forEach(ProblemException::unlessPresent);
     return answer(
         deliveries.send(
             by(),
             ProblemException.unlessPresent(asked.press()),
             files,
+            confirmed,
             ProblemException.unlessPresent(asked.name()),
             ProblemException.unlessPresent(asked.kind())));
   }
@@ -813,6 +1017,8 @@ public class UploadResource {
           problem(ProblemCode.PARTS_MISSING, null, null, numbers);
       case UploadResult.FilesChanged() -> problem(ProblemCode.FILES_CHANGED, null, null, null);
       case UploadResult.FilesRefused() -> problem(ProblemCode.FILES_REFUSED, null, null, null);
+      case UploadResult.FilesWaiting() -> problem(ProblemCode.FILES_WAITING, null, null, null);
+      case UploadResult.Answered() -> problem(ProblemCode.FILE_ANSWERED, null, null, null);
       case UploadResult.LastFile() -> problem(ProblemCode.LAST_FILE, null, null, null);
       case UploadResult.NotReady() -> problem(ProblemCode.FILES_NOT_READY, null, null, null);
       case UploadResult.NameMissing() -> problem(ProblemCode.NAME_MISSING, null, null, null);

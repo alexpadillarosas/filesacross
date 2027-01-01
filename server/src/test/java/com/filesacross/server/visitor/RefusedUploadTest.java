@@ -9,6 +9,7 @@ import static org.hamcrest.Matchers.hasSize;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.files.CheckWork;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.RemovalWork;
@@ -222,6 +223,8 @@ class RefusedUploadTest {
             UUID.randomUUID(),
             "files",
             List.of(files),
+            "confirmedFiles",
+            List.of(),
             "name",
             "Rita Receptionist",
             "kind",
@@ -356,8 +359,11 @@ class RefusedUploadTest {
     assertProblem(leaveOut(opened, bad), 404, "not-found");
     put(opened, next);
     assertThat(refusedNow(opened)).isEmpty();
-    assertThat(count("core.refused_file")).isEqualTo("0");
+    // It waits until somebody knows whether that one is right, also after it was sent.
     send(opened, good, next).then().statusCode(200).body("refused", hasSize(0));
+    assertThat(count("core.refused_file")).isEqualTo("1");
+    check(next, new Answer.Passed(Compared.MATCHED));
+    assertThat(count("core.refused_file")).isEqualTo("0");
   }
 
   /** By hand, or because nobody went on with it: the Record isn't complete, and Send stops. */
@@ -391,13 +397,23 @@ class RefusedUploadTest {
     send(opened, there.toArray(String[]::new)).then().statusCode(200);
   }
 
-  /** The one that isn't accepted either has a reason of its own. */
+  /**
+   * The one that isn't accepted either has a reason of its own, and the first one is missing as
+   * before. A third one in the place of the second is in that of the first, too.
+   */
   @Test
   void aReplacementCanBeRefusedToo() {
     var bad = refused(opened, NAME);
+    // Those of one moment have no order.
+    clock.forward(Duration.ofMillis(1));
     var next = upload(opened, "b.zip", bad);
     check(next, NOT_ACCEPTED);
-    assertThat(refusedNow(opened)).containsExactly(next);
+    assertThat(refusedNow(opened)).containsExactly(bad, next);
+    var right = upload(opened, "c.pdf", next);
+    assertThat(refusedNow(opened)).isEmpty();
+    check(right, new Answer.Passed(Compared.MATCHED));
+    assertThat(count("core.refused_file")).isEqualTo("0");
+    send(opened, right).then().statusCode(200);
   }
 
   /** The upload of the right file had stopped before, so the page only goes on with it. */
@@ -416,6 +432,7 @@ class RefusedUploadTest {
     assertThat(refusedNow(opened)).isEmpty();
     if (arrives) {
       put(opened, half);
+      check(half, new Answer.Passed(Compared.MATCHED));
       assertThat(count("core.refused_file WHERE id = '" + bad + "'")).isEqualTo("0");
     } else {
       opened.post("/files/" + half + "/remove", null).then().statusCode(204);

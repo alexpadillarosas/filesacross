@@ -9,5 +9,14 @@ public enum ReturnedWhy {
   /** Nobody said what to do about those that weren't accepted, so the others were deleted, too. */
   NO_ANSWER,
   /** Not every check has ended in time, so all of them were deleted. */
-  NOT_CHECKED
+  NOT_CHECKED,
+  /** The Old Practice said of the last one, too, that it is about somebody else. */
+  NOT_THEIRS,
+  /** The Old Practice stopped it. The files stay. */
+  CANCELLED;
+
+  /** Whether the Old Practice didn't want to send it after all. Nobody must tell it why. */
+  boolean isBySender() {
+    return this == NOT_THEIRS || this == CANCELLED;
+  }
 }

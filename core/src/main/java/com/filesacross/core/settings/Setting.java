@@ -525,6 +525,27 @@ public enum Setting {
       20,
       500,
       ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * How far a PDF is read to find the name and the date of birth. Behind that, a person is asked.
+   * This one and the next are as high as was measured with the memory of the program.
+   */
+  SEARCHED_PAGES(
+      "upload.searched-pages",
+      Type.COUNT,
+      20_000,
+      100,
+      20_000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** On one page, which is in the memory as a whole. */
+  SEARCHED_LETTERS(
+      "upload.searched-letters",
+      Type.COUNT,
+      50_000,
+      5_000,
+      50_000,
+      ChangedBy.SUPER_ADMIN,
       Behaviour.LIVE);
 
   public enum Type {

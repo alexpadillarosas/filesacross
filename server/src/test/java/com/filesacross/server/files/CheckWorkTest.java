@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.files.CheckWork;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
 import com.filesacross.core.files.FileCheck.Question;
 import com.filesacross.core.files.FileKind;
@@ -15,11 +16,13 @@ import com.filesacross.core.files.LateAlert;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.ScanWork;
 import com.filesacross.core.gate.Gate;
+import com.filesacross.server.aws.CheckHelper;
 import com.filesacross.server.testing.ArrivedFiles;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestChecks;
 import com.filesacross.server.testing.TestClock;
+import com.filesacross.server.testing.TestPeople;
 import com.filesacross.server.testing.TestScans;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Practice;
@@ -29,6 +32,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -96,7 +101,8 @@ class CheckWorkTest {
     helper.asAdministrator(
         """
         INSERT INTO core.setting VALUES ('upload.accept-zip', 2), ('upload.unpacked-size', 256),
-          ('upload.unpacked-files', 100), ('upload.unpacked-levels', 1), ('upload.check-time', 2)\
+          ('upload.unpacked-files', 100), ('upload.unpacked-levels', 1), ('upload.check-time', 2),
+          ('upload.searched-pages', 300), ('upload.searched-letters', 6000)\
         """);
     var first = checking();
     clock.forward(Duration.ofSeconds(1));
@@ -113,6 +119,9 @@ class CheckWorkTest {
     assertThat(question.unpackedFiles()).isEqualTo(100);
     assertThat(question.unpackedLevels()).isEqualTo(1);
     assertThat(question.time()).isEqualTo(Duration.ofMinutes(2));
+    assertThat(question.searchedPages()).isEqualTo(300);
+    assertThat(question.searchedLetters()).isEqualTo(6000);
+    assertThat(question.wanted()).isEqualTo(TestPeople.ZEBEDEE);
     assertThat(stands(first)).isEqualTo("CLEARED 1 f");
     assertThat(stands(second)).isEqualTo("CLEARED 1 f");
     assertThat(files.stateOf(waiting)).isEqualTo("SCANNING");
@@ -149,6 +158,155 @@ class CheckWorkTest {
     checks.answer(new Answer.Refused(RefusedWhy.NOT_ACCEPTED, "a".repeat(201)));
     work.runDue();
     assertThat(files.whyOf(file)).isEqualTo("NOT_ACCEPTED");
+  }
+
+  // What came of comparing it (Story 4.4)
+
+  /** Only one result lets it go on, and none but a certain other person refuses it. */
+  @ParameterizedTest
+  @EnumSource(Compared.class)
+  void onlyAMatchGoesOnByItself(Compared compared) {
+    var file = checking();
+    checks.answer(new Answer.Passed(compared));
+    work.runDue();
+    assertThat(files.of(file, "state, compared"))
+        .isEqualTo((compared == Compared.MATCHED ? "CLEARED " : "NEEDS_CONFIRMATION ") + compared);
+    assertThat(files.whyOf(file)).isEmpty();
+    // It isn't looked into once more.
+    clock.forward(Duration.ofDays(1));
+    work.runDue();
+    assertThat(checks.asked()).hasSize(1);
+  }
+
+  /** SEARCH_FAILS: a right file isn't refused because only the search can't bear it. */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void theLastTrySearchesNoPdf(boolean isTime) {
+    var file = checking();
+    checks.answer(question ->
+        question.searchedPages() == 0
+            ? new Answer.Passed(Compared.NOT_FOUND)
+            : isTime ? new Answer.TimeOver() : new Answer.Nothing());
+    for (var time = 1; time <= 3; time++) {
+      work.runDue();
+      clock.forward(Duration.ofMinutes(10));
+    }
+    assertThat(files.of(file, "state, compared, check_tries"))
+        .isEqualTo("NEEDS_CONFIRMATION NOT_FOUND 3");
+    var asked = checks.asked();
+    assertThat(asked)
+        .hasSize(isTime ? 2 : 3)
+        .allMatch(question -> TestPeople.ZEBEDEE.equals(question.wanted()));
+    assertThat(asked.subList(0, asked.size() - 1))
+        .allMatch(question -> question.searchedPages() > 0);
+  }
+
+  /** Not even a program that always fails first lets a file about somebody else go on. */
+  @ParameterizedTest
+  @ValueSource(strings = {"late", "missing"})
+  void whatAKnownFormSaysCountsInTheLastTryToo(String fetched) {
+    var file = checking();
+    var tries = new AtomicInteger();
+    var said = new AtomicReference<String>();
+    var helper =
+        new CheckHelper(
+            line ->
+                line.equals("empty")
+                    ? "ok\n"
+                    : tries.incrementAndGet() < 3 ? fetched + "\n" : "ok\n",
+            line -> {
+              said.set(line);
+              return "STARTED\nREFUSED OTHER_PERSON\n";
+            });
+    checks.answer(helper::look);
+    for (var time = 1; time <= 3; time++) {
+      assertThat(files.stateOf(file)).isEqualTo("CHECKING");
+      work.runDue();
+      clock.forward(Duration.ofMinutes(10));
+    }
+    assertThat(said.get().split(" ")).hasSize(12).endsWith("1984-03-09");
+    assertThat(said.get().split(" ")[7]).isEqualTo("0");
+    assertThat(files.whyOf(file)).isEqualTo("OTHER_PERSON");
+  }
+
+  /** V41: nobody is there that it must be about. No such file exists yet. */
+  @Test
+  void whatIsNoRecordGoesOnWithoutAQuestion() {
+    var check = "incoming_file_purpose_check";
+    var before =
+        helper
+            .asAdministrator(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = '%s'"
+                    .formatted(check))
+            .getFirst();
+    helper.asAdministrator("ALTER TABLE core.incoming_file DROP CONSTRAINT " + check);
+    try {
+      var file = files.add(practice.id(), "SCANNING");
+      helper.asAdministrator(
+          "UPDATE core.incoming_file SET purpose = 'INVENTED' WHERE id = '" + file + "'");
+      helper.asAdministrator(
+          "UPDATE core.incoming_file SET state = 'CHECKING', checking_since = '%1$s', next_check = '%1$s' WHERE id = '%2$s'"
+              .formatted(clock.instant(), file));
+      work.runDue();
+      assertThat(checks.asked()).singleElement().matches(question -> question.wanted() == null);
+      assertThat(files.of(file, "state, compared IS NULL")).isEqualTo("CLEARED t");
+      // And nobody can be asked about it afterwards, as about one that somebody confirmed.
+      assertThatThrownBy(() ->
+              helper.asAdministrator(
+                  "UPDATE core.incoming_file SET state = 'NEEDS_CONFIRMATION', asked_at = now()"
+                      + " WHERE id = '"
+                      + file
+                      + "'"))
+          .hasMessageContaining("A file goes from one check to the next");
+    } finally {
+      helper.asAdministrator("TRUNCATE core.incoming_file, core.incoming_part");
+      helper.asAdministrator(
+          "ALTER TABLE core.incoming_file ADD CONSTRAINT " + check + " " + before);
+    }
+  }
+
+  /** A program that should compare and says nothing about it clears nothing. */
+  @Test
+  void withoutAResultAPersonIsAsked() {
+    var file = checking();
+    checks.answer(new Answer.Passed(null));
+    work.runDue();
+    assertThat(files.of(file, "state, compared")).isEqualTo("NEEDS_CONFIRMATION NOT_FOUND");
+  }
+
+  @Test
+  void aQuestionSaysNothingAboutThePersonInALog() {
+    checking();
+    work.runDue();
+    assertThat(checks.asked().getFirst().toString() + TestPeople.ZEBEDEE)
+        .doesNotContain("Zebedee")
+        .doesNotContain("1984");
+  }
+
+  /** The database lets nothing pass without the right result, whoever writes it. */
+  @ParameterizedTest
+  @CsvSource({
+    "CHECKING, CLEARED, NULL",
+    "CHECKING, CLEARED, 'DIFFERENT'",
+    "CHECKING, CLEARED, 'NOT_FOUND'",
+    "CHECKING, CLEARED, 'NOT_READABLE'",
+    "CHECKING, NEEDS_CONFIRMATION, NULL",
+    "CHECKING, NEEDS_CONFIRMATION, 'MATCHED'",
+    "CHECKING, CHECKING, 'MATCHED'",
+    "NEEDS_CONFIRMATION, CLEARED, 'MATCHED'",
+    "NEEDS_CONFIRMATION, CLEARED, NULL",
+    "CLEARED, CLEARED, 'DIFFERENT'",
+    "CHECKING, NEEDS_CONFIRMATION, 'OTHER'"
+  })
+  void aResultAndAStateBelongTogether(String from, String to, String compared) {
+    var file = files.add(practice.id(), from);
+    var value = compared.equals("NULL") ? "NULL" : "'" + compared + "'";
+    assertThatThrownBy(() ->
+            helper.asAdministrator(
+                "UPDATE core.incoming_file SET state = '%s', compared = %s WHERE id = '%s'"
+                    .formatted(to, value, file)))
+        .hasMessageContaining("incoming_file");
+    assertThat(files.stateOf(file)).isEqualTo(from);
   }
 
   // CHECK_DIES
@@ -189,7 +347,7 @@ class CheckWorkTest {
     }
     assertThat(stands(file)).isEqualTo("CHECKING 0 f");
     assertThat(stands(second)).isEqualTo("CHECKING 0 f");
-    checks.answer(new Answer.Passed());
+    checks.answer(TestChecks::passed);
     work.runDue();
     assertThat(files.stateOf(file)).isEqualTo("CLEARED");
     assertThat(files.stateOf(second)).isEqualTo("CLEARED");
@@ -205,7 +363,7 @@ class CheckWorkTest {
     work.runDue();
     assertThat(stands(file)).isEqualTo("CHECKING 1 t");
     var second = files.add(other.id(), "CHECKING");
-    checks.answer(new Answer.Passed());
+    checks.answer(TestChecks::passed);
     clock.forward(TestChecks.LONGEST.minusSeconds(1));
     work.runDue();
     assertThat(files.stateOf(second)).isEqualTo("CHECKING");
@@ -272,8 +430,8 @@ class CheckWorkTest {
   void withoutRoomForOneTheOthersGoOn() {
     var file = checking();
     var second = checking();
-    checks.answer(
-        question -> question.storedName().equals(file) ? new Answer.NoRoom() : new Answer.Passed());
+    checks.answer(question ->
+        question.storedName().equals(file) ? new Answer.NoRoom() : TestChecks.passed(question));
     work.runDue();
     assertThat(stands(file)).isEqualTo("CHECKING 0 f");
     assertThat(files.stateOf(second)).isEqualTo("CLEARED");
@@ -288,7 +446,7 @@ class CheckWorkTest {
     var slow = checking();
     checks.answer(new Answer.Nothing());
     work.runDue();
-    checks.answer(new Answer.Passed());
+    checks.answer(TestChecks::passed);
     checking();
     work.runDue();
     clock.forward(Duration.ofMinutes(11));
@@ -329,7 +487,7 @@ class CheckWorkTest {
     work.runDue();
     clock.forward(Duration.ofMinutes(10));
     var fresh = files.add(practice.id(), "CHECKING");
-    checks.answer(new Answer.Passed());
+    checks.answer(TestChecks::passed);
     work.runDue();
     assertThat(checks.asked())
         .extracting(one -> one.storedName())
@@ -465,10 +623,10 @@ class CheckWorkTest {
   @Test
   void aVirusThatIsFoundDuringTheCheckWins() {
     var file = checking();
-    checks.answer(_ -> {
+    checks.answer(question -> {
       scanner.say(file, TAG, "COMPLETED", "THREATS_FOUND");
       scans.runDue();
-      return new Answer.Passed();
+      return TestChecks.passed(question);
     });
     work.runDue();
     assertThat(stands(file)).isEqualTo("REMOVING 1 f");
@@ -497,14 +655,14 @@ class CheckWorkTest {
   @Test
   void aFileThatIsGoneDuringTheCheckIsNoProblem() {
     checking();
-    checks.answer(_ -> {
+    checks.answer(question -> {
       helper.asAdministrator(
           """
           SET session_replication_role = replica;
           DELETE FROM core.incoming_file;
           SET session_replication_role = DEFAULT\
           """);
-      return new Answer.Passed();
+      return TestChecks.passed(question);
     });
     work.runDue();
     assertThat(helper.asAdministrator("SELECT count(*) FROM core.refused_file"))
@@ -546,7 +704,7 @@ class CheckWorkTest {
   void anAnswerAboutAnotherObjectSaysNothing() {
     checking();
     var isFirst = new AtomicBoolean(true);
-    checks.answer(_ -> {
+    checks.answer(question -> {
       if (isFirst.getAndSet(false)) {
         helper.asAdministrator(
             """
@@ -555,7 +713,7 @@ class CheckWorkTest {
             SET session_replication_role = DEFAULT\
             """);
       }
-      return new Answer.Passed();
+      return TestChecks.passed(question);
     });
     work.runDue();
     assertThat(checks.asked()).extracting(Question::tag).containsExactly(TAG, "another");

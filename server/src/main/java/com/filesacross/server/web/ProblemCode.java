@@ -224,6 +224,10 @@ public enum ProblemCode {
   FILES_CHANGED(409, "files-changed"),
   /** A file wasn't accepted, and nobody replaced it or chose to go on without it. */
   FILES_REFUSED(409, "files-refused"),
+  /** Somebody must say first whose a file is. */
+  FILES_WAITING(409, "files-waiting"),
+  /** Somebody gave the other answer about this file before. */
+  FILE_ANSWERED(409, "file-answered"),
   /** Without this file, nothing would be left to send. */
   LAST_FILE(409, "last-file"),
   /** A file hasn't arrived yet, so nothing can be sent. */

@@ -406,6 +406,7 @@ class GateTest {
           entry(Action.REMOVE_UNSENT_UPLOADS, WORKER),
           entry(Action.LEAVE_OUT_UPLOAD, LINK_HOLDER),
           entry(Action.TAKE_BACK_UPLOADS, LINK_HOLDER),
+          entry(Action.CONFIRM_FILE, LINK_HOLDER),
           entry(Action.EMAIL_ABOUT_UPLOADS, WORKER),
           entry(Action.CHECK_UPLOADS, WORKER),
           entry(Action.UNLOCK_LINK, PERSON_OF_PRACTICE),
@@ -526,6 +527,7 @@ class GateTest {
             Action.REMOVE_UPLOAD,
             Action.LEAVE_OUT_UPLOAD,
             Action.TAKE_BACK_UPLOADS,
+            Action.CONFIRM_FILE,
             Action.SEND_RECORDS)) {
       assertThat(gate.decide(signer(GrantPurpose.UPLOAD, practice(true, TRANSFERS), true), action))
           .isEqualTo(PRACTICE_SUSPENDED);

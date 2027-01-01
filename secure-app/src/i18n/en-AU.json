@@ -415,6 +415,8 @@
       "GONE": "{{file}} isn't here any more. Somebody removed it, or its time was over.",
       "LIMIT": "{{file}} wasn't added, because too much was uploaded for this request within a day. You can add it at {{time}}. The files that have arrived can still be sent.",
       "NOT_REMOVED": "We don't know whether {{file}} was removed. Please try again.",
+      "KEPT": "{{file}} wasn't removed, because something has changed. Look at the files again.",
+      "KEPT_LAST": "{{file}} wasn't removed, because it's the only file left. To stop all of it, choose \"Cancel sending\".",
       "NOT_LEFT_OUT": "We don't know whether {{file}} was left out. Please try again.",
       "LAST": "{{file}} wasn't left out, because there's no other file to send. Add another file."
     },
@@ -432,6 +434,7 @@
     "problem": {
       "no-files": "Add at least one file.",
       "refused": "Replace the refused file, or choose \"Continue without it\".",
+      "waiting": "Open the marked file and say whose it is.",
       "unfinished": "Wait until every file has arrived, or remove what isn't finished.",
       "name-missing": "Type your name.",
       "name-too-long": "This name is too long. Please use 200 characters at most.",
@@ -440,7 +443,8 @@
       "not-sent": "We don't know whether the records were sent. Please press \"Send records\" again. They're never sent twice.",
       "too-busy": "Nothing was sent, because there's too much traffic from your network at the moment. Please try again in a minute.",
       "send-limit": "Nothing was sent, because the records were sent too often within a day. You can send them at {{time}}. If you can't wait, please phone {{name}} on {{phone}}.",
-      "taken-back": "Nothing is sent at the moment, because somebody else took the files back to replace some of them. Look at the files again, and then send them."
+      "taken-back": "Nothing is sent at the moment, because somebody else took the files back to replace some of them. Look at the files again, and then send them.",
+      "cancelled": "Nothing is sent at the moment, because somebody else stopped the sending. Look at the files again, and then send them."
     },
     "sent": "Your files were sent, and we're checking them. You can close this page.",
     "sentLate": "The check is taking longer than usual. You don't need to do anything. We'll email you if we need you.",
@@ -468,6 +472,18 @@
     "sentBy": "Sent by",
     "kindSent": "What was sent",
     "question": "If something is missing or wrong, please phone {{name}} on {{phone}}.",
+    "compared": {
+      "MATCHED_PDF": "Name and date of birth found",
+      "MATCHED": "Name and date of birth match",
+      "NOT_READABLE": "Please check this file yourself",
+      "NOT_FOUND": "We couldn't find {{patient}}'s name and date of birth",
+      "DIFFERENT": "The name in this file is a little different"
+    },
+    "look": {
+      "NOT_READABLE": "It's a picture or a scan, so we can't read it. Open it and check the patient's name and date of birth.",
+      "NOT_FOUND": "Open the file and check whose it is.",
+      "DIFFERENT": "The date of birth matches. Open the file and check whose it is."
+    },
     "refused": {
       "VIRUS": "Not accepted: we found a virus",
       "PASSWORD_ZIP": "Not accepted: this ZIP has a password",
@@ -477,7 +493,10 @@
       "WRONG_KIND": "Not accepted: the file isn't what its name says",
       "DAMAGED": "Not accepted: the file is damaged or not complete",
       "TOO_MUCH": "Not accepted: this file holds too much to check",
-      "NOT_SCANNABLE": "Not accepted: we couldn't check this file"
+      "NOT_SCANNABLE": "Not accepted: we couldn't check this file",
+      "OTHER_PERSON": "Not accepted: this file seems to be for a different patient",
+      "SEVERAL_PEOPLE": "Not accepted: this file seems to be about more than one patient",
+      "NOT_THEIRS": "Removed, because it's someone else's"
     },
     "help": {
       "VIRUS": "The file was deleted. Ask whoever looks after your computers to check it, then send a clean copy.",
@@ -492,6 +511,8 @@
       "TOO_MUCH": "Send its files in several smaller ZIPs, or one by one.",
       "TOO_MUCH_ALONE": "Split it into several smaller files, then add them here.",
       "NOT_SCANNABLE": "Save it as a PDF, then add it here.",
+      "OTHER_PERSON": "We deleted it. Choose {{patient}}'s file. If the name or date of birth in this request is wrong, phone {{name}} on {{phone}}.",
+      "SEVERAL_PEOPLE": "We deleted it. Export only {{patient}}'s record, then add it here. If the name or date of birth in this request is wrong, phone {{name}} on {{phone}}.",
       "IN_ZIP": "The problem is in \"{{inner}}\". Take it out of the ZIP, then add the ZIP again.",
       "IN_PDF": "The problem is in \"{{inner}}\", which is attached to it. Save the PDF without it, then add it here.",
       "IN_XML": "The problem is in \"{{inner}}\", which is part of it. Export it again without this file, then add it here.",
@@ -511,10 +532,53 @@
       "PASSWORD": "{{file}} was left out. We'll tell {{practice}}. To include it, add the file again without a password.",
       "text": "{{file}} was left out. We'll tell {{practice}}. To include it, add a copy that we can accept."
     },
+    "nameless": "A file about somebody else",
     "news": "{{file}}: {{result}}.",
     "late": "The check is taking longer than usual. You don't need to do anything.",
     "lateOnly": "The check is taking longer than usual.",
-    "sentWithout": "{{file}} was left out. {{reason}}. We'll tell {{practice}}."
+    "sentWithout": "{{file}} was left out. {{reason}}. We'll tell {{practice}}.",
+    "whose": {
+      "open": "Open the file",
+      "openAgain": "Open it again",
+      "onComputer": "Open {{file}} on your computer and check whose it is. Then come back here.",
+      "opened": "I've opened it",
+      "notShown": "If it doesn't open here, open {{file}} on your computer.",
+      "zip": "Look at every file in it.",
+      "question": "Is this {{patient}}, born {{date}}?",
+      "previous": "Previous name: {{previous}}",
+      "yes": "Yes, it's {{patient}}'s",
+      "no": "No, it's someone else's",
+      "confirmed": "Confirmed: this file is {{patient}}'s",
+      "change": "Change",
+      "openFirst": "Open the file first.",
+      "answerFirst": "Answer the question above.",
+      "answered": "Somebody else has answered this. This is how it stands now.",
+      "sending_one": "You're also saying that this file is {{patient}}'s: {{files}}. {{name}} sees your name with this.",
+      "sending_other": "You're also saying that these files are {{patient}}'s: {{files}}. {{name}} sees your name with this.",
+      "sent_one": "We need you to look at {{count}} file before {{name}} can get your files.",
+      "sent_other": "We need you to look at {{count}} files before {{name}} can get your files."
+    },
+    "notTheirs": {
+      "removed": "Removed. Nothing was sent.",
+      "text": "We've deleted {{file}}. Now choose {{patient}}'s file.",
+      "help": "Can't find it? Use \"I need help uploading\" below, and {{name}} can phone you.",
+      "sent_one": "We've deleted {{files}}. {{name}} doesn't get it.",
+      "sent_other": "We've deleted {{files}}. {{name}} doesn't get them.",
+      "last": "No files left. Nothing was sent.",
+      "search": "Search your system for {{patient}}, born {{date}}.",
+      "searchPrevious": "Try the previous name too: {{previous}}."
+    },
+    "removeSent": {
+      "ask": "Remove {{file}}?",
+      "text": "We'll delete it for good, and {{name}} won't get it.",
+      "yes": "Remove it"
+    },
+    "cancel": {
+      "open": "Cancel sending",
+      "text_one": "{{name}} gets nothing yet. The files stay here for {{count}} hour, so you can change them and send them again.",
+      "text_other": "{{name}} gets nothing yet. The files stay here for {{count}} hours, so you can change them and send them again.",
+      "back": "Go back"
+    }
   },
   "reference": {
     "title": "Received a request for records?",

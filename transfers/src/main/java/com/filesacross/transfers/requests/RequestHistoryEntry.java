@@ -7,6 +7,7 @@ import com.filesacross.core.history.HistoryEntry;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -33,6 +34,8 @@ import java.util.UUID;
  * @param sentAs what it said that they are, or null
  * @param refused why they weren't accepted, or null
  * @param returned why they aren't sent any more, or null
+ * @param saidBy the name that somebody of the Old Practice typed who said whose files these are, or
+ *     null. It is in no History
  * @param notSent why it wasn't sent after somebody had pressed "Send", or null
  * @param dayBefore the last day to sign or to send it before, or of the link, or until which the
  *     reminders were paused, or null
@@ -66,6 +69,7 @@ public record RequestHistoryEntry(
     DeliveryKind sentAs,
     RefusedWhy refused,
     ReturnedWhy returned,
+    String saidBy,
     NotSent notSent,
     LocalDate dayBefore,
     LocalDate dayAfter,
@@ -74,7 +78,16 @@ public record RequestHistoryEntry(
     boolean isEarlierSending,
     FormEmailProblem emailProblem) {
 
-  static RequestHistoryEntry of(HistoryEntry entry) {
+  /** Never a name, because this can get into a log. */
+  @Override
+  public String toString() {
+    return "RequestHistoryEntry " + id + " " + event + (to == null ? "" : " " + to);
+  }
+
+  /**
+   * @param confirmations who said whose files these are, by the moment
+   */
+  static RequestHistoryEntry of(HistoryEntry entry, Map<Instant, String> confirmations) {
     var event = Known.of(RequestEvent.class, entry.type());
     var reason = entry.reason();
     // What a reason means depends on the event, because the same word can be in each of the lists.
@@ -108,6 +121,7 @@ public record RequestHistoryEntry(
         event == RequestEvent.RECORDS_SENT ? Known.of(DeliveryKind.class, entry.choice()) : null,
         event == RequestEvent.FILES_REFUSED ? Known.of(RefusedWhy.class, reason) : null,
         event == RequestEvent.FILES_RETURNED ? Known.of(ReturnedWhy.class, reason) : null,
+        event == RequestEvent.FILES_CONFIRMED ? confirmations.get(entry.at()) : null,
         event == RequestEvent.SENDING_STOPPED ? Known.of(NotSent.class, reason) : null,
         entry.oldDeadline(),
         entry.newDeadline(),

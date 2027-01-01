@@ -28,6 +28,12 @@ import java.util.UUID;
  * @param checked what is known of the files while they are checked, or null
  * @param notAccepted what to know when none of them was accepted, until it sends others, or null
  * @param deleted what to know when they were deleted for another reason, until then, or null
+ * @param takenBack {@link ReturnedWhy#NOT_THEIRS} or {@link ReturnedWhy#CANCELLED}, when that is
+ *     why what was sent isn't any more, until something is sent again, or null
+ * @param refusedToo how many of those weren't accepted before the Old Practice said of the last one
+ *     that it is somebody else's, for each reason
+ * @param perhapsWrong how many files seemed to be about somebody else, or about others, too, and
+ *     that is still open, for each of the two reasons. Also before anything was sent
  * @param answers what the Old Practice answered, the newest first
  * @param resume what to know before letting the Old Practice go on, or null when nothing stops it
  * @param lastEmail of the form, or null when it was never emailed or nothing waits for a signature
@@ -49,6 +55,9 @@ public record OpenedRequest(
     Checked checked,
     NotAccepted notAccepted,
     Deleted deleted,
+    ReturnedWhy takenBack,
+    SortedMap<RefusedWhy, Integer> refusedToo,
+    SortedMap<RefusedWhy, Integer> perhapsWrong,
     List<GivenAnswer> answers,
     Resume resume,
     LastEmail lastEmail,

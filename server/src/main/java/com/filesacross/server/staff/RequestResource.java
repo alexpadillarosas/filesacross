@@ -71,6 +71,7 @@ import java.time.LocalDate;
 import java.time.Year;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -518,6 +519,8 @@ public class RequestResource {
    * @param sentAs whether it said that they are the full record or a summary. As above
    * @param refused why they weren't accepted. As above
    * @param returned why they aren't sent any more. As above
+   * @param saidBy the name that somebody of the Old Practice typed who said whose files these are.
+   *     Left out when nobody did, and for every other entry
    * @param method how it was signed. Left out for everything else
    * @param signedBy whether the Patient signed it. As above
    * @param device that a code or a form was for. As above, and when this version doesn't know it
@@ -552,6 +555,7 @@ public class RequestResource {
       DeliveryKind sentAs,
       RefusedWhy refused,
       ReturnedWhy returned,
+      String saidBy,
       SigningMethod method,
       SignedBy signedBy,
       SigningDevice device,
@@ -564,6 +568,12 @@ public class RequestResource {
       Integer reminder,
       boolean earlierSending,
       FormEmailProblem emailProblem) {
+
+    /** Never a name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "HistoryEntryAnswer " + id + " " + event;
+    }
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
       return new HistoryEntryAnswer(
@@ -584,6 +594,7 @@ public class RequestResource {
           entry.sentAs(),
           entry.refused(),
           entry.returned(),
+          entry.saidBy(),
           entry.method(),
           entry.signedBy(),
           entry.device(),
@@ -836,7 +847,14 @@ public class RequestResource {
   @Schema(
       name = "RefusedCount",
       requiredProperties = {"why", "count"})
-  public record RefusedCountAnswer(RefusedWhy why, int count) {}
+  public record RefusedCountAnswer(RefusedWhy why, int count) {
+
+    private static List<RefusedCountAnswer> of(Map<RefusedWhy, Integer> reasons) {
+      return reasons.entrySet().stream()
+          .map(one -> new RefusedCountAnswer(one.getKey(), one.getValue()))
+          .toList();
+    }
+  }
 
   /**
    * None of the files that the Old Practice sent was accepted, so it must send others.
@@ -852,11 +870,7 @@ public class RequestResource {
     static NotAcceptedAnswer of(OpenedRequest.NotAccepted files) {
       return files == null
           ? null
-          : new NotAcceptedAnswer(
-              files.reasons().entrySet().stream()
-                  .map(one -> new RefusedCountAnswer(one.getKey(), one.getValue()))
-                  .toList(),
-              files.told());
+          : new NotAcceptedAnswer(RefusedCountAnswer.of(files.reasons()), files.told());
     }
   }
 
@@ -932,6 +946,13 @@ public class RequestResource {
    * @param checked left out unless files are being checked
    * @param notAccepted left out unless none of the files was accepted that were sent last
    * @param deleted left out unless those that were sent last were deleted for another reason
+   * @param takenBack why the Old Practice took back what it had sent last, while it can send again.
+   *     Left out for the reasons above
+   * @param refusedToo only beside NOT_THEIRS: how many of those weren't accepted before, for each
+   *     reason
+   * @param perhapsWrong how many files weren't accepted because they seemed to be for somebody else
+   *     or about several people, for each of the two. With the first one, the name or the date of
+   *     birth in this Request may be wrong
    * @param answers what the Old Practice answered, the newest first
    * @param resume left out unless Staff can let the Old Practice go on
    * @param namedAs how the Signed Form names the Old Practice, when FilesAcross found that it is
@@ -974,6 +995,8 @@ public class RequestResource {
         "notBelieved",
         "missing",
         "filesDeleted",
+        "refusedToo",
+        "perhapsWrong",
         "sentOthers",
         "answers",
         "history",
@@ -999,6 +1022,9 @@ public class RequestResource {
       CheckedAnswer checked,
       NotAcceptedAnswer notAccepted,
       DeletedAnswer deleted,
+      ReturnedWhy takenBack,
+      List<RefusedCountAnswer> refusedToo,
+      List<RefusedCountAnswer> perhapsWrong,
       List<GivenAnswerAnswer> answers,
       ResumeAnswer resume,
       Instant since,
@@ -1051,6 +1077,9 @@ public class RequestResource {
           CheckedAnswer.of(opened.checked()),
           NotAcceptedAnswer.of(opened.notAccepted()),
           DeletedAnswer.of(opened.deleted()),
+          opened.takenBack(),
+          RefusedCountAnswer.of(opened.refusedToo()),
+          RefusedCountAnswer.of(opened.perhapsWrong()),
           opened.answers().stream().map(GivenAnswerAnswer::of).toList(),
           ResumeAnswer.of(opened.resume()),
           opened.since(),

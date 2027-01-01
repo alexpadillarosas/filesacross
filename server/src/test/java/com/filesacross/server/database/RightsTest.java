@@ -410,6 +410,7 @@ class RightsTest {
             "transfers.directory_address INSERT SELECT",
             "transfers.directory_call INSERT SELECT",
             "transfers.directory_entry INSERT SELECT",
+            "transfers.file_confirmation INSERT SELECT",
             "transfers.form_email INSERT SELECT",
             "transfers.form_spam_report INSERT SELECT",
             "transfers.patient_check INSERT SELECT",
@@ -438,7 +439,7 @@ class RightsTest {
                 + " opened_at times_extended tries unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
-            "core.incoming_file cancelled_at check_tries checking_since delete_at etag finished_at"
+            "core.incoming_file asked_at cancelled_at check_tries checking_since compared delete_at etag finished_at"
                 + " next_check next_try removing_since scan_asked_at scan_tries signed_parts state"
                 + " taken_until upload_id",
             "core.invitation email expires_at invited_by sent_at state times_sent",
@@ -457,7 +458,7 @@ class RightsTest {
             "core.practice_stop ended_at ended_by reminded_at",
             "core.recovery_code saved_at used_at",
             "core.reference_try done_at due_at",
-            "core.refused_file left_out_at noted replaced_by",
+            "core.refused_file left_out_at name noted refused_at replaced_by",
             "core.remembered_browser ends_at",
             "core.remembered_computer ends_at token_hash",
             "core.reply_inbox codes_sent confirmed_at state",
@@ -470,7 +471,7 @@ class RightsTest {
             "core.visitor_session ends_at",
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
-            "transfers.delivery delay_told_at given_up kind press question_told_at refused_whys"
+            "transfers.delivery answered_at delay_told_at given_up kind press presses question_told_at refused_whys"
                 + " returned_at returned_why sender_name sent_at state",
             "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",

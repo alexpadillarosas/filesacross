@@ -21,17 +21,34 @@ final class Examination {
   private final Limits limits;
   private final Unpacking unpacking;
 
+  /** With whom the content is compared, or null. */
+  private final Comparison comparison;
+
+  private final PdfSearch search;
+
   Examination(Limits limits, Path folder) {
+    this(limits, folder, null, null);
+  }
+
+  /**
+   * @param wanted whom all of it must be about, or null when that isn't compared
+   * @param searched how far the text of PDFs is read for that
+   */
+  Examination(Limits limits, Path folder, Wanted wanted, PdfSearch.Limits searched) {
     this.limits = limits;
     this.unpacking = new Unpacking(folder, limits);
+    this.comparison = wanted == null ? null : new Comparison(wanted);
+    this.search = wanted == null ? null : new PdfSearch(wanted, searched, limits.bytes());
   }
 
   /**
    * @param kind what the name says
+   * @return what came of the comparison, or null without one
    * @throws RefusedException unless all of it is accepted
    */
-  void look(Path file, Kind kind) {
+  Compared look(Path file, Kind kind) {
     look(file, kind, Depth.OUTSIDE);
+    return comparison == null ? null : comparison.result();
   }
 
   /**
@@ -83,9 +100,17 @@ final class Examination {
         if (zips.areThere()) {
           throw new RefusedException(Why.WRONG_KIND);
         }
+        if (comparison != null && comparison.dependsOnText()) {
+          comparison.addText(search.look(file));
+        }
       }
-      case XML -> new XmlLook(this, unpacking).look(file, attached(depth));
-      case PNG, JPG, TIFF -> PictureLook.look(file, kind);
+      case XML -> new XmlLook(this, unpacking, comparison).look(file, attached(depth));
+      case PNG, JPG, TIFF -> {
+        PictureLook.look(file, kind);
+        if (comparison != null) {
+          comparison.add(Compared.NOT_READABLE);
+        }
+      }
       case ZIP -> {
         if (depth.zips() >= limits.levels()) {
           throw new RefusedException(Why.TOO_MUCH);
