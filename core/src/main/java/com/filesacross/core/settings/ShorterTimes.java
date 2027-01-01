@@ -101,7 +101,11 @@ final class ShorterTimes {
         """),
     FORMS_ON_TABLET(
         Setting.TABLET_IDLE, Of.PRACTICE, Statements.IDLE.formatted("= 'SIGN_ON_TABLET'")),
-    FORMS_ON_PHONE(Setting.PHONE_IDLE, Of.PRACTICE, Statements.IDLE.formatted("= 'SIGN_ON_PHONE'")),
+    /** Also those that a link in an email opened. */
+    FORMS_ON_PHONE(
+        Setting.PHONE_IDLE,
+        Of.PRACTICE,
+        Statements.IDLE.formatted("IN ('SIGN_ON_PHONE', 'SIGN_BY_EMAIL')")),
     /** One that is over ends now, and not before somebody did the last thing in it. */
     FORMS_FOR_LONG(
         Setting.SIGNING_LONGEST,

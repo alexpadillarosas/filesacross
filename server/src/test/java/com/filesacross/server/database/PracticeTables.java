@@ -132,7 +132,7 @@ final class PracticeTables {
    * <ul>
    *   <li>FILE_CHANGED: about a file of a Request
    *   <li>REQUEST, REQUEST_ENDED, REQUEST_ENDS_SOON, REQUEST_ANSWERED, UPLOAD_CODE,
-   *       REQUEST_REMINDER: about a Request
+   *       REQUEST_REMINDER, FORM_TO_SIGN: about a Request
    *   <li>PASSWORD_CHANGED: only the person writes and gets it, so nothing here needs it
    *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED,
    *       PRACTICE_STILL_SUSPENDED: to the Super Admin, not of the practice
@@ -167,7 +167,8 @@ final class PracticeTables {
           "FILES_NOT_ACCEPTED",
           "FILES_DELETED",
           "CHECK_DELAYED",
-          "CHECK_DELAYED_FOR_PRACTICE");
+          "CHECK_DELAYED_FOR_PRACTICE",
+          "FORM_TO_SIGN");
 
   /**
    * Those that stay closed then. Each needs a reason:
@@ -212,6 +213,8 @@ final class PracticeTables {
           "transfers.request_note_deletion",
           "transfers.request_sending",
           "transfers.request_reminder",
+          "transfers.form_email",
+          "transfers.form_spam_report",
           "transfers.signed_form",
           "transfers.signed_recipient",
           "transfers.signer",

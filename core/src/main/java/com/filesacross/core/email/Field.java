@@ -7,9 +7,10 @@ public enum Field {
   /** What somebody is in the practice, or will be, in words of ours. */
   ROLE(Audience.PEOPLE_OF_A_PRACTICE),
   /** The last checked one, or the one that the Super Admin gave it (AD-9). */
-  PRACTICE_NAME(Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN, Audience.OUTSIDER),
+  PRACTICE_NAME(
+      Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN, Audience.OUTSIDER, Audience.SIGNER),
   /** Of the practice, the last checked one, and never a newer one. */
-  PHONE(Audience.OUTSIDER),
+  PHONE(Audience.OUTSIDER, Audience.SIGNER),
   /** Of the other business itself, as it stands in the shared list. */
   BUSINESS_NAME(Audience.OUTSIDER),
   /** Whether it is urgent, in words of ours, or empty. */
@@ -35,13 +36,15 @@ public enum Field {
   /** Of a request. It says nothing about whom the request is for. */
   REFERENCE(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** A day, in words of ours. */
-  DATE(Audience.REPLY_INBOX),
+  DATE(Audience.REPLY_INBOX, Audience.SIGNER),
   /** Never stored readable. It is filled in when the email is sent. */
   LINK(Audience.PEOPLE_OF_A_PRACTICE),
   /** As above, but it is nowhere at all while the email waits: it is made again from its grant. */
   UPLOAD_LINK(Audience.OUTSIDER),
   /** Like a link: whoever has it can use it. */
-  CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER);
+  CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER),
+  /** Never stored readable, as {@link #LINK}. */
+  FORM_LINK(Audience.SIGNER);
 
   private final Set<Audience> readers;
 
@@ -51,7 +54,12 @@ public enum Field {
 
   /** Whether it gives access to something. It never waits readable in the outbox. */
   boolean isSecret() {
-    return this == LINK || this == UPLOAD_LINK || this == CODE;
+    return isLink() || this == CODE;
+  }
+
+  /** Whether it is an address to open, which stands on a line of its own. */
+  boolean isLink() {
+    return this == LINK || this == UPLOAD_LINK || this == FORM_LINK;
   }
 
   /** Whether it must stand in the text exactly once, because the email is no use without it. */

@@ -74,6 +74,13 @@ public class Settings {
     LOCAL
   }
 
+  /**
+   * Whether a form can be emailed to whoever signs it. Empty means no. Production accepts nothing
+   * else, until there is a privacy notice for whoever gets one. Only another version of the program
+   * can change that.
+   */
+  public static final String FORM_BY_EMAIL = "FILESACROSS_FORM_BY_EMAIL_ENABLED";
+
   private static final Pattern LOCAL_STORE =
       Pattern.compile("https?://127\\.0\\.0\\.1:\\d{1,5}/[a-z][a-z-]{1,40}");
 
@@ -198,6 +205,25 @@ public class Settings {
   }
 
   /** Asked again, as above. */
+  public static boolean emailsForms(String enabled, String profile) {
+    var problem = whyWrongForms(enabled, isProduction(profile));
+    if (problem != null) {
+      throw new UnsafeSettingsException(List.of(problem));
+    }
+    return enabled.equals("true");
+  }
+
+  /** Null when it is right. */
+  private static String whyWrongForms(String enabled, boolean isProduction) {
+    if (enabled.isEmpty() || enabled.equals("false") || enabled.equals("true") && !isProduction) {
+      return null;
+    }
+    return isProduction
+        ? FORM_BY_EMAIL + " must be empty: no form can be emailed yet"
+        : FORM_BY_EMAIL + " must be true, false or empty";
+  }
+
+  /** Asked again, as above. */
   public static void checkLinkKey(String key, String profile) {
     if (isProduction(profile)) {
       var problem = whyWrongKey(LINK_KEY, key);
@@ -278,6 +304,10 @@ public class Settings {
     var wrongUploads = whyWrongUploads(get(UPLOADS), production);
     if (wrongUploads != null) {
       problems.add(wrongUploads);
+    }
+    var wrongForms = whyWrongForms(get(FORM_BY_EMAIL), production);
+    if (wrongForms != null) {
+      problems.add(wrongForms);
     }
     for (var name :
         List.of(

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   formProgress,
   showFormCode,
+  type CodeDevice,
   type CodeResult,
   type FormCode,
   type FormProgress,
-  type SigningDevice,
 } from '../../api/signingForms';
 
 const LONGEST_WAIT = 4000;
@@ -33,7 +33,7 @@ export function useSigningForm(
   const [code, setCode] = useState<FormCode>();
   const [now, setNow] = useState(() => performance.now());
   /** The device whose code is on its way. */
-  const [busy, setBusy] = useState<SigningDevice>();
+  const [busy, setBusy] = useState<CodeDevice>();
   const [problem, setProblem] = useState<Refused | { result: 'failed' }>();
   /** Why nothing more can be said about the form. */
   const [stopped, setStopped] = useState<Refused>();
@@ -83,7 +83,8 @@ export function useSigningForm(
         const { shown } = answer;
         setProgress(shown);
         setStopped(undefined);
-        if (shown.stage === 'SIGNED') {
+        // The stage is only about codes.
+        if (shown.stage === 'SIGNED' || shown.emailed?.state === 'SIGNED') {
           onSigned();
         }
         waits.current = WAITS_FOR_DEVICE.includes(shown.stage);
@@ -141,7 +142,7 @@ export function useSigningForm(
     };
   }, [code]);
 
-  const show = async (device: SigningDevice) => {
+  const show = async (device: CodeDevice) => {
     setBusy(device);
     setProblem(undefined);
     const answer = await showFormCode(practice, pack, email, device).catch(
@@ -150,7 +151,11 @@ export function useSigningForm(
     if (answer.result === 'done') {
       setNow(performance.now());
       setCode(answer.shown);
-      setProgress({ stage: 'CODE_SHOWN', device });
+      // What was emailed goes on.
+      setProgress((before) => ({
+        ...{ stage: 'CODE_SHOWN', device, canEmail: before?.canEmail ?? false },
+        ...(before?.emailed && { emailed: before.emailed }),
+      }));
       setStopped(undefined);
       waits.current = true;
     } else if (answer.result === 'session-changed') {
@@ -174,6 +179,7 @@ export function useSigningForm(
     problem,
     stopped,
     isOld,
-    show: (device: SigningDevice) => void show(device),
+    show: (device: CodeDevice) => void show(device),
+    askAgain: begin,
   };
 }

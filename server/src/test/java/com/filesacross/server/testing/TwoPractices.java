@@ -514,6 +514,7 @@ public class TwoPractices {
         "records." + practice.directoryEntry() + "@old.example",
         clock.instant().minus(Duration.ofDays(1)));
     addReminder(practice);
+    addEmailedForm(practice);
     return practice;
   }
 
@@ -584,6 +585,47 @@ public class TwoPractices {
         practice.link(),
         then,
         then.toLocalDate(),
+        then,
+        practice.id());
+  }
+
+  /** One whose link has ended, so that no test finds a way to sign with it. */
+  private void addEmailedForm(Practice practice) {
+    var then = clock.instant().minus(Duration.ofDays(2)).atOffset(ZoneOffset.UTC);
+    var grant = UUID.randomUUID();
+    run(
+        """
+        INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at,
+          expires_at, ended_at, end_reason, practice_id)
+        VALUES (?, 'SIGN_BY_EMAIL', ?, sha256(?::text::bytea), ?, ?, ?, ?, 'REPLACED', ?)\
+        """,
+        grant,
+        practice.signingPack(),
+        "form of " + grant,
+        practice.practiceAdmin(),
+        then,
+        then.plusDays(14),
+        then,
+        practice.id());
+    run(
+        """
+        INSERT INTO transfers.form_email (grant_id, pack_id, address, sent_by, made_at, last_day,
+          practice_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)\
+        """,
+        grant,
+        practice.signingPack(),
+        remember("signer." + grant + "@patient.example"),
+        practice.practiceAdmin(),
+        then,
+        then.plusDays(13).toLocalDate(),
+        practice.id());
+    run(
+        """
+        INSERT INTO transfers.form_spam_report (address_hash, reported_at, practice_id)
+        VALUES (sha256(?::text::bytea), ?, ?)\
+        """,
+        "somebody else of " + practice.id(),
         then,
         practice.id());
   }

@@ -21,7 +21,7 @@ public final class SentEmails {
   private static final Pattern FILE =
       Pattern.compile(
           "From: (.*)\nTo: (.*)\nSubject: (.*)\n(?:Sender: (.*)\nReply-To: (.*)\n)?\n((?s).*)");
-  private static final Pattern TOKEN = Pattern.compile("/(?:join|reset|upload)#(\\S+)");
+  private static final Pattern TOKEN = Pattern.compile("/(?:(?:join|reset|upload)#|#sign=)(\\S+)");
 
   private static final Pattern CODE = Pattern.compile("(?m)^Your code is ([0-9]{3} ?[0-9]{3})$");
 

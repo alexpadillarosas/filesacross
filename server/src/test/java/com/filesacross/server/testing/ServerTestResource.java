@@ -21,7 +21,8 @@ public class ServerTestResource implements QuarkusTestResourceLifecycleManager {
         Map.entry("filesacross.db.password", TestDatabase.APP_PASSWORD),
         Map.entry("filesacross.authenticator-key", "dev-only-authenticator-key"),
         Map.entry("filesacross.link-key-version", "1"),
-        Map.entry("filesacross.link-key", "dev-only-link-key"));
+        Map.entry("filesacross.link-key", "dev-only-link-key"),
+        Map.entry("filesacross.form-by-email.enabled", "true"));
   }
 
   @Override

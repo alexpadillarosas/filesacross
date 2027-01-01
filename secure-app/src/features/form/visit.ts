@@ -2,6 +2,7 @@ import {
   giveDateOfBirth,
   leaveForm,
   lookAtForm,
+  openEmailedForm,
   openForm,
   returnForm,
   sayWhoSigns,
@@ -33,7 +34,8 @@ export type End =
   | 'locked'
   /** Nobody did anything for too long. */
   | 'timed-out'
-  /** Staff showed another code, or the Request was closed. The server doesn't say which. */
+  /** Staff showed another code, or the Request was closed. The server doesn't say which. An emailed
+   * one can be open in another browser too. */
   | 'ended'
   /** The practice can't go on for now. */
   | 'stopped'
@@ -137,6 +139,10 @@ export function createVisit() {
   }
 
   let code: string | undefined;
+  /** From an email. It opens nothing before somebody typed the date of birth. */
+  let link: string | undefined;
+  /** What this page had open before is closed first. */
+  let leaving: Promise<void> = Promise.resolve();
   let form: string | undefined;
   let times:
     { asked: Moment; untilWarning: number; untilEnd: number; canStay: boolean } | undefined;
@@ -423,20 +429,95 @@ export function createVisit() {
     return false;
   }
 
+  /** The date comes first, so nothing is sent yet. The address can have changed only this page. */
+  function askForDate() {
+    const was = form;
+    if (was !== undefined) {
+      leaving = leaveForm(was).catch(() => undefined);
+    }
+    code = undefined;
+    if (!navigator.cookieEnabled) {
+      link = undefined;
+      end('no-cookies');
+      set({ device: 'EMAIL' });
+      return;
+    }
+    forget();
+    set({ ...NOTHING, device: 'EMAIL', place: { at: 'date' } });
+  }
+
+  /** The link stays until it opened the form, so that a lost answer can be asked for again. */
+  async function openEmailed(token: string, typed: string) {
+    if (visit.busy) {
+      return;
+    }
+    const mine = begin();
+    set({ busy: true, ...NO_PROBLEM });
+    await leaving;
+    const asked = moment();
+    const answer = await openEmailedForm(token, typed).catch(() => undefined);
+    if (mine !== round) {
+      // Nobody wants it any more.
+      if (answer?.result === 'opened') {
+        void leaveForm(answer.form).catch(() => undefined);
+      }
+      return;
+    }
+    set({ busy: false });
+    switch (answer?.result) {
+      case undefined:
+        set({ problem: 'not-sent' });
+        break;
+      case 'wrong':
+      case 'not-a-date':
+        set({ problem: answer.result });
+        break;
+      case 'opened':
+        link = undefined;
+        form = answer.form;
+        set({ device: answer.device });
+        isActive = false;
+        toldAt = asked;
+        show(answer.now, asked);
+        later();
+        break;
+      case 'refused':
+        link = undefined;
+        end('bad-code');
+        break;
+      case 'locked':
+      case 'stopped':
+        link = undefined;
+        end(answer.result);
+    }
+  }
+
   /** A page without a code is one that somebody came back to, or loaded again. */
   function goNowhere() {
     const was = form;
+    // Then nothing is open because of this page, and what is open belongs to another one.
+    const onlyAsked = was === undefined && link !== undefined && visit.problem !== 'not-sent';
     forget();
     code = undefined;
+    link = undefined;
     set(NOTHING);
-    void leaveForm(was).catch(() => undefined);
+    if (!onlyAsked) {
+      void leaveForm(was).catch(() => undefined);
+    }
   }
 
   /** The camera opens a new page, but a pasted address can also change only this one. */
   function onAddress() {
     const taken = takeCode();
-    if (taken !== undefined) {
-      code = taken;
+    if (taken === undefined) {
+      return;
+    }
+    if ('link' in taken) {
+      ({ link } = taken);
+      askForDate();
+    } else {
+      ({ code } = taken);
+      link = undefined;
       void open();
     }
   }
@@ -548,6 +629,10 @@ export function createVisit() {
       set(NO_PROBLEM);
     },
     giveDate: (typed: string) => {
+      if (link !== undefined) {
+        void openEmailed(link, typed);
+        return;
+      }
       void send(
         (form) => giveDateOfBirth(form, typed),
         (answer, asked) => {

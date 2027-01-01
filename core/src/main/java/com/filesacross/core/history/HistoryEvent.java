@@ -378,5 +378,12 @@ public enum HistoryEvent {
   PRACTICE_SUSPENSION_ENDED,
   /** What is open can still be finished. Why, as above. */
   NEW_REQUESTS_STOPPED,
-  NEW_REQUESTS_ALLOWED
+  NEW_REQUESTS_ALLOWED,
+  /**
+   * With which somebody can open what is to be signed. Its subject is the pack, as in the next one.
+   * The link before stopped working. To which address isn't in the History.
+   */
+  SIGNING_LINK_EMAILED,
+  /** What the provider reported about that email is the reason. Once for each thing it says. */
+  SIGNING_LINK_RETURNED
 }

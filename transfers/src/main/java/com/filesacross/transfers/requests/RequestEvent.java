@@ -62,7 +62,9 @@ public enum RequestEvent {
   REMINDERS_PAUSED,
   PAUSE_ENDED,
   REMINDER_CHOSEN,
-  LINK_EXTENDED;
+  LINK_EXTENDED,
+  SIGNING_LINK_EMAILED,
+  SIGNING_LINK_RETURNED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -120,7 +122,9 @@ public enum RequestEvent {
           REMINDERS_PAUSED,
           PAUSE_ENDED,
           REMINDER_CHOSEN,
-          LINK_EXTENDED ->
+          LINK_EXTENDED,
+          SIGNING_LINK_EMAILED,
+          SIGNING_LINK_RETURNED ->
           false;
     };
   }

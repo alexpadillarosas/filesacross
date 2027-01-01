@@ -113,6 +113,7 @@ class RequestsTest {
             + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.form_email,"
             + " transfers.patient_check, transfers.signed_recipient");
     practices.confirmAddress(both.one(), UUID.fromString(harbour));
     practices.confirmAddress(both.one(), UUID.fromString(hill));

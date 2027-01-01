@@ -19,6 +19,11 @@ public record Links(String staffOrigin, String visitorOrigin) {
     return visitorOrigin + "/upload#" + token;
   }
 
+  /** For whoever signs a form. The page has another name for the token of a code on a screen. */
+  public String toForm(String token) {
+    return visitorOrigin + "/#sign=" + token;
+  }
+
   /** For somebody whose sign-in was reset. */
   public String toSetUpAgain(String token) {
     return staffOrigin + "/reset#" + token;

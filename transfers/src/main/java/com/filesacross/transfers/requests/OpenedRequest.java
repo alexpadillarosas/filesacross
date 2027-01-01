@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.SortedMap;
+import java.util.UUID;
 
 /**
  * One Request with everything that its page shows.
@@ -29,6 +30,7 @@ import java.util.SortedMap;
  * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param answers what the Old Practice answered, the newest first
  * @param resume what to know before letting the Old Practice go on, or null when nothing stops it
+ * @param lastEmail of the form, or null when it was never emailed or nothing waits for a signature
  * @param history the first part
  * @param notes the first part
  */
@@ -49,8 +51,16 @@ public record OpenedRequest(
     Deleted deleted,
     List<GivenAnswer> answers,
     Resume resume,
+    LastEmail lastEmail,
     HistoryPart history,
     NotesPart notes) {
+
+  /**
+   * @param form as {@link FormProgress.Emailed} names it
+   * @param isOffered whether another one can go to the same address: nothing went wrong with it,
+   *     and whoever signs and the Patient's own address are as they were
+   */
+  public record LastEmail(UUID form, String address, boolean isOffered) {}
 
   /**
    * @param others how many other Requests of the same signature go on

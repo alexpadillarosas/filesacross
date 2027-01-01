@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -85,6 +86,20 @@ public final class LinkKeys {
    */
   byte[] hashOfNetwork(InetAddress address) {
     return sign(keys.get(current), "network " + Networks.of(address));
+  }
+
+  /**
+   * Stands for an email address, for something that must be known of it for a long time. As above,
+   * nobody can find it out by trying addresses.
+   *
+   * @param address in the one way in which it is always written
+   * @return with each key that this server has, the one for new ones first
+   */
+  public List<byte[]> hashesOfAddress(String address) {
+    return keys.entrySet().stream()
+        .sorted(Map.Entry.<Integer, String>comparingByKey().reversed())
+        .map(one -> sign(one.getValue(), "address " + address))
+        .toList();
   }
 
   private static byte[] sign(String key, String text) {

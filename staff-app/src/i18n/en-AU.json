@@ -1002,7 +1002,8 @@
       "WHO_MAY_CONFIRM": "Calls that wait for FilesAcross still wait after you change this back. Then a second person in the practice can decide too.",
       "NO_USB_STICKS": "The page of the link changes at once. Emails that wait to leave or were sent already keep their words.",
       "UNSENT_UPLOAD": "Files that were uploaded already keep their time.",
-      "LONGEST_LINK": "A link that was sent already never ends sooner because of this."
+      "LONGEST_LINK": "A link that was sent already never ends sooner because of this.",
+      "EMAILED_FORM": "Links that were emailed already keep their end."
     },
     "save": "Save this value",
     "saving": "Saving…",
@@ -1063,7 +1064,7 @@
       "SIGNING_CODES_PER_DAY": "Codes for signing one form within 24 hours",
       "WRONG_SIGNING_ANSWERS": "Wrong dates of birth before signing",
       "TABLET_IDLE": "Time without activity on the practice's own device",
-      "PHONE_IDLE": "Time without activity on the patient's phone",
+      "PHONE_IDLE": "Time without activity on the patient's phone, or in a form from an email",
       "SIGNING_LONGEST": "Longest time for signing one form",
       "UNFINISHED_FILES": "Unfinished files for one form",
       "SIGNING_WARNING": "Warning before the form closes",
@@ -1113,7 +1114,10 @@
       "LATEST_CHOSEN_REMINDER": "How far ahead an Old Practice can choose the day of a reminder",
       "LINK_AFTER_PAUSE": "How long an extended link works after a pause of the reminders",
       "LONGEST_LINK": "How long a link for an Old Practice can work at most",
-      "DATE_CHANGES_PER_DAY": "How often the days for the reminders of one Request can change within 24 hours"
+      "DATE_CHANGES_PER_DAY": "How often the days for the reminders of one Request can change within 24 hours",
+      "EMAILED_FORM": "How long the link in an emailed form works",
+      "FORM_EMAILS_PER_DAY": "Emails with one form within 24 hours",
+      "FORM_EMAILS_PER_PRACTICE": "Emails with forms of one practice within 24 hours"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1146,10 +1150,10 @@
       "REMEMBERED_BROWSER": "After a tick on the page, the same browser opens this one Request without a code.",
       "SIGNING_CODE": "The code on the practice's screen, with which a tablet or phone opens the form.",
       "SIGNING_CODES_PER_DAY": "Each new code cancels the last one. Far more than anybody needs.",
-      "WRONG_SIGNING_ANSWERS": "The date of birth is asked before the form opens. After so many wrong ones, only another code helps.",
+      "WRONG_SIGNING_ANSWERS": "The date of birth is asked before the form opens. After so many wrong ones, only another code helps, or for a form from an email, another email.",
       "TABLET_IDLE": "Then the form closes, so that nobody else finds it open.",
-      "PHONE_IDLE": "Then the form closes. Nobody else takes this phone next, so it can be longer.",
-      "SIGNING_LONGEST": "It starts when the code is used, whatever happens on the device.",
+      "PHONE_IDLE": "Then the form closes. Nobody else takes this device next, so it can be longer. The link in an email then asks for the date of birth again.",
+      "SIGNING_LONGEST": "It starts when the code is used, or when the link in an email opens the form, whatever happens on the device.",
       "UNFINISHED_FILES": "Files that were begun and don't belong to anything yet. More only come from a fault or a program.",
       "SIGNING_WARNING": "The form says so long before its end that it is about to close.",
       "SESSION_WARNING": "The page says so long before the end when it comes.",
@@ -1198,7 +1202,10 @@
       "LATEST_CHOSEN_REMINDER": "On the page of its Request, an Old Practice can choose one day on which it wants a reminder. It must also be before its link ends.",
       "LINK_AFTER_PAUSE": "When somebody pauses the reminders for longer than the link works, they are asked whether to extend it. It then works for this long after the last day of the pause.",
       "LONGEST_LINK": "It starts when the link is made, and counts however often the link is extended. A new link never works for longer than this either. The time of a suspension or a hold comes on top.",
-      "DATE_CHANGES_PER_DAY": "A practice can pause the reminders this often, and the Old Practice can choose a day this often. Each has its own count. Far more than anybody needs. Ending a pause always works."
+      "DATE_CHANGES_PER_DAY": "A practice can pause the reminders this often, and the Old Practice can choose a day this often. Each has its own count. Far more than anybody needs. Ending a pause always works.",
+      "EMAILED_FORM": "It starts when somebody emails the form. It never works for longer than the Request waits for its signature.",
+      "FORM_EMAILS_PER_DAY": "Each new email ends the last link. Emails that never left count too.",
+      "FORM_EMAILS_PER_PRACTICE": "For all forms together, so that nobody can flood other people with emails."
     }
   },
   "emailWords": {
@@ -1242,14 +1249,16 @@
       "CHANGE_WAITS": "A new address of an Old Practice waits, for the practice",
       "CHANGE_WAITS_FOR_SUPER_ADMIN": "A new address of an Old Practice waits, for the Super Admin",
       "ADDRESS_REPLACED": "The address was replaced, for the old address",
-      "REQUEST_REMINDER": "Reminder of a Request, for the Old Practice"
+      "REQUEST_REMINDER": "Reminder of a Request, for the Old Practice",
+      "FORM_TO_SIGN": "A form to sign at home"
     },
     "audience": {
       "PEOPLE_OF_A_PRACTICE": "People of a practice, or whoever is invited",
       "ACCOUNT_HOLDER": "The person whose account it is",
       "SUPER_ADMIN": "The Super Admin",
       "REPLY_INBOX": "The Reply Inbox of a practice that was checked last",
-      "OUTSIDER": "An Old Practice"
+      "OUTSIDER": "An Old Practice",
+      "SIGNER": "Whoever signs a form at home"
     },
     "subject": "Subject",
     "body": "Text",
@@ -1271,12 +1280,13 @@
       "FILE": "The ID of the file",
       "LATE_FILES": "How many files wait, and for what, in our words",
       "REFERENCE": "The reference of the Request",
-      "DATE": "The day when the Request closes",
+      "DATE": "The day when the Request closes, or the last day on which the link to a form works",
       "LINK": "The link. It stands once in the text, on a line of its own",
       "UPLOAD_LINK": "The link for the Old Practice. It stands once in the text, on a line of its own",
       "CODE": "The code. It stands once in the text",
       "USB": "\"Please don't post a USB stick. For security reasons we can't use them.\" when the practice has that setting on, otherwise nothing",
-      "SO_FAR": "How it stands: the Request hasn't been opened yet, or it has. It stands once in the text"
+      "SO_FAR": "How it stands: the Request hasn't been opened yet, or it has. It stands once in the text",
+      "FORM_LINK": "The link to the form. It stands once in the text, on a line of its own"
     },
     "sentences": "Sentences that must stay",
     "sentencesHelp": "They keep the readers safe, so each one must stay in the text word for word.",
@@ -2044,6 +2054,7 @@
     "device": {
       "TABLET": "the tablet",
       "PHONE": "a personal phone",
+      "EMAIL": "a device, from a link that was emailed",
       "OTHER": "another device"
     },
     "busy": "Please wait",
@@ -2324,7 +2335,9 @@
       "REMINDERS_PAUSED": "The reminders to the Old Practice were paused.",
       "PAUSE_ENDED": "The pause of the reminders was ended early.",
       "REMINDER_CHOSEN": "The Old Practice asked for a reminder on a day that it chose.",
-      "LINK_EXTENDED": "The link of the Old Practice was extended."
+      "LINK_EXTENDED": "The link of the Old Practice was extended.",
+      "SIGNING_LINK_EMAILED": "The form was emailed to whoever signs it.",
+      "SIGNING_LINK_RETURNED": "There is a problem with the email that brought the form."
     },
     "filesRefused": "Of the files that the Old Practice sent, these weren't accepted: {{reasons}}.",
     "filesLeftOut_one": "The Old Practice chose to go on without {{count}} file that wasn't accepted.",
@@ -2428,6 +2441,7 @@
     },
     "somebody": "somebody",
     "returned": "The form was sent back from {{device}}. {{what}}",
+    "linkReturned": "The form was sent back, from a link that was emailed. {{what}}",
     "formEnded": {
       "REPLACED": "The form was closed on {{device}}, because a new code was shown.",
       "TIMED_OUT": "The form was closed on {{device}}, because its time was over.",
@@ -2446,7 +2460,31 @@
       "PRIVATE_PERSON_CHECK_ENDED": "{{event}} It was: {{before}}.",
       "PRIVATE_PERSON_NOT_BELIEVED": "{{event}} It was: {{before}}."
     },
-    "answered": "The Old Practice answered \"{{answer}}\". The status changed from \"{{from}}\" to \"{{to}}\"."
+    "answered": "The Old Practice answered \"{{answer}}\". The status changed from \"{{from}}\" to \"{{to}}\".",
+    "linkEnded": {
+      "UNUSED": "The link to the emailed form ended, because its time was over.",
+      "REPLACED": "The link to the emailed form ended, because the form was emailed again.",
+      "WRONG_ANSWERS": "The link to the emailed form was locked, after too many wrong dates of birth.",
+      "CHANGED": "The link to the emailed form ended, because the form was changed.",
+      "ACCESS_ENDED": "The link to the emailed form ended, because the sign-in of whoever emailed it was reset.",
+      "NOT_POSSIBLE": "The link to the emailed form ended, because it couldn't be signed any more."
+    },
+    "linkEmail": {
+      "FAILED": "The email with the form didn't leave.",
+      "UNCLEAR": "Nobody knows whether the email with the form left.",
+      "TOO_LATE": "The email with the form didn't leave in time, and the day that it names is over.",
+      "MARKED_BEFORE": "The email with the form didn't leave, because an earlier one was marked as spam at the same address.",
+      "NOT_TRIED": "The email with the form didn't leave.",
+      "RETURNED": "The email with the form came back.",
+      "NO_MAILBOX": "The email with the form came back, because there is no such address.",
+      "COMPLAINT": "The email with the form was marked as spam."
+    },
+    "earlierLinkEmail": {
+      "NOT_TRIED": "An earlier email with the form didn't leave.",
+      "RETURNED": "An earlier email with the form came back.",
+      "NO_MAILBOX": "An earlier email with the form came back, because there is no such address.",
+      "COMPLAINT": "An earlier email with the form was marked as spam."
+    }
   },
   "viewed": {
     "title": "Viewed by",
@@ -2714,7 +2752,9 @@
       "pack-ended": "What you chose just now wasn't saved, because every Request of this signature has ended. Look at what is recorded here now.",
       "not-found": "This Request wasn't found in your practice.",
       "practice-suspended": "What you chose just now wasn't saved, because your practice is suspended."
-    }
+    },
+    "neverByEmail": "Never ask the patient to email a copy of their ID.",
+    "notKnownBefore": "Then your own file isn't enough. Ask to see a photo ID, in person or on a video call."
   },
   "correct": {
     "help": "This form begins with the details that are signed already. Correct what is wrong. It needs a new signature and a new check of the patient. The signed Requests stay as they are until you close them.",
@@ -2889,5 +2929,57 @@
     "similar": "Similar name",
     "similarHelp": "\"Similar name\" means that the name of the patient or of the Old Practice is close to what you typed, but not the same. Check that it is the right one.",
     "byPreviousName": "Found by a previous name"
+  },
+  "emailForm": {
+    "heading": "Sign at home",
+    "help": "We email a link in your practice's name. It asks for the patient's date of birth first, and then opens the same form as on the tablet. The email doesn't say whom the form is about.",
+    "address": "Email address of whoever signs",
+    "send": "Email the form",
+    "busy": "Please wait",
+    "endsLink": "A new email ends the last link.",
+    "phone": "Never say the date of birth on the phone. Ask for it.",
+    "notChecked": "You can email the form before anybody has checked the patient. No Request is sent until somebody records that check.",
+    "done": "The form is on its way by email.",
+    "emailed": "Emailed to {{address}} by {{name}}, {{moment}}.",
+    "emailedBy": "Emailed by {{name}}, {{moment}}.",
+    "somebody": "somebody in your practice",
+    "state": {
+      "SENT": "The link works until {{day}}.",
+      "OPENED": "Somebody typed the right date of birth. It isn't signed yet. The link works until {{day}}.",
+      "SIGNED": "The form is signed.",
+      "LOCKED": "Locked after too many wrong dates of birth. Check the date above, phone the person, and then email the form again.",
+      "RETURNED": "Whoever read it says that something isn't right, so the link ended. Correct the details first, and then email the form again.",
+      "RETURNED_BEFORE": "Whoever read it said that something wasn't right, so the link ended. Email the form again.",
+      "CHANGED": "The form was changed, so the link ended. Email it again.",
+      "BLOCKED": "The link opens nothing until the form is corrected, because of a clinic on it. Correct the form first, and then email it again.",
+      "ACCESS_ENDED": "The link ended, because the sign-in of whoever emailed it was reset. Email the form again.",
+      "ENDED": "The link's time is over. Email the form again if it still has to be signed."
+    },
+    "endsSoon": "Not signed yet, and the link ends soon.",
+    "problem": {
+      "FAILED": "The email didn't leave. Check the address and send it again.",
+      "UNCLEAR": "Nobody knows whether the email left. Ask whoever signs whether they have it, or email the form again.",
+      "TOO_LATE": "The email didn't leave in time, and the day that it names is over. Email the form again.",
+      "MARKED_BEFORE": "The email didn't leave, because somebody marked an earlier email of your practice as spam at this address. Phone them, or use another address.",
+      "NOT_TRIED": "The email didn't leave. Check the address and send it again.",
+      "RETURNED": "The email came back. Check the address and send it again.",
+      "NO_MAILBOX": "The email came back, because there is no such address. Check it and send it again.",
+      "COMPLAINT": "They marked it as spam. Phone them, or use another address."
+    },
+    "email-wrong": "This is not a complete email address.",
+    "limit": "No email was sent, because there were too many within 24 hours. You can send the next one at {{time}} on {{date}}.",
+    "refused": {
+      "page-old": "No email was sent, because this page is from before an update. Please load the page again, and then try once more.",
+      "failed": "We can't say whether the email was sent, because the server didn't answer. Look at what it says here in a moment, before you try again.",
+      "not-found": "No email was sent, because this can't be done here now. Please load the page again.",
+      "practice-suspended": "No email was sent, because your practice is suspended.",
+      "practice-not-checked": "No email was sent, because nobody has checked your practice yet. The form names your practice, so we check it first.",
+      "pack-signed": "No email was sent, because this form is signed already.",
+      "pack-ended": "No email was sent, because this Request has ended.",
+      "entry-rejected": "No email was sent, because FilesAcross couldn't accept a clinic on this form. Choose another one first.",
+      "entry-twice": "No email was sent, because the form names one clinic twice, under two names. Remove one of them first.",
+      "form-email-changed": "No second email was sent, because this form was emailed since you opened this page. Look at what it says here now.",
+      "form-email-refused": "No email was sent, because somebody marked an email of your practice as spam at this address. Phone them, or use another address."
+    }
   }
 }

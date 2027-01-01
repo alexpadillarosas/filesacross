@@ -1,18 +1,21 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import type { SigningDevice } from '../../api/signingForms';
+import type { OpenedRequest } from '../../api/requests';
+import type { CodeDevice } from '../../api/signingForms';
 import { LINK } from '../../shared/link';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { QrCode } from '../../shared/QrCode';
 import { useLimitText } from '../../shared/useLimitText';
+import { EmailedForm } from './EmailedForm';
 import { SIGNING } from './places';
 import { Under18Reminder } from './Under18Reminder';
 import { useDeviceText } from './useDeviceText';
 import { useSigningForm } from './useSigningForm';
 
-const DEVICES: readonly SigningDevice[] = ['TABLET', 'PHONE'];
+/** Those with a code. */
+const DEVICES: readonly CodeDevice[] = ['TABLET', 'PHONE'];
 
 interface SigningFormProps {
   practice: string;
@@ -21,21 +24,37 @@ interface SigningFormProps {
   /** Of the Patient, such as 1961-04-23. */
   dateOfBirth: string;
   someoneElseSigns: boolean;
+  /** Of the Patient. */
+  patientEmail: string | undefined;
+  /** Where it was emailed to last, as the page was loaded. */
+  lastEmail: OpenedRequest['lastEmail'];
+  /** It was emailed since, so the page is loaded again. */
+  onEmailed: () => void;
   /** Whether somebody has compared the details of the Patient. */
   isPatientChecked: boolean;
+  /** Nobody may see whose it is, and so no email address. */
+  isShort: boolean;
   onSessionChanged: () => void;
   /** Says whether the focus was in here. */
   onSigned: (hadFocus: boolean) => void;
 }
 
-/** Whoever signs does so on the practice's tablet or their own phone, where nobody is signed in. */
+/**
+ * Whoever signs does so on the practice's tablet, on their own phone or at home, where nobody is
+ * signed in.
+ */
 export function SigningForm(props: SigningFormProps) {
   const { practice, pack, email, dateOfBirth, someoneElseSigns, isPatientChecked } = props;
-  const { onSessionChanged, onSigned } = props;
+  const { patientEmail, lastEmail, onEmailed, isShort, onSessionChanged, onSigned } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('signing.limit');
   const deviceText = useDeviceText();
   const here = useRef<HTMLElement>(null);
+  /** Then the address that somebody typed stays, only hidden. */
+  const [wasLong, setWasLong] = useState(!isShort);
+  if (!isShort && !wasLong) {
+    setWasLong(true);
+  }
   const tellSigned = useCallback(() => {
     onSigned(here.current?.contains(document.activeElement) ?? false);
   }, [onSigned]);
@@ -113,6 +132,23 @@ export function SigningForm(props: SigningFormProps) {
         <Link to={`/prepare/${pack}`} className={LINK}>
           {t('signing.correct')}
         </Link>
+      )}
+      {progress?.canEmail && wasLong && (
+        <div className="contents" hidden={isShort}>
+          <EmailedForm
+            practice={practice}
+            pack={pack}
+            email={email}
+            patientEmail={patientEmail}
+            lastEmail={lastEmail}
+            onEmailed={onEmailed}
+            someoneElseSigns={someoneElseSigns}
+            isPatientChecked={isPatientChecked}
+            progress={progress}
+            onChanged={form.askAgain}
+            onSessionChanged={onSessionChanged}
+          />
+        </div>
       )}
     </section>
   );

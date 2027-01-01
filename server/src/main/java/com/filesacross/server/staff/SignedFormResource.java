@@ -63,6 +63,7 @@ public class SignedFormResource {
    * @param signer left out when the Patient signed, and when nothing says who else did
    * @param check of that person. Left out until somebody recorded it
    * @param canCheck whether it can be recorded or corrected now
+   * @param emailedTo where the link went with which it was signed. Left out when it was no link
    */
   @Schema(
       name = "SignedForm",
@@ -74,7 +75,8 @@ public class SignedFormResource {
       String helper,
       SignerAnswer signer,
       SignerCheckAnswer check,
-      boolean canCheck) {
+      boolean canCheck,
+      EmailedToAnswer emailedTo) {
 
     static SignedFormAnswer of(SigningPack pack) {
       var form = pack.signedForm();
@@ -95,7 +97,21 @@ public class SignedFormResource {
                       form.isNamedLikePatient())
                   : null,
               SignerCheckAnswer.of(form.check()),
-              pack.canCheckSigner());
+              pack.canCheckSigner(),
+              EmailedToAnswer.of(form.emailedTo()));
+    }
+  }
+
+  /**
+   * @param by who sent it. Left out when that person has no name
+   */
+  @Schema(
+      name = "EmailedTo",
+      requiredProperties = {"address", "at"})
+  public record EmailedToAnswer(String address, Instant at, String by) {
+
+    private static EmailedToAnswer of(SigningPack.EmailedTo one) {
+      return one == null ? null : new EmailedToAnswer(one.address(), one.at(), one.by());
     }
   }
 

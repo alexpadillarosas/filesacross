@@ -331,7 +331,7 @@ interface PartsProps extends Required<OpenedPartsProps> {
 function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
   const { of, shown, isPracticeAdmin, isShort, isStopped, words, wasSeen } = props;
   const { practice, request, email, onSessionChanged, page } = of;
-  const { news, onSigned, onChanged, reload, onPart } = of;
+  const { news, onSigned, onChanged, loadAgain, reload, onPart } = of;
   const { pack, status, signedForm } = shown;
   /** What nearly every part needs. */
   const all = { practice, email, onChanged, reload, onSessionChanged };
@@ -363,6 +363,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           check={shown.patientCheck}
           canCheck={shown.canCheckPatient && !isEnded(shown)}
           isSigned={status !== 'WAITING_FOR_SIGNATURE'}
+          signed={signedForm}
           onChecked={(now) => {
             onPart((before) => withPatientCheck(before, now));
           }}
@@ -386,7 +387,11 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           email={email}
           dateOfBirth={shown.dateOfBirth}
           someoneElseSigns={shown.someoneElseSigns}
+          patientEmail={shown.email}
+          lastEmail={shown.lastEmail}
+          onEmailed={loadAgain}
           isPatientChecked={shown.patientCheck?.state === 'RECORDED'}
+          isShort={isShort}
           onSessionChanged={onSessionChanged}
           onSigned={onSigned}
         />

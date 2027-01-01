@@ -85,7 +85,8 @@ public class SignInHelper {
             + " transfers.delivery,"
             + " transfers.request_note, transfers.request_note_deletion, transfers.request_reminder,"
             + " transfers.signed_form, transfers.signer, transfers.signer_check,"
-            + " transfers.patient_check, transfers.signed_recipient");
+            + " transfers.patient_check, transfers.signed_recipient, transfers.form_email,"
+            + " transfers.form_spam_report");
     asAdministrator("TRUNCATE core.history");
     asAdministrator("UPDATE core.outside_counter SET last_number = 0");
     SentEmails.clear();

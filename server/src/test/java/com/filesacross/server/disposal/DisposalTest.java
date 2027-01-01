@@ -241,10 +241,28 @@ class DisposalTest {
         INSERT INTO core.email (id, template, about_id, state, message_id, valid_until, due_at,
           practice_id)
         VALUES (gen_random_uuid(), 'REQUEST_ENDS_SOON', '%6$s', 'SENT', 'invented', now(), now(),
-          '%5$s')\
+          '%5$s');
+        INSERT INTO core.history (id, type, happened_at, actor_kind, actor_id, subject_id, details,
+          practice_id)
+        VALUES (gen_random_uuid(), 'SIGNING_LINK_EMAILED', now(), 'PERSON', '%1$s', '%2$s', '{}',
+          '%5$s');
+        INSERT INTO core.history (id, type, happened_at, actor_kind, subject_id, details,
+          practice_id)
+        VALUES (gen_random_uuid(), 'SIGNING_LINK_RETURNED', now(), 'JOB', '%2$s',
+          '{"REASON": "RETURNED"}', '%5$s');
+        INSERT INTO core.email (id, template, about_id, grant_id, state, message_id, valid_until,
+          due_at, practice_id)
+        SELECT gen_random_uuid(), 'FORM_TO_SIGN', '%2$s', grant_id, 'SENT', 'invented-form', now(),
+          now(), '%5$s' FROM transfers.form_email WHERE pack_id = '%2$s'\
         """
             .formatted(
                 both.one().practiceAdmin(), pack, EARLIER_NAME, NAME, both.one().id(), request));
+    // Where it was emailed to, which can be somebody else than the Patient.
+    var emailedTo =
+        helper
+            .asAdministrator(
+                "SELECT address FROM transfers.form_email WHERE pack_id = '%s'".formatted(pack))
+            .getFirst();
     var deletedNote =
         helper
             .asAdministrator(
@@ -267,7 +285,8 @@ class DisposalTest {
             both.one().openForm().toString(),
             both.one().opening().toString(),
             "Invented note " + both.one().note(),
-            deletedNote);
+            deletedNote,
+            emailedTo);
     for (var secret : secrets) {
       assertThat(placesOf(secret)).as("before: " + secret).isNotEmpty();
     }
@@ -279,6 +298,8 @@ class DisposalTest {
             "transfers.request_opening.request_id");
     after(30);
     var others = rowsOf(both.other().id());
+    var spamReports = spamReports();
+    assertThat(spamReports).isNotEmpty();
     for (var table :
         List.of(
             "transfers.signed_form",
@@ -296,12 +317,20 @@ class DisposalTest {
     assertThat(facts()).containsExactly("JOB - - {} t");
     assertThat(said).startsWith("Deleted unsigned requests: 1.");
     assertThat(rowsOf(both.other().id())).isEqualTo(others);
+    // Whoever marked a form as spam still gets no other one.
+    assertThat(spamReports()).isEqualTo(spamReports);
     // What isn't about the Request stays: the practice itself, and who works there.
     assertThat(placesOf(both.one().practiceAdmin().toString())).contains("core.person.id");
     assertThat(
             helper.asAdministrator(
                 "SELECT id FROM core.history WHERE id = '%s'".formatted(both.one().historyEntry())))
         .hasSize(1);
+  }
+
+  private List<String> spamReports() {
+    return helper.asAdministrator(
+        "SELECT encode(address_hash, 'hex') FROM transfers.form_spam_report WHERE practice_id = '%s'"
+            .formatted(both.one().id()));
   }
 
   /** DELETE: with a check of the Patient that counts, was withdrawn, or ended. */

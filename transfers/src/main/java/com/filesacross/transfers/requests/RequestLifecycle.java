@@ -365,6 +365,7 @@ public class RequestLifecycle {
     if (wasWaiting && to.isFinished() && holdWaiting(connection, pack).isEmpty()) {
       // Nothing is left to sign.
       grants.endFor(connection, pack, actor);
+      outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
     }
     if (reason == ClosedReason.WITHDRAWN || reason == ClosedReason.CLOSED_BY_STAFF) {
       notices.add(connection, request);
@@ -1122,6 +1123,7 @@ public class RequestLifecycle {
       throw new IllegalStateException("Nothing waits for this signature");
     }
     sign(connection, pack, signedAt);
+    outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
     for (var request : waiting) {
       change(connection, actor, request, Status.READY_TO_SEND, null);
     }

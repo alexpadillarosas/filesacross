@@ -143,7 +143,9 @@ class ChangeKindsTest {
               "REMINDERS_PAUSED",
               "PAUSE_ENDED",
               "REMINDER_CHOSEN",
-              "LINK_EXTENDED"));
+              "LINK_EXTENDED",
+              "SIGNING_LINK_EMAILED",
+              "SIGNING_LINK_RETURNED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

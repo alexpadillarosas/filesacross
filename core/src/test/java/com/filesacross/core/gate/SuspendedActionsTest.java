@@ -105,7 +105,9 @@ class SuspendedActionsTest {
           EMAIL_ABOUT_UPLOADS,
           EMAIL_REQUEST_ENDS_SOON,
           EMAIL_REQUEST_ANSWERED,
-          END_OVERDUE_REQUESTS ->
+          END_OVERDUE_REQUESTS,
+          EMAIL_FORM,
+          EMAIL_FORM_TO_SIGN ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,
@@ -180,7 +182,8 @@ class SuspendedActionsTest {
           CREATE_SUPER_ADMIN,
           RESET_SUPER_ADMIN,
           SEE_OWN_PASSKEYS,
-          CHANGE_OWN_PASSKEYS ->
+          CHANGE_OWN_PASSKEYS,
+          OPEN_EMAILED_FORM ->
           Stopped.NEVER;
     };
   }

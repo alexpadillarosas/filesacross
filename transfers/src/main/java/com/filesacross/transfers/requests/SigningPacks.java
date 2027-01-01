@@ -5,6 +5,7 @@ import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.TimeZones;
+import com.filesacross.core.email.Outbox;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
@@ -40,15 +41,33 @@ import java.util.UUID;
 @ApplicationScoped
 public class SigningPacks {
 
+  /** What the form says. Another one is another form, which must be emailed again. */
+  private static final Set<PackPart> ON_THE_FORM =
+      EnumSet.of(
+          PackPart.NAME,
+          PackPart.PREVIOUS_NAME,
+          PackPart.DATE_OF_BIRTH,
+          PackPart.SOMEONE_ELSE_SIGNS,
+          PackPart.OLD_PRACTICES);
+
   private final Transactions transactions;
   private final RequestLifecycle lifecycle;
+  private final Grants grants;
+  private final Outbox outbox;
   private final History history;
   private final Clock clock;
 
   public SigningPacks(
-      Transactions transactions, RequestLifecycle lifecycle, History history, Clock clock) {
+      Transactions transactions,
+      RequestLifecycle lifecycle,
+      Grants grants,
+      Outbox outbox,
+      History history,
+      Clock clock) {
     this.transactions = transactions;
     this.lifecycle = lifecycle;
+    this.grants = grants;
+    this.outbox = outbox;
     this.history = history;
     this.clock = clock;
   }
@@ -216,6 +235,13 @@ public class SigningPacks {
           if (changed.contains(PackPart.DATE_OF_BIRTH)) {
             // Whoever reads the form gave the other one, and this can be another Patient.
             Grants.askAgain(connection, id);
+          }
+          if (changed.stream().anyMatch(ON_THE_FORM::contains)) {
+            grants.endEmailed(connection, id, Grants.EndReason.CHANGED, actor);
+            outbox.removeWaiting(connection, Outbox.Subject.formToSign(id));
+          }
+          if (changed.contains(PackPart.EMAIL) || changed.contains(PackPart.SOMEONE_ELSE_SIGNS)) {
+            FormEmailRows.outdate(connection, id);
           }
           // Before the others end, because a form that is open ends with the last one that waits.
           lifecycle.start(connection, actor, id, added, Status.WAITING_FOR_SIGNATURE);

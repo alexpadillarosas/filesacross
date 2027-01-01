@@ -501,7 +501,7 @@ class EmailWorkerTest {
           ADDRESS_REPLACED,
           CHECK_DELAYED_FOR_PRACTICE ->
           columns.put("about_id", "gen_random_uuid()");
-      case REQUEST, REQUEST_REMINDER -> {
+      case REQUEST, REQUEST_REMINDER, FORM_TO_SIGN -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("grant_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");
@@ -531,7 +531,9 @@ class EmailWorkerTest {
     if (!List.of(Audience.SUPER_ADMIN, Audience.REPLY_INBOX).contains(template.audience())) {
       columns.put("recipient", "'reader@clinic.example'");
     }
-    if (template.fields().contains(Field.LINK) || template.fields().contains(Field.CODE)) {
+    if (template.fields().contains(Field.LINK)
+        || template.fields().contains(Field.CODE)
+        || template.fields().contains(Field.FORM_LINK)) {
       columns.put("closed_link", "'x'");
     }
     columns.put("subject", "'Invented'");

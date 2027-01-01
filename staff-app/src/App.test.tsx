@@ -7306,6 +7306,28 @@ describe('the Requests', () => {
       entry('37', { event: 'PRIVATE_PERSON_CHECK_CHANGED', checkAfter: 'MATCHED' }),
       entry('38', { event: 'PRIVATE_PERSON_CHECK_CHANGED', checkBefore: 'MATCHED' }),
       entry('39', { event: 'PRIVATE_PERSON_CHECKED', checkAfter: 'LATER' }),
+      entry('40', { event: 'SIGNING_LINK_EMAILED' }),
+      ...['FAILED', 'UNCLEAR', 'TOO_LATE', 'MARKED_BEFORE', 'NOT_TRIED'].map((emailProblem) =>
+        entry(`41 ${emailProblem}`, { event: 'SIGNING_LINK_RETURNED', emailProblem }),
+      ),
+      ...['RETURNED', 'NO_MAILBOX', 'COMPLAINT', 'LATER'].map((emailProblem) =>
+        entry(`41 ${emailProblem}`, { event: 'SIGNING_LINK_RETURNED', emailProblem }),
+      ),
+      ...['NOT_TRIED', 'RETURNED', 'NO_MAILBOX', 'COMPLAINT'].map((emailProblem) =>
+        entry(`41 earlier ${emailProblem}`, {
+          ...{ event: 'SIGNING_LINK_RETURNED', emailProblem, earlierSending: true },
+        }),
+      ),
+      entry('42', { event: 'SIGNING_OPENED', device: 'EMAIL' }),
+      ...['UNUSED', 'REPLACED', 'CHANGED', 'ACCESS_ENDED', 'NOT_POSSIBLE', 'LATER'].map(
+        (formEnded) =>
+          entry(`43 ${formEnded}`, { event: 'SIGNING_ENDED', device: 'EMAIL', formEnded }),
+      ),
+      entry('44', {
+        ...{ event: 'SIGNING_ENDED', device: 'EMAIL', formEnded: 'WRONG_ANSWERS', wrongDates: 5 },
+      }),
+      entry('45', { event: 'SIGNING_FINISHED', device: 'EMAIL', ...PATIENT, method: 'DRAWN' }),
+      entry('46', { event: 'SIGNING_RETURNED', device: 'EMAIL', problem: 'NAME' }),
       entry('34', {
         ...{ ...change, from: 'READY_TO_SEND', to: 'CLOSED', closedReason: 'CLOSED_BY_STAFF' },
         choice: 'NOT_BELIEVED',
@@ -7359,6 +7381,30 @@ describe('the Requests', () => {
       `The check of the patient was changed.${when}Kim Invented`,
       `The check of the patient was changed.${when}Kim Invented`,
       `The check of the patient was recorded.${when}Kim Invented`,
+      `The form was emailed to whoever signs it.${when}Kim Invented`,
+      `The email with the form didn't leave.${when}Kim Invented`,
+      `Nobody knows whether the email with the form left.${when}Kim Invented`,
+      `The email with the form didn't leave in time, and the day that it names is over.${when}Kim Invented`,
+      `The email with the form didn't leave, because an earlier one was marked as spam at the same address.${when}Kim Invented`,
+      `The email with the form didn't leave.${when}Kim Invented`,
+      `The email with the form came back.${when}Kim Invented`,
+      `The email with the form came back, because there is no such address.${when}Kim Invented`,
+      `The email with the form was marked as spam.${when}Kim Invented`,
+      `There is a problem with the email that brought the form.${when}Kim Invented`,
+      `An earlier email with the form didn't leave.${when}Kim Invented`,
+      `An earlier email with the form came back.${when}Kim Invented`,
+      `An earlier email with the form came back, because there is no such address.${when}Kim Invented`,
+      `An earlier email with the form was marked as spam.${when}Kim Invented`,
+      `The form was opened on a device, from a link that was emailed, with the right date of birth.${when}Kim Invented`,
+      `The link to the emailed form ended, because its time was over.${when}Kim Invented`,
+      `The link to the emailed form ended, because the form was emailed again.${when}Kim Invented`,
+      `The link to the emailed form ended, because the form was changed.${when}Kim Invented`,
+      `The link to the emailed form ended, because the sign-in of whoever emailed it was reset.${when}Kim Invented`,
+      `The link to the emailed form ended, because it couldn't be signed any more.${when}Kim Invented`,
+      `The form was closed on a device, from a link that was emailed without a signature.${when}Kim Invented`,
+      `The link to the emailed form was locked, after too many wrong dates of birth. 5 wrong dates of birth were typed.${when}Kim Invented`,
+      `The patient signed the form on a device, from a link that was emailed, with a drawn signature.${when}Kim Invented`,
+      `The form was sent back, from a link that was emailed. ${words.signing.correction.NAME}${when}Kim Invented`,
       `The Request ended. Closed by your practice: We don't believe that this person is the patient.${when}Kim Invented`,
     ]);
   });
@@ -7375,9 +7421,18 @@ describe('the Requests', () => {
     // The page that gives a form back records why with it, and a signature is an event of its own.
     expect(Object.keys(words.history.formEnded).toSorted()).toEqual(
       known('EndReason')?.filter(
-        (one) => one !== 'SIGNED' && one !== 'RETURNED' && one !== 'UNUSED',
+        (one) => one !== 'SIGNED' && one !== 'RETURNED' && one !== 'UNUSED' && one !== 'CHANGED',
       ),
     );
+    // Only a code can time out, be left or be replaced by another one in the same browser.
+    expect(known('EndReason')).toEqual(
+      expect.arrayContaining(Object.keys(words.history.linkEnded)),
+    );
+    // What was said is corrected already, and the server says that separately.
+    const states = Object.keys(words.emailForm.state).filter((one) => one !== 'RETURNED_BEFORE');
+    expect(states.toSorted()).toEqual(known('FormLinkState'));
+    expect(Object.keys(words.emailForm.problem).toSorted()).toEqual(known('FormEmailProblem'));
+    expect(Object.keys(words.history.linkEmail).toSorted()).toEqual(known('FormEmailProblem'));
     expect(Object.keys(words.history.signed).toSorted()).toEqual(known('SignedBy'));
     for (const methods of Object.values(words.history.signed)) {
       expect(Object.keys(methods).toSorted()).toEqual(known('SigningMethod'));
@@ -7389,8 +7444,10 @@ describe('the Requests', () => {
     expect(Object.keys(words.signing.stage).toSorted()).toEqual(
       known('Stage')?.filter((one) => one !== 'NOT_OPEN'),
     );
-    expect(Object.keys(words.signing.show).toSorted()).toEqual(known('SigningDevice'));
-    expect(Object.keys(words.signing.scan).toSorted()).toEqual(known('SigningDevice'));
+    // No code is for a form that is emailed.
+    const withCode = known('SigningDevice')?.filter((one) => one !== 'EMAIL');
+    expect(Object.keys(words.signing.show).toSorted()).toEqual(withCode);
+    expect(Object.keys(words.signing.scan).toSorted()).toEqual(withCode);
     expect(Object.keys(words.signing.device).filter((one) => one !== 'OTHER')).toEqual(
       known('SigningDevice')?.toReversed(),
     );
@@ -8052,6 +8109,77 @@ describe('the Requests', () => {
       expect(shown()).toContain('24 December 2026, 12:30 am, Kim Invented');
       expect(has(GO)).toBe(false);
       expect(pages().size).toBe(1);
+    });
+
+    describe('who signed at home', () => {
+      const AT_HOME = {
+        signedForm: {
+          ...{ ...SIGNED_FORM, device: 'EMAIL' },
+          emailedTo: { address: 'signer@patient.example', at: '2026-12-23T13:30:00Z' },
+        },
+      };
+      /** Beside the check and beside the Signed Form, so that Staff compare it. */
+      const WHERE =
+        'Emailed to signer@patient.example by somebody in your practice, 24 December 2026, 12:30';
+      const placesOfWhere = () => text().replace(/\s/g, ' ').split(WHERE).length - 1;
+      const waysOf = () =>
+        [...screen.getByLabelText<HTMLSelectElement>(HOW).options].map((one) => one.value);
+      beforeEach(() => {
+        answers[OPEN] = signed(AT_HOME);
+        answers[RECORD] = () => Response.json(check(1));
+      });
+
+      it('begins with whether they were known before, and then has both ways', async () => {
+        await open('/requests/one');
+        expect(placesOfWhere()).toBe(2);
+        expect(text()).toContain('Never ask the patient to email a copy of their ID.');
+        expect(screen.queryByLabelText(HOW)).toBeNull();
+        pick(KNOWN, 'yes');
+        expect(waysOf()).toEqual(['', 'PHOTO_ID', 'MATCHED']);
+        pick(HOW, 'MATCHED');
+        expect(screen.getAllByLabelText(KNOWN)).toHaveLength(1);
+        expect(valueOf(KNOWN)).toBe('yes');
+        await press(GO);
+        expect(bodies(RECORD)).toEqual([
+          { packVersion: 1, version: 0, recordedBy: EMAIL, kind: 'MATCHED', knownBefore: true },
+        ]);
+      });
+
+      it('has only a photo ID for somebody new', async () => {
+        await open('/requests/one');
+        pick(KNOWN, 'yes');
+        pick(HOW, 'MATCHED');
+        // Another answer takes away what was chosen for the one before.
+        pick(KNOWN, 'no');
+        expect(waysOf()).toEqual(['', 'PHOTO_ID']);
+        expect(valueOf(HOW)).toBe('');
+        expect(text()).toContain("Then your own file isn't enough.");
+        seenInPerson();
+        await press(GO);
+        expect(bodies(RECORD)).toEqual([
+          { packVersion: 1, version: 0, recordedBy: EMAIL, kind: 'PHOTO_ID_IN_PERSON' },
+        ]);
+      });
+
+      it('needs that answer before anything is sent', async () => {
+        await open('/requests/one');
+        await press(GO);
+        expect(times(RECORD)).toBe(0);
+        const field = screen.getByLabelText(KNOWN);
+        expect(document.activeElement).toBe(field);
+        expect(
+          document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent,
+        ).toBe('Answer this question.');
+      });
+
+      it('is the same in the form of the Request', async () => {
+        answers[`${PACKS}/open`] = () => Response.json(pack(AT_HOME));
+        await open('/prepare/pack-of-one');
+        expect(placesOfWhere()).toBe(2);
+        expect(screen.queryByLabelText(HOW)).toBeNull();
+        pick(KNOWN, 'no');
+        expect(waysOf()).toEqual(['', 'PHOTO_ID']);
+      });
     });
 
     it('cannot be recorded for somebody who was not known before', async () => {
@@ -10809,6 +10937,243 @@ describe('the Requests', () => {
       await press('Personal phone');
       expect(reason()).toBe(words.signing.refused['page-old']);
       expect(reason()).not.toContain("didn't answer");
+    });
+
+    describe('by email', () => {
+      const SEND = `POST practices/${PRACTICE}/signing-packs/pack-of-one/form/email`;
+      const ADDRESS_FIELD = 'Email address of whoever signs';
+      const emailed = (more: object = {}) => ({
+        ...{ form: 'link-one', by: 'Lee Invented' },
+        ...{ at: '2026-12-23T13:30:00Z', until: '2027-01-06', endsSoon: false },
+        ...{ state: 'SENT', problem: null },
+        ...more,
+      });
+      const mailed = (more?: object, correction: string | null = null) =>
+        stage('NOT_OPEN', { canEmail: true, emailed: more, correction });
+      const lastEmail = (more: object = {}) => ({
+        ...{ form: 'link-one', address: 'signer@patient.example', isOffered: true },
+        ...more,
+      });
+      /** The address comes only with this, because it is recorded who sees it. */
+      const waiting = (more: object = {}) =>
+        one({
+          ...{ status: 'WAITING_FOR_SIGNATURE', email: 'zoe@patient.example' },
+          ...{ someoneElseSigns: false, ...more },
+        });
+      const says = () => text().replace(/\s/g, ' ');
+      beforeEach(() => {
+        answers[OPEN] = waiting();
+        answers[FORM] = mailed();
+      });
+
+      it('is not offered where no form can be emailed', async () => {
+        answers[FORM] = stage('NOT_OPEN', { canEmail: false });
+        await open('/requests/one');
+        expect(screen.queryByRole('button', { name: 'Email the form' })).toBeNull();
+        expect(text()).not.toContain(words.emailForm.phone);
+      });
+
+      it('goes to the patient, and then says how it stands', async () => {
+        await open('/requests/one');
+        expect(valueOf(ADDRESS_FIELD)).toBe('zoe@patient.example');
+        expect(says()).toContain(words.emailForm.phone);
+        expect(says()).toContain(words.emailForm.notChecked);
+        expect(says()).not.toContain(words.emailForm.endsLink);
+        answers[SEND] = () => {
+          answers[FORM] = mailed(emailed());
+          answers[OPEN] = waiting({ lastEmail: lastEmail({ address: 'zoe@patient.example' }) });
+          return new Response(null, { status: 204 });
+        };
+        const before = times(OPEN);
+        await press('Email the form');
+        expect(bodies(SEND)).toEqual([{ typedBy: EMAIL, address: 'zoe@patient.example' }]);
+        // Once more, for the address and the History, as the same page.
+        expect(times(OPEN)).toBe(before + 1);
+        expect(new Set(bodies(OPEN).map((body) => body.page)).size).toBe(1);
+        expect(says()).toContain('The form is on its way by email.');
+        expect(says()).toContain(
+          'Emailed to zoe@patient.example by Lee Invented, 24 December 2026, 12:30 am. The link works until 6 January 2027.',
+        );
+        expect(says()).toContain(words.emailForm.endsLink);
+        // The codes stay as they were.
+        expect(buttons()).toEqual(['Practice tablet', 'Personal phone']);
+        await press('Email the form');
+        expect(bodies(SEND)[1]).toEqual({
+          ...{ typedBy: EMAIL, address: 'zoe@patient.example', seen: 'link-one' },
+        });
+      });
+
+      it('begins empty when somebody else signs', async () => {
+        answers[OPEN] = waiting({ someoneElseSigns: true });
+        await open('/requests/one');
+        expect(valueOf(ADDRESS_FIELD)).toBe('');
+        answers[FORM] = mailed(emailed());
+        answers[OPEN] = waiting({ someoneElseSigns: true, lastEmail: lastEmail() });
+        await pass(30_000);
+        expect(valueOf(ADDRESS_FIELD)).toBe('signer@patient.example');
+      });
+
+      it.each<[string, object, object, string]>([
+        ['everything is as it was', {}, {}, 'signer@patient.example'],
+        ['it came back', { problem: 'RETURNED' }, {}, 'zoe@patient.example'],
+        ['the patient has another one', {}, { isOffered: false }, 'zoe@patient.example'],
+      ])('offers the last address only while it fits: %s', async (_, more, last, expected) => {
+        answers[FORM] = mailed(emailed(more));
+        answers[OPEN] = waiting({ lastEmail: lastEmail(last) });
+        await open('/requests/one');
+        expect(valueOf(ADDRESS_FIELD)).toBe(expected);
+        // It still says where it went.
+        expect(says()).toContain('Emailed to signer@patient.example by Lee Invented');
+        cleanup();
+        answers[OPEN] = waiting({ someoneElseSigns: true, lastEmail: lastEmail(last) });
+        await open('/requests/one');
+        expect(valueOf(ADDRESS_FIELD)).toBe(
+          expected === 'zoe@patient.example' ? '' : 'signer@patient.example',
+        );
+      });
+
+      it('asks once for an address that it does not get, and keeps what was sent', async () => {
+        await open('/requests/one');
+        type(ADDRESS_FIELD, 'other@patient.example');
+        answers[SEND] = () => {
+          answers[FORM] = mailed(emailed());
+          answers[OPEN] = unreachable;
+          return new Response(null, { status: 204 });
+        };
+        const before = times(OPEN);
+        await press('Email the form');
+        await pass(60_000);
+        expect(times(OPEN)).toBe(before + 1);
+        expect(says()).toContain('Emailed by Lee Invented, 24 December 2026, 12:30 am.');
+        expect(says()).not.toContain('Emailed to');
+        expect(valueOf(ADDRESS_FIELD)).toBe('other@patient.example');
+      });
+
+      it('keeps what is typed while the page asks how it stands', async () => {
+        await open('/requests/one');
+        type(ADDRESS_FIELD, 'other@patient');
+        answers[FORM] = mailed(emailed());
+        answers[OPEN] = waiting({ lastEmail: lastEmail() });
+        await pass(30_000);
+        expect(valueOf(ADDRESS_FIELD)).toBe('other@patient');
+        answers[SEND] = problem(422, 'email-wrong');
+        await press('Email the form');
+        const field = screen.getByLabelText(ADDRESS_FIELD);
+        expect(document.activeElement).toBe(field);
+        expect(
+          document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent,
+        ).toBe('This is not a complete email address.');
+        expect(valueOf(ADDRESS_FIELD)).toBe('other@patient');
+      });
+
+      it.each<[string, object, string[]]>([
+        ['is open', { state: 'OPENED' }, ['the right date of birth. It isn', '6 January 2027']],
+        [
+          'ends soon',
+          { endsSoon: true },
+          [words.emailForm.endsSoon, 'The link works until 6 January 2027.'],
+        ],
+        [
+          'is open and ends soon',
+          { endsSoon: true, state: 'OPENED' },
+          [words.emailForm.endsSoon, 'the right date of birth. It isn'],
+        ],
+        ['opens nothing', { state: 'BLOCKED' }, [words.emailForm.state.BLOCKED]],
+        ['ended with a reset', { state: 'ACCESS_ENDED' }, [words.emailForm.state.ACCESS_ENDED]],
+        ['perhaps never left', { problem: 'UNCLEAR' }, [words.emailForm.problem.UNCLEAR]],
+        ['was too late', { problem: 'TOO_LATE' }, [words.emailForm.problem.TOO_LATE]],
+        ['was refused', { problem: 'MARKED_BEFORE' }, [words.emailForm.problem.MARKED_BEFORE]],
+        ['is locked', { state: 'LOCKED' }, [words.emailForm.state.LOCKED]],
+        ['was sent back', { state: 'RETURNED' }, [words.emailForm.state.RETURNED_BEFORE]],
+        ['was changed', { state: 'CHANGED' }, [words.emailForm.state.CHANGED]],
+        ['is over', { state: 'ENDED' }, [words.emailForm.state.ENDED]],
+        ['came back', { problem: 'RETURNED' }, [words.emailForm.problem.RETURNED]],
+        ['was marked', { problem: 'COMPLAINT' }, [words.emailForm.problem.COMPLAINT]],
+        ['has no name', { by: null }, ['by somebody in your practice, 24 December']],
+        ['is unknown here', { state: 'LATER', problem: 'LATER' }, ['Emailed to signer@']],
+      ])('says when it %s', async (_, more, expected) => {
+        answers[FORM] = mailed(emailed(more));
+        answers[OPEN] = waiting({ lastEmail: lastEmail() });
+        await open('/requests/one');
+        expected.forEach((one) => {
+          expect(says()).toContain(one);
+        });
+        expect(says()).not.toContain('LATER');
+      });
+
+      it('asks for a correction only as long as one is needed', async () => {
+        answers[FORM] = mailed(emailed({ state: 'RETURNED' }), 'NAME');
+        answers[OPEN] = waiting({ lastEmail: lastEmail() });
+        await open('/requests/one');
+        expect(says()).toContain(words.emailForm.state.RETURNED);
+        answers[FORM] = mailed(emailed({ state: 'RETURNED' }));
+        await pass(30_000);
+        expect(says()).not.toContain('Correct the details first');
+        expect(says()).toContain(words.emailForm.state.RETURNED_BEFORE);
+      });
+
+      it.each<[string, Answer, RegExp]>([
+        ['it went out meanwhile', problem(409, 'form-email-changed'), /^No second email was sent/],
+        ['it was spam there', problem(409, 'form-email-refused'), /marked an email of your pract/],
+        ['nobody checked the practice', problem(403, 'practice-not-checked'), /checked your prac/],
+        ['it is signed', problem(409, 'pack-signed'), /is signed already/],
+        ['a clinic was refused', problem(409, 'entry-rejected'), /couldn't accept a clinic/],
+        ['the page is old', problem(400, 'bad-request'), /from before an update/],
+        ['the server is unreachable', unreachable, /didn't answer/],
+        [
+          'there were too many',
+          () =>
+            Response.json(
+              { status: 429, code: 'form-email-limit', nextAt: '2026-12-24T01:00:00Z' },
+              { status: 429 },
+            ),
+          /at 12:00\s?pm on 24 December/,
+        ],
+      ])('says why nothing left when %s, and looks again', async (_, answer, expected) => {
+        await open('/requests/one');
+        type(ADDRESS_FIELD, 'other@patient.example');
+        answers[SEND] = answer;
+        const before = times(FORM);
+        answers[FORM] = mailed(emailed({ form: 'link-two' }));
+        answers[OPEN] = waiting({ lastEmail: lastEmail({ form: 'link-two' }) });
+        await press('Email the form');
+        expect(reason()).toMatch(expected);
+        expect(times(FORM)).toBe(before + 1);
+        expect(says()).toContain('Emailed to signer@patient.example');
+        // What was typed can be sent again.
+        expect(valueOf(ADDRESS_FIELD)).toBe('other@patient.example');
+      });
+
+      it('is seen as signed at once, though no code was used', async () => {
+        await open('/requests/one');
+        answers[OPEN] = one({ status: 'READY_TO_SEND' });
+        const before = times(OPEN);
+        answers[FORM] = mailed(emailed({ state: 'SIGNED' }));
+        await pass(30_000);
+        expect(times(OPEN)).toBe(before + 1);
+        expect(screen.queryByRole('button', { name: 'Email the form' })).toBeNull();
+      });
+
+      it('is sent once, however often it is pressed', async () => {
+        await open('/requests/one');
+        answers[SEND] = () => new Promise(() => undefined);
+        await press('Email the form');
+        fireEvent.submit(screen.getByLabelText(ADDRESS_FIELD));
+        await pass(0);
+        expect(times(SEND)).toBe(1);
+      });
+
+      it('stays while a code is shown', async () => {
+        answers[FORM] = mailed(emailed());
+        answers[OPEN] = waiting({ lastEmail: lastEmail() });
+        await open('/requests/one');
+        answers[FORM] = stage('CODE_SHOWN', {
+          ...{ secondsLeft: 600, canEmail: true, emailed: emailed() },
+        });
+        await press('Practice tablet');
+        expect(picture()).toBeDefined();
+        expect(says()).toContain('Emailed to signer@patient.example');
+      });
     });
 
     it('is right after another screen, and its code is gone', async () => {

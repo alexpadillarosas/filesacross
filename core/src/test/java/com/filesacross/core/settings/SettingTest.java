@@ -152,6 +152,11 @@ class SettingTest {
     assertThat(Setting.LINK_AFTER_PAUSE.changedBy()).isEqualTo(Setting.ChangedBy.PRACTICE_ADMIN);
     assertThat(Setting.LONGEST_LINK.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
     assertThat(Setting.DATE_CHANGES_PER_DAY.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
+    assertRange(Setting.EMAILED_FORM, 14, 1, 60);
+    assertRange(Setting.FORM_EMAILS_PER_DAY, 3, 1, 10);
+    assertRange(Setting.FORM_EMAILS_PER_PRACTICE, 100, 20, 500);
+    assertThat(Setting.EMAILED_FORM.type()).isEqualTo(Setting.Type.DAYS);
+    assertThat(Setting.EMAILED_FORM.behaviour()).isEqualTo(Setting.Behaviour.FIXED_AT_START);
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {
@@ -225,7 +230,8 @@ class SettingTest {
             Setting.REMINDER_INTERVAL,
             Setting.REMINDERS,
             Setting.LATEST_CHOSEN_REMINDER,
-            Setting.LINK_AFTER_PAUSE);
+            Setting.LINK_AFTER_PAUSE,
+            Setting.EMAILED_FORM);
   }
 
   /** Written by hand, because a wrong kind would leave something open for too long. */
@@ -257,7 +263,8 @@ class SettingTest {
             Setting.REQUEST_TO_SEND,
             Setting.UNSIGNED_REQUEST_KEPT,
             Setting.UPLOAD_LINK,
-            Setting.UNSENT_UPLOAD);
+            Setting.UNSENT_UPLOAD,
+            Setting.EMAILED_FORM);
     assertThat(Setting.values())
         .filteredOn(setting -> Running.of(setting) == Running.PROTECTS)
         .containsExactly(Setting.SIGN_IN_LOCK);

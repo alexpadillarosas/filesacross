@@ -461,6 +461,13 @@ public final class EndpointRegistry {
               new Id("pack", Practice::signingPack)),
           openWorkOfPractice(
               "GET", "signing-packs/{pack}/form", new Id("pack", Practice::signingPack)),
+          // The same is tried in EmailFormTest.
+          workOfPractice(
+              "POST",
+              "signing-packs/{pack}/form/email",
+              Work.SHOWN_TO_VISITORS,
+              new Id("pack", Practice::signingPack),
+              new Id("seen", Practice::openForm)),
           // The same is tried in SignedFormsTest.
           openWorkOfPractice(
               "POST",
@@ -565,6 +572,7 @@ public final class EndpointRegistry {
           entry("POST", "/api/staff/set-up/finish", SignIn.NONE, NOTHING),
           entry("GET", "/api/staff/status", SignIn.NONE, NOTHING),
           entry("POST", "/api/visitor/forms/open", SignIn.NONE, NOTHING),
+          entry("POST", "/api/visitor/forms/from-email", SignIn.NONE, NOTHING),
           // It answers the same, whatever the browser had open.
           entry(
               "POST",

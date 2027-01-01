@@ -118,7 +118,7 @@ public class Gate {
   private static boolean isSigner(Caller caller) {
     return caller instanceof Caller.GrantHolder holder
         && switch (holder.purpose()) {
-          case SIGN_ON_TABLET, SIGN_ON_PHONE -> true;
+          case SIGN_ON_TABLET, SIGN_ON_PHONE, SIGN_BY_EMAIL -> true;
           case UPLOAD -> false;
         };
   }

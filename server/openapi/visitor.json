@@ -196,9 +196,36 @@
           }
         }
       },
-      "FormNow" : {
-        "required" : [ "secondsLeft", "secondsUntilWarning", "canStay" ],
+      "FormFromEmail" : {
+        "required" : [ "form", "device", "now" ],
         "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "device" : {
+            "$ref" : "#/components/schemas/SigningDevice"
+          },
+          "now" : {
+            "$ref" : "#/components/schemas/FormNow"
+          }
+        }
+      },
+      "FormFromEmailRequest" : {
+        "required" : [ "token", "dateOfBirth" ],
+        "type" : "object",
+        "properties" : {
+          "token" : {
+            "type" : "string"
+          },
+          "dateOfBirth" : {
+            "type" : "string"
+          }
+        }
+      },
+      "FormNow" : {
+        "type" : "object",
+        "required" : [ "secondsLeft", "secondsUntilWarning", "canStay" ],
         "properties" : {
           "secondsLeft" : {
             "type" : "integer",
@@ -893,7 +920,7 @@
       },
       "SigningDevice" : {
         "type" : "string",
-        "enum" : [ "TABLET", "PHONE" ]
+        "enum" : [ "TABLET", "PHONE", "EMAIL" ]
       },
       "SigningMethod" : {
         "type" : "string",
@@ -1149,6 +1176,97 @@
     }
   },
   "paths" : {
+    "/api/visitor/forms/from-email" : {
+      "post" : {
+        "operationId" : "openFromEmail",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FormFromEmailRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The date of birth is right, and the form is open in this browser only",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FormFromEmail"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "link-refused, for every link that opens nothing, whatever the reason and whatever was typed. Or not-possible-now, when it may work again later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "form-locked, after too many wrong dates of birth, whatever is typed now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "birth-date-wrong, or not-a-date, which is no try",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. The date can count as a try all the same",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Open From Email",
+        "tags" : [ "Form Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
     "/api/visitor/forms/leave" : {
       "post" : {
         "operationId" : "leaveForm",

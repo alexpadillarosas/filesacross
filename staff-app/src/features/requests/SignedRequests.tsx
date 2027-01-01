@@ -99,6 +99,7 @@ export function SignedRequests(props: SignedRequestsProps) {
         check={pack.patientCheck}
         canCheck={pack.canCheckPatient}
         isSigned
+        signed={pack.signedForm}
         onChecked={(now) => {
           onPart((before) => withPatientCheck(before, now));
         }}

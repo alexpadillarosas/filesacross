@@ -35,8 +35,14 @@ import java.util.UUID;
  * clock. What the subject is, and whether the visitor's answer is right, only the module knows that
  * the purpose belongs to.
  *
- * <p>A link that is sent and can be opened again and again is something else: see {@link
- * UploadLinks}. Nothing here finds one, ends one or removes one, except {@link #delete}.
+ * <p>The same can be done with a link that was emailed. It lives beside a code for the same
+ * subject. Only the right answer opens it, and it outlives what it opened: when that is closed, the
+ * link can be opened again with the same answer. Its tries are counted over its whole life, for all
+ * browsers together. Whether such a link still has time is worked out by {@code
+ * core.end_with_stops}, because its stored end never moves.
+ *
+ * <p>A link for files is something else: see {@link UploadLinks}. Nothing here finds one, ends one
+ * or removes one, except {@link #delete}.
  *
  * <p>Rows are held in the order practice, whatever the subject is, person, grant, session. So
  * whoever changes a session holds its grant first.
@@ -64,7 +70,9 @@ public class Grants {
     /** Whoever made it was removed or reset, or has another role. */
     ACCESS_ENDED,
     /** By the visitor, who did what it was for. */
-    SIGNED
+    SIGNED,
+    /** What the visitor would see is something else now. Only for a link that was emailed. */
+    CHANGED
   }
 
   /**
@@ -80,19 +88,30 @@ public class Grants {
   /**
    * A visitor's session as a request finds it.
    *
+   * @param opening as {@link Held#opening} says it
    * @param subject what the visitor opened, and nothing else
    * @param scope of the practice, for everything the request does
    */
-  public record Visit(Caller.GrantHolder caller, UUID subject, PracticeScope scope) {}
+  public record Visit(Caller.GrantHolder caller, UUID opening, UUID subject, PracticeScope scope) {}
 
   /**
    * The same inside a transaction, where it is asked again.
    *
+   * @param session names it, and is no secret
    * @param endsLatest whatever the visitor does
    */
-  public record Held(Caller.GrantHolder caller, UUID subject, Instant endsAt, Instant endsLatest) {
+  public record Held(
+      Caller.GrantHolder caller, UUID session, UUID subject, Instant endsAt, Instant endsLatest) {
     public UUID grant() {
       return caller.grant();
+    }
+
+    /**
+     * Names what this browser opened, and nothing that was opened later. A code opens only once,
+     * but a link that was emailed can do so again and again.
+     */
+    public UUID opening() {
+      return caller.purpose().outlivesSession() ? session : caller.grant();
     }
 
     public boolean isConfirmed() {
@@ -120,6 +139,14 @@ public class Grants {
       Instant codeUntil,
       EndReason reason) {}
 
+  /**
+   * A link that was emailed.
+   *
+   * @param isOver whether its own time is over, with the time that the practice was suspended
+   * @param reason why it ended before that, or null when it didn't
+   */
+  public record Emailed(UUID grant, UUID subject, boolean isOver, EndReason reason) {}
+
   /** What the limit calls "per day". A grant that ended stays as long. */
   private static final Duration DAY = Duration.ofDays(1);
 
@@ -138,7 +165,7 @@ public class Grants {
 
   /**
    * Nothing when another code can be shown now, or else the moment when it can. Every code for the
-   * subject counts, whatever its purpose was.
+   * subject counts, whatever its purpose was. Links that were emailed are counted apart.
    */
   public Optional<Instant> waitUntil(Connection connection, GrantPurpose purpose, UUID subject)
       throws SQLException {
@@ -147,11 +174,13 @@ public class Grants {
         connection.prepareStatement(
             """
             SELECT made_at FROM core.access_grant WHERE subject_id = ? AND made_at > ?
+              AND (purpose = 'SIGN_BY_EMAIL') = ?
             ORDER BY made_at DESC OFFSET ? LIMIT 1\
             """)) {
       question.setObject(1, subject);
       question.setObject(2, at(clock.instant().minus(DAY)));
-      question.setInt(3, limit - 1);
+      question.setBoolean(3, purpose == GrantPurpose.SIGN_BY_EMAIL);
+      question.setInt(4, limit - 1);
       try (var answer = question.executeQuery()) {
         return answer.next() ? Optional.of(moment(answer, 1).plus(DAY)) : Optional.empty();
       }
@@ -160,11 +189,30 @@ public class Grants {
 
   /**
    * A new code. The last one for the same subject, and whatever it opened, end with it, whatever
-   * its purpose was. The caller holds the subject, and has asked {@link #waitUntil}.
+   * its purpose was. A link that was emailed goes on. The caller holds the subject, and has asked
+   * {@link #waitUntil}.
    */
   public Code make(Connection connection, GrantPurpose purpose, UUID subject, UUID person)
       throws SQLException {
-    var live = live(connection, subject);
+    return make(connection, purpose, subject, person, SecretToken.next());
+  }
+
+  /**
+   * A new link for an email. It ends the last one for the same subject, and no code. The caller
+   * does as above.
+   *
+   * @param token from {@link SecretToken}. It was made before the transaction, because the email
+   *     holds it encrypted
+   */
+  public Code makeForEmail(Connection connection, UUID subject, UUID person, String token)
+      throws SQLException {
+    return make(connection, GrantPurpose.SIGN_BY_EMAIL, subject, person, token);
+  }
+
+  private Code make(
+      Connection connection, GrantPurpose purpose, UUID subject, UUID person, String token)
+      throws SQLException {
+    var live = live(connection, subject, purpose == GrantPurpose.SIGN_BY_EMAIL);
     if (live.isPresent() && !endWhenOver(connection, live.get())) {
       end(connection, live.get(), EndReason.REPLACED, Actor.person(person));
     }
@@ -172,7 +220,6 @@ public class Grants {
     var now = clock.instant();
     var id = Ids.next(now);
     var until = now.plus(SettingValues.time(connection, rules.code()));
-    var token = SecretToken.next();
     try (var change =
         connection.prepareStatement(
             """
@@ -189,13 +236,16 @@ public class Grants {
       change.setObject(7, at(until));
       change.executeUpdate();
     }
-    history.record(connection, rules.shown(), Actor.person(person), subject, deviceOf(purpose));
+    history.record(connection, rules.made(), Actor.person(person), subject, deviceOf(purpose));
     return new Code(id, token, until);
   }
 
-  /** How far it went, as it is now. Nothing when there was none within the last day. */
+  /**
+   * How far the last code went, as it is now. Nothing when there was none within the last day. It
+   * says nothing about a link that was emailed.
+   */
   public Optional<Newest> newest(Connection connection, UUID subject) throws SQLException {
-    var live = live(connection, subject);
+    var live = live(connection, subject, false);
     if (live.isPresent()) {
       endWhenOver(connection, live.get());
     }
@@ -204,7 +254,7 @@ public class Grants {
             """
             SELECT id, purpose, opened_at IS NOT NULL, confirmed_at IS NOT NULL, expires_at,
               end_reason
-            FROM core.access_grant WHERE subject_id = ?
+            FROM core.access_grant WHERE subject_id = ? AND purpose <> 'SIGN_BY_EMAIL'
             ORDER BY ended_at IS NULL DESC, made_at DESC LIMIT 1\
             """)) {
       question.setObject(1, subject);
@@ -228,14 +278,14 @@ public class Grants {
   /**
    * The right answer to the question that comes first is another one now, so whoever has the
    * subject open must answer again. The tries begin again too: nobody who holds the device can
-   * bring this about.
+   * bring this about. A link that was emailed ends instead: see {@link #endEmailed}.
    */
   public static void askAgain(Connection connection, UUID subject) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             UPDATE core.access_grant SET confirmed_at = NULL, tries = 0
-            WHERE subject_id = ? AND ended_at IS NULL\
+            WHERE subject_id = ? AND ended_at IS NULL AND purpose <> 'SIGN_BY_EMAIL'\
             """)) {
       change.setObject(1, subject);
       change.executeUpdate();
@@ -255,7 +305,7 @@ public class Grants {
             """
             UPDATE core.access_grant SET confirmed_at = NULL,
               tries = CASE WHEN confirmed_at IS NULL THEN tries ELSE 0 END
-            WHERE id = ? AND token_hash = ? AND ended_at IS NULL\
+            WHERE id = ? AND token_hash = ? AND ended_at IS NULL AND purpose <> 'SIGN_BY_EMAIL'\
             """)) {
       change.setObject(1, held.grant());
       change.setBytes(2, SecretToken.hash(code));
@@ -272,14 +322,14 @@ public class Grants {
         : Optional.empty();
   }
 
-  /** Nothing for a code that was used, was replaced, or is too old. */
+  /** Nothing for a code that was used, was replaced, or is too old, and for every link. */
   public Optional<Unopened> unopened(Connection connection, String token) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
             SELECT id, purpose, subject_id FROM core.access_grant
             WHERE token_hash = ? AND opened_at IS NULL AND ended_at IS NULL AND expires_at > ?
-              AND purpose <> 'UPLOAD'\
+              AND purpose NOT IN ('UPLOAD', 'SIGN_BY_EMAIL')\
             """)) {
       question.setBytes(1, SecretToken.hash(token));
       question.setObject(2, at(clock.instant()));
@@ -315,8 +365,13 @@ public class Grants {
         return Optional.empty();
       }
     }
-    var idle = SettingValues.time(connection, GrantRules.of(code.purpose()).idle());
-    var latest = latest(connection, code.purpose(), now);
+    return Optional.of(startSession(connection, code.grant(), code.purpose(), now));
+  }
+
+  private static String startSession(
+      Connection connection, UUID grant, GrantPurpose purpose, Instant now) throws SQLException {
+    var idle = SettingValues.time(connection, GrantRules.of(purpose).idle());
+    var latest = latest(connection, purpose, now);
     var token = SecretToken.next();
     try (var change =
         connection.prepareStatement(
@@ -325,13 +380,117 @@ public class Grants {
             VALUES (?, ?, ?, ?, ?)\
             """)) {
       change.setObject(1, Ids.next(now));
-      change.setObject(2, code.grant());
+      change.setObject(2, grant);
       change.setBytes(3, SecretToken.hash(token));
       change.setObject(4, at(now));
       change.setObject(5, at(earlier(now.plus(idle), latest)));
       change.executeUpdate();
     }
-    return Optional.of(token);
+    return token;
+  }
+
+  /** The emailed link with this token, whatever became of it. It holds nothing. */
+  public Optional<Emailed> emailed(Connection connection, String token) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id, subject_id, core.end_with_stops(made_at, expires_at, moment) <= moment,
+              end_reason
+            FROM core.access_grant, (SELECT ?::timestamptz AS moment) now
+            WHERE token_hash = ? AND purpose = 'SIGN_BY_EMAIL'\
+            """)) {
+      question.setObject(1, at(clock.instant()));
+      question.setBytes(2, SecretToken.hash(token));
+      try (var answer = question.executeQuery()) {
+        if (!answer.next()) {
+          return Optional.empty();
+        }
+        var reason = answer.getString(4);
+        return Optional.of(
+            new Emailed(
+                answer.getObject(1, UUID.class),
+                answer.getObject(2, UUID.class),
+                answer.getBoolean(3),
+                reason == null ? null : EndReason.valueOf(reason)));
+      }
+    }
+  }
+
+  /** Whether an emailed link hasn't ended. Whether its time is over, the caller knows better. */
+  public boolean isEmailedLive(Connection connection, UUID grant) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.access_grant
+            WHERE id = ? AND purpose = 'SIGN_BY_EMAIL' AND ended_at IS NULL\
+            """)) {
+      question.setObject(1, grant);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /**
+   * The same, held until the transaction ends. The practice, if it is held, and the subject come
+   * before.
+   */
+  public Optional<Emailed> holdEmailed(Connection connection, String token) throws SQLException {
+    var link = emailed(connection, token);
+    if (link.isPresent()) {
+      liveGrant(connection, link.get().grant());
+    }
+    // It can have ended before it was held.
+    return emailed(connection, token);
+  }
+
+  /**
+   * Opens a link with the answer that was counted and is right. Whatever it opened before ends, so
+   * there is one browser at a time. The caller holds the practice, the subject and the link, and
+   * has asked again whether it is still possible.
+   *
+   * @return the token of the new session
+   */
+  public String openEmailed(Connection connection, Emailed link) throws SQLException {
+    var purpose = GrantPurpose.SIGN_BY_EMAIL;
+    var now = clock.instant();
+    closeSession(connection, link.grant());
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.access_grant SET opened_at = coalesce(opened_at, ?), confirmed_at = ?,
+              tries = tries - 1, wrong_answers = wrong_answers - 1
+            WHERE id = ? AND ended_at IS NULL\
+            """)) {
+      change.setObject(1, at(now));
+      change.setObject(2, at(now));
+      change.setObject(3, link.grant());
+      if (change.executeUpdate() != 1) {
+        throw new IllegalStateException("A link that has ended opens nothing");
+      }
+    }
+    history.record(
+        connection,
+        GrantRules.of(purpose).confirmed(),
+        Actor.VISITOR,
+        link.subject(),
+        deviceOf(purpose));
+    return startSession(connection, link.grant(), purpose, now);
+  }
+
+  /** So that the question is asked again before anybody sees anything. */
+  private static void closeSession(Connection connection, UUID grant) throws SQLException {
+    try (var change =
+        connection.prepareStatement("DELETE FROM core.visitor_session WHERE grant_id = ?")) {
+      change.setObject(1, grant);
+      change.executeUpdate();
+    }
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.access_grant SET confirmed_at = NULL WHERE id = ?")) {
+      change.setObject(1, grant);
+      change.executeUpdate();
+    }
   }
 
   /**
@@ -343,7 +502,7 @@ public class Grants {
     return scopeOf(token)
         .flatMap(scope ->
             run(scope, connection -> held(connection, token))
-                .map(held -> new Visit(held.caller(), held.subject(), scope)));
+                .map(held -> new Visit(held.caller(), held.opening(), held.subject(), scope)));
   }
 
   private Optional<PracticeScope> scopeOf(String session) {
@@ -358,6 +517,7 @@ public class Grants {
   public Optional<Held> held(Connection connection, String token) throws SQLException {
     UUID grant;
     GrantPurpose purpose;
+    UUID session;
     UUID subject;
     boolean isConfirmed;
     Instant endsAt;
@@ -366,7 +526,7 @@ public class Grants {
         connection.prepareStatement(
             """
             SELECT g.id, g.purpose, g.subject_id, g.confirmed_at IS NOT NULL, s.ends_at,
-              s.started_at
+              s.started_at, s.id
             FROM core.visitor_session s JOIN core.access_grant g ON g.id = s.grant_id
             WHERE s.token_hash = ? AND g.ended_at IS NULL\
             """)) {
@@ -381,6 +541,7 @@ public class Grants {
         isConfirmed = answer.getBoolean(4);
         endsAt = moment(answer, 5);
         startedAt = moment(answer, 6);
+        session = answer.getObject(7, UUID.class);
       }
     }
     if (!clock.instant().isBefore(endsAt)) {
@@ -393,6 +554,7 @@ public class Grants {
     return Optional.of(
         new Held(
             new Caller.GrantHolder(grant, purpose, PracticeStates.current(connection), isConfirmed),
+            session,
             subject,
             endsAt,
             latest(connection, purpose, startedAt)));
@@ -430,7 +592,8 @@ public class Grants {
       change.setBytes(2, SecretToken.hash(token));
       change.setObject(3, at(now));
       return change.executeUpdate() == 1
-          ? Optional.of(new Held(held.caller(), held.subject(), end, held.endsLatest()))
+          ? Optional.of(
+              new Held(held.caller(), held.session(), held.subject(), end, held.endsLatest()))
           : Optional.empty();
     }
   }
@@ -459,15 +622,40 @@ public class Grants {
    * the other way round, whoever makes the database slow would have more tries.
    */
   public Optional<Try> countTry(Connection connection, Held held) throws SQLException {
-    var limit =
-        SettingValues.count(connection, GrantRules.of(held.caller().purpose()).wrongAnswers());
+    return countTry(connection, held.grant(), held.caller().purpose());
+  }
+
+  /** The same for a link that nobody has opened. It waits for nothing but the link itself. */
+  public Optional<Try> countTry(Connection connection, Emailed link) throws SQLException {
+    return countTry(connection, link.grant(), GrantPurpose.SIGN_BY_EMAIL);
+  }
+
+  /**
+   * The answer that was counted is right, but the link couldn't be opened, so it costs nothing.
+   * Nothing happens when the link has ended since.
+   */
+  public static void giveTryBack(Connection connection, Emailed link) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.access_grant SET tries = tries - 1, wrong_answers = wrong_answers - 1
+            WHERE id = ? AND ended_at IS NULL AND tries > 0\
+            """)) {
+      change.setObject(1, link.grant());
+      change.executeUpdate();
+    }
+  }
+
+  private static Optional<Try> countTry(Connection connection, UUID grant, GrantPurpose purpose)
+      throws SQLException {
+    var limit = SettingValues.count(connection, GrantRules.of(purpose).wrongAnswers());
     try (var change =
         connection.prepareStatement(
             """
             UPDATE core.access_grant SET tries = tries + 1, wrong_answers = wrong_answers + 1
             WHERE id = ? AND ended_at IS NULL AND tries < ? RETURNING tries\
             """)) {
-      change.setObject(1, held.grant());
+      change.setObject(1, grant);
       change.setInt(2, limit);
       try (var answer = change.executeQuery()) {
         return answer.next() ? Optional.of(new Try(answer.getInt(1) >= limit)) : Optional.empty();
@@ -498,6 +686,7 @@ public class Grants {
     }
     return new Held(
         new Caller.GrantHolder(caller.grant(), caller.purpose(), caller.practice(), true),
+        held.session(),
         held.subject(),
         held.endsAt(),
         held.endsLatest());
@@ -516,14 +705,97 @@ public class Grants {
     return true;
   }
 
+  /** The link was given too many wrong answers. Nothing happens when it has ended already. */
+  public void lock(Connection connection, Emailed link) throws SQLException {
+    var live = liveGrant(connection, link.grant());
+    if (live.isPresent()) {
+      end(connection, live.get(), EndReason.WRONG_ANSWERS, Actor.VISITOR);
+    }
+  }
+
   /**
-   * What the code for this subject was for can't be done any more. Its code opens nothing from now
-   * on, and what it opened ends. The caller holds the subject.
+   * What the visitor has open can't be done now. A link that was emailed is only closed, because it
+   * can be possible again later.
+   */
+  public void stop(Connection connection, Held held) throws SQLException {
+    close(connection, held, EndReason.NOT_POSSIBLE);
+  }
+
+  /**
+   * Closes what this browser opened. Another one can have opened the same link before its grant was
+   * held here, and that one goes on.
+   */
+  private void close(Connection connection, Held held, EndReason reason) throws SQLException {
+    var live = liveGrant(connection, held.grant());
+    if (live.isPresent() && isStillThere(connection, held.session())) {
+      closeOrEnd(connection, live.get(), reason, Actor.VISITOR);
+    }
+  }
+
+  private static boolean isStillThere(Connection connection, UUID session) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT 1 FROM core.visitor_session WHERE id = ?")) {
+      question.setObject(1, session);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /**
+   * The visitor did what it was for. Every other code or link for the same subject ends too,
+   * because it can be done only once. False when the own one had ended already, and then the others
+   * go on.
+   */
+  public boolean endSigned(Connection connection, Held held) throws SQLException {
+    return endAllWith(connection, held, EndReason.SIGNED, EndReason.NOT_POSSIBLE);
+  }
+
+  /**
+   * The visitor said that something is wrong. Every other code or link for the same subject ends
+   * too, because it shows the same. False as above. What is wrong, the caller records.
+   */
+  public boolean endReturned(Connection connection, Held held) throws SQLException {
+    return endAllWith(connection, held, EndReason.RETURNED, EndReason.RETURNED);
+  }
+
+  private boolean endAllWith(Connection connection, Held held, EndReason reason, EndReason ofOthers)
+      throws SQLException {
+    var all = lives(connection, held.subject());
+    if (all.stream().noneMatch(live -> live.id().equals(held.grant()))) {
+      return false;
+    }
+    for (var live : all) {
+      if (live.id().equals(held.grant())) {
+        end(connection, live, reason, Actor.VISITOR);
+      } else if (!endWhenOver(connection, live)) {
+        end(connection, live, ofOthers, Actor.VISITOR);
+      }
+    }
+    return true;
+  }
+
+  /**
+   * What the codes and the link for this subject were for can't be done any more. They open nothing
+   * from now on, and what they opened ends. The caller holds the subject.
    */
   public void endFor(Connection connection, UUID subject, Actor actor) throws SQLException {
-    var live = live(connection, subject);
+    for (var live : lives(connection, subject)) {
+      if (!endWhenOver(connection, live)) {
+        end(connection, live, EndReason.NOT_POSSIBLE, actor);
+      }
+    }
+  }
+
+  /**
+   * Ends only the link that was emailed for this subject, if there is one. The caller holds the
+   * subject.
+   */
+  public void endEmailed(Connection connection, UUID subject, EndReason reason, Actor actor)
+      throws SQLException {
+    var live = live(connection, subject, true);
     if (live.isPresent() && !endWhenOver(connection, live.get())) {
-      end(connection, live.get(), EndReason.NOT_POSSIBLE, actor);
+      end(connection, live.get(), reason, actor);
     }
   }
 
@@ -534,10 +806,10 @@ public class Grants {
 
   /**
    * Ends what a browser has open, in a transaction of its own. Nothing happens when there is
-   * nothing.
+   * nothing. The link that opened it goes on, if it was emailed.
    *
    * @param token or null
-   * @param which the only grant that is meant, or null for whatever it is
+   * @param which the only {@link Held#opening} that is meant, or null for whatever it is
    */
   public void leave(String token, UUID which, EndReason reason) {
     scopeOf(token)
@@ -546,8 +818,8 @@ public class Grants {
                 scope,
                 connection -> {
                   var held = held(connection, token);
-                  if (held.isPresent() && (which == null || which.equals(held.get().grant()))) {
-                    end(connection, held.get(), reason);
+                  if (held.isPresent() && (which == null || which.equals(held.get().opening()))) {
+                    close(connection, held.get(), reason);
                   }
                   return null;
                 }));
@@ -559,22 +831,23 @@ public class Grants {
    * code has replaced the cookie of this browser, or the grant was removed a day after its end.
    *
    * @param token or null
+   * @param opening as {@link Held#opening} says it
    */
-  public boolean wasSigned(String token, UUID grant) {
+  public boolean wasSigned(String token, UUID opening) {
     return scopeOf(token)
         .map(scope ->
             run(
                 scope,
                 connection -> {
-                  var before = endOf(connection, token, grant);
+                  var before = endOf(connection, token, opening);
                   if (before.isEmpty() || before.get().reason() != null) {
                     return isSigned(before);
                   }
-                  var live = liveGrant(connection, grant);
+                  var live = liveGrant(connection, before.get().grant());
                   if (live.isPresent()) {
                     endWhenOver(connection, live.get());
                   }
-                  return isSigned(endOf(connection, token, grant));
+                  return isSigned(endOf(connection, token, opening));
                 }))
         .orElse(false);
   }
@@ -582,46 +855,80 @@ public class Grants {
   /**
    * @param reason or null while it hasn't ended
    */
-  private record End(String reason) {}
+  private record End(UUID grant, String reason) {}
 
   private static boolean isSigned(Optional<End> end) {
     return end.isPresent() && EndReason.SIGNED.name().equals(end.get().reason());
   }
 
   /** Nothing when this session never had it. */
-  private static Optional<End> endOf(Connection connection, String token, UUID grant)
+  private static Optional<End> endOf(Connection connection, String token, UUID opening)
       throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT g.end_reason FROM core.visitor_session s JOIN core.access_grant g ON g.id = s.grant_id
-            WHERE s.token_hash = ? AND g.id = ?\
+            SELECT g.id, g.end_reason
+            FROM core.visitor_session s JOIN core.access_grant g ON g.id = s.grant_id
+            WHERE s.token_hash = ?
+              AND CASE WHEN g.purpose = 'SIGN_BY_EMAIL' THEN s.id ELSE g.id END = ?\
             """)) {
       question.setBytes(1, SecretToken.hash(token));
-      question.setObject(2, grant);
+      question.setObject(2, opening);
       try (var answer = question.executeQuery()) {
-        return answer.next() ? Optional.of(new End(answer.getString(1))) : Optional.empty();
+        return answer.next()
+            ? Optional.of(new End(answer.getObject(1, UUID.class), answer.getString(2)))
+            : Optional.empty();
       }
     }
   }
 
   /**
    * Ends every code that somebody made, and whatever it opened. Whoever was removed, was reset or
-   * has another role can have kept one, and nobody knows who holds the other device.
+   * has another role can have kept one, and nobody knows who holds the other device. A link that
+   * was emailed goes on, as an Upload Link does: whoever got it can't know who sent it. Only a
+   * reset ends those too: see {@link #endEmailedBy}.
    *
    * @param by who changed the access of that person. Holds the practice, so that no new one is made
    *     meanwhile
    */
   public void endAllBy(Connection connection, UUID person, Actor by) throws SQLException {
     try (var question =
-        connection.prepareStatement(LIVE + "g.made_by = ? ORDER BY g.id FOR NO KEY UPDATE")) {
+        connection.prepareStatement(
+            LIVE
+                + "g.made_by = ? AND g.purpose <> 'SIGN_BY_EMAIL'"
+                + " ORDER BY g.id FOR NO KEY UPDATE")) {
       question.setObject(1, person);
       endAll(connection, lives(question), by);
     }
   }
 
   /**
-   * The same for everybody of the practice of the transaction, which is held.
+   * Ends every link that somebody emailed. Whoever had the sign-in of that person could have sent
+   * them to an address of their own.
+   *
+   * @param by as above
+   * @return the subjects, for which no email may wait any more
+   */
+  public List<UUID> endEmailedBy(Connection connection, UUID person, Actor by) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            LIVE
+                + "g.made_by = ? AND g.purpose = 'SIGN_BY_EMAIL'"
+                + " ORDER BY g.id FOR NO KEY UPDATE")) {
+      question.setObject(1, person);
+      var links = lives(question);
+      for (var link : links) {
+        if (!endWhenOver(connection, link)) {
+          end(connection, link, EndReason.ACCESS_ENDED, by);
+        }
+      }
+      return links.stream().map(Live::subject).toList();
+    }
+  }
+
+  /**
+   * The same for everybody of the practice of the transaction, which is held. What an emailed link
+   * opened is closed, and the link itself goes on after the suspension.
    *
    * @param by who suspended it
    */
@@ -636,14 +943,15 @@ public class Grants {
   private void endAll(Connection connection, List<Live> grants, Actor by) throws SQLException {
     for (var grant : grants) {
       if (!endWhenOver(connection, grant)) {
-        end(connection, grant, EndReason.ACCESS_ENDED, by);
+        closeOrEnd(connection, grant, EndReason.ACCESS_ENDED, by);
       }
     }
   }
 
   /**
    * For the clean-up: ends what is over, and removes what ended long ago. Skips what somebody
-   * holds.
+   * holds. A link that was emailed stays as long as its subject, because it says why nobody could
+   * sign with it.
    */
   public void removeOld(Connection connection, Instant now) throws SQLException {
     for (var grant : over(connection, now)) {
@@ -654,11 +962,24 @@ public class Grants {
             """
             DELETE FROM core.access_grant WHERE id IN (
               SELECT id FROM core.access_grant WHERE ended_at <= ? AND made_at <= ?
-                AND purpose <> 'UPLOAD'
+                AND purpose NOT IN ('UPLOAD', 'SIGN_BY_EMAIL')
               FOR UPDATE SKIP LOCKED)\
             """)) {
       change.setObject(1, at(now.minus(DAY)));
       change.setObject(2, at(now.minus(DAY)));
+      change.executeUpdate();
+    }
+    // The browser that signed with one can ask as long about it as with a code.
+    try (var change =
+        connection.prepareStatement(
+            """
+            DELETE FROM core.visitor_session WHERE grant_id IN (
+              SELECT g.id FROM core.access_grant g
+              WHERE g.ended_at <= ? AND g.purpose = 'SIGN_BY_EMAIL'
+                AND EXISTS (SELECT FROM core.visitor_session s WHERE s.grant_id = g.id)
+              ORDER BY g.id FOR NO KEY UPDATE SKIP LOCKED)\
+            """)) {
+      change.setObject(1, at(now.minus(DAY)));
       change.executeUpdate();
     }
   }
@@ -677,8 +998,24 @@ public class Grants {
       WHERE g.ended_at IS NULL AND g.purpose <> 'UPLOAD' AND \
       """;
 
-  private static Optional<Live> live(Connection connection, UUID subject) throws SQLException {
-    return liveWith(connection, "g.subject_id = ?", subject);
+  /**
+   * @param isEmailed whether the link that was emailed is meant, and not the code
+   */
+  private static Optional<Live> live(Connection connection, UUID subject, boolean isEmailed)
+      throws SQLException {
+    return liveWith(
+        connection,
+        "g.purpose " + (isEmailed ? "=" : "<>") + " 'SIGN_BY_EMAIL' AND g.subject_id = ?",
+        subject);
+  }
+
+  /** The code and the link, in the order in which everybody holds them. */
+  private static List<Live> lives(Connection connection, UUID subject) throws SQLException {
+    try (var question =
+        connection.prepareStatement(LIVE + "g.subject_id = ? ORDER BY g.id FOR NO KEY UPDATE")) {
+      question.setObject(1, subject);
+      return lives(question);
+    }
   }
 
   private static Optional<Live> liveGrant(Connection connection, UUID grant) throws SQLException {
@@ -698,7 +1035,8 @@ public class Grants {
         connection.prepareStatement(
             LIVE
                 + """
-                (g.opened_at IS NULL AND g.expires_at <= ? OR EXISTS (
+                ((g.opened_at IS NULL OR g.purpose = 'SIGN_BY_EMAIL') AND g.expires_at <= ?
+                  OR EXISTS (
                   SELECT FROM core.visitor_session s WHERE s.grant_id = g.id AND s.ends_at <= ?))
                 ORDER BY g.id FOR NO KEY UPDATE SKIP LOCKED\
                 """)) {
@@ -727,6 +1065,9 @@ public class Grants {
   /** False when it still has time. It ended at that moment, however late somebody notices. */
   private boolean endWhenOver(Connection connection, Live grant) throws SQLException {
     var now = clock.instant();
+    if (grant.purpose().outlivesSession()) {
+      return endWhenOver(connection, grant, now);
+    }
     if (!grant.isOpened()) {
       if (now.isBefore(grant.codeUntil())) {
         return false;
@@ -749,6 +1090,59 @@ public class Grants {
         endAt(connection, grant, EndReason.TIMED_OUT, Actor.VISITOR, moment(answer, 1));
         return true;
       }
+    }
+  }
+
+  /**
+   * The same for a link that was emailed. What it opened closes at its own end, also when the link
+   * goes on, and can still be used until then when the time of the link is over.
+   */
+  private boolean endWhenOver(Connection connection, Live link, Instant now) throws SQLException {
+    boolean isOpen;
+    try (var question =
+        connection.prepareStatement(
+            "SELECT ends_at > ? FROM core.visitor_session WHERE grant_id = ?")) {
+      question.setObject(1, at(now));
+      question.setObject(2, link.id());
+      try (var answer = question.executeQuery()) {
+        isOpen = answer.next() && answer.getBoolean(1);
+      }
+    }
+    if (isOpen) {
+      return false;
+    }
+    closeSession(connection, link.id());
+    // The stored end is never later than the real one.
+    if (now.isBefore(link.codeUntil())) {
+      return false;
+    }
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT core.end_with_stops(made_at, expires_at, ?) FROM core.access_grant
+            WHERE id = ?\
+            """)) {
+      question.setObject(1, at(now));
+      question.setObject(2, link.id());
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        var end = moment(answer, 1);
+        if (now.isBefore(end)) {
+          return false;
+        }
+        endAt(connection, link, EndReason.UNUSED, Actor.VISITOR, end);
+        return true;
+      }
+    }
+  }
+
+  /** What was opened ends. A link that outlives it goes on, and nothing in the History says so. */
+  private void closeOrEnd(Connection connection, Live grant, EndReason reason, Actor actor)
+      throws SQLException {
+    if (grant.purpose().outlivesSession()) {
+      closeSession(connection, grant.id());
+    } else {
+      end(connection, grant, reason, actor);
     }
   }
 
@@ -783,8 +1177,13 @@ public class Grants {
         change.executeUpdate();
       }
     }
-    // A code that nobody used says nothing, and the rest is said by whoever knows it.
-    if (grant.isOpened() && reason != EndReason.RETURNED && reason != EndReason.SIGNED) {
+    // A code that nobody used says nothing, and the rest is said by whoever knows it. A link can be
+    // locked by somebody who never opened it, and a reset ends one that is still on its way.
+    var isUsed =
+        grant.isOpened()
+            || reason == EndReason.WRONG_ANSWERS
+            || reason == EndReason.ACCESS_ENDED && grant.purpose().outlivesSession();
+    if (isUsed && reason != EndReason.RETURNED && reason != EndReason.SIGNED) {
       history.recordAt(
           connection,
           moment,

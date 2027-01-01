@@ -205,7 +205,7 @@ final class WordsCheck {
         && (" \n(\"'}".indexOf(before) < 0 || " \n.,;:!?)\"'".indexOf(after) < 0)) {
       add(WordsProblem.NAME_NOT_FREE, part, name);
     }
-    if ((field == Field.LINK || field == Field.UPLOAD_LINK) && (before != '\n' || after != '\n')) {
+    if (field.isLink() && (before != '\n' || after != '\n')) {
       add(WordsProblem.LINK_NOT_ALONE, part, name);
     }
   }

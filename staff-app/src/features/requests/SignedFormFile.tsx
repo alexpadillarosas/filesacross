@@ -6,6 +6,7 @@ import { saveFile } from '../../shared/saveFile';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
+import { EmailedTo } from './EmailedTo';
 import { useDeviceText } from './useDeviceText';
 
 interface SignedFormFileProps {
@@ -58,6 +59,7 @@ export function SignedFormFile(props: SignedFormFileProps) {
     <section className="grid justify-items-start gap-3">
       <h2 className="text-lg font-bold">{t('signedForm.heading')}</h2>
       <p>{i18n.exists(how) ? t(how as 'signedForm.DRAWN', facts) : t('signedForm.OTHER', facts)}</p>
+      <EmailedTo of={signed.emailedTo} />
       <p className="text-soft">{t('signedForm.help')}</p>
       <TextButton
         label={t(busy ? 'signedForm.busy' : 'signedForm.save')}

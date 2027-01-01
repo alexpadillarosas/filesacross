@@ -162,6 +162,8 @@ final class SignedFormFile {
                 case PATIENT_WITH_HELP, SOMEONE_ELSE ->
                     "A phone, and not the tablet of the practice";
               };
+          // Nobody knows more.
+          case EMAIL -> "From a link that was emailed";
         });
     var local = at.atZone(zone);
     fact(

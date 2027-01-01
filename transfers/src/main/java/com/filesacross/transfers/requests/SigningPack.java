@@ -45,6 +45,7 @@ public record SigningPack(
    * @param who null when somebody signed for the Patient and nothing says who that was
    * @param check of whoever signed for the Patient, or null when Staff haven't recorded one
    * @param isNamedLikePatient whether whoever signed for the Patient has the same name
+   * @param emailedTo where the link went with which it was signed, or null when it was no link
    */
   public record SignedForm(
       Instant at,
@@ -52,7 +53,13 @@ public record SigningPack(
       SigningDevice device,
       WhoSigns who,
       SignerCheck check,
-      boolean isNamedLikePatient) {}
+      boolean isNamedLikePatient,
+      EmailedTo emailedTo) {}
+
+  /**
+   * @param by who sent it, or null when that person has no name
+   */
+  public record EmailedTo(String address, Instant at, String by) {}
 
   /**
    * @param reference for people, such as 7KQ-4TX

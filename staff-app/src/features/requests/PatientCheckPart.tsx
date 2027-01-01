@@ -7,6 +7,7 @@ import {
   type PatientCheckResult,
   type WrongPatientCheck,
 } from '../../api/patientChecks';
+import type { SignedForm } from '../../api/signedForms';
 import { Choice } from '../../shared/Choice';
 import { Detail } from '../../shared/Detail';
 import { MainButton } from '../../shared/MainButton';
@@ -15,6 +16,7 @@ import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
+import { EmailedTo } from './EmailedTo';
 import { PATIENT_CHECK } from './places';
 import type { Reload } from './WhoSigned';
 
@@ -35,6 +37,11 @@ interface PatientCheckProps {
   /** Not after something was sent, or when everything has ended. */
   canCheck: boolean;
   isSigned: boolean;
+  /**
+   * Of the Signed Form. When it was signed with an emailed link, nobody of the practice saw whoever
+   * signed. So what can be chosen depends on whether the Patient was known before.
+   */
+  signed: SignedForm | undefined;
   /** What the server has just said about it. */
   onChecked: (now: PatientCheck) => void;
   /** The server knows something newer than this page. */
@@ -45,6 +52,8 @@ interface PatientCheckProps {
 
 const WAYS = ['PHOTO_ID', 'MATCHED'] as const;
 const PLACES = ['PHOTO_ID_IN_PERSON', 'PHOTO_ID_ON_VIDEO_CALL'] as const;
+/** For a Patient who wasn't known before. */
+const ONLY_PHOTO_ID = ['PHOTO_ID'] as const;
 const ANSWERS = ['yes', 'no'] as const;
 
 /** What somebody chose, and nothing in words. */
@@ -83,7 +92,7 @@ type Outcome =
  */
 export function PatientCheckPart(props: PatientCheckProps) {
   const { practice, pack, packVersion, name, dateOfBirth, isNotBelieved, email } = props;
-  const { check, canCheck, isSigned, reload } = props;
+  const { check, canCheck, isSigned, signed, reload } = props;
   const { onChecked, onChanged, onSessionChanged } = props;
   const { t } = useTranslation();
   const momentText = useMomentText();
@@ -107,12 +116,16 @@ export function PatientCheckPart(props: PatientCheckProps) {
     // What was compared isn't what is there now.
     setChosen(undefined);
   }
+  const asksKnownFirst = signed?.device === 'EMAIL';
   if (!check && !canCheck && !outcome) {
     return null;
   }
   const counts = check?.state === 'RECORDED';
   const isChoosing = canCheck && (chosen !== undefined || !counts);
   const { way, place, known } = chosen ?? NOTHING;
+  const isKnownMissing = asksKnownFirst && known === '';
+  /** Only a photo ID is left then, unless the answer comes after the choice. */
+  const isStuck = known === 'no' && !asksKnownFirst;
 
   function choose(part: Partial<Chosen>) {
     if (!busy) {
@@ -170,6 +183,20 @@ export function PatientCheckPart(props: PatientCheckProps) {
     }
   }
 
+  const knownBefore = (
+    <Choice
+      label={t('patientCheck.known')}
+      value={known}
+      startsWithFocus={hasOpened && asksKnownFirst}
+      options={ANSWERS.map((value) => ({ value, label: t(`request.${value}`) }))}
+      none={t('patientCheck.choose')}
+      onChange={(value) => {
+        // Another answer can leave other ways.
+        choose({ known: value, ...(asksKnownFirst && { way: '', place: '' }) });
+      }}
+      problem={wrong && known === '' ? t('patientCheck.wrong.KNOWN_MISSING') : undefined}
+    />
+  );
   const problem =
     outcome &&
     (outcome.result === 'limit' ? limitText(outcome) : t(`patientCheck.refused.${outcome.result}`));
@@ -178,6 +205,7 @@ export function PatientCheckPart(props: PatientCheckProps) {
       <h2 id={PATIENT_CHECK} tabIndex={-1} className="text-lg font-bold">
         {t('patientCheck.title')}
       </h2>
+      <EmailedTo of={signed?.emailedTo} />
       {check &&
         (check.state === 'RECORDED' ? (
           <dl>
@@ -219,27 +247,36 @@ export function PatientCheckPart(props: PatientCheckProps) {
           className="grid w-full gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!busy && known !== 'no') {
+            if (isKnownMissing) {
+              // Its place says so. The server only knows that nothing was chosen.
+              setWrong('KNOWN_MISSING');
+            } else if (!busy && !isStuck) {
               void send('record');
             }
           }}
         >
           <p>{t('patientCheck.help')}</p>
           <p className="text-soft">{t('patientCheck.noNumber')}</p>
-          <Choice
-            label={t('patientCheck.field')}
-            value={way}
-            startsWithFocus={hasOpened}
-            options={WAYS.map((value) => ({ value, label: t(`patientCheck.way.${value}`) }))}
-            none={t('patientCheck.choose')}
-            onChange={(value) => {
-              // The answers belong to the way.
-              choose({ way: value, place: '', known: '' });
-            }}
-            problem={
-              wrong === 'KIND_MISSING' && !way ? t('patientCheck.wrong.KIND_MISSING') : undefined
-            }
-          />
+          <p className="text-soft">{t('patientCheck.neverByEmail')}</p>
+          {asksKnownFirst && knownBefore}
+          {!isKnownMissing && (
+            <Choice
+              label={t('patientCheck.field')}
+              value={way}
+              startsWithFocus={hasOpened && !asksKnownFirst}
+              options={(asksKnownFirst && known === 'no' ? ONLY_PHOTO_ID : WAYS).map((value) => ({
+                ...{ value, label: t(`patientCheck.way.${value}`) },
+              }))}
+              none={t('patientCheck.choose')}
+              onChange={(value) => {
+                // The answers belong to the way, except the one that came first.
+                choose({ way: value, place: '', ...(!asksKnownFirst && { known: '' }) });
+              }}
+              problem={
+                wrong === 'KIND_MISSING' && !way ? t('patientCheck.wrong.KIND_MISSING') : undefined
+              }
+            />
+          )}
           {way === 'PHOTO_ID' && (
             <Choice
               label={t('patientCheck.where')}
@@ -252,25 +289,15 @@ export function PatientCheckPart(props: PatientCheckProps) {
               problem={wrong ? t('patientCheck.wrong.PLACE_MISSING') : undefined}
             />
           )}
-          {way === 'MATCHED' && (
-            <Choice
-              label={t('patientCheck.known')}
-              value={known}
-              options={ANSWERS.map((value) => ({ value, label: t(`request.${value}`) }))}
-              none={t('patientCheck.choose')}
-              onChange={(value) => {
-                choose({ known: value });
-              }}
-              problem={wrong ? t('patientCheck.wrong.KNOWN_MISSING') : undefined}
-            />
-          )}
+          {way === 'MATCHED' && !asksKnownFirst && knownBefore}
           <p
             aria-live="polite"
             className={known === 'no' ? 'rounded-xl bg-needbg px-4 py-3 text-need' : 'sr-only'}
           >
-            {known === 'no' && t('patientCheck.notKnown')}
+            {known === 'no' &&
+              t(asksKnownFirst ? 'patientCheck.notKnownBefore' : 'patientCheck.notKnown')}
           </p>
-          {known !== 'no' && (
+          {!isStuck && (
             <div className="justify-self-start">
               <MainButton
                 label={t(busy === 'record' ? 'patientCheck.busy' : 'patientCheck.record')}

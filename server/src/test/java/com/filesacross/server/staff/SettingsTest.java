@@ -175,7 +175,8 @@ class SettingsTest {
             "REMINDER_INTERVAL",
             "REMINDERS",
             "LATEST_CHOSEN_REMINDER",
-            "LINK_AFTER_PAUSE");
+            "LINK_AFTER_PAUSE",
+            "EMAILED_FORM");
     assertThat(shown(admin, own(), Setting.UPLOAD_LINK))
         .containsEntry("value", 90)
         .containsEntry("source", "PLATFORM")
@@ -582,7 +583,7 @@ class SettingsTest {
         "INVITATION | 1 | core.invitation | expires_at | true | 85800",
         "RESET_CALL | 15 | core.reset_call | expires_at | true | 300",
         "EMAILED_CODE | 15 | core.access_code | expires_at | true | 300",
-        "SIGNING_CODE | 15 | core.access_grant | expires_at | purpose <> 'UPLOAD' AND opened_at IS NULL | 300",
+        "SIGNING_CODE | 15 | core.access_grant | expires_at | purpose NOT IN ('UPLOAD', 'SIGN_BY_EMAIL') AND opened_at IS NULL | 300",
         "TABLET_IDLE | 2 | core.visitor_session | ends_at | true | 120",
         "SIGNING_LONGEST | 30 | core.visitor_session | ends_at | true | 1200",
         "LINK_IDLE | 15 | core.link_visit | ends_at | true | 900",
@@ -715,6 +716,15 @@ class SettingsTest {
             FROM core.person, unnest(ARRAY['SIGN_ON_TABLET', 'SIGN_ON_PHONE']) purpose
             WHERE role = 'PRACTICE_ADMIN'\
             """,
+            // Nobody has opened it, and it keeps the 14 days that its email promised.
+            """
+            INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at,
+              expires_at, practice_id)
+            SELECT gen_random_uuid(), 'SIGN_BY_EMAIL', gen_random_uuid(),
+              sha256((id || 'email')::bytea), id, NOW - AGO, NOW - AGO + interval '14 days',
+              practice_id
+            FROM core.person WHERE role = 'PRACTICE_ADMIN'\
+            """,
             """
             INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at,
               expires_at, key_version, practice_id, basis)
@@ -759,15 +769,17 @@ class SettingsTest {
     cleanUp.runDue();
   }
 
-  /** The phone has its own time, and the tablet stays as it was. */
-  @Test
-  void theTimeOnThePhoneDoesNotTouchTheTablet() {
+  /** The phone has its own time, which is that of an emailed form too. The tablet stays. */
+  @ParameterizedTest
+  @ValueSource(strings = {"SIGN_ON_PHONE", "SIGN_BY_EMAIL"})
+  void theTimeOnThePhoneDoesNotTouchTheTablet(String purpose) {
     everythingRuns();
     var tablet = rows("core.visitor_session", "true");
     change(Setting.PHONE_IDLE, 10).then().statusCode(200);
     assertThat(rows("core.visitor_session", "true")).isEqualTo(tablet);
-    helper.asAdministrator(
-        "UPDATE core.access_grant SET purpose = 'SIGN_ON_PHONE' WHERE purpose = 'SIGN_ON_TABLET'");
+    withoutTriggers(
+        "UPDATE core.access_grant SET purpose = '%s' WHERE purpose = 'SIGN_ON_TABLET'"
+            .formatted(purpose));
     change(Setting.PHONE_IDLE, 11, 10, "PLATFORM").then().statusCode(200);
     assertThat(leftOf("core.visitor_session", "ends_at", "true")).isEqualTo("660");
   }

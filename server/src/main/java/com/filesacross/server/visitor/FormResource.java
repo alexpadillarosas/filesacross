@@ -12,6 +12,8 @@ import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.requests.Authority;
 import com.filesacross.transfers.requests.DrawnSignature;
+import com.filesacross.transfers.requests.EmailedAnswer;
+import com.filesacross.transfers.requests.EmailedForms;
 import com.filesacross.transfers.requests.FormAnswer;
 import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.FormText;
@@ -41,9 +43,9 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * A form that a visitor opened with the code on a Staff screen. Every call names the form, and only
- * the browser that opened it can reach it. The code and everything typed travel in a body, never in
- * an address.
+ * A form that a visitor opened with the code on a Staff screen, or with a link that was emailed.
+ * Every call names the form, and only the browser that opened it can reach it. The code, the token
+ * of the link and everything typed travel in a body, never in an address.
  */
 @Path("/api/visitor/forms")
 @Extension(name = "x-smallrye-profile-visitor", value = "")
@@ -57,7 +59,7 @@ public class FormResource {
 
   /**
    * @param form names this opening of the form in every other call
-   * @param device that Staff showed the code for, because some words of the page depend on it
+   * @param device that it is signed on, because some words of the page depend on it
    * @param secondsLeft until the form closes, unless the visitor does something
    * @param secondsUntilWarning until the page must say so
    * @param canStay false when it closes then whatever the visitor does
@@ -217,6 +219,23 @@ public class FormResource {
       SignsForAnswer signsFor) {}
 
   /**
+   * @param token what stands in the address after "#sign="
+   * @param dateOfBirth as below. Nothing happens without one
+   */
+  @Schema(requiredProperties = {"token", "dateOfBirth"})
+  public record FormFromEmailRequest(String token, String dateOfBirth) {}
+
+  /**
+   * @param form names this opening of the form in every other call. With the same link, the next
+   *     one has another name
+   * @param device never another one than {@code EMAIL}
+   */
+  @Schema(
+      name = "FormFromEmail",
+      requiredProperties = {"form", "device", "now"})
+  public record FormFromEmailAnswer(UUID form, SigningDevice device, FormNowAnswer now) {}
+
+  /**
    * @param dateOfBirth as typed: day, month and year, or 1961-04-23
    */
   @Schema(requiredProperties = "dateOfBirth")
@@ -303,10 +322,12 @@ public class FormResource {
   public record WasSignedAnswer(boolean signed) {}
 
   private final SigningForms forms;
+  private final EmailedForms emailed;
   private final CurrentVisitor visitor;
 
-  FormResource(SigningForms forms, CurrentVisitor visitor) {
+  FormResource(SigningForms forms, EmailedForms emailed, CurrentVisitor visitor) {
     this.forms = forms;
+    this.emailed = emailed;
     this.visitor = visitor;
   }
 
@@ -359,6 +380,75 @@ public class FormResource {
                 time.canStay()))
         .header(HttpHeaders.SET_COOKIE, TokenCookie.VISITOR.holding(opened.session()))
         .build();
+  }
+
+  /**
+   * Opens the form with the link that was emailed and the right date of birth. The page asks only
+   * once somebody typed one, so opening the link does nothing. It can be opened again until it is
+   * signed. Whatever this browser had open before is closed, and so is this form in every other
+   * one.
+   */
+  @POST
+  @Path("from-email")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.OPEN_EMAILED_FORM, signIn = SignIn.NONE)
+  @APIResponse(
+      responseCode = "200",
+      description = "The date of birth is right, and the form is open in this browser only",
+      content = @Content(schema = @Schema(implementation = FormFromEmailAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description =
+          "link-refused, for every link that opens nothing, whatever the reason and whatever was typed. Or not-possible-now, when it may work again later",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description = "form-locked, after too many wrong dates of birth, whatever is typed now",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "422",
+      description = "birth-date-wrong, or not-a-date, which is no try",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable when it takes too long. The date can count as a try all the same",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response openFromEmail(@Context HttpHeaders headers, FormFromEmailRequest request) {
+    var sent = ProblemException.unlessPresent(request);
+    var earlier = TokenCookie.VISITOR.tokenIn(headers.getCookies());
+    var token = ProblemException.unlessPresent(sent.token());
+    var typed = ProblemException.unlessPresent(sent.dateOfBirth());
+    return switch (emailed.open(token, typed, earlier)) {
+      case EmailedAnswer.Opened(var session, var form, var shown) ->
+          Response.ok(new FormFromEmailAnswer(form, SigningDevice.EMAIL, answer(shown)))
+              .header(HttpHeaders.SET_COOKIE, TokenCookie.VISITOR.holding(session))
+              .build();
+      case EmailedAnswer.NotADate() -> throw new ProblemException(ProblemCode.NOT_A_DATE);
+      case EmailedAnswer.WrongDate() -> throw new ProblemException(ProblemCode.BIRTH_DATE_WRONG);
+      case EmailedAnswer.Locked() -> throw new ProblemException(ProblemCode.FORM_LOCKED);
+      case EmailedAnswer.Over() -> throw new ProblemException(ProblemCode.LINK_REFUSED);
+    };
   }
 
   /** For a page that shows no form any more. A new one doesn't know of any, and names none. */
@@ -832,7 +922,7 @@ public class FormResource {
   }
 
   private void onlyOpened(UUID form) {
-    if (!visitor.visit().caller().grant().equals(form)) {
+    if (!visitor.visit().opening().equals(form)) {
       throw new ProblemException(ProblemCode.NOT_FOUND);
     }
   }

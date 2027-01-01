@@ -29,7 +29,7 @@ export type WrongSignature = Schemas['WrongSignature'];
 export type Signature =
   | { method: 'DRAWN'; strokes: number[][] }
   | { method: 'TYPED'; typedName: string; ticked: boolean };
-/** The practice's tablet or the own phone, as Staff chose it with the code. */
+/** The practice's tablet or the own phone, as Staff chose it with the code, or an email. */
 export type SigningDevice = Schemas['SigningDevice'];
 /** What the Patient can say is wrong. */
 export type FormProblem = Schemas['ReturnedFormRequest']['problem'];
@@ -113,6 +113,41 @@ export async function openForm(
     return { result: 'refused' };
   }
   throw new Error('No useful answer');
+}
+
+/**
+ * Opens the form of a link that was emailed. Nothing happens before somebody typed a date. Rejects
+ * when the server didn't answer, and then perhaps it is open.
+ */
+export async function openEmailedForm(
+  token: string,
+  dateOfBirth: string,
+): Promise<
+  | { result: 'opened'; form: string; device: SigningDevice; now: OpenForm }
+  | { result: 'refused' | 'wrong' | 'not-a-date' | 'locked' | 'stopped' }
+> {
+  const { data, error } = await api.POST('/api/visitor/forms/from-email', {
+    body: { token, dateOfBirth },
+    signal: AbortSignal.timeout(SEND),
+  });
+  if (data?.form) {
+    return { result: 'opened', form: data.form, device: data.device, now: open(data.now) };
+  }
+  switch (error?.code) {
+    case 'link-refused':
+    case 'bad-request':
+      return { result: 'refused' };
+    case 'birth-date-wrong':
+      return { result: 'wrong' };
+    case 'not-a-date':
+      return { result: 'not-a-date' };
+    case 'form-locked':
+      return { result: 'locked' };
+    case 'not-possible-now':
+      return { result: 'stopped' };
+    default:
+      throw new Error('No useful answer');
+  }
 }
 
 /**

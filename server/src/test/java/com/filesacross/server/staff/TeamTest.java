@@ -813,6 +813,7 @@ class TeamTest {
     PAUSE_REMINDERS,
     END_PAUSE,
     ADD_NOTE,
+    EMAIL_FORM,
     // Staff may not do this one.
     DELETE_NOTE
   }
@@ -1092,6 +1093,11 @@ class TeamTest {
                   session,
                   own + "/signing-packs/%s/form/code".formatted(both.one().signingPack()),
                   Map.of("typedBy", admin.email(), "device", "PHONE"));
+          case EMAIL_FORM ->
+              postIn(
+                  session,
+                  own + "/signing-packs/%s/form/email".formatted(both.one().signingPack()),
+                  Map.of("typedBy", admin.email(), "address", GUEST));
           case CHECK_SIGNER ->
               postIn(
                   session,
@@ -1297,7 +1303,8 @@ class TeamTest {
         "RESUME_REQUEST",
         "PAUSE_REMINDERS",
         "END_PAUSE",
-        "ADD_NOTE"
+        "ADD_NOTE",
+        "EMAIL_FORM"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");

@@ -380,6 +380,9 @@ class GateTest {
           entry(Action.CHECK_SIGNER, PERSON_OF_PRACTICE),
           entry(Action.SHOW_SIGNING_CODE, PERSON_OF_PRACTICE),
           entry(Action.USE_SIGNING_CODE, ANYONE),
+          entry(Action.EMAIL_FORM, PERSON_OF_PRACTICE),
+          entry(Action.OPEN_EMAILED_FORM, ANYONE),
+          entry(Action.EMAIL_FORM_TO_SIGN, WORKER),
           entry(Action.LEAVE_SIGNING, ANYONE),
           entry(Action.GO_ON_SIGNING, SIGNER),
           entry(Action.SEE_WHAT_IS_SIGNED, CONFIRMED_SIGNER),
@@ -481,12 +484,14 @@ class GateTest {
   /** AD-2. The device changes nothing about what somebody may do. */
   @ParameterizedTest
   @EnumSource(Action.class)
-  void whoeverSignsOnThePhoneMayDoTheSameAsOnTheTablet(Action action) {
-    for (var isConfirmed : List.of(false, true)) {
-      for (var practice : List.of(practice(false, TRANSFERS), practice(true, TRANSFERS))) {
-        assertThat(gate.decide(signer(GrantPurpose.SIGN_ON_PHONE, practice, isConfirmed), action))
-            .isEqualTo(
-                gate.decide(signer(GrantPurpose.SIGN_ON_TABLET, practice, isConfirmed), action));
+  void whoeverSignsOnThePhoneOrFromAnEmailMayDoTheSameAsOnTheTablet(Action action) {
+    for (var purpose : List.of(GrantPurpose.SIGN_ON_PHONE, GrantPurpose.SIGN_BY_EMAIL)) {
+      for (var isConfirmed : List.of(false, true)) {
+        for (var practice : List.of(practice(false, TRANSFERS), practice(true, TRANSFERS))) {
+          assertThat(gate.decide(signer(purpose, practice, isConfirmed), action))
+              .isEqualTo(
+                  gate.decide(signer(GrantPurpose.SIGN_ON_TABLET, practice, isConfirmed), action));
+        }
       }
     }
   }
@@ -725,7 +730,8 @@ class GateTest {
             Action.SEE_WHAT_IS_SIGNED,
             Action.RETURN_UNSIGNED,
             Action.SIGN,
-            Action.SHOW_SIGNING_CODE)) {
+            Action.SHOW_SIGNING_CODE,
+            Action.EMAIL_FORM)) {
       assertThat(gate.decide(whoDoes(action, changedSince), action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(whoDoes(action, partly), action)).isEqualTo(PRACTICE_NOT_CHECKED);
       assertThat(gate.decide(whoDoes(action, practice(true, TRANSFERS)), action))
@@ -744,7 +750,7 @@ class GateTest {
   }
 
   private static Caller whoDoes(Action action, PracticeState practice) {
-    return action == Action.SHOW_SIGNING_CODE
+    return action == Action.SHOW_SIGNING_CODE || action == Action.EMAIL_FORM
         ? new Caller.Person(UUID.randomUUID(), Role.STAFF, practice)
         : signer(practice, true);
   }

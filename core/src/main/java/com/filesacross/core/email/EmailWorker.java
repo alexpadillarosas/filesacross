@@ -265,6 +265,9 @@ public class EmailWorker {
         var grant = answer.getObject(9, UUID.class);
         // A code for a link belongs to the same grant, but the link isn't in its email.
         var isWithLink = answer.getBoolean(14);
+        // It waits with the email. Otherwise it is made again.
+        var closed = answer.getBytes(5);
+        var isLinkMade = isWithLink && closed == null;
         // What it says itself comes first: one with a link can be about less than the link is for.
         var about = answer.getObject(answer.getObject(16) == null ? 8 : 16, UUID.class);
         var email =
@@ -307,7 +310,7 @@ public class EmailWorker {
               return Optional.empty();
             }
           }
-          if (isWithLink && !links.canMake(grant, answer.getInt(12), answer.getBytes(13))) {
+          if (isLinkMade && !links.canMake(grant, answer.getInt(12), answer.getBytes(13))) {
             // No fault of this email, and only those with the same key have it.
             LOG.errorf("Email %s waits, because the key of its link is missing or wrong", due.id());
             postpone(connection, due.id(), now.plus(LOOK_AGAIN));
@@ -315,7 +318,6 @@ public class EmailWorker {
           }
         }
         take(connection, due.id(), tries, now.plus(CLAIM));
-        var closed = answer.getBytes(5);
         return Optional.of(
             new Claimed(
                 due.id(),
@@ -329,7 +331,7 @@ public class EmailWorker {
                 answer.getString(4),
                 closed == null ? null : new ClosedSecret(due.id(), closed),
                 email,
-                isWithLink ? new Link(grant, answer.getInt(12)) : null,
+                isLinkMade ? new Link(grant, answer.getInt(12)) : null,
                 template.isFromPractice()
                     ? new Sender(answer.getString(10), answer.getString(11))
                     : null,

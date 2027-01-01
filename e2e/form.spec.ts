@@ -1,6 +1,6 @@
 /**
  * Staff show a code, and the practice's tablet opens the form with it (Story 2.4). The Patient signs
- * there (Story 2.9), or on the own phone (Story 2.6).
+ * there (Story 2.9), on the own phone (Story 2.6), or at home from the link in an email (Story 7.1).
  */
 import {
   devices,
@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { expectAccessible, expectNoViolations, PROBLEM, setting } from './apps';
 import { newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open, type Mode } from './screens';
-import { expectHeading, inDatabase, secret, STAFF, tabTo } from './steps';
+import { expectHeading, fromDatabase, inDatabase, inEmailTo, secret, STAFF, tabTo } from './steps';
 
 const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
 /** What anybody finds at that address, whether a form was open or not. */
@@ -1186,6 +1186,272 @@ for (const mode of MODES) {
       await expect(page.getByText(/Please speak to the staff/)).toBeVisible();
       await expect(staff.getByText('Needs correcting')).toBeVisible();
       await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await end();
+  });
+}
+
+/** Story 7.1. */
+const SIGNS_AT = 'Email address of whoever signs';
+const KNOWN = 'Was this patient known to you before this request?';
+
+/** Staff email the form, and the test reads the link in the email. */
+async function emailForm(staff: Page, to: string): Promise<string> {
+  await field(staff, SIGNS_AT).fill(secret(to));
+  await button(staff, 'Email the form').press('Enter');
+  await expect(staff.getByText('The form is on its way by email.')).toBeVisible();
+  await expect(staff.getByText(`Emailed to ${to} by`)).toBeVisible();
+  const address = await inEmailTo(to, /^(http\S+\/#sign=[\w-]{43})$/m);
+  expect(address.startsWith(`${TABLET}/#sign=`)).toBe(true);
+  secret(address.split('=')[1] ?? '');
+  return address;
+}
+
+/** The page asks every half a minute how it stands, and when the network is back. */
+const lookNow = (staff: Page) => staff.evaluate(() => window.dispatchEvent(new Event('online')));
+
+/** A new page of the same browser, as an email opens it. */
+async function follow(page: Page, address: string) {
+  await page.goto('about:blank');
+  await page.goto(address);
+  await expectHeading(page, BIRTH);
+}
+
+for (const mode of MODES) {
+  test(`a form from an email in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, pack, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Athome',
+      phoneOf(browser),
+    );
+    check(practice);
+    const asked: string[] = [];
+    tablet.context.on('request', (request) => {
+      asked.push(request.url(), request.headers().referer ?? '');
+    });
+    /** Everything that is stored about the links to this form. */
+    const stored = () =>
+      fromDatabase(
+        "SELECT string_agg(g::text || ' ' || f::text, ',' ORDER BY g.id) FROM core.access_grant g" +
+          ` JOIN transfers.form_email f ON f.grant_id = g.id WHERE g.subject_id = '${pack.id}'`,
+      );
+    let address = '';
+
+    await test.step('Staff email it to whoever signs', async () => {
+      await expect(field(staff, SIGNS_AT)).toHaveValue(`p.${pack.id}@patient.example`);
+      await expect(staff.getByText('Never say the date of birth on the phone.')).toBeVisible();
+      address = await emailForm(staff, `athome.${project.name}.${mode}@patient.example`);
+      await expect(staff.getByText('A new email ends the last link.')).toBeVisible();
+      await expectScreen(staff, 'Request', mode);
+      await expectReadableWhenNarrow(staff);
+    });
+
+    await test.step('opening the link ten times does nothing at all', async () => {
+      const before = stored();
+      expect(before).toContain(pack.id);
+      for (let time = 0; time < 10; time++) {
+        await follow(page, address);
+      }
+      expect(page.url()).toBe(`${TABLET}/`);
+      expect(asked.filter((one) => one.includes('/api/visitor/forms'))).toEqual([]);
+      expect(stored()).toBe(before);
+      for (const fact of about) {
+        await expect(page.locator('body')).not.toContainText(fact);
+      }
+      await expectNoTablet(page);
+      await expectScreen(page, BIRTH, mode);
+      await expectReadableWhenNarrow(page);
+      await expectReadableWhenLarge(page);
+    });
+
+    await test.step('only the right date of birth shows anything', async () => {
+      await tabTo(page, birth(page));
+      await page.keyboard.type(secret('24/4/1961'));
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(/If it's right, phone the practice/)).toBeVisible();
+      await expect(birth(page)).toBeFocused();
+      await expectScreen(page, BIRTH, mode);
+      for (const fact of about) {
+        await expect(page.locator('body')).not.toContainText(fact);
+      }
+      await give(page, RIGHT);
+      await expectScreen(page, FORM, mode);
+      await expect(page.getByText(/please phone the practice/)).toBeVisible();
+      await expectNoTablet(page);
+      await lookNow(staff);
+      await expect(staff.getByText(/typed the right date of birth. It isn't signed/)).toBeVisible();
+    });
+
+    await test.step('the date is asked again after the page was loaded again', async () => {
+      await page.reload();
+      await expectHeading(page, NEUTRAL);
+      await expect(page.getByText(/open the link in your email again/)).toBeVisible();
+      await expectNothingLeft(tablet.context, page, about);
+      await follow(page, address);
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      await page.waitForResponse((answer) => LOOK.test(answer.url()));
+    });
+
+    await test.step('another browser takes it over', async () => {
+      const other = await open(browser, mode);
+      await other.page.goto(address);
+      await give(other.page, RIGHT);
+      await expectHeading(other.page, FORM);
+      await expectHeading(page, 'This form is closed');
+      await expect(page.getByText(/or it was opened somewhere else/)).toBeVisible();
+      await expectNoTablet(page);
+      await expectAccessible(page);
+      await other.context.close();
+    });
+
+    await test.step('without anybody there it closes, and the link still works', async () => {
+      await follow(page, address);
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      endIn(pack, 12);
+      await expect(page.getByRole('dialog', { name: 'Do you need more time?' })).toBeVisible();
+      await expectAtItsEnd(page, 'The form has closed');
+      await expect(page.getByText(/open the link in your email again/)).toBeVisible();
+      await expectScreen(page, 'The form has closed', mode);
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await test.step('Sign uses it up, and the file says where it was signed', async () => {
+      await follow(page, address);
+      await give(page, RIGHT);
+      await button(page, 'Go on to sign').press('Enter');
+      await button(page, 'Yes, this is right').press('Enter');
+      await expectHeading(page, SIGNATURE);
+      await draw(page);
+      await button(page, 'Sign').press('Enter');
+      await expectScreen(page, 'Thank you. You can close this page.', mode);
+      await expectNoTablet(page);
+      await lookNow(staff);
+      await expect(staff.getByRole('heading', { name: 'Signed form' })).toBeVisible();
+      await expect(
+        staff.getByText(/^Signed with .*on a device, from a link that was emailed\.$/),
+      ).toBeVisible();
+      const { content } = await saveSigned(staff);
+      expect(content).toContain('From a link that was emailed');
+      // Beside the check of the patient and beside the signed form, for a comparison.
+      await expect(staff.getByText(`Emailed to athome.${project.name}.${mode}@`)).toHaveCount(2);
+      await expectNothingLeft(tablet.context, page, about);
+      await follow(page, address);
+      await give(page, RIGHT);
+      await expectScreen(page, "This link doesn't work", mode);
+      await expectReadableWhenNarrow(page);
+      await expectReadableWhenLarge(page);
+      await expectNoTablet(page);
+    });
+
+    await test.step('Staff first say whether they knew the patient before', async () => {
+      const how = staff.getByLabel('How did you check the patient?');
+      await expect(staff.getByText('Never ask the patient to email a copy')).toBeVisible();
+      await expect(how).toHaveCount(0);
+      await staff.getByLabel(KNOWN).selectOption('Yes');
+      await expect(how.getByRole('option')).toHaveCount(3);
+      await staff.getByLabel(KNOWN).selectOption('No');
+      await expect(how.getByRole('option')).toHaveCount(2);
+      await expect(staff.getByText(/your own file isn't enough/)).toBeVisible();
+      await expectScreen(staff, 'Request', mode);
+      await how.selectOption('Photo ID seen');
+      await staff.getByLabel('Where did you see the photo ID?').selectOption('On a video call');
+      await button(staff, 'Record the check of the patient').press('Enter');
+      await expect(staff.getByText('The check of the patient is recorded.')).toBeVisible();
+    });
+
+    await test.step('nothing that was asked for names the link', () => {
+      const token = address.split('=')[1] ?? '';
+      expect(token).not.toBe('');
+      expect(asked.length).toBeGreaterThan(10);
+      expect(asked.filter((one) => one.includes(token) || one.includes('#sign'))).toEqual([]);
+    });
+
+    await end();
+  });
+
+  test(`the ends of a form from an email in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(300_000);
+    const { staff, tablet, page, practice, about, end } = await begin(
+      browser,
+      project.name,
+      mode,
+      'Athome ends',
+      phoneOf(browser),
+    );
+    check(practice);
+    const to = `athome.ends.${project.name}.${mode}@patient.example`;
+
+    await test.step('five wrong dates lock it for every browser', async () => {
+      const address = await emailForm(staff, to);
+      await follow(page, address);
+      for (let count = 0; count < 5; count++) {
+        await expect(button(page, 'Show the form')).toBeVisible();
+        await give(page, `${String(count + 1)}/5/1962`);
+        await expect(page.getByText(/If it's right, phone the|Too many tries/)).toBeVisible();
+        await expect(button(page, 'Checking')).toHaveCount(0);
+      }
+      await expectScreen(page, 'Too many tries', mode);
+      await expectReadableWhenNarrow(page);
+      await expect(page.getByText(/Please phone the practice/)).toBeVisible();
+      await expectNoTablet(page);
+      const other = await open(browser, mode);
+      await other.page.goto(address);
+      await give(other.page, RIGHT);
+      await expectHeading(other.page, 'Too many tries');
+      await other.context.close();
+      await lookNow(staff);
+      await expect(staff.getByText(/Locked after too many wrong dates of birth/)).toBeVisible();
+      await expectScreen(staff, 'Request', mode);
+    });
+
+    /** Each one goes to another address, so that the test finds its email. */
+    const next = async (number: number) => emailForm(staff, `${String(number)}.${to}`);
+
+    await test.step('something that is not right is told to Staff', async () => {
+      await follow(page, await next(2));
+      await give(page, RIGHT);
+      await button(page, "Something isn't right").press('Enter');
+      await page.getByRole('radio', { name: 'A name' }).press('Space');
+      await button(page, 'Close the form and tell the staff').press('Enter');
+      await expectScreen(page, 'Thank you', mode);
+      await expect(page.getByText(/email you a new link/)).toBeVisible();
+      await expectNoTablet(page);
+      await lookNow(staff);
+      await expect(staff.getByText('Needs correcting')).toBeVisible();
+      await expect(staff.getByText(/so the link ended. Correct the details/)).toBeVisible();
+      await expectNothingLeft(tablet.context, page, about);
+    });
+
+    await test.step('a signature on the tablet ends it, and the open form too', async () => {
+      const address = await next(3);
+      await follow(page, address);
+      await give(page, RIGHT);
+      await expectHeading(page, FORM);
+      await page.waitForResponse((answer) => LOOK.test(answer.url()));
+      const shared = await open(browser, mode);
+      await shared.page.goto(await showCode(staff, 'Practice tablet'));
+      await give(shared.page, RIGHT);
+      await expectHeading(shared.page, FORM);
+      // Neither has ended the other.
+      await page.waitForResponse((answer) => LOOK.test(answer.url()));
+      await expectHeading(page, FORM);
+      await button(shared.page, 'Go on to sign').press('Enter');
+      await button(shared.page, 'Yes, this is right').press('Enter');
+      await expectHeading(shared.page, SIGNATURE);
+      await draw(shared.page);
+      await button(shared.page, 'Sign').press('Enter');
+      await expectHeading(shared.page, THANKS);
+      await shared.context.close();
+      await expectHeading(page, 'This form is closed');
+      await follow(page, address);
+      await give(page, RIGHT);
+      await expectHeading(page, "This link doesn't work");
     });
 
     await end();

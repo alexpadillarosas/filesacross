@@ -26,6 +26,7 @@ import com.filesacross.transfers.requests.DeliveryKind;
 import com.filesacross.transfers.requests.EndNotices.Telling;
 import com.filesacross.transfers.requests.EndNotices.Told;
 import com.filesacross.transfers.requests.EndedMeanwhile;
+import com.filesacross.transfers.requests.FormEmailProblem;
 import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.FoundRequests;
 import com.filesacross.transfers.requests.GivenAnswer;
@@ -528,6 +529,7 @@ public class RequestResource {
    * @param changed only which parts, never what they say
    * @param reminder which one with the same link it is about. As above
    * @param earlierSending whether it is about the email of a sending that wasn't the last one then
+   * @param emailProblem what went wrong with the email with the form, or null
    */
   @Schema(
       name = "RequestHistoryEntry",
@@ -560,7 +562,8 @@ public class RequestResource {
       LocalDate dayAfter,
       List<PackPart> changed,
       Integer reminder,
-      boolean earlierSending) {
+      boolean earlierSending,
+      FormEmailProblem emailProblem) {
 
     static HistoryEntryAnswer of(RequestHistoryEntry entry) {
       return new HistoryEntryAnswer(
@@ -591,7 +594,8 @@ public class RequestResource {
           entry.dayAfter(),
           entry.changed(),
           entry.reminder(),
-          entry.isEarlierSending());
+          entry.isEarlierSending(),
+          entry.emailProblem());
     }
   }
 
@@ -946,6 +950,8 @@ public class RequestResource {
    * @param missing what must be done before anything of the pack can be sent, apart from the
    *     signature
    * @param signedForm left out when nobody signed it here
+   * @param lastEmail where the form was emailed to last. Left out when it never was, and when
+   *     nothing waits for a signature
    * @param history the newest first
    * @param moreHistory whether there are entries before these
    * @param notes of the people of the practice, the newest first
@@ -1013,6 +1019,7 @@ public class RequestResource {
       boolean notBelieved,
       Set<MissingForSending> missing,
       SignedFormAnswer signedForm,
+      LastEmailAnswer lastEmail,
       List<HistoryEntryAnswer> history,
       boolean moreHistory,
       List<NoteAnswer> notes,
@@ -1066,10 +1073,26 @@ public class RequestResource {
           opened.pack().isNotBelieved(),
           opened.pack().missing(),
           SignedFormAnswer.of(opened.pack()),
+          LastEmailAnswer.of(opened.lastEmail()),
           opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
           opened.history().hasMore(),
           opened.notes().notes().stream().map(NoteAnswer::of).toList(),
           opened.notes().hasMore());
+    }
+  }
+
+  /**
+   * @param form as the progress of the form names it
+   * @param isOffered whether the next one can go to the same address: nothing went wrong with it,
+   *     and whoever signs and the patient's own address are as they were
+   */
+  @Schema(
+      name = "LastFormEmail",
+      requiredProperties = {"form", "address", "isOffered"})
+  public record LastEmailAnswer(UUID form, String address, boolean isOffered) {
+
+    private static LastEmailAnswer of(OpenedRequest.LastEmail one) {
+      return one == null ? null : new LastEmailAnswer(one.form(), one.address(), one.isOffered());
     }
   }
 

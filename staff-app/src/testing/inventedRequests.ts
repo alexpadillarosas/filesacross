@@ -61,6 +61,12 @@ const signedForm = {
   signer: { name: 'Signa Tory', authority: 'PARENT', isNamedLikePatient: false },
 };
 const patientCheck = { version: 2, state: 'RECORDED', kind: 'MATCHED', by: 'Lee Clinic', at: AT };
+/** The form was emailed, and nobody signed it. */
+const emailed = {
+  ...{ form: 'link', at: AT, by: 'Lee Clinic' },
+  ...{ until: '2027-01-03', endsSoon: false, state: 'SENT' },
+};
+const lastEmail = { form: 'link', address: 'signer@patient.example', isOffered: true };
 const answer = { id: 'answer', kind: 'NEEDS_HELP', reason: 'Asked twice for Quokka', at: AT };
 const base = {
   ...{ id: 'one', pack: 'pack', packVersion: 1, reference: REFERENCE, since: AT, days: 4 },
@@ -77,6 +83,7 @@ const base = {
 export const SITUATIONS = {
   toSign: {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
+    lastEmail,
   },
   fromWebsite: { status: 'NEW_FROM_WEBSITE', canCheckPatient: true },
   toSend: { status: 'READY_TO_SEND', canCheckPatient: true, patientCheck, sending },
@@ -235,6 +242,8 @@ export function answersIn(situation: Situation, role = 'PRACTICE_ADMIN'): Record
     [LIST]: json({ requests: [], next: null, now: { mark: 'm1', askAgainSeconds: 15 } }),
     [OPEN_ONE]: json(shown),
     [ENTRY]: overview(),
-    [`GET ${P}/signing-packs/pack/form`]: json({ stage: 'NOT_OPEN' }),
+    [`GET ${P}/signing-packs/pack/form`]: json({
+      ...{ stage: 'NOT_OPEN', canEmail: true, emailed },
+    }),
   };
 }

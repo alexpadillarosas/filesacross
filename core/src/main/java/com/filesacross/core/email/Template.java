@@ -147,7 +147,15 @@ public enum Template {
   PASSKEYS_COMPLETE(
       Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
   /** A device used one with an old counter, so another one may have the same key. */
-  PASSKEY_COPIED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class));
+  PASSKEY_COPIED(Audience.ACCOUNT_HOLDER, Action.EMAIL_ABOUT_SIGN_IN, EnumSet.noneOf(Field.class)),
+  /**
+   * To whoever signs a form, from the practice. It says neither whom the form is about nor to whom
+   * it goes. The module that sends it brings the words.
+   */
+  FORM_TO_SIGN(
+      Audience.SIGNER,
+      Action.EMAIL_FORM_TO_SIGN,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.DATE, Field.FORM_LINK));
 
   private final Audience audience;
   private final Action action;
@@ -184,7 +192,8 @@ public enum Template {
           FILES_NEED_ANSWER,
           FILES_NOT_ACCEPTED,
           FILES_DELETED,
-          CHECK_DELAYED ->
+          CHECK_DELAYED,
+          FORM_TO_SIGN ->
           true;
       default -> false;
     };

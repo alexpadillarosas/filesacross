@@ -14,6 +14,7 @@ export function useLimitText(
     | 'request.limit'
     | 'requests.limit'
     | 'signing.limit'
+    | 'emailForm.limit'
     | 'signedForm.limit'
     | 'patientCheck.limit'
     | 'sending.limit'

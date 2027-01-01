@@ -128,6 +128,9 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
     ...{ ...SHORT, in: 'toSign', press: () => press(words.signing.show.TABLET) },
     answer: { form: 'form', address: 'https://secure.example/form#code', secondsLeft: 600 },
   },
+  'POST signing-packs/{pack}/form/email': {
+    ...{ ...LONG, in: 'toSign', press: () => press(words.emailForm.send) },
+  },
   'POST requests/{request}/send': {
     ...{ ...SHORT, in: 'toSend', press: () => press(words.sending.send) },
   },

@@ -34,12 +34,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TemplateTest {
 
   /**
-   * The module that sends them has their words, and RequestEmailTest and ChangeEmailTest have the
-   * same tests.
+   * The module that sends them has their words, and RequestEmailTest, ChangeEmailTest and
+   * FormEmailTest have the same tests.
    */
   private static final String OF_A_MODULE =
       "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED"
-          + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE";
+          + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE"
+          + "|FORM_TO_SIGN";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -292,6 +293,18 @@ class TemplateTest {
             Template.CHECK_DELAYED);
   }
 
+  /** The address can be a wrong one, so there is no field for whom the form is about. */
+  @Test
+  void whoeverSignsLearnsOnlyThese() {
+    assertThat(Field.values())
+        .filteredOn(field -> field.isFor(Audience.SIGNER))
+        .containsExactlyInAnyOrder(Field.PRACTICE_NAME, Field.PHONE, Field.DATE, Field.FORM_LINK);
+    assertThat(Template.values())
+        .filteredOn(template -> template.audience() == Audience.SIGNER)
+        .containsExactly(Template.FORM_TO_SIGN);
+    assertThat(Template.FORM_TO_SIGN.isFromPractice()).isTrue();
+  }
+
   /** It goes to another business, so it says nothing about who asks or about any patient. */
   @Test
   void theCodeForALinkReadsWell() {
@@ -537,6 +550,7 @@ class TemplateTest {
                     || template == Template.FILES_DELETED
                     || template == Template.CHECK_DELAYED
                     || template == Template.CHECK_DELAYED_FOR_PRACTICE
+                    || template == Template.FORM_TO_SIGN
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }

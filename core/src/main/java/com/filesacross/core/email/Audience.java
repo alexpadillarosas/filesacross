@@ -17,7 +17,12 @@ public enum Audience {
    * Another business, which is no customer of ours and to which a practice writes through us. It
    * learns only what stands in the fields for it, and never whom something is about.
    */
-  OUTSIDER;
+  OUTSIDER,
+  /**
+   * Whoever signs a form, at an address that somebody of the practice typed. It may be a wrong one,
+   * so the email never says whom the form is about.
+   */
+  SIGNER;
 
   /** Whether the address isn't stored with the email. */
   boolean isAskedLater() {

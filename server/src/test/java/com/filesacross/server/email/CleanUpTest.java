@@ -273,7 +273,8 @@ class CleanUpTest {
   @Test
   void grantsOfVisitorsEndInTimeAndGoADayLater() throws SQLException {
     // Those last as long as the Request.
-    helper.asAdministrator("DELETE FROM core.access_grant WHERE purpose = 'UPLOAD'");
+    helper.asAdministrator(
+        "DELETE FROM core.access_grant WHERE purpose IN ('UPLOAD', 'SIGN_BY_EMAIL')");
     var own =
         "SELECT concat(end_reason, ' ', ended_at) FROM core.access_grant WHERE practice_id = ";
     var one = own + "'%s'".formatted(both.one().id());

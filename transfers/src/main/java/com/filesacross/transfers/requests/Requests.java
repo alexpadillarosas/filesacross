@@ -256,6 +256,9 @@ public class Requests {
               deleted(connection, request, returned),
               AnswerRows.of(connection, request),
               answers.resumeOf(connection, request, one.status()),
+              one.status() == Status.WAITING_FOR_SIGNATURE
+                  ? FormEmailRows.address(connection, pack.id())
+                  : null,
               history,
               Notes.newest(connection, request));
         });

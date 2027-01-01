@@ -79,7 +79,7 @@ let endsAt: number;
 /** False when the form was open for the longest time. */
 let canStay: boolean;
 /** Where Staff want it signed, and the time without activity there, in seconds. */
-let device: 'TABLET' | 'PHONE';
+let device: 'TABLET' | 'PHONE' | 'EMAIL';
 let idle: number;
 const again = () => {
   endsAt = Date.now() + idle * 1000;
@@ -125,6 +125,7 @@ const RETURN = `POST forms/${FORM}/return`;
 const WHO = `POST forms/${FORM}/who`;
 const SIGN = `POST forms/${FORM}/sign`;
 const SIGNED = 'POST forms/signed';
+const EMAILED = 'POST forms/from-email';
 
 const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
@@ -1957,5 +1958,300 @@ describe("the patient's own phone", () => {
     expect(visible()).toEqual(['The form has closed']);
     expect(text()).toContain('ask the staff for a new code');
     expect(document.body.innerHTML).not.toContain('Zoë');
+  });
+});
+
+/** Story 7.1. After the right date of birth, everything is the same as on a phone. */
+describe('a form from an email', () => {
+  const TOKEN = 'invented-token_1';
+  /** The page asks whether the system runs before it knows its address. */
+  const aboutForms = () => asked.filter(({ what }) => what !== 'GET status');
+  const fromEmail = (says: object = SAYS) =>
+    Response.json({
+      ...{ form: FORM, device },
+      now: {
+        ...{ secondsLeft: idle, secondsUntilWarning: idle - 60, canStay: true },
+        ...('signsFor' in says ? { says: null, ...says } : { says, signsFor: null }),
+        basis: basisOf(says),
+      },
+    });
+  const NUMBER = 'The number is in the email.';
+  const link = (token = TOKEN) => open(`/#sign=${token}`);
+  async function readAtHome() {
+    form(SAYS);
+    await link();
+    await give('3/4/1961');
+    expect(heading()).toBe('Please read this form');
+  }
+  async function toTyping() {
+    await readAtHome();
+    await press('Go on to sign');
+    await press(SAYS.yes);
+    fireEvent.click(screen.getByLabelText('Type my name'));
+    fireEvent.change(screen.getByLabelText('Your full name, as it is on this form'), {
+      target: { value: 'Zoë Invented' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+  }
+
+  beforeEach(() => {
+    device = 'EMAIL';
+    idle = 1800;
+    answers[EMAILED] = () => {
+      again();
+      return fromEmail();
+    };
+  });
+
+  it('asks the server nothing before somebody typed a date', async () => {
+    const before = window.history.length;
+    await link();
+    expect(heading()).toBe('First, the date of birth');
+    expect(window.location.pathname + window.location.hash).toBe('/');
+    expect(window.history.length).toBe(before);
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
+    expect(text()).not.toMatch(/record|medical|tablet|staff/i);
+    await look('hidden');
+    await look('visible');
+    fireEvent.pointerDown(document.body);
+    await pass(3_600_000);
+    expect(aboutForms()).toEqual([]);
+    expect(heading()).toBe('First, the date of birth');
+  });
+
+  it('opens with the link and the date, which are sent together', async () => {
+    await readAtHome();
+    expect(aboutForms()).toEqual([
+      { what: EMAILED, body: { token: TOKEN, dateOfBirth: '3/4/1961' } },
+    ]);
+    expect(text()).toContain(`please phone the practice. ${NUMBER}`);
+    expect(text()).not.toMatch(/tablet/i);
+    await pass(5000);
+    expect(times(LOOK)).toBe(1);
+  });
+
+  it('can be for somebody else who signs', async () => {
+    answers[EMAILED] = () => fromEmail(FOR);
+    form(FOR);
+    await link();
+    await give('3/4/2015');
+    expect(heading()).toBe('Who signs this form?');
+  });
+
+  it('says what is wrong at the field, and can be tried again with the same link', async () => {
+    await link();
+    answers[EMAILED] = problem(422, 'birth-date-wrong');
+    await give('4/4/1961');
+    expect(alerts()).toBe(
+      `This isn't the date of birth on the form. Please check what you typed. If it's right, phone the practice. ${NUMBER}`,
+    );
+    expect(document.activeElement).toBe(field());
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+    answers[EMAILED] = problem(422, 'not-a-date');
+    await give('soon');
+    expect(alerts()).toBe('Please type the day, month and year, such as 23/4/1961.');
+    answers[EMAILED] = unreachable;
+    await give('3/4/1961');
+    expect(alerts()).toBe("We couldn't check it. Please try again.");
+    expect(field().value).toBe('3/4/1961');
+    form(SAYS);
+    answers[EMAILED] = () => fromEmail();
+    await press('Show the form');
+    expect(heading()).toBe('Please read this form');
+    expect(bodies(EMAILED).map((body) => (body as { token: string }).token)).toEqual(
+      Array(4).fill(TOKEN),
+    );
+  });
+
+  it('is sent once, however often it is pressed', async () => {
+    answers[EMAILED] = never;
+    await link();
+    await give('3/4/1961');
+    await press('Checking');
+    fireEvent.submit(field());
+    expect(times(EMAILED)).toBe(1);
+  });
+
+  it.each<[string, Answer, string, string]>([
+    ['refused', problem(403, 'link-refused'), "This link doesn't work", 'the newest email'],
+    ['locked', problem(409, 'form-locked'), 'Too many tries', "date of birth didn't match"],
+    ['stopped', problem(403, 'not-possible-now'), "This form can't be used now", 'Nothing was'],
+  ])(
+    'that is %s says whom to phone, and nothing about the form',
+    async (_, answer, title, says) => {
+      answers[EMAILED] = answer;
+      await link();
+      await give('3/4/1961');
+      expect(heading()).toBe(title);
+      expect(text()).toContain(says);
+      expect(text().toLowerCase()).toContain('phone the practice');
+      expect(text()).toContain(NUMBER);
+      expect(text()).not.toMatch(/staff|code|tablet/i);
+      await pass(60_000);
+      expect(aboutForms()).toHaveLength(1);
+    },
+  );
+
+  it('hears about blocked cookies before a try is used up', async () => {
+    vi.spyOn(navigator, 'cookieEnabled', 'get').mockReturnValue(false);
+    await link();
+    expect(heading()).toBe('This browser blocks cookies');
+    expect(text()).toContain('then open the link in your email again');
+    expect(aboutForms()).toEqual([]);
+  });
+
+  it('says that it can be the cookies when the form is gone at once', async () => {
+    await readAtHome();
+    answers[LOOK] = closed;
+    await pass(5000);
+    expect(heading()).toBe('This form is closed');
+    expect(text()).toContain('this browser blocks cookies');
+    expect(text()).toContain(NUMBER);
+  });
+
+  it('closes when it was opened in another browser', async () => {
+    await readAtHome();
+    await pass(5000);
+    answers[LOOK] = closed;
+    await pass(5000);
+    expect(heading()).toBe('This form is closed');
+    expect(text()).toContain('or it was opened somewhere else');
+    expect(document.body.innerHTML).not.toContain('Zoë');
+  });
+
+  it('warns after 29 minutes, closes after 30, and says how to go on', async () => {
+    await readAtHome();
+    await pass(1_741_000);
+    expect(screen.getByRole('dialog', { name: 'Do you need more time?' })).toBeTruthy();
+    await pass(60_000);
+    expect(heading()).toBe('The form has closed');
+    expect(text()).toContain('open the link in your email again');
+    expect(text()).not.toMatch(/staff|code/i);
+    expect(document.body.innerHTML).not.toContain('Zoë');
+  });
+
+  it('says before the longest time is over that the link still works then', async () => {
+    form(SAYS);
+    canStay = false;
+    await link();
+    await give('3/4/1961');
+    await pass(5000);
+    await pass(1_741_000);
+    expect(screen.getByRole('dialog', { name: 'This form will close soon' }).textContent).toContain(
+      "If you'd like to go on then, open the link in your email again.",
+    );
+  });
+
+  it('is signed as everywhere, and then the page can be closed', async () => {
+    answers[SIGN] = nothing;
+    await toTyping();
+    await press('Sign');
+    expect(heading()).toBe('Thank you. You can close this page.');
+    expect(text()).toContain('The practice can see it');
+    expect(document.body.innerHTML).not.toContain('Zoë');
+  });
+
+  it('says whom to phone when nobody knows whether it was signed', async () => {
+    answers[SIGN] = unreachable;
+    await toTyping();
+    await press('Sign');
+    [LOOK, STAY].forEach((what) => (answers[what] = closed));
+    answers[SIGNED] = () => Response.json({ signed: false });
+    await pass(5000);
+    expect(text()).toContain("We can't say here whether it is signed. Please phone the practice.");
+  });
+
+  it('says whom to phone when it could not be saved too often', async () => {
+    answers[SIGN] = problem(429, 'too-many-tries');
+    await toTyping();
+    await press('Sign');
+    expect(alerts()).toBe(
+      `We tried to save it too many times. Please phone the practice. They can see whether the form is signed. ${NUMBER}`,
+    );
+  });
+
+  it('can be sent back, and says what happens then', async () => {
+    await readAtHome();
+    await press("Something isn't right");
+    fireEvent.click(screen.getByLabelText('A name'));
+    await press('Close the form and tell the staff');
+    expect(heading()).toBe('Thank you');
+    expect(text()).toContain('The practice can correct it and email you a new link.');
+  });
+
+  /** Another link that is pasted into the same page. */
+  async function paste(address: string) {
+    window.history.replaceState(null, '', address);
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await pass(0);
+  }
+
+  it('in the same page closes the form that is open there before it opens', async () => {
+    await readAtHome();
+    const [leaves] = [waiting(LEAVE)];
+    await paste('/#sign=second');
+    expect(heading()).toBe('First, the date of birth');
+    expect(document.body.innerHTML).not.toContain('Zoë');
+    expect(bodies(LEAVE)).toEqual([{ form: FORM }]);
+    await give('3/4/1961');
+    expect(times(EMAILED)).toBe(1);
+    leaves[0]?.(nothing());
+    await pass(0);
+    expect(bodies(EMAILED)[1]).toEqual({ token: 'second', dateOfBirth: '3/4/1961' });
+    expect(heading()).toBe('Please read this form');
+  });
+
+  it('gives way to a code, whose device then counts', async () => {
+    await link();
+    device = 'PHONE';
+    form();
+    await scan(CODE);
+    expect(bodies(OPEN)).toEqual([{ code: CODE }]);
+    form(SAYS);
+    await give('3/4/1961');
+    expect([times(EMAILED), times(DATE)]).toEqual([0, 1]);
+    expect(text()).toContain('please tell the staff');
+  });
+
+  it('leaves nothing open when the answer comes after the page is gone', async () => {
+    const [arrived] = [waiting(EMAILED)];
+    await link();
+    await give('3/4/1961');
+    await comeBack();
+    expect(heading()).toBe('Received a request for records?');
+    arrived[0]?.(fromEmail());
+    await pass(0);
+    expect(heading()).toBe('Received a request for records?');
+    expect(bodies(LEAVE)).toContainEqual({ form: FORM });
+  });
+
+  it('that only asked for the date closes nothing that another page opened', async () => {
+    await link();
+    await comeBack();
+    expect(heading()).toBe('Received a request for records?');
+    expect(times(LEAVE)).toBe(0);
+    cleanup();
+    // When an answer was lost, it can be open because of this page.
+    answers[EMAILED] = unreachable;
+    await link();
+    await give('3/4/1961');
+    await comeBack();
+    expect(bodies(LEAVE)).toEqual([{}]);
+  });
+
+  it('shows nothing after the page is loaded again, and says where the link is', async () => {
+    await readAtHome();
+    cleanup();
+    await open('/');
+    expect(heading()).toBe('Received a request for records?');
+    expect(text()).toContain('open the link in your email');
+    expect(bodies(LEAVE)).toEqual([{}]);
+  });
+
+  it('at the address of an Old Practice is still this one', async () => {
+    await open(`/upload#sign=${TOKEN}`);
+    expect(heading()).toBe('First, the date of birth');
+    expect(aboutForms()).toEqual([]);
   });
 });

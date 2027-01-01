@@ -6,8 +6,8 @@ const OPEN = '#open=';
 const REFERENCE = '#reference=';
 /** The page for typing it, with an empty box. */
 export const TYPE_REFERENCE = `/${REFERENCE}`;
-/** The one of a form that is signed. */
-const FORM = '#form=';
+/** Those of a form that is signed: from a code on a screen, and from an email. */
+const FORMS = ['#form=', '#sign='];
 
 /** Which part of the app an address belongs to. */
 export type Part = 'link' | 'reference' | 'form';
@@ -16,7 +16,7 @@ export function partOf({ pathname, hash }: Location): Part {
   if (hash.startsWith(REFERENCE)) {
     return 'reference';
   }
-  return pathname === PATH && !hash.startsWith(FORM) ? 'link' : 'form';
+  return pathname === PATH && !FORMS.some((form) => hash.startsWith(form)) ? 'link' : 'form';
 }
 
 /** What an address of a link holds: its token, or only which one it is. */

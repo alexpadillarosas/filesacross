@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FormDetails, TypedSigner } from '../../api/forms';
+import type { FormDetails, SigningDevice, TypedSigner } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton } from '../../shared/Buttons';
 import { Warning } from '../../shared/Warning';
@@ -9,7 +9,7 @@ import { DateOfBirth } from './DateOfBirth';
 import { ReadForm, type Help } from './ReadForm';
 import { Sign } from './Sign';
 import { SomethingWrong } from './SomethingWrong';
-import type { Place, Said, Visit, VisitStore } from './visit';
+import type { End, Place, Said, Visit, VisitStore } from './visit';
 import { WhoSigns } from './WhoSigns';
 
 interface FormVisitProps {
@@ -18,7 +18,7 @@ interface FormVisitProps {
   store: VisitStore;
 }
 
-/** Everything between a scanned code and the end of its form. */
+/** Everything between a scanned code, or the link in an email, and the end of its form. */
 export function FormVisit({ visit, place, store }: FormVisitProps) {
   const { t } = useTranslation();
   const status = visit.unreachable ? t('status.problem') : undefined;
@@ -36,21 +36,7 @@ export function FormVisit({ visit, place, store }: FormVisitProps) {
         </Page>
       );
     case 'end':
-      return (
-        <Page
-          title={
-            place.why === 'signed'
-              ? t(`end.signed.title.${visit.device}`)
-              : t(`end.${place.why}.title`)
-          }
-        >
-          <p>
-            {place.why === 'returned'
-              ? t(`end.returned.text.${visit.device}`)
-              : t(`end.${place.why}.text`)}
-          </p>
-        </Page>
-      );
+      return <Ended why={place.why} device={visit.device} />;
     case 'checking':
     case 'settling':
       return <Covered visit={visit} isSettling={place.at === 'settling'} />;
@@ -75,6 +61,7 @@ export function FormVisit({ visit, place, store }: FormVisitProps) {
           {visit.warning !== undefined && !visit.covered && (
             <Closing
               {...visit.warning}
+              isAtHome={visit.device === 'EMAIL'}
               unreachable={visit.unreachable}
               waiting={visit.waiting}
               store={store}
@@ -85,7 +72,31 @@ export function FormVisit({ visit, place, store }: FormVisitProps) {
   }
 }
 
+/** Whoever signs at home has nobody beside them who could show a new code. */
+function Ended({ why, device }: { why: End; device: SigningDevice }) {
+  const { t } = useTranslation();
+  const isAtHome = device === 'EMAIL';
+  const title =
+    why === 'signed'
+      ? t(`end.signed.title.${device}`)
+      : isAtHome && why === 'bad-code'
+        ? t('atHome.end.bad-code.title')
+        : t(`end.${why}.title`);
+  const text =
+    why === 'returned'
+      ? t(`end.returned.text.${device}`)
+      : isAtHome
+        ? t(`atHome.end.${why}.text`)
+        : t(`end.${why}.text`);
+  return (
+    <Page title={title}>
+      <p>{text}</p>
+    </Page>
+  );
+}
+
 interface ClosingProps {
+  isAtHome: boolean;
   minutes: number;
   /** Whether nothing can put the end off any more. */
   isLast: boolean;
@@ -96,12 +107,14 @@ interface ClosingProps {
   store: VisitStore;
 }
 
-function Closing({ minutes, isLast, unreachable, waiting, store }: ClosingProps) {
+function Closing({ isAtHome, minutes, isLast, unreachable, waiting, store }: ClosingProps) {
   const { t } = useTranslation();
   return (
     <Warning
       title={t(isLast ? 'warning.lastTitle' : 'warning.title')}
-      text={t(isLast ? 'warning.last' : 'warning.text', { count: minutes })}
+      text={t(!isLast ? 'warning.text' : isAtHome ? 'atHome.warning.last' : 'warning.last', {
+        count: minutes,
+      })}
       problem={
         isLast
           ? undefined

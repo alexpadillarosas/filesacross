@@ -55,7 +55,8 @@ public class Outbox {
       WAITING_CHANGE(Template.CHANGE_WAITS, "about_id"),
       CHANGE_FOR_SUPER_ADMIN(Template.CHANGE_WAITS_FOR_SUPER_ADMIN, "about_id"),
       REPLACED_ADDRESS(Template.ADDRESS_REPLACED, "about_id"),
-      SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id");
+      SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id"),
+      FORM_TO_SIGN(Template.FORM_TO_SIGN, "about_id");
 
       private final Template template;
       private final String column;
@@ -162,6 +163,11 @@ public class Outbox {
     /** One alert that files wait too long. */
     public static Subject lateFiles(UUID id) {
       return new Subject(Kind.LATE_FILES, id);
+    }
+
+    /** What somebody signs with one form, whichever of its links the email brings. */
+    public static Subject formToSign(UUID id) {
+      return new Subject(Kind.FORM_TO_SIGN, id);
     }
 
     /** A stored file that isn't what it was. */
@@ -296,8 +302,8 @@ public class Outbox {
   /**
    * How an email introduces itself that a practice sends through us, and what its link is for.
    *
-   * @param grant of the link, which {@link EmailWorker} makes again when it sends. Null when the
-   *     email has none
+   * @param grant of the link. {@link EmailWorker} makes the link again when it sends, unless it
+   *     waits encrypted with the email. Null when the email has none
    */
   public record FromPractice(EmailSender.Sender sender, UUID grant) {}
 
@@ -316,19 +322,41 @@ public class Outbox {
       FromPractice from,
       Instant validUntil)
       throws SQLException {
-    if (!letter.template().isFromPractice()) {
-      throw new IllegalArgumentException(letter.template() + " doesn't come from a practice");
+    addFromPractice(connection, subject, letter, recipient, from, null, validUntil);
+  }
+
+  /**
+   * The same with a link that was made before, and that waits encrypted with the email.
+   *
+   * @param secret or null when the link isn't in the outbox
+   */
+  public void addFromPractice(
+      Connection connection,
+      Subject subject,
+      Letter letter,
+      String recipient,
+      FromPractice from,
+      ClosedSecret secret,
+      Instant validUntil)
+      throws SQLException {
+    var template = letter.template();
+    if (!template.isFromPractice()) {
+      throw new IllegalArgumentException(template + " doesn't come from a practice");
+    }
+    // Nothing makes this one again.
+    if ((template.secret() == Field.FORM_LINK) != (secret != null)) {
+      throw new IllegalArgumentException(template + " and its link don't belong together");
     }
     var now = clock.instant();
     insert(
         connection,
-        Ids.next(now),
+        secret == null ? Ids.next(now) : secret.email(),
         subject.kind().column,
         subject.id(),
         null,
         letter,
         recipient,
-        null,
+        secret == null ? null : secret.closed(),
         validUntil,
         now,
         from);

@@ -51,8 +51,8 @@ jobs:
   browsers:
     name: Browsers and API types
     runs-on: ubuntu-24.04
-    # More than the limits in scripts/e2e.sh and scripts/website.sh together, which are 82 minutes.
-    timeout-minutes: 95
+    # More than the limits in scripts/e2e.sh and scripts/website.sh together, which are 107 minutes.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

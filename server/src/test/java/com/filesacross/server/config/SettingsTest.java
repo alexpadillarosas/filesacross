@@ -491,4 +491,35 @@ class SettingsTest {
           .hasMessageContaining(Settings.UPLOADS + " must be empty or a store on this computer");
     }
   }
+
+  /** Until whoever gets such an email is told what happens with their details. */
+  @ParameterizedTest
+  @ValueSource(strings = {"true", "TRUE", "yes", "1", " ", "on"})
+  void productionDoesNotStartWhileFormsCanBeEmailed(String value) {
+    assertThatThrownBy(() -> with(Settings.FORM_BY_EMAIL, value, "prod").checkForServer())
+        .isInstanceOf(UnsafeSettingsException.class)
+        .hasMessageContaining(Settings.FORM_BY_EMAIL + " must be empty");
+    for (var profile : List.of("prod", "prod,extra", "dev,prod")) {
+      assertThatThrownBy(() -> Settings.emailsForms(value, profile))
+          .isInstanceOf(UnsafeSettingsException.class);
+    }
+  }
+
+  @Test
+  void formsAreOnlyEmailedWhereSomebodySaysSo() {
+    for (var value : new String[] {null, "", "false"}) {
+      for (var profile : List.of("prod", "dev", "test")) {
+        assertThatCode(() -> with(Settings.FORM_BY_EMAIL, value, profile).checkForServer())
+            .doesNotThrowAnyException();
+        assertThat(Settings.emailsForms(value == null ? "" : value, profile)).isFalse();
+      }
+    }
+    for (var profile : List.of("dev", "test")) {
+      assertThatCode(() -> with(Settings.FORM_BY_EMAIL, "true", profile).checkForServer())
+          .doesNotThrowAnyException();
+      assertThat(Settings.emailsForms("true", profile)).isTrue();
+      assertThatThrownBy(() -> with(Settings.FORM_BY_EMAIL, "yes", profile).checkForServer())
+          .hasMessageContaining(Settings.FORM_BY_EMAIL + " must be true, false or empty");
+    }
+  }
 }

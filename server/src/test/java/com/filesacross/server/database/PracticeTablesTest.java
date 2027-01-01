@@ -453,6 +453,8 @@ class PracticeTablesTest {
     var signing =
         Arrays.stream(GrantPurpose.values())
             .filter(purpose -> purpose.device() != null)
+            // Whoever has it is no visitor of the practice, and got it at their own address.
+            .filter(purpose -> purpose != GrantPurpose.SIGN_BY_EMAIL)
             .map(Enum::name)
             .toList();
     for (var command : PracticeTables.OPEN_WHILE_HELPING.get("core.access_grant")) {
@@ -517,7 +519,8 @@ class PracticeTablesTest {
           'SETTING_APPLIED', 'ROLE_CHANGED', 'SOMETHING_LATER', 'SIGNED_FORM_COPY_SAVED',
           'SIGNED_FORM_NOT_READABLE', 'ENDED_EMAIL_NOT_DELIVERED',
           'NOTE_DELETED', 'RECORDS_SENT', 'UNSENT_FILES_DELETED', 'FILES_REFUSED', 'FILES_LEFT_OUT',
-          'FILES_TAKEN_BACK', 'FILES_RETURNED', 'CHECK_DELAYED']) type\
+          'FILES_TAKEN_BACK', 'FILES_RETURNED', 'CHECK_DELAYED',
+          'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -1166,6 +1169,7 @@ class PracticeTablesTest {
             "DELETE FROM transfers.signed_form WHERE practice_id",
             "DELETE FROM transfers.signed_recipient WHERE practice_id",
             "DELETE FROM core.stored_file WHERE practice_id",
+            "DELETE FROM transfers.form_email WHERE practice_id",
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
             "DELETE FROM transfers.directory_call WHERE practice_id",
@@ -1174,6 +1178,7 @@ class PracticeTablesTest {
             "DELETE FROM core.person WHERE practice_id",
             "DELETE FROM core.history WHERE practice_id",
             "DELETE FROM core.outside_entry WHERE practice_id",
+            "DELETE FROM transfers.form_spam_report WHERE practice_id",
             "DELETE FROM core.practice WHERE id")) {
       helper.asAdministrator("%s = '%s'".formatted(statement, id));
     }

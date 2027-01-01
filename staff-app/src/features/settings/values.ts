@@ -30,6 +30,7 @@ export const NOTES = [
   'WHO_MAY_CONFIRM',
   'NO_USB_STICKS',
   'UNSENT_UPLOAD',
+  'EMAILED_FORM',
 ] as const satisfies readonly SettingName[];
 
 /** With these, a longer time counts for a form as soon as somebody does something in it. */

@@ -192,8 +192,12 @@ public enum ProblemCode {
   PACK_ENDED(409, "pack-ended"),
   /** The same form was sent before with other details, which were used. */
   FORM_USED(409, "form-used"),
-  /** After too many wrong dates of birth. Only another code from the practice helps. */
+  /** After too many wrong dates of birth. Only another code or email from the practice helps. */
   FORM_LOCKED(409, "form-locked"),
+  /** Somebody, or another press, emailed this form since the page was loaded. */
+  FORM_EMAIL_CHANGED(409, "form-email-changed"),
+  /** An email from this practice was marked as spam at this address. */
+  FORM_EMAIL_REFUSED(409, "form-email-refused"),
   /** Somebody, or another window, recorded or corrected the check of whoever signed since then. */
   SIGNER_CHECK_CHANGED(409, "signer-check-changed"),
   /** The same for the check of the Patient, which can also have ended. */
@@ -265,6 +269,10 @@ public enum ProblemCode {
    * The copy of this form was downloaded too often for now. The answer says when it is possible.
    */
   COPY_LIMIT(429, "copy-limit"),
+  /**
+   * The form, or the practice, had too many emails for now. The answer says when the next can go.
+   */
+  FORM_EMAIL_LIMIT(429, "form-email-limit"),
   /** No more notes on this Request for now. The answer says when the next one can be added. */
   NOTE_LIMIT(429, "note-limit"),
   /** Of a pause or of a reminder. The answer says why, and which days are possible. */

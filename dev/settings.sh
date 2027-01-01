@@ -26,6 +26,8 @@ export INCOMING_ADDRESS=$FILESACROSS_UPLOADS
 export INCOMING_KEY=dev-only-store
 export INCOMING_SECRET=dev-only-store-secret
 export FILESACROSS_SENDING_ADDRESS=no-reply@filesacross.com
+# Forms can be emailed to whoever signs them. Not in production yet.
+export FILESACROSS_FORM_BY_EMAIL_ENABLED=${FILESACROSS_FORM_BY_EMAIL_ENABLED:-true}
 # Makes the links with which Old Practices send files.
 export FILESACROSS_LINK_KEY_VERSION=1
 export FILESACROSS_LINK_KEY=dev-only-link-key

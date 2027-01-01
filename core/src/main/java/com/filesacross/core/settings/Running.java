@@ -36,7 +36,12 @@ public enum Running {
           LINK_IDLE,
           REMEMBERED_BROWSER ->
           GIVES_ACCESS;
-      case REQUEST_TO_SIGN, REQUEST_TO_SEND, UNSIGNED_REQUEST_KEPT, UPLOAD_LINK, UNSENT_UPLOAD ->
+      case REQUEST_TO_SIGN,
+          REQUEST_TO_SEND,
+          UNSIGNED_REQUEST_KEPT,
+          UPLOAD_LINK,
+          UNSENT_UPLOAD,
+          EMAILED_FORM ->
           GIVEN_DEADLINE;
       case SIGN_IN_LOCK -> PROTECTS;
       case WRONG_SIGN_IN_TRIES,
@@ -102,7 +107,9 @@ public enum Running {
           LATEST_CHOSEN_REMINDER,
           LINK_AFTER_PAUSE,
           LONGEST_LINK,
-          DATE_CHANGES_PER_DAY ->
+          DATE_CHANGES_PER_DAY,
+          FORM_EMAILS_PER_DAY,
+          FORM_EMAILS_PER_PRACTICE ->
           NOTHING;
     };
   }

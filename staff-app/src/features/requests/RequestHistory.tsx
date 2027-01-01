@@ -128,7 +128,19 @@ function useSentence() {
       return t('history.partsChanged', { list });
     }
     if (event === 'SIGNING_RETURNED' && problem && i18n.exists(`signing.correction.${problem}`)) {
-      return t('history.returned', { device, what: t(`signing.correction.${problem}`) });
+      const returned = entry.device === 'EMAIL' ? 'history.linkReturned' : 'history.returned';
+      return t(returned, { device, what: t(`signing.correction.${problem}`) });
+    }
+    const linkEnded = `history.linkEnded.${formEnded ?? ''}`;
+    if (event === 'SIGNING_ENDED' && entry.device === 'EMAIL' && i18n.exists(linkEnded)) {
+      const ended = t(linkEnded as 'history.linkEnded.UNUSED');
+      return entry.wrongDates
+        ? t('history.withWrongDates', { ended, count: entry.wrongDates })
+        : ended;
+    }
+    const linkEmail = `history.${entry.earlierSending ? 'earlierLinkEmail' : 'linkEmail'}.${entry.emailProblem ?? ''}`;
+    if (event === 'SIGNING_LINK_RETURNED' && i18n.exists(linkEmail)) {
+      return t(linkEmail as 'history.linkEmail.RETURNED');
     }
     if (event === 'SIGNING_ENDED' && formEnded && i18n.exists(`history.formEnded.${formEnded}`)) {
       const ended = t(`history.formEnded.${formEnded as 'LEFT'}`, { device });

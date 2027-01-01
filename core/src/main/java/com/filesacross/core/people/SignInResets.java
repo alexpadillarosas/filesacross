@@ -270,6 +270,10 @@ public class SignInResets {
     }
     var ended = EndedSignIns.reset(connection, person, isOpen ? before.resetAt() : now, now);
     grants.endAllBy(connection, person, by.who().actor());
+    // As the invitations: they can have gone to an address of somebody else.
+    for (var subject : grants.endEmailedBy(connection, person, by.who().actor())) {
+      outbox.removeWaiting(connection, Subject.formToSign(subject));
+    }
     if (needsCall) {
       useCall(connection, person, now);
     }

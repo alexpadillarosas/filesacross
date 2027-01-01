@@ -309,7 +309,16 @@ public enum Action implements Gate.Rule {
   /** Nobody else has any. */
   SEE_OWN_PASSKEYS(Who.SUPER_ADMIN),
   /** With a passkey in use, or before there are two with the password and a code. */
-  CHANGE_OWN_PASSKEYS(Who.SUPER_ADMIN);
+  CHANGE_OWN_PASSKEYS(Who.SUPER_ADMIN),
+  /** To whoever signs, in the name of the practice. */
+  EMAIL_FORM(Who.PERSON_OF_PRACTICE, Work.SHOWN_TO_VISITORS),
+  /**
+   * With the link in that email and an answer. Whether the practice allows it is asked with {@link
+   * #GO_ON_SIGNING}, as soon as the link says which practice it is.
+   */
+  OPEN_EMAILED_FORM(Who.ANYONE),
+  /** What was sent is something open. While the practice is suspended, the email waits. */
+  EMAIL_FORM_TO_SIGN(Who.WORKER, Work.OPEN);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */

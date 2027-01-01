@@ -10,6 +10,7 @@ import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.details.TimeZones;
+import com.filesacross.core.email.Outbox;
 import com.filesacross.core.files.FilePurpose;
 import com.filesacross.core.files.FileVault;
 import com.filesacross.core.files.FileVault.NewFile;
@@ -42,8 +43,9 @@ import java.util.UUID;
  * The form of a SigningPack on the practice's tablet or the Patient's own phone: Staff show a code,
  * the device opens the form with it once, and the Patient, or whoever signs for the Patient, reads
  * it after giving the date of birth, and signs it. Which device it is, only the grant says, as
- * Staff chose it. Whoever holds more than one thing takes the practice first, then the pack, its
- * Requests, the grant, and its session.
+ * Staff chose it. A link that was emailed opens the same form in another way: see {@link
+ * EmailedForms}. The first signature ends every way to sign it. Whoever holds more than one thing
+ * takes the practice first, then the pack, its Requests, the grant, and its session.
  */
 @ApplicationScoped
 public class SigningForms {
@@ -54,6 +56,7 @@ public class SigningForms {
   private final History history;
   private final FileVault files;
   private final RequestLifecycle lifecycle;
+  private final Outbox outbox;
   private final FormWords words;
   private final Clock clock;
 
@@ -64,6 +67,7 @@ public class SigningForms {
       History history,
       FileVault files,
       RequestLifecycle lifecycle,
+      Outbox outbox,
       FormWords words,
       Clock clock) {
     this.transactions = transactions;
@@ -72,6 +76,7 @@ public class SigningForms {
     this.history = history;
     this.files = files;
     this.lifecycle = lifecycle;
+    this.outbox = outbox;
     this.words = words;
     this.clock = clock;
   }
@@ -89,28 +94,9 @@ public class SigningForms {
             return new CodeResult.NotFound();
           }
           PracticeLock.hold(connection, clock, who, Action.SHOW_SIGNING_CODE);
-          var held = held(connection, pack);
-          if (held.isEmpty()) {
-            return new CodeResult.NotFound();
-          }
-          switch (held.get().state()) {
-            case SIGNED -> {
-              return new CodeResult.Signed();
-            }
-            case ENDED -> {
-              return new CodeResult.Ended();
-            }
-            case WAITING_FOR_SIGNATURE -> {
-              // Below.
-            }
-          }
-          var rejected = held.get().rejected();
-          if (rejected.isPresent()) {
-            return new CodeResult.Rejected(rejected.get());
-          }
-          var twice = held.get().twice();
-          if (twice.isPresent()) {
-            return new CodeResult.SameTwice(twice.get().merged(), twice.get().other());
+          var refusal = refusalOf(held(connection, pack));
+          if (refusal.isPresent()) {
+            return refusal.get();
           }
           var wait = grants.waitUntil(connection, purpose, pack);
           if (wait.isPresent()) {
@@ -121,7 +107,32 @@ public class SigningForms {
         });
   }
 
-  /** How far the form got. It says nothing about the Patient, so nobody is recorded for it. */
+  /**
+   * Why nobody can be given a way to sign it now, neither a code nor a link. Nothing when somebody
+   * can.
+   *
+   * @param held the pack, or nothing when it was deleted meanwhile
+   */
+  static Optional<CodeResult> refusalOf(Optional<SigningPack> held) {
+    if (held.isEmpty()) {
+      return Optional.of(new CodeResult.NotFound());
+    }
+    var pack = held.get();
+    return switch (pack.state()) {
+      case SIGNED -> Optional.of(new CodeResult.Signed());
+      case ENDED -> Optional.of(new CodeResult.Ended());
+      case WAITING_FOR_SIGNATURE ->
+          pack.rejected()
+              .<CodeResult>map(CodeResult.Rejected::new)
+              .or(() ->
+                  pack.twice().map(two -> new CodeResult.SameTwice(two.merged(), two.other())));
+    };
+  }
+
+  /**
+   * How far the form got. It says nothing about the Patient, not even where the form was emailed
+   * to, so nobody is recorded for it.
+   */
   public Optional<FormProgress> progress(PracticeScope scope, SignedIn who, UUID pack) {
     return run(
         scope,
@@ -133,25 +144,29 @@ public class SigningForms {
           var hasEnded = current.get().state() == State.ENDED;
           var newest = grants.newest(connection, pack);
           var correction = PackRows.correction(connection, pack);
+          var canBeSigned = current.get().canBeSigned();
+          var emailed =
+              FormEmailRows.newest(connection, pack, canBeSigned, clock.instant()).orElse(null);
           PracticeLock.check(connection, clock, who, Action.SEE_REQUEST);
           return Optional.of(
               newest
-                  .map(one -> FormProgress.of(one, correction, hasEnded))
+                  .map(one -> FormProgress.of(one, correction, hasEnded, emailed))
                   .orElseGet(() ->
-                      new FormProgress(null, null, FormProgress.Stage.NOT_OPEN, null, correction)));
+                      new FormProgress(
+                          null, null, FormProgress.Stage.NOT_OPEN, null, correction, emailed)));
         });
   }
 
   /**
    * @param session the token that the browser gets, and that nobody sees again
-   * @param form the grant, which names this opening of the form from now on. When the same form is
-   *     opened again, it is another one
+   * @param form names this opening of the form from now on. When the same form is opened again, it
+   *     is another one
    * @param device that Staff showed the code for
    */
   public record Opened(String session, UUID form, SigningDevice device, TimeLeft time) {
 
     private static Opened of(String session, Held held, TimeLeft time) {
-      return new Opened(session, held.grant(), deviceOf(held), time);
+      return new Opened(session, held.opening(), deviceOf(held), time);
     }
   }
 
@@ -345,7 +360,8 @@ public class SigningForms {
   }
 
   /**
-   * Closes the form unsigned, because something in it is wrong.
+   * Closes the form unsigned, because something in it is wrong. Nobody else signs it either, with a
+   * code or a link, until Staff show or email it again.
    *
    * @param version that the visitor saw
    */
@@ -360,9 +376,10 @@ public class SigningForms {
           if (current.version() != version) {
             return new FormAnswer.ChangedMeanwhile();
           }
-          if (!grants.end(connection, held, EndReason.RETURNED)) {
+          if (!grants.endReturned(connection, held)) {
             return new FormAnswer.Closed();
           }
+          outbox.removeWaiting(connection, Outbox.Subject.formToSign(visit.subject()));
           PackRows.saveCorrection(connection, visit.subject(), problem);
           history.record(
               connection,
@@ -448,7 +465,7 @@ public class SigningForms {
       throws SQLException {
     var pack = held.subject();
     var waiting = lifecycle.holdWaiting(connection, pack);
-    if (!grants.end(connection, held, EndReason.SIGNED)) {
+    if (!grants.endSigned(connection, held)) {
       return new FormAnswer.Closed();
     }
     if (!files.keep(connection, prepared.file())) {
@@ -550,7 +567,7 @@ public class SigningForms {
             throw new RefusedException(decision);
           }
           if (!current.get().canBeSigned()) {
-            grants.end(connection, held.get(), EndReason.NOT_POSSIBLE);
+            grants.stop(connection, held.get());
             return new FormAnswer.Closed();
           }
           return work.with(connection, held.get(), current.get());
@@ -558,17 +575,17 @@ public class SigningForms {
   }
 
   /** Nothing when it was deleted meanwhile. */
-  private static Optional<SigningPack> held(Connection connection, UUID pack) throws SQLException {
+  static Optional<SigningPack> held(Connection connection, UUID pack) throws SQLException {
     PackRows.hold(connection, pack);
     return PackRows.read(connection, pack);
   }
 
-  private static boolean isWaiting(Optional<SigningPack> pack) {
+  static boolean isWaiting(Optional<SigningPack> pack) {
     return pack.isPresent() && pack.get().canBeSigned();
   }
 
   /** Whoever signs for the Patient hasn't said yet who that is. */
-  private FormAnswer shown(Connection connection, Held held, SigningPack pack) throws SQLException {
+  FormAnswer.Open shown(Connection connection, Held held, SigningPack pack) throws SQLException {
     return shown(connection, held, pack, pack.patient().someoneElseSigns() ? null : WhoSigns.ALONE);
   }
 
@@ -577,7 +594,7 @@ public class SigningForms {
    *
    * @param who signs, or null when nobody has said that yet
    */
-  private FormAnswer shown(Connection connection, Held held, SigningPack pack, WhoSigns who)
+  private FormAnswer.Open shown(Connection connection, Held held, SigningPack pack, WhoSigns who)
       throws SQLException {
     var time = grants.timeLeft(connection, held);
     if (gate.decide(held.caller(), Action.SEE_WHAT_IS_SIGNED) != Decision.ALLOWED) {

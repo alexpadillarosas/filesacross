@@ -118,7 +118,8 @@ final class PackRows {
         SigningDevice.valueOf(answer.getString(13)),
         patient.someoneElseSigns() ? signer : new WhoSigns.Patient(answer.getString(14)),
         SignerRows.check(connection, pack).orElse(null),
-        signer != null && isSameName(connection, signer.name(), patient.name()));
+        signer != null && isSameName(connection, signer.name(), patient.name()),
+        FormEmailRows.signed(connection, pack));
   }
 
   private static boolean wasSent(Connection connection, List<Request> requests)

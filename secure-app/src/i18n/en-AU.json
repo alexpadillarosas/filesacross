@@ -4,7 +4,7 @@
     "checking": "Checking the system",
     "running": "The system is running",
     "problem": "There is a problem. Please try again soon.",
-    "help": "To open a form, scan the code on the practice's screen. If you were reading a form here, ask the staff for a new code."
+    "help": "To open a form, scan the code on the practice's screen. If you were reading a form here, ask the staff for a new code. If the form came by email, open the link in your email again."
   },
   "open": {
     "title": "Opening the form",
@@ -70,7 +70,8 @@
     "next": "Go on to sign",
     "unwilling": {
       "TABLET": "If you don't want to sign, please give the tablet back to the staff.",
-      "PHONE": "If you don't want to sign, please tell the staff."
+      "PHONE": "If you don't want to sign, please tell the staff.",
+      "EMAIL": "If you don't want to sign, please phone the practice. The number is in the email."
     },
     "helped": "Someone is helping me",
     "helper": "The full name of the person who helps you",
@@ -107,7 +108,8 @@
     "unsure": "We don't know yet whether the form was signed. Please press \"Sign\" again. It will only be signed once.",
     "too-often": {
       "TABLET": "We tried to save it too many times. Please give the tablet back to the staff. They can see whether the form is signed.",
-      "PHONE": "We tried to save it too many times. Please speak to the staff. They can see whether the form is signed."
+      "PHONE": "We tried to save it too many times. Please speak to the staff. They can see whether the form is signed.",
+      "EMAIL": "We tried to save it too many times. Please phone the practice. They can see whether the form is signed. The number is in the email."
     }
   },
   "wrong": {
@@ -554,7 +556,8 @@
     "signed": {
       "title": {
         "TABLET": "Thank you. Please return the tablet.",
-        "PHONE": "Thank you. You can close this page."
+        "PHONE": "Thank you. You can close this page.",
+        "EMAIL": "Thank you. You can close this page."
       },
       "text": "The form is signed. The staff can see it, and there is nothing else to do here."
     },
@@ -562,7 +565,8 @@
       "title": "Thank you",
       "text": {
         "TABLET": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please give the tablet back to the staff.",
-        "PHONE": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please speak to the staff."
+        "PHONE": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please speak to the staff.",
+        "EMAIL": "We've told the practice what isn't right. The form is closed, and you haven't signed anything. The practice can correct it and email you a new link."
       }
     },
     "locked": {
@@ -584,6 +588,46 @@
     "unknown": {
       "title": "This form is closed",
       "text": "We can't say here whether it is signed. Please ask the staff. They can see it."
+    }
+  },
+  "atHome": {
+    "birth": {
+      "help": "Please type the date of birth of the person whom the form is about: day, month and year, such as 23/4/1961.",
+      "wrong": "This isn't the date of birth on the form. Please check what you typed. If it's right, phone the practice. The number is in the email."
+    },
+    "warning": {
+      "last_one": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minute. If you'd like to go on then, open the link in your email again.",
+      "last_other": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minutes. If you'd like to go on then, open the link in your email again."
+    },
+    "end": {
+      "bad-code": {
+        "title": "This link doesn't work",
+        "text": "Perhaps its time is over, the form is signed already, or a newer email replaced it. Please open the link in the newest email. If that doesn't help, phone the practice. The number is in the email."
+      },
+      "no-cookies": {
+        "text": "The form needs them to stay open. Please allow cookies for this page and then open the link in your email again."
+      },
+      "not-kept": {
+        "text": "You haven't signed anything here. Either the practice closed it, or this browser blocks cookies, which the form needs. Open the link in your email again, or phone the practice. The number is in the email."
+      },
+      "signed": {
+        "text": "The form is signed. The practice can see it, and there is nothing else to do here."
+      },
+      "locked": {
+        "text": "The form is closed, because the date of birth didn't match. Please phone the practice. The number is in the email."
+      },
+      "timed-out": {
+        "text": "Its time was over, so we closed it to keep the details private. Nothing was signed. If you'd like to go on, open the link in your email again."
+      },
+      "ended": {
+        "text": "You haven't signed anything here. Either the practice closed it, or it was opened somewhere else. Open the link in your email again, or phone the practice. The number is in the email."
+      },
+      "stopped": {
+        "text": "Nothing was signed. Please phone the practice. The number is in the email."
+      },
+      "unknown": {
+        "text": "We can't say here whether it is signed. Please phone the practice. They can see it. The number is in the email."
+      }
     }
   }
 }

@@ -216,7 +216,10 @@ public enum Setting {
       15,
       ChangedBy.SUPER_ADMIN,
       Behaviour.FIXED_AT_START),
-  /** The same on the visitor's own phone, which nobody else takes next. */
+  /**
+   * The same on the visitor's own phone, which nobody else takes next, and for a form that a link
+   * in an email opened.
+   */
   PHONE_IDLE(
       "signing.phone-idle",
       Type.MINUTES,
@@ -503,6 +506,24 @@ public enum Setting {
       10,
       5,
       50,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * How long an emailed link to a form works. The clock starts when somebody sends it. It ends
+   * earlier when nobody can sign the form any more.
+   */
+  EMAILED_FORM(
+      "form.emailed", Type.DAYS, 14, 1, 60, ChangedBy.PRACTICE_ADMIN, Behaviour.FIXED_AT_START),
+  /** Of one form, within 24 hours. One that never left counts too. */
+  FORM_EMAILS_PER_DAY(
+      "form.emails-per-day", Type.COUNT, 3, 1, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** The same for all forms of one practice, so that nobody can flood others through it. */
+  FORM_EMAILS_PER_PRACTICE(
+      "form.emails-per-practice-per-day",
+      Type.COUNT,
+      100,
+      20,
+      500,
       ChangedBy.SUPER_ADMIN,
       Behaviour.LIVE);
 

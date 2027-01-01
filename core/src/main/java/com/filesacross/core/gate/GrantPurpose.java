@@ -13,7 +13,12 @@ public enum GrantPurpose {
    * Sending files to the practice, with a link in an email. It opens with a code that is sent to
    * the same address.
    */
-  UPLOAD(null);
+  UPLOAD(null),
+  /**
+   * Reading a form and signing it, with a link in an email. The same question comes first as with a
+   * code.
+   */
+  SIGN_BY_EMAIL(SigningDevice.EMAIL);
 
   private final SigningDevice device;
 
@@ -26,10 +31,19 @@ public enum GrantPurpose {
     return device;
   }
 
+  /**
+   * Whether it goes on when what it opened is closed, so that the same link opens it again. Then
+   * the question that comes first is asked again too.
+   */
+  public boolean outlivesSession() {
+    return this == UPLOAD || this == SIGN_BY_EMAIL;
+  }
+
   public static GrantPurpose signingOn(SigningDevice device) {
     return switch (device) {
       case TABLET -> SIGN_ON_TABLET;
       case PHONE -> SIGN_ON_PHONE;
+      case EMAIL -> SIGN_BY_EMAIL;
     };
   }
 }

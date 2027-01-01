@@ -177,6 +177,7 @@ class EmailWordsTest {
         List.of("INVITATION", "SIGN_IN_RESET", "REQUEST", "REQUEST_REMINDER")
             .contains(template.name());
     assertThat(all.contains("#example")).isEqualTo(link);
+    assertThat(all.contains("#sign=example")).isEqualTo(template == Template.FORM_TO_SIGN);
     assertThat(stored()).isEmpty();
     assertThat(entries()).isEmpty();
   }
@@ -391,6 +392,23 @@ class EmailWordsTest {
         .then()
         .statusCode(200)
         .body("body", containsString("it hasn't been opened yet"));
+  }
+
+  /** By hand, so that none of them can vanish from the file. */
+  @Test
+  void theEmailWithAFormKeepsWhatProtectsWhoeverGetsIt() {
+    var standard = shown("FORM_TO_SIGN");
+    assertThat(standard.get("sentences"))
+        .isEqualTo(
+            List.of(
+                "Please never email a copy of an ID to us.",
+                "Not sure this is genuine? Phone us on {PHONE}. If you didn't expect this email,"
+                    + " please ignore it."));
+    var body = standard.get("standardBody").toString();
+    for (var wrong : List.of("{REFERENCE}", "{LINK}", "{BUSINESS_NAME}")) {
+      assertRefused(
+          preview("FORM_TO_SIGN", "A form", body + "\n" + wrong), 422, "email-words-wrong");
+    }
   }
 
   /**

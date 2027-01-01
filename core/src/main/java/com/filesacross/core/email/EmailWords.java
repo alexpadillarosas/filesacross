@@ -153,6 +153,7 @@ public class EmailWords {
               ? links.toSetUpAgain("example")
               : links.toJoin("example");
       case UPLOAD_LINK -> links.toUpload("example");
+      case FORM_LINK -> links.toForm("example");
       case CODE -> template == Template.UPLOAD_CODE ? "012 345" : "012345";
     };
   }

@@ -41,6 +41,7 @@ import java.util.UUID;
  * @param reminder which one with the same link it is about, or null. One that the Old Practice
  *     asked for has no number
  * @param isEarlierSending whether it is about the email of a sending that wasn't the last one then
+ * @param emailProblem what went wrong with the email that brought the form, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -70,7 +71,8 @@ public record RequestHistoryEntry(
     LocalDate dayAfter,
     List<PackPart> changed,
     Integer reminder,
-    boolean isEarlierSending) {
+    boolean isEarlierSending,
+    FormEmailProblem emailProblem) {
 
   static RequestHistoryEntry of(HistoryEntry entry) {
     var event = Known.of(RequestEvent.class, entry.type());
@@ -114,7 +116,10 @@ public record RequestHistoryEntry(
             .filter(Objects::nonNull)
             .toList(),
         entry.number(),
-        RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()));
+        RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()),
+        event == RequestEvent.SIGNING_LINK_RETURNED
+            ? Known.of(FormEmailProblem.class, reason)
+            : null);
   }
 
   /** At first only Patients could sign, without help, and the entries didn't say so. */
