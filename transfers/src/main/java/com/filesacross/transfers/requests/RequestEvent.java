@@ -58,7 +58,11 @@ public enum RequestEvent {
   FILES_LEFT_OUT,
   FILES_TAKEN_BACK,
   FILES_RETURNED,
-  CHECK_DELAYED;
+  CHECK_DELAYED,
+  REMINDERS_PAUSED,
+  PAUSE_ENDED,
+  REMINDER_CHOSEN,
+  LINK_EXTENDED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -112,7 +116,11 @@ public enum RequestEvent {
           FILES_LEFT_OUT,
           FILES_TAKEN_BACK,
           FILES_RETURNED,
-          CHECK_DELAYED ->
+          CHECK_DELAYED,
+          REMINDERS_PAUSED,
+          PAUSE_ENDED,
+          REMINDER_CHOSEN,
+          LINK_EXTENDED ->
           false;
     };
   }

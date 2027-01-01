@@ -18,6 +18,7 @@ import {
   type AnswerResult,
 } from '../../api/answers';
 import { TooManyCalls } from '../../api/calls';
+import { chooseReminder, type ChosenReminder, type WrongReminderDay } from '../../api/reminders';
 import { downloadSignedForm, seeSentRequest, type SentRequest } from '../../api/sentRequest';
 import { DOING, moment, since, type Moment } from '../../shared/clock';
 import { saveFile } from '../../shared/saveFile';
@@ -67,6 +68,8 @@ export interface LinkView {
   uploads: UploadStore | undefined;
   /** What became of answering. Each one is new, also with the same reason. */
   answered: Answered | undefined;
+  /** What became of choosing the day of a reminder. Each one is new, as above. */
+  reminded: Reminded | undefined;
   /**
    * Who has an answer that was kept although nothing is open here any more. Whatever is shown then
    * says so, and nothing about the Patient.
@@ -77,6 +80,11 @@ export interface LinkView {
 export interface Answered {
   is: 'saved' | 'already' | 'already-same' | 'changed' | 'too-long' | 'not-sent' | 'too-busy';
 }
+/** The first two are news on the page of the Request, and the rest beside the day. */
+export type Reminded =
+  | { is: 'saved' | 'changed' | 'not-sent' | 'too-busy' }
+  | { is: 'wrong'; day: WrongReminderDay }
+  | { is: 'limit'; nextAt: string };
 export type RequestFailure = 'failed' | 'too-busy';
 /** What became of downloading the form. Each one is new, also with the same reason. */
 export type Copy =
@@ -112,13 +120,14 @@ const START: LinkView = {
   copy: undefined,
   uploads: undefined,
   answered: undefined,
+  reminded: undefined,
   kept: undefined,
 };
 
 /** After these, nobody can send files with this link any more. The server ends it. */
 const ENDS_LINK: readonly AnswerKind[] = ['NOT_A_PATIENT', 'CANNOT_SEND'];
 
-/** The same Request, with what counts now and what can be answered now. */
+/** The same Request, with what counts now and what can be answered now. An answer ends the wait for a reminder. */
 function answeredWith(
   request: SentRequest,
   counts: AnswerKind | undefined,
@@ -126,7 +135,15 @@ function answeredWith(
 ): SentRequest {
   const now = { ...request, answers };
   delete now.answer;
+  delete now.reminder;
   return counts ? { ...now, answer: counts } : now;
+}
+
+/** The same Request, with the day that counts now, or where none can be chosen any more. */
+function remindedWith(request: SentRequest, reminder: ChosenReminder | undefined): SentRequest {
+  const now = { ...request };
+  delete now.reminder;
+  return reminder ? { ...now, reminder } : now;
 }
 
 const PAUSE = 15_000;
@@ -164,7 +181,7 @@ export function createLink() {
   let round = 0;
   /** The same for what was sent, which can take longer than the next question about the time. */
   let reading = 0;
-  /** How often somebody answered. What was asked before that doesn't know the answer. */
+  /** How often somebody answered or chose a day. What was asked before that doesn't know it. */
   let answering = 0;
   /**
    * Whether the server said that the link is closed when it was asked for the Request, while it says
@@ -235,7 +252,10 @@ export function createLink() {
             if (typeof request !== 'string') {
               // There is nothing to answer any more.
               answering++;
-              set({ request: answeredWith(request, undefined, []), answered: undefined });
+              set({
+                request: answeredWith(request, undefined, []),
+                ...{ answered: undefined, reminded: undefined },
+              });
             }
           },
           onReturned: () => void readAnswers(of),
@@ -281,7 +301,13 @@ export function createLink() {
     set(
       isForForm
         ? { formAgain: 'coming' }
-        : { request: 'loading', formAgain: undefined, copy: undefined, answered: undefined },
+        : {
+            request: 'loading',
+            formAgain: undefined,
+            copy: undefined,
+            answered: undefined,
+            reminded: undefined,
+          },
     );
     const answer = await seeSentRequest(link).catch((e: unknown) =>
       e instanceof TooManyCalls ? ('too-busy' as const) : ('failed' as const),
@@ -297,7 +323,10 @@ export function createLink() {
           typeof answer === 'string'
             ? { formAgain: 'failed' }
             : {
-                request: answeredWith(answer, request.answer, request.answers),
+                request: remindedWith(
+                  answeredWith(answer, request.answer, request.answers),
+                  request.reminder,
+                ),
                 formAgain: answer.form ? undefined : 'failed',
               },
         );
@@ -636,7 +665,13 @@ export function createLink() {
    */
   function onHide() {
     dropRequest();
-    set({ request: 'loading', formAgain: undefined, copy: undefined, answered: undefined });
+    set({
+      request: 'loading',
+      formAgain: undefined,
+      copy: undefined,
+      answered: undefined,
+      reminded: undefined,
+    });
   }
 
   /** The Back button can bring a whole page back as it was. What was closed there stays closed. */
@@ -661,7 +696,7 @@ export function createLink() {
     const asked = link;
     const mine = begin();
     answering++;
-    set({ busy: true, answered: undefined });
+    set({ busy: true, answered: undefined, reminded: undefined });
     const ends = ENDS_LINK.includes(given.kind);
     let said: AnswerResult | { result: 'too-busy' | 'not-sent' | 'kept' } = await answerRequest(
       asked,
@@ -730,6 +765,50 @@ export function createLink() {
       }
       // The files can have been sent meanwhile, or somebody ended the Request.
       view.uploads?.look();
+    }
+    later();
+  }
+
+  /** One email leaves on the day that the visitor chooses. The status of the Request stays. */
+  async function remindMe(day: string) {
+    if (view.busy || !isOpen() || link === undefined || typeof view.request === 'string') {
+      return;
+    }
+    const mine = begin();
+    answering++;
+    set({ busy: true, answered: undefined, reminded: undefined });
+    const said = await chooseReminder(link, day).catch((e: unknown) => ({
+      result: e instanceof TooManyCalls ? ('too-busy' as const) : ('not-sent' as const),
+    }));
+    if (mine !== round || isStopped) {
+      return;
+    }
+    set({ busy: false });
+    if (said.result === 'closed') {
+      closed();
+      return;
+    }
+    // As it is now, as for an answer.
+    const { request } = view;
+    if (typeof request !== 'string') {
+      switch (said.result) {
+        case 'done':
+          set({ request: remindedWith(request, said.reminder), reminded: { is: 'saved' } });
+          break;
+        case 'changed':
+          set({ request: remindedWith(request, undefined), reminded: { is: 'changed' } });
+          // The files can have been sent meanwhile, or somebody ended the Request.
+          view.uploads?.look();
+          break;
+        case 'wrong':
+          set({ reminded: { is: 'wrong', day: said.day } });
+          break;
+        case 'limit':
+          set({ reminded: { is: 'limit', nextAt: said.nextAt } });
+          break;
+        default:
+          set({ reminded: { is: said.result } });
+      }
     }
     later();
   }
@@ -821,7 +900,10 @@ export function createLink() {
     },
     /** Another question, or none: what became of the one before is no news any more. */
     askAnother: () => {
-      set({ answered: undefined });
+      set({ answered: undefined, reminded: undefined });
+    },
+    remindMe: (day: string) => {
+      void remindMe(day);
     },
     /** For a code that came before, or that a colleague asked for. */
     typeCode: () => {

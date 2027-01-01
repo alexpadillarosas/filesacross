@@ -34,9 +34,12 @@ import java.util.UUID;
  * @param refused why they weren't accepted, or null
  * @param returned why they aren't sent any more, or null
  * @param notSent why it wasn't sent after somebody had pressed "Send", or null
- * @param dayBefore the last day to sign or to send it before, or null
- * @param dayAfter the last day since then, or null
- * @param reminder which one with the same link it is about, or null
+ * @param dayBefore the last day to sign or to send it before, or of the link, or until which the
+ *     reminders were paused, or null
+ * @param dayAfter the same since then, or the day that the Old Practice chose, also of the reminder
+ *     that was made for it, or null
+ * @param reminder which one with the same link it is about, or null. One that the Old Practice
+ *     asked for has no number
  * @param isEarlierSending whether it is about the email of a sending that wasn't the last one then
  */
 public record RequestHistoryEntry(

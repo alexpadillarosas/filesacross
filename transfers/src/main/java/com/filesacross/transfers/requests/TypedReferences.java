@@ -22,6 +22,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -327,6 +328,7 @@ public class TypedReferences {
                 found.request(),
                 true,
                 Instant.EPOCH,
+                Duration.ZERO,
                 Instant.EPOCH,
                 null,
                 null,

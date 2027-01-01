@@ -164,6 +164,10 @@ public class RequestResource {
    * @param rejected whether FilesAcross didn't accept the Old Practice. Left out otherwise
    * @param twice whether another Request of the same signature is for the same Old Practice under
    *     another name, so that Staff must close one. Left out otherwise
+   * @param pausedUntil the day at the Old Practice on which the reminders go on. Left out when they
+   *     aren't paused
+   * @param askedOn the day on which the Old Practice wants to be reminded. Left out without one,
+   *     and once that is done
    */
   @Schema(
       name = "ListedRequest",
@@ -199,7 +203,9 @@ public class RequestResource {
       boolean toSendAgain,
       String namedAs,
       Boolean rejected,
-      Boolean twice) {
+      Boolean twice,
+      LocalDate pausedUntil,
+      LocalDate askedOn) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -222,7 +228,9 @@ public class RequestResource {
           one.isToSendAgain(),
           one.namedAs() == null ? null : one.namedAs().name(),
           old.isRejected() ? true : null,
-          one.isTwice() ? true : null);
+          one.isTwice() ? true : null,
+          one.pausedUntil(),
+          one.askedOn());
     }
   }
 
@@ -732,23 +740,65 @@ public class RequestResource {
   /**
    * How it stands with the reminders since it was sent the last time.
    *
-   * @param sent so many have left
+   * @param sent so many have left, without those that the Old Practice asked for
    * @param most so many the practice wants
-   * @param lastAt when the last of these was made. It leaves on the same day. Left out without one
+   * @param lastAt when the last one was made, of either kind. It leaves on the same day. Left out
+   *     without one
    * @param nextOn the day at the Old Practice on which the next one is due, or on which they count
    *     as run out after the last one. It can be later. Left out when it isn't known
    * @param why no other one comes, or none now. Left out when the next one comes on that day
+   * @param pausedUntil the day at the Old Practice on which they go on. Left out when they aren't
+   *     paused
+   * @param pauseReason in the words of Staff, for the people of the practice only. Left out without
+   *     one
+   * @param askedOn the day that the Old Practice chose for one. Left out without one, and once that
+   *     is done
+   * @param firstDay for a pause, at the Old Practice. Left out when none is possible, as the next
+   *     one
+   * @param lastDay the link can need to be extended for it
+   * @param linkWorks whether the link of the Old Practice can be used now
+   * @param goOn whether reminders of the practice follow after a pause, perhaps with a longer link.
+   *     Left out when none can come in this status
    */
   @Schema(
       name = "RequestReminders",
-      requiredProperties = {"sent", "most"})
+      requiredProperties = {"sent", "most", "linkWorks"})
   public record RemindersAnswer(
-      int sent, int most, Instant lastAt, LocalDate nextOn, NoReminder why) {
+      int sent,
+      int most,
+      Instant lastAt,
+      LocalDate nextOn,
+      NoReminder why,
+      LocalDate pausedUntil,
+      String pauseReason,
+      LocalDate askedOn,
+      LocalDate firstDay,
+      LocalDate lastDay,
+      boolean linkWorks,
+      Boolean goOn) {
 
     static RemindersAnswer of(OpenedRequest.Reminders one) {
       return one == null
           ? null
-          : new RemindersAnswer(one.sent(), one.most(), one.lastAt(), one.nextOn(), one.why());
+          : new RemindersAnswer(
+              one.sent(),
+              one.most(),
+              one.lastAt(),
+              one.nextOn(),
+              one.why(),
+              one.pausedUntil(),
+              one.pauseReason(),
+              one.askedOn(),
+              one.firstDay(),
+              one.lastDay(),
+              one.linkWorks(),
+              one.goOn());
+    }
+
+    /** Never the reason, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "RemindersAnswer " + sent + " " + most + " " + why;
     }
   }
 

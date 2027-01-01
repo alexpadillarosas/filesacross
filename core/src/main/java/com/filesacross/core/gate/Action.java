@@ -192,6 +192,8 @@ public enum Action implements Gate.Rule {
   LEAVE_LINK(Who.ANYONE),
   /** Something else than sending what was asked for. Some answers end the link. */
   ANSWER_REQUEST(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
+  /** The day on which whoever has the link wants to be reminded of it. */
+  CHOOSE_REMINDER(Who.CONFIRMED_LINK_HOLDER, Work.SHOWN_TO_VISITORS),
   /**
    * After an answer that ended the link, nothing is open any more. Only the page that sent it knows
    * what to ask, and it hears yes or no and nothing else.
@@ -226,6 +228,10 @@ public enum Action implements Gate.Rule {
   UNDO_SENDING(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** After an answer that left the link as it was. The other business can go on with it. */
   RESUME_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** Until a day, also changed or ended earlier. It only delays what is sent by itself. */
+  PAUSE_REMINDERS(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** The same link works for longer. It never brings back one that ended. */
+  EXTEND_LINK(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** Only for the people of the practice, whatever the status of the Request is. */
   ADD_NOTE(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** For good. Nobody changes a note. */
@@ -291,6 +297,11 @@ public enum Action implements Gate.Rule {
   END_OVERDUE_REQUESTS(Who.WORKER, Work.OPEN),
   /** Of a Request that is sent and has no answer. Nothing is made for a suspended practice. */
   REMIND_OLD_PRACTICES(Who.WORKER, Work.OPEN),
+  /**
+   * The days that somebody chose for the reminders of a Request, and why, once they are over. Also
+   * while the practice is suspended, because nothing is sent with it.
+   */
+  CLEAR_PAST_DAYS(Who.WORKER, Work.CLEAN_UP),
   /** For good, some time after they were closed, whatever the condition of the practice. */
   DELETE_UNSIGNED_REQUESTS(Who.SERVER_COMMAND),
   CREATE_SUPER_ADMIN(Who.SERVER_COMMAND),

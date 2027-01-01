@@ -338,6 +338,14 @@ class UploadTest {
 
   // SEND
 
+  /** Staff pause only what they would send by themselves. */
+  @Test
+  void duringAPauseTheRecordsCanBeSent() {
+    practices.pauseReminders(practice, opened.request());
+    send(opened, List.of(upload(opened, NAME))).then().statusCode(200);
+    assertThat(status(opened)).isEqualTo("BEING_CHECKED");
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"FULL", "SUMMARY"})
   void theFilesBecomeOneDelivery(String kind) {

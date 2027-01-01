@@ -54,10 +54,12 @@ public record OpenMark(String value, Duration askAgain) {
               one.isLocked(),
               one.isOnHold(),
               one.isTwice(),
-              // The Map doesn't show these three, so it loads once more than it has to.
+              // The Map doesn't show these five, so it loads once more than it has to.
               one.hasNotes(),
               one.addressNews(),
-              one.isToSendAgain());
+              one.isToSendAgain(),
+              one.pausedUntil(),
+              one.askedOn());
       hash.update(shown.toString().getBytes(StandardCharsets.UTF_8));
     }
     return new OpenMark(

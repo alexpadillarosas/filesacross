@@ -12,6 +12,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -23,8 +24,9 @@ import java.util.UUID;
  * {@link Grants} makes, it comes by email, opening it never uses it up ({@link LinkVisits} says who
  * has it open), and it goes on when the person who sent it leaves the practice. Its end moves by
  * the time that the practice is suspended meanwhile, or that what the link stands on is held up,
- * which only {@code core.end_with_stops} works out. The database has only the hash of its token.
- * {@link LinkKeys} makes the token again when the email is sent.
+ * which only {@code core.end_with_stops} works out, and can be made later with {@link #extend}. The
+ * database has only the hash of its token. {@link LinkKeys} makes the token again when the email is
+ * sent.
  *
  * <p>Whoever calls this holds the subject.
  */
@@ -106,6 +108,7 @@ public class UploadLinks {
    *     more
    * @param until when its time is or was over, with the time that the practice was suspended or its
    *     basis held up
+   * @param stops that time, which is in no stored end
    * @param madeAt nothing that happened before has to do with it
    * @param lockedAt null unless it is locked
    * @param unlockedAt when that was undone the last time, or null
@@ -117,6 +120,7 @@ public class UploadLinks {
       UUID subject,
       boolean isOver,
       Instant until,
+      Duration stops,
       Instant madeAt,
       Instant lockedAt,
       Instant unlockedAt,
@@ -183,7 +187,7 @@ public class UploadLinks {
         connection.prepareStatement(
             """
             SELECT id, subject_id, ended_at IS NOT NULL OR real_end <= moment, real_end, made_at,
-              locked_at, unlocked_at, codes_sent, basis
+              locked_at, unlocked_at, codes_sent, basis, expires_at
             FROM core.access_grant, (SELECT ?::timestamptz AS moment) now,
               core.end_with_stops(made_at, expires_at, moment, basis) AS e (real_end)
             WHERE purpose = 'UPLOAD' AND\s\
@@ -197,25 +201,55 @@ public class UploadLinks {
         question.setObject(2, value);
       }
       try (var answer = question.executeQuery()) {
-        return answer.next()
-            ? Optional.of(
-                new Link(
-                    answer.getObject(1, UUID.class),
-                    answer.getObject(2, UUID.class),
-                    answer.getBoolean(3),
-                    moment(answer.getObject(4, OffsetDateTime.class)),
-                    moment(answer.getObject(5, OffsetDateTime.class)),
-                    moment(answer.getObject(6, OffsetDateTime.class)),
-                    moment(answer.getObject(7, OffsetDateTime.class)),
-                    answer.getInt(8),
-                    answer.getObject(9, UUID.class)))
-            : Optional.empty();
+        if (!answer.next()) {
+          return Optional.empty();
+        }
+        var until = moment(answer.getObject(4, OffsetDateTime.class));
+        return Optional.of(
+            new Link(
+                answer.getObject(1, UUID.class),
+                answer.getObject(2, UUID.class),
+                answer.getBoolean(3),
+                until,
+                Duration.between(moment(answer.getObject(10, OffsetDateTime.class)), until),
+                moment(answer.getObject(5, OffsetDateTime.class)),
+                moment(answer.getObject(6, OffsetDateTime.class)),
+                moment(answer.getObject(7, OffsetDateTime.class)),
+                answer.getInt(8),
+                answer.getObject(9, UUID.class)));
       }
     }
   }
 
   private static Instant moment(OffsetDateTime stored) {
     return stored == null ? null : stored.toInstant();
+  }
+
+  /**
+   * The same link works until later. Nothing else of it changes: whoever has it open or is
+   * remembered keeps their own end, and one that is locked stays so. The subject and the link are
+   * held.
+   *
+   * @param link as it was found while it was held
+   * @param newEnd with everything that was added for a suspension or a hold until now
+   */
+  public void extend(Connection connection, Link link, Instant newEnd) throws SQLException {
+    if (link.isOver() || !newEnd.isAfter(link.until())) {
+      throw new IllegalArgumentException("Only a link that works can get longer");
+    }
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.access_grant SET expires_at = ?, times_extended = times_extended + 1
+            WHERE id = ? AND purpose = 'UPLOAD' AND ended_at IS NULL\
+            """)) {
+      // Without that time, which is added whenever it is read.
+      change.setObject(1, newEnd.minus(link.stops()).atOffset(ZoneOffset.UTC));
+      change.setObject(2, link.id());
+      if (change.executeUpdate() != 1) {
+        throw new IllegalStateException("The link ended while it was held");
+      }
+    }
   }
 
   /** Another code was sent for it. */

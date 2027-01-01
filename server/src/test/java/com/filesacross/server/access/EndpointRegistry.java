@@ -156,7 +156,10 @@ public final class EndpointRegistry {
           "finished",
           "rows",
           "decision",
-          "onePlace");
+          "onePlace",
+          "until",
+          "shownUntil",
+          "extendTo");
 
   private static final Separation NOTHING = new NamesNothing();
 
@@ -515,6 +518,11 @@ public final class EndpointRegistry {
               "requests/{request}/resume",
               new Id("request", Practice::request),
               new Id("answer", Practice::answer)),
+          // And of these two in PauseRemindersTest.
+          openWorkOfPractice(
+              "POST", "requests/{request}/pause", new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST", "requests/{request}/pause/end", new Id("request", Practice::request)),
           // And of these three in NotesTest.
           openWorkOfPractice(
               "POST",
@@ -591,6 +599,7 @@ public final class EndpointRegistry {
           link("POST", "/signed-form", SignIn.LINK_VISITOR, 401),
           // It answers the same, whatever the browser had open.
           link("POST", "/leave", SignIn.NONE, 204),
+          link("POST", "/reminder", SignIn.LINK_VISITOR, 401),
           link("POST", "/answer", SignIn.LINK_VISITOR, 401, new Id("press", Practice::press)),
           // That a link doesn't reach the files of another one is in UploadTest.
           link("POST", "/files", SignIn.LINK_VISITOR, 401),

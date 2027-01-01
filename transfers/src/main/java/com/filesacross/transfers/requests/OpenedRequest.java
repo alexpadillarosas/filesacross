@@ -125,7 +125,8 @@ public record OpenedRequest(
    *     email that brought the Request never arrived. Otherwise null
    * @param lockedAt when its link was locked after too many wrong codes, or null
    * @param news what became of the address, or null when it is still right
-   * @param reminders how it stands with them, or null when none can come in this status
+   * @param reminders how it stands with them, or null when none can come in this status and no
+   *     pause lasts that goes on afterwards
    * @param earlier every other time that it was sent, the newest first
    */
   public record Sent(
@@ -139,14 +140,43 @@ public record OpenedRequest(
       List<EarlierSending> earlier) {}
 
   /**
-   * @param sent so many have left since it was sent the last time
+   * @param sent so many have left since it was sent the last time, without what the Old Practice
+   *     asked for
    * @param most so many the practice wants
-   * @param lastAt when the last of these was made, or null. It leaves on the same day, or never
+   * @param lastAt when the last one was made, of either kind, or null. It leaves on the same day,
+   *     or never
    * @param nextOn the day at the Old Practice of the next one, or on which they count as run out.
    *     Null when that isn't known. It can be later, and nobody learns why
    * @param why no other one comes, or none now. Null when the next one comes on that day
+   * @param pausedUntil the day at the Old Practice on which they go on, or null when it isn't ahead
+   * @param pauseReason in the words of Staff, or null without one or when they aren't paused
+   * @param askedOn the day that the Old Practice chose for one, or null once that has left
+   * @param firstDay for a pause, or null when none is possible. As with the next one
+   * @param lastDay the link can need to be extended for it
+   * @param linkWorks whether the link can be used now
+   * @param goOn whether usual ones follow after a pause, perhaps with a longer link. Null when none
+   *     can come in this status
    */
-  public record Reminders(int sent, int most, Instant lastAt, LocalDate nextOn, NoReminder why) {}
+  public record Reminders(
+      int sent,
+      int most,
+      Instant lastAt,
+      LocalDate nextOn,
+      NoReminder why,
+      LocalDate pausedUntil,
+      String pauseReason,
+      LocalDate askedOn,
+      LocalDate firstDay,
+      LocalDate lastDay,
+      boolean linkWorks,
+      Boolean goOn) {
+
+    /** Never the reason, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Reminders " + sent + " " + most + " " + why;
+    }
+  }
 
   /**
    * @param email what is known of its email now. Reports about it can still come. Null when the

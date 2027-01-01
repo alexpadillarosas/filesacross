@@ -84,6 +84,10 @@ function useWho() {
       : t('history.somebody'));
 }
 
+/** Which of its two days an entry has, or that they are the same. */
+const daysOf = ({ dayBefore, dayAfter }: HistoryEntry) =>
+  !dayAfter ? 'ended' : !dayBefore ? 'first' : dayBefore === dayAfter ? 'same' : 'changed';
+
 /** Never a code, also when the server knows something that this page doesn't know yet. */
 function useSentence() {
   const { t, i18n } = useTranslation();
@@ -142,6 +146,21 @@ function useSentence() {
     const reminder = `history.${entry.earlierSending ? 'earlierReminder' : 'reminder'}.${event ?? ''}`;
     if (entry.reminder && i18n.exists(reminder)) {
       return t(reminder as 'history.reminder.REMINDER_MADE', { number: entry.reminder });
+    }
+    if (dayAfter && !entry.reminder) {
+      const asked = `history.${entry.earlierSending ? 'earlierAskedReminder' : 'askedReminder'}.${event ?? ''}`;
+      if (i18n.exists(asked)) {
+        return t(asked as 'history.askedReminder.REMINDER_MADE', {
+          day: longDate(dayAfter, i18n.language),
+        });
+      }
+    }
+    const days = `history.day.${event ?? ''}.${daysOf(entry)}`;
+    if (i18n.exists(days)) {
+      return t(days as 'history.day.REMINDERS_PAUSED.changed', {
+        before: dayBefore && longDate(dayBefore, i18n.language),
+        after: dayAfter && longDate(dayAfter, i18n.language),
+      });
     }
     if (event === 'SENDING_STOPPED' && notSent && i18n.exists(`missing.why.${notSent}`)) {
       return t('history.notSent', { why: t(`missing.why.${notSent}`) });

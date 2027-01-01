@@ -1739,3 +1739,159 @@ describe('an answer instead of the records', () => {
     expect(text()).not.toContain('USB');
   });
 });
+
+describe('a day for a reminder', () => {
+  const REMINDER = `POST links/${ONE}/reminder`;
+  const START = 'Remind me on…';
+  const YES = 'Remind me';
+  const TITLE = 'When should we remind you?';
+  const DAYS = { first: '2026-12-25', last: '2027-01-23', chosen: null, comesOn: null };
+  const CHOSEN = { ...DAYS, chosen: '2027-01-16', comesOn: '2027-01-18' };
+  const SAID = "We'll remind you by email on Monday 18 January.";
+  const day = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Day' });
+  const write = (typed: string) => fireEvent.change(day(), { target: { value: typed } });
+  const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+  const names = () => screen.getAllByRole('button').map((one) => one.textContent);
+
+  beforeEach(() => {
+    answers[OPEN] = () => open();
+    answers[REQUEST] = () => request({ reminder: DAYS });
+    answers[REMINDER] = () => Response.json(CHOSEN);
+  });
+  const opened = () => visit(`/upload#${TOKEN}`);
+
+  it('is asked for first of the three, and kept', async () => {
+    await opened();
+    const all = names();
+    expect(all.indexOf(START)).toBe(all.indexOf('I need help uploading') - 1);
+    await press(START);
+    expect(heading()).toBe(TITLE);
+    expect(document.activeElement?.textContent).toBe(TITLE);
+    expect(text()).toContain('It can be from Friday 25 December to Saturday 23 January.');
+    expect(text()).toContain('You can still send the records at any time.');
+    write('16/1/2027');
+    await press(YES);
+    expect(bodies(REMINDER)).toEqual([{ day: '16/1/2027' }]);
+    expect(heading()).toBe(OPENED);
+    expect(document.activeElement?.textContent).toBe('Thank you. The day is saved.');
+    expect(text()).toContain(SAID);
+    expect(has(START)).toBe(false);
+    // Everything else can still be answered.
+    expect(has('I need help uploading')).toBe(true);
+    await press('Choose another day');
+    expect(day().value).toBe('');
+  });
+
+  it('is there again after the page is loaded again, and never offered where none is possible', async () => {
+    answers[REQUEST] = () => request({ reminder: CHOSEN });
+    await opened();
+    expect(text()).toContain(SAID);
+    expect(has('Choose another day')).toBe(true);
+    cleanup();
+    answers[REQUEST] = () => request({ reminder: null });
+    await opened();
+    expect(heading()).toBe(OPENED);
+    expect(text()).not.toContain('remind');
+    expect(has(START)).toBe(false);
+  });
+
+  it('is not chosen when somebody goes back', async () => {
+    await opened();
+    await press(START);
+    write('16/1/2027');
+    await press('Go back');
+    expect(heading()).toBe(OPENED);
+    expect(bodies(REMINDER)).toEqual([]);
+    expect(has(START)).toBe(true);
+  });
+
+  it.each([
+    ['MISSING', 'Please type a day, from'],
+    ['NO_SUCH_DAY', "This isn't a day in the calendar."],
+    ['TOO_EARLY', 'This day is too early.'],
+    ['TOO_LATE', 'This day is too late.'],
+  ])('that is not possible stays in the field: %s', async (why, says) => {
+    answers[REMINDER] = () =>
+      problem(422, 'day-wrong', { why, first: '2026-12-26', last: '2027-01-24' });
+    await opened();
+    await press(START);
+    write('30/2/2027');
+    await press(YES);
+    expect(heading()).toBe(TITLE);
+    expect(day().value).toBe('30/2/2027');
+    expect(document.activeElement).toBe(day());
+    expect(day().getAttribute('aria-invalid')).toBe('true');
+    expect(text()).toContain(says);
+    expect(text()).toContain('Saturday 26 December');
+    expect(text()).toContain('Sunday 24 January');
+  });
+
+  it.each([
+    [unreachable, "We don't know whether this arrived. Please try again."],
+    [() => tooMany(), "Nothing was saved, because there's too much traffic from your network"],
+    [
+      () => problem(429, 'date-limit', { nextAt: '2099-01-02T03:04:05Z' }),
+      'Nothing was saved, because the day was changed too often. You can choose another one at',
+    ],
+  ])('can be tried again, %#', async (refusal: Answer, says) => {
+    answers[REMINDER] = refusal;
+    await opened();
+    await press(START);
+    write('16/1/2027');
+    await press(YES);
+    expect(document.activeElement?.textContent).toContain(says);
+    answers[REMINDER] = () => Response.json(CHOSEN);
+    await press(YES);
+    expect(bodies(REMINDER)).toEqual([{ day: '16/1/2027' }, { day: '16/1/2027' }]);
+    expect(text()).toContain(SAID);
+    expect(text()).not.toContain(says);
+  });
+
+  it('that nobody can choose any more leads back to the request', async () => {
+    answers[REMINDER] = () => problem(409, 'request-changed');
+    await opened();
+    await press(START);
+    write('16/1/2027');
+    await press(YES);
+    expect(heading()).toBe(OPENED);
+    expect(document.activeElement?.textContent).toContain('Nothing was saved, because no day');
+    expect(has(START)).toBe(false);
+  });
+
+  it('shows what happened to the link when it is closed', async () => {
+    answers[REMINDER] = () => problem(401, 'not-signed-in');
+    await opened();
+    await press(START);
+    answers[OPEN] = () => shown({ state: 'ENDED' });
+    await press(YES);
+    expect(heading()).toBe("This link doesn't work any more");
+    expect(text()).not.toContain(PATIENT.name);
+  });
+
+  it('is over once somebody answers', async () => {
+    answers[REQUEST] = () => request({ reminder: CHOSEN });
+    answers[`POST links/${ONE}/answer`] = () =>
+      Response.json({ answer: 'NEEDS_HELP', answers: [] });
+    await opened();
+    await press('I need help uploading');
+    await press('Yes, I need help');
+    expect(text()).toContain('Thank you. Red Gum Clinic can see your answer.');
+    expect(text()).not.toContain(SAID);
+    expect(has('Choose another day')).toBe(false);
+  });
+
+  it('is kept when the form that was asked for before comes later', async () => {
+    const form = late();
+    answers[REQUEST] = () => request({ reminder: DAYS, form: null, formState: 'NOT_NOW' });
+    await opened();
+    answers[REQUEST] = form.answer;
+    await press('Try again');
+    await press(START);
+    write('16/1/2027');
+    await press(YES);
+    form.give(request({ reminder: DAYS }));
+    await pass(0);
+    expect(text()).toContain(SAID);
+    expect(has('See signed form') || text().includes('Copy of the signed form')).toBe(true);
+  });
+});

@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.transfers.directory.Addresses;
 import com.filesacross.transfers.directory.Directory;
@@ -180,10 +181,18 @@ final class RequestRows {
         CASE WHEN r.status = 'SENT' THEN %s END,
         (%s) IS NOT NULL, %s,
         EXISTS (SELECT FROM transfers.request_note n WHERE n.request_id = r.id), %s,
-        %s, r.named_as, %s
+        %s, r.named_as, %s,
+        CASE WHEN r.status IN ('SENT', 'OPENED') THEN r.paused_until END, %s
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
       """
-          .formatted(EMAIL_STATE, LOCKED_AT, ON_HOLD, ADDRESS_NEWS, HAS_THE_REST, IS_TWICE);
+          .formatted(
+              EMAIL_STATE,
+              LOCKED_AT,
+              ON_HOLD,
+              ADDRESS_NEWS,
+              HAS_THE_REST,
+              IS_TWICE,
+              ReminderRows.STILL_ASKED_ON);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -276,7 +285,7 @@ final class RequestRows {
       question.setObject(8, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
       question.setObject(9, idOf(after), java.sql.Types.OTHER);
       question.setInt(10, most);
-      return rows(question, zone, today, day, true);
+      return rows(question, now, zone, today, day, true);
     }
   }
 
@@ -293,7 +302,7 @@ final class RequestRows {
       question.setObject(6, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
       question.setObject(7, idOf(after), java.sql.Types.OTHER);
       question.setInt(8, most + 1);
-      return page(connection, rows(question, zone, today, today, false), most);
+      return page(connection, rows(question, now, zone, today, today, false), most);
     }
   }
 
@@ -311,7 +320,7 @@ final class RequestRows {
       question.setObject(3, now.atOffset(ZoneOffset.UTC));
       question.setObject(4, now.atOffset(ZoneOffset.UTC));
       question.setArray(5, connection.createArrayOf("uuid", ids.toArray()));
-      return shown(connection, rows(question, zone, today, today, true)).stream()
+      return shown(connection, rows(question, now, zone, today, today, true)).stream()
           .collect(Collectors.toMap(ListedRequest::id, Function.identity()));
     }
   }
@@ -335,7 +344,12 @@ final class RequestRows {
       BiFunction<DirectoryEntry, DirectoryEntry, ListedRequest> make) {}
 
   private static List<Row> rows(
-      PreparedStatement question, ZoneId zone, LocalDate today, LocalDate day, boolean isOpen)
+      PreparedStatement question,
+      Instant now,
+      ZoneId zone,
+      LocalDate today,
+      LocalDate day,
+      boolean isOpen)
       throws SQLException {
     var rows = new ArrayList<Row>();
     try (var answer = question.executeQuery()) {
@@ -356,6 +370,8 @@ final class RequestRows {
         var isToSendAgain =
             addressNews != null && addressNews.isAddressRight() && answer.getBoolean(16);
         var isTwice = answer.getBoolean(18);
+        var pausedUntil = answer.getObject(19, LocalDate.class);
+        var askedOn = answer.getObject(20, LocalDate.class);
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
@@ -385,10 +401,22 @@ final class RequestRows {
                         hasNotes,
                         addressNews,
                         isToSendAgain,
-                        isTwice)));
+                        isTwice,
+                        whileAhead(pausedUntil, oldPractice, now),
+                        askedOn)));
       }
     }
     return rows;
+  }
+
+  /** The day of a pause that still lasts, by the calendar of the Old Practice, or null. */
+  private static LocalDate whileAhead(
+      LocalDate pausedUntil, DirectoryEntry oldPractice, Instant now) {
+    if (pausedUntil == null) {
+      return null;
+    }
+    var there = ZoneId.of(oldPractice.state().usualTimeZone());
+    return ReminderPlans.isAhead(pausedUntil, LocalDate.ofInstant(now, there)) ? pausedUntil : null;
   }
 
   /**
@@ -492,6 +520,47 @@ final class RequestRows {
   static UUID markOf(Connection connection, UUID request) throws SQLException {
     var mark = textOf(connection, request, "sent_mark");
     return mark == null ? null : UUID.fromString(mark);
+  }
+
+  /**
+   * A pause of its reminders as it is stored, whatever the status is.
+   *
+   * @param until the day at the Old Practice on which they go on
+   * @param reason in the words of Staff, or null
+   * @param isAhead whether it still lasts, by the calendar there
+   */
+  record Pause(LocalDate until, String reason, boolean isAhead) {
+
+    /** Never the reason, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Pause " + until;
+    }
+  }
+
+  static Optional<Pause> pauseOf(Connection connection, UUID request, Instant now)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT r.paused_until, r.pause_reason, e.state
+            FROM transfers.request r JOIN transfers.directory_entry e ON e.id = r.entry_id
+            WHERE r.id = ? AND r.paused_until IS NOT NULL\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        if (!answer.next()) {
+          return Optional.empty();
+        }
+        var until = answer.getObject(1, LocalDate.class);
+        var there = ZoneId.of(AustralianState.valueOf(answer.getString(3)).usualTimeZone());
+        return Optional.of(
+            new Pause(
+                until,
+                answer.getString(2),
+                ReminderPlans.isAhead(until, LocalDate.ofInstant(now, there))));
+      }
+    }
   }
 
   private static String textOf(Connection connection, UUID request, String column)

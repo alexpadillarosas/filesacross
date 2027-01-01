@@ -12,7 +12,6 @@ import com.filesacross.core.email.Template;
 import com.filesacross.core.email.Wordings;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
-import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
@@ -23,6 +22,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +37,8 @@ public class ReminderEmails implements ModuleEmails {
 
   private static final String NOT_OPENED = RequestEmails.WORDS.line("so-far.sent");
   private static final String OPENED = RequestEmails.WORDS.line("so-far.opened");
+  private static final String ASKED = RequestEmails.WORDS.line("so-far.asked");
+  private static final String MORE_TIME = RequestEmails.WORDS.line("so-far.more-time");
 
   /** Its files came back. Neither why nor how many, as in every email about files. */
   private static final String SENT_BEFORE = RequestEmails.WORDS.line("so-far.returned");
@@ -65,15 +67,17 @@ public class ReminderEmails implements ModuleEmails {
 
   /** Everything that it depends on is held, and was asked for this plan. */
   void add(Connection connection, UUID request, ReminderPlan plan) throws SQLException {
+    var isAsked = plan.askedOn() != null;
     var one =
         new ReminderRows.Reminder(
             Ids.next(plan.at()),
             request,
-            plan.link(),
-            plan.made() + 1,
+            plan.link().id(),
+            isAsked ? null : plan.made() + 1,
             plan.wasOpened(),
             plan.at(),
-            plan.today());
+            plan.today(),
+            plan.askedOn());
     ReminderRows.add(connection, one);
     var practice = Identities.standing(connection).lastChecked().identity();
     var values = new EnumMap<Field, String>(Field.class);
@@ -84,11 +88,14 @@ public class ReminderEmails implements ModuleEmails {
             plan.reference(),
             plan.isUrgent(),
             RequestEmails.isUsbRefused(connection)));
+    // Never who chose the day. Whoever sent files that we don't have hears that first.
+    var soFar =
+        plan.wasOpened() && DeliveryRows.returned(connection, request).isPresent()
+            ? SENT_BEFORE
+            : isAsked ? ASKED : plan.wasOpened() ? OPENED : NOT_OPENED;
     values.put(
         Field.SO_FAR,
-        !plan.wasOpened()
-            ? NOT_OPENED
-            : DeliveryRows.returned(connection, request).isPresent() ? SENT_BEFORE : OPENED);
+        ReminderPlans.canChooseDay(connection, plan) ? soFar + " " + MORE_TIME : soFar);
     outbox.addFromPractice(
         connection,
         Outbox.Subject.reminder(one.id()),
@@ -98,12 +105,7 @@ public class ReminderEmails implements ModuleEmails {
             new EmailSender.Sender(RequestEmails.senderOf(practice.name()), practice.replyInbox()),
             one.grant()),
         plan.times().tooLate(one.madeOn()));
-    history.record(
-        connection,
-        HistoryEvent.REMINDER_MADE,
-        Actor.JOB,
-        request,
-        Detail.of(Detail.Name.NUMBER, one.number()));
+    history.record(connection, HistoryEvent.REMINDER_MADE, Actor.JOB, request, one.which());
   }
 
   @Override
@@ -121,8 +123,29 @@ public class ReminderEmails implements ModuleEmails {
     return template == Template.REQUEST_REMINDER;
   }
 
-  /** What stands in the Request and its entry of the Directory now. */
-  private record Now(Status status, String address, ReminderTimes times, boolean isAboutToLeave) {}
+  /**
+   * What stands in the Request and its entry of the Directory now.
+   *
+   * @param pausedUntil or null, also when that day has come
+   * @param chosen the last day that the Old Practice chose, or null
+   * @param stillAsked the same while no reminder for it was made
+   */
+  private record Now(
+      Status status,
+      String address,
+      ReminderTimes times,
+      boolean isAboutToLeave,
+      LocalDate pausedUntil,
+      LocalDate chosen,
+      LocalDate stillAsked) {
+
+    /** Whoever pauses or chooses removes what waits, so this only finds what slipped through. */
+    private boolean wants(ReminderRows.Reminder one, LocalDate today) {
+      return one.askedOn() == null
+          ? stillAsked == null && (pausedUntil == null || !pausedUntil.isAfter(today))
+          : one.askedOn().equals(chosen);
+    }
+  }
 
   /**
    * First of all, whether its morning is over. The outbox adds the time of every hold and every
@@ -147,7 +170,8 @@ public class ReminderEmails implements ModuleEmails {
     var link = links.find(connection, one.grant());
     var isAsBefore =
         request.get().status() == (one.wasOpened() ? Status.OPENED : Status.SENT)
-            && recipient.equals(request.get().address());
+            && recipient.equals(request.get().address())
+            && request.get().wants(one, request.get().times().dayOf(now));
     if (link.isEmpty()
         || !isAsBefore
         || !request.get().times().fits(link.get().until(), one.madeOn())) {
@@ -164,10 +188,12 @@ public class ReminderEmails implements ModuleEmails {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT r.status, r.sent_to, e.state, r.sending_at IS NOT NULL FROM transfers.request r
-              JOIN transfers.directory_entry e ON e.id = r.entry_id
+            SELECT r.status, r.sent_to, e.state, r.sending_at IS NOT NULL, r.paused_until, r.remind_on,
+              %s
+            FROM transfers.request r JOIN transfers.directory_entry e ON e.id = r.entry_id
             WHERE r.id = ?\
-            """)) {
+            """
+                .formatted(ReminderRows.STILL_ASKED_ON))) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         return answer.next()
@@ -178,7 +204,10 @@ public class ReminderEmails implements ModuleEmails {
                     ReminderTimes.in(
                         AustralianState.valueOf(answer.getString(3)),
                         SettingValues.count(connection, Setting.REMINDER_HOUR)),
-                    answer.getBoolean(4)))
+                    answer.getBoolean(4),
+                    answer.getObject(5, LocalDate.class),
+                    answer.getObject(6, LocalDate.class),
+                    answer.getObject(7, LocalDate.class)))
             : Optional.empty();
       }
     }

@@ -29,6 +29,8 @@ import jakarta.inject.Inject;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -185,12 +187,41 @@ class SentRequestTest {
             "formState",
             "form",
             "answers",
+            "reminder",
             "usbRefused",
             "uploads");
-    // Never what only the practice may know.
-    assertThat(answer.asString()).doesNotContain("2027", "February");
+    // Never what only the practice may know. The appointment is on 3 February.
+    assertThat(answer.asString()).doesNotContain("2027-02-03", "3/2/2027", "February");
+    // The other days are for a reminder.
+    var others = new HashMap<String, Object>(answer.jsonPath().getMap(""));
+    others.remove("reminder");
+    assertThat(others.toString()).doesNotContain("2027");
+    var days = new HashMap<String, Object>();
+    days.put("chosen", null);
+    days.put("comesOn", null);
+    var today = LocalDate.ofInstant(clock.instant(), ZoneId.of("Australia/Sydney"));
+    days.put("first", today.plusDays(1).toString());
+    days.put("last", today.plusDays(30).toString());
+    assertThat(answer.jsonPath().getMap("reminder")).isEqualTo(days);
     // Looking isn't recorded, only that the link was opened, which was before.
     assertThat(helper.history()).isEmpty();
+  }
+
+  /** Staff pause only what they would send by themselves. */
+  @Test
+  void duringAPauseEverythingWorks() {
+    open(How.DRAWN);
+    practices.pauseReminders(practice, opened.request());
+    opened.cookies().clear();
+    requests.enter(opened);
+    see().then().statusCode(200).body("formState", equalTo("READY"));
+    download().then().statusCode(200);
+    opened
+        .post(
+            "/answer",
+            Map.of("kind", "NEEDS_HELP", "press", "0197e000-0000-7000-8000-00000000beef"))
+        .then()
+        .statusCode(200);
   }
 
   @Test
@@ -387,7 +418,14 @@ class SentRequestTest {
     assertNothingOfThePatient(answer);
     assertThat(saidIn(answer))
         .containsExactlyInAnyOrder(
-            "reference", "urgent", "practice", "formState", "answers", "usbRefused", "uploads");
+            "reference",
+            "urgent",
+            "practice",
+            "formState",
+            "answers",
+            "reminder",
+            "usbRefused",
+            "uploads");
     // Nobody sends a record on a form that nobody can read.
     answer.then().body("uploads", equalTo(false));
   }

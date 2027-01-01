@@ -425,6 +425,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/links/{link}/reminder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose Reminder */
+        post: operations["chooseReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/links/{link}/request": {
         parameters: {
             query?: never;
@@ -580,6 +597,12 @@ export interface components {
         };
         /** @enum {string} */
         Authority: "PARENT" | "GUARDIAN" | "ATTORNEY" | "OTHER";
+        ChosenReminder: {
+            first: components["schemas"]["LocalDate"];
+            last: components["schemas"]["LocalDate"];
+            chosen?: components["schemas"]["LocalDate"];
+            comesOn?: components["schemas"]["LocalDate"];
+        };
         ContinueRequest: {
             parts: components["schemas"]["PartRequest"][];
             replaces?: components["schemas"]["UUID"];
@@ -670,6 +693,7 @@ export interface components {
             practice: components["schemas"]["AskingPractice"];
             answer?: components["schemas"]["AnswerKind"];
             answers: components["schemas"]["AnswerKind"][];
+            reminder?: components["schemas"]["ChosenReminder"];
             usbRefused: boolean;
             formState: components["schemas"]["FormState"];
             software?: string;
@@ -734,6 +758,18 @@ export interface components {
         };
         /** @enum {string} */
         RefusedWhy: "VIRUS" | "PASSWORD" | "NOT_SCANNABLE" | "NOT_ACCEPTED" | "WRONG_KIND" | "DAMAGED" | "TOO_MUCH";
+        ReminderDayProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            why: components["schemas"]["WrongDay"];
+            first: components["schemas"]["LocalDate"];
+            last: components["schemas"]["LocalDate"];
+        };
+        ReminderToChoose: {
+            day: string;
+        };
         ResumeLinkRequest: {
             reopen: boolean;
         };
@@ -921,6 +957,8 @@ export interface components {
         };
         /** @enum {string} */
         Why: "KIND" | "EMPTY" | "TOO_LARGE" | "TOO_MANY" | "NAME";
+        /** @enum {string} */
+        WrongDay: "MISSING" | "NO_SUCH_DAY" | "TOO_EARLY" | "TOO_LATE";
         /** @enum {string} */
         WrongSignature: "NOT_CONFIRMED" | "NOT_DRAWN" | "NAME_MISSING" | "OTHER_NAME" | "NOT_TICKED";
         /** @enum {string} */
@@ -2698,6 +2736,95 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    chooseReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderToChoose"];
+            };
+        };
+        responses: {
+            /** @description It was kept, now or since before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChosenReminder"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in, when the link isn't open in this browser any more, whatever the reason */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-changed, when nobody can choose a day now. Nothing was kept */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description day-wrong. Nothing was kept */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ReminderDayProblem"];
+                };
+            };
+            /** @description date-limit, or too-many-calls. Nothing was kept. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LinkProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was kept */
             503: {
                 headers: {
                     [name: string]: unknown;

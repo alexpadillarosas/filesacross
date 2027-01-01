@@ -6,8 +6,9 @@ import { MainButton, TextButton } from '../../shared/Buttons';
 import { Lines } from '../../shared/Lines';
 import { Notice } from '../../shared/Notice';
 import { AnswerPages, type Asking } from './AnswerPages';
-import { dayOf } from './day';
+import { dayOf, weekdayOf } from './day';
 import { FormText } from './FormText';
+import { ReminderPage } from './ReminderPage';
 import { Files } from './upload/Files';
 import type { LinkStore, LinkView } from './store';
 import { momentOf } from './time';
@@ -23,11 +24,13 @@ interface RequestProps {
  */
 export function RequestPage({ view, store }: RequestProps) {
   const { t } = useTranslation();
-  const { request, unreachable, answered } = view;
+  const { request, unreachable, answered, reminded } = view;
   /** What this visitor is about to answer. */
-  const [asking, setAsking] = useState<Asking>();
-  const isOver = typeof request === 'string' || request.answers.length === 0;
-  if (asking && (isOver || answered?.is === 'saved')) {
+  const [asking, setAsking] = useState<Asking | 'reminder'>();
+  const isOver =
+    typeof request === 'string' ||
+    (asking === 'reminder' ? !request.reminder : request.answers.length === 0);
+  if (asking && (isOver || answered?.is === 'saved' || reminded?.is === 'saved')) {
     // Once an answer counts, or the page is read again, there is nothing to ask any more.
     setAsking(undefined);
   }
@@ -65,7 +68,19 @@ export function RequestPage({ view, store }: RequestProps) {
       </Page>
     );
   }
-  if (asking) {
+  const { reminder } = request;
+  if (asking === 'reminder' && reminder) {
+    return (
+      <ReminderPage
+        {...{ reminder, view, store, status }}
+        onBack={() => {
+          store.askAnother();
+          setAsking(undefined);
+        }}
+      />
+    );
+  }
+  if (asking && asking !== 'reminder') {
     return (
       <AnswerPages
         asking={asking}
@@ -88,7 +103,9 @@ export function RequestPage({ view, store }: RequestProps) {
     answered?.is === 'already-same' ||
     answered?.is === 'changed'
       ? t(`link.answer.${answered.is}`, { ...practice, answer: counts })
-      : undefined;
+      : reminded?.is === 'saved' || reminded?.is === 'changed'
+        ? t(`link.remind.${reminded.is}`)
+        : undefined;
   return (
     <Page
       title={t('link.request.title', { name: patient.name })}
@@ -139,6 +156,19 @@ export function RequestPage({ view, store }: RequestProps) {
             <p>{t(`link.answer.next.${request.answer}`, practice)}</p>
             <p>{t('link.answer.stillWorks', practice)}</p>
           </>
+        )}
+        {reminder?.comesOn && (
+          <p>{t('link.remind.chosen', { day: weekdayOf(reminder.comesOn) })}</p>
+        )}
+        {reminder && (
+          <TextButton
+            label={t(reminder.chosen ? 'link.remind.another' : 'link.remind.start')}
+            busy={view.busy}
+            onClick={() => {
+              store.askAnother();
+              setAsking('reminder');
+            }}
+          />
         )}
         {request.answers.includes('NEEDS_HELP') && (
           <TextButton

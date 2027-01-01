@@ -139,7 +139,11 @@ class ChangeKindsTest {
               "FILES_LEFT_OUT",
               "FILES_TAKEN_BACK",
               "FILES_RETURNED",
-              "CHECK_DELAYED"));
+              "CHECK_DELAYED",
+              "REMINDERS_PAUSED",
+              "PAUSE_ENDED",
+              "REMINDER_CHOSEN",
+              "LINK_EXTENDED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

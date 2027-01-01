@@ -222,7 +222,7 @@ export function Row(props: {
   const { areHidden } = useNamesHidden();
   const { id, patient, oldPractice, appointment, reference, days, since } = request;
   const { name, suburb, state } = oldPractice;
-  const { aboutToLeave, addressNews, toSendAgain, emailState } = request;
+  const { aboutToLeave, addressNews, toSendAgain, emailState, pausedUntil, askedOn } = request;
   const isAddressRight = addressNews === 'REPLACED' || addressNews === 'CONFIRMED_AGAIN';
   // Before it leaves again, nobody has to do anything. And only one that can be sent now says so.
   const news =
@@ -272,6 +272,16 @@ export function Row(props: {
           )}
           {request.locked && <span className="block text-need">{t('requests.linkLocked')}</span>}
           {request.onHold && <span className="block text-need">{t('requests.onHold')}</span>}
+          {pausedUntil && (
+            <span className="block">
+              {t('requests.pausedUntil', { day: longDate(pausedUntil, i18n.language) })}
+            </span>
+          )}
+          {askedOn && (
+            <span className="block">
+              {t('requests.askedOn', { day: longDate(askedOn, i18n.language) })}
+            </span>
+          )}
           {request.hasNotes && <span className="block">{t('requests.hasNotes')}</span>}
           {i18n.exists(problem) && (
             <span className="block text-need">

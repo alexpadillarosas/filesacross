@@ -810,6 +810,8 @@ class TeamTest {
     UNLOCK_LINK,
     SEND_REQUEST_AGAIN,
     RESUME_REQUEST,
+    PAUSE_REMINDERS,
+    END_PAUSE,
     ADD_NOTE,
     // Staff may not do this one.
     DELETE_NOTE
@@ -1182,6 +1184,16 @@ class TeamTest {
                   session,
                   own + "/requests/%s/resume".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "answer", both.one().answer()));
+          case PAUSE_REMINDERS ->
+              postIn(
+                  session,
+                  own + "/requests/%s/pause".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "until", "8/1/2027"));
+          case END_PAUSE ->
+              postIn(
+                  session,
+                  own + "/requests/%s/pause/end".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "shownUntil", "2027-01-08"));
           case ADD_NOTE ->
               postIn(
                   session,
@@ -1283,6 +1295,8 @@ class TeamTest {
         "UNLOCK_LINK",
         "SEND_REQUEST_AGAIN",
         "RESUME_REQUEST",
+        "PAUSE_REMINDERS",
+        "END_PAUSE",
         "ADD_NOTE"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {

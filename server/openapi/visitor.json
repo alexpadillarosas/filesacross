@@ -88,6 +88,24 @@
         "type" : "string",
         "enum" : [ "PARENT", "GUARDIAN", "ATTORNEY", "OTHER" ]
       },
+      "ChosenReminder" : {
+        "required" : [ "first", "last" ],
+        "type" : "object",
+        "properties" : {
+          "first" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "last" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "chosen" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "comesOn" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          }
+        }
+      },
       "ContinueRequest" : {
         "required" : [ "parts" ],
         "type" : "object",
@@ -338,6 +356,9 @@
               "$ref" : "#/components/schemas/AnswerKind"
             }
           },
+          "reminder" : {
+            "$ref" : "#/components/schemas/ChosenReminder"
+          },
           "usbRefused" : {
             "type" : "boolean"
           },
@@ -504,6 +525,40 @@
       "RefusedWhy" : {
         "type" : "string",
         "enum" : [ "VIRUS", "PASSWORD", "NOT_SCANNABLE", "NOT_ACCEPTED", "WRONG_KIND", "DAMAGED", "TOO_MUCH" ]
+      },
+      "ReminderDayProblem" : {
+        "required" : [ "type", "status", "code", "why", "first", "last" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "why" : {
+            "$ref" : "#/components/schemas/WrongDay"
+          },
+          "first" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "last" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          }
+        }
+      },
+      "ReminderToChoose" : {
+        "required" : [ "day" ],
+        "type" : "object",
+        "properties" : {
+          "day" : {
+            "type" : "string"
+          }
+        }
       },
       "ResumeLinkRequest" : {
         "required" : [ "reopen" ],
@@ -1078,6 +1133,10 @@
       "Why" : {
         "type" : "string",
         "enum" : [ "KIND", "EMPTY", "TOO_LARGE", "TOO_MANY", "NAME" ]
+      },
+      "WrongDay" : {
+        "type" : "string",
+        "enum" : [ "MISSING", "NO_SUCH_DAY", "TOO_EARLY", "TOO_LATE" ]
       },
       "WrongSignature" : {
         "type" : "string",
@@ -3233,6 +3292,115 @@
         "summary" : "Leave Link",
         "tags" : [ "Link Resource" ],
         "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/links/{link}/reminder" : {
+      "post" : {
+        "operationId" : "chooseReminder",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReminderToChoose"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It was kept, now or since before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChosenReminder"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for what is no ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-changed, when nobody can choose a day now. Nothing was kept",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "day-wrong. Nothing was kept",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReminderDayProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "date-limit, or too-many-calls. Nothing was kept. Or too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LinkProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was kept",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Choose Reminder",
+        "tags" : [ "Answer Resource" ],
+        "x-sign-in" : "LINK_VISITOR",
         "x-roles" : [ ]
       }
     },

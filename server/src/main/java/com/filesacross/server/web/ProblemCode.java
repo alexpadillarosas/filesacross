@@ -267,6 +267,12 @@ public enum ProblemCode {
   COPY_LIMIT(429, "copy-limit"),
   /** No more notes on this Request for now. The answer says when the next one can be added. */
   NOTE_LIMIT(429, "note-limit"),
+  /** Of a pause or of a reminder. The answer says why, and which days are possible. */
+  DAY_WRONG(422, "day-wrong"),
+  /** The pause needs a longer link. The answer says until when, and nobody has said yes to that. */
+  LINK_TOO_SHORT(409, "link-too-short"),
+  /** Days for the reminders of this Request were changed too often. The answer says when again. */
+  DATE_LIMIT(429, "date-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

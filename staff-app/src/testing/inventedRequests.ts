@@ -52,6 +52,10 @@ const sent = {
   emailState: 'DELIVERED',
   earlier: [],
 };
+const reminders = {
+  ...{ sent: 1, most: 4, firstDay: '2026-12-25', lastDay: '2027-06-07' },
+  ...{ linkWorks: true, goOn: true },
+};
 const signedForm = {
   ...{ at: AT, method: 'DRAWN', device: 'TABLET', canCheck: true },
   signer: { name: 'Signa Tory', authority: 'PARENT', isNamedLikePatient: false },
@@ -88,6 +92,20 @@ export const SITUATIONS = {
     },
   },
   sent: { status: 'SENT', patientCheck, sent },
+  pausable: {
+    ...{ status: 'SENT', patientCheck },
+    sent: { ...sent, reminders: { ...reminders, nextOn: '2026-12-29' } },
+  },
+  paused: {
+    ...{ status: 'OPENED', patientCheck },
+    sent: {
+      ...sent,
+      reminders: {
+        ...{ ...reminders, nextOn: '2027-01-15', pausedUntil: '2027-01-15' },
+        pauseReason: 'Told us about a move',
+      },
+    },
+  },
   locked: { status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
   asksForHelp: {
     ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },

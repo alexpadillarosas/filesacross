@@ -159,4 +159,30 @@ class ReminderTimesTest {
     assertThat(times.minutesOver(begins.plus(Duration.ofMinutes(minutes - 1))))
         .hasValue(minutes - 1);
   }
+
+  /** For a day that somebody chose: the first weekday from it, by the clock there (Story 5.2). */
+  @ParameterizedTest
+  @CsvSource({
+    "NSW, 2027-01-15, 2027-01-15, 2027-01-14T22:00:00Z",
+    "NSW, 2027-01-16, 2027-01-18, 2027-01-17T22:00:00Z",
+    "NSW, 2027-01-17, 2027-01-18, 2027-01-17T22:00:00Z",
+    // Both changes of the clocks are on a Sunday.
+    "NSW, 2027-04-03, 2027-04-05, 2027-04-04T23:00:00Z",
+    "NSW, 2027-10-02, 2027-10-04, 2027-10-03T22:00:00Z",
+    "SA, 2027-04-03, 2027-04-05, 2027-04-04T23:30:00Z",
+    "SA, 2027-10-02, 2027-10-04, 2027-10-03T22:30:00Z",
+    "WA, 2027-10-02, 2027-10-04, 2027-10-04T01:00:00Z",
+    "NT, 2027-10-02, 2027-10-04, 2027-10-03T23:30:00Z",
+    "QLD, 2027-10-02, 2027-10-04, 2027-10-03T23:00:00Z"
+  })
+  void aChosenDayBeginsOnItsFirstWeekday(
+      AustralianState state, LocalDate day, LocalDate weekday, Instant nine) {
+    var times = ReminderTimes.in(state, 9);
+    assertThat(ReminderTimes.weekdayFrom(day)).isEqualTo(weekday);
+    assertThat(times.morningOf(weekday)).isEqualTo(nine);
+    var from = times.morningOf(day);
+    assertThat(times.isNow(from, nine, null)).isTrue();
+    assertThat(times.isNow(from, nine.minusSeconds(1), null)).isFalse();
+    assertThat(times.next(from, from, null)).isEqualTo(weekday);
+  }
 }

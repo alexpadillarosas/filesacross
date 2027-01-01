@@ -22,6 +22,7 @@ import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { AddressNews } from './AddressNews';
 import { MissingForOne, useReasonText } from './Missing';
+import { PauseReminders } from './PauseReminders';
 import { RemindersSoFar } from './RemindersSoFar';
 import { useLeaving } from './useLeaving';
 import type { Reload } from './WhoSigned';
@@ -181,7 +182,7 @@ export function SendRequest(props: SendRequestProps) {
           <TextButton label={t('sending.again')} onClick={onChanged} />
         </>
       )}
-      {phase === 'ready' && sent?.addressNews && <SentFacts request={request} />}
+      {phase === 'ready' && sent?.addressNews && <SentFacts {...props} />}
       {sending && phase === 'ready' && (
         <Ready
           {...{ practice, email, request, sending, isAgain }}
@@ -213,7 +214,7 @@ export function SendRequest(props: SendRequestProps) {
           />
         </>
       )}
-      {phase === 'sent' && <SentFacts request={request} />}
+      {phase === 'sent' && <SentFacts {...props} />}
       {(phase === 'sent' || phase === 'ready') && <Earlier sendings={sent?.earlier ?? []} />}
     </section>
   );
@@ -387,7 +388,8 @@ const TO_PHONE = {
 /** These say themselves that nobody can send to the address. */
 const STOPPING: readonly string[] = ['RETURNED', 'NO_MAILBOX', 'COMPLAINT'];
 
-function SentFacts({ request }: { request: OpenedRequest }) {
+function SentFacts(props: SendRequestProps) {
+  const { request } = props;
   const { t, i18n } = useTranslation();
   const { sent, status, oldPractice } = request;
   if (!sent) {
@@ -420,6 +422,7 @@ function SentFacts({ request }: { request: OpenedRequest }) {
       )}
       {!(why && isStopped && STOPPING.includes(emailState)) && <AddressNews request={request} />}
       <RemindersSoFar request={request} />
+      <PauseReminders {...props} />
     </>
   );
 }

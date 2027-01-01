@@ -38,7 +38,8 @@ import org.jboss.logging.Logger;
 /**
  * Reminds Old Practices of Requests that nobody has answered (FR-10). It only adds emails to the
  * outbox. What is due stands in the tables: nothing is lost when the server was off, and then one
- * reminder comes and not all that were missed.
+ * reminder comes and not all that were missed. A pause and a day that the Old Practice chose are
+ * weighed in {@link ReminderPlans}.
  *
  * <p>Each one is made in its own transaction, which asks everything again. Locks are taken in the
  * order practice, entry of the Directory, SigningPack, Request, link, mailbox.
@@ -287,7 +288,7 @@ public class Reminders {
           new Later(scope, plan.times().endOfDay(plan.at()), plan.interval(), plan.times().hour()));
       return Optional.empty();
     }
-    if (plan.isNow() && plan.isKeyMissing() && withoutKey.add(plan.link())) {
+    if (plan.isNow() && plan.isKeyMissing() && withoutKey.add(plan.link().id())) {
       LOG.errorf(
           "Request %s can't be reminded, because the key of its link is missing or wrong", request);
     }

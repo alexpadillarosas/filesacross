@@ -72,6 +72,7 @@ public class SentRequests {
   private final RequestLinks links;
   private final StoredForms files;
   private final SignedFormPrinter printer;
+  private final ReminderPlans reminders;
   private final History history;
   private final Clock clock;
 
@@ -80,12 +81,14 @@ public class SentRequests {
       RequestLinks links,
       FileVault files,
       SignedFormPrinter printer,
+      ReminderPlans reminders,
       History history,
       Clock clock) {
     this.transactions = transactions;
     this.links = links;
     this.files = new StoredForms(files, history);
     this.printer = printer;
+    this.reminders = reminders;
     this.history = history;
     this.clock = clock;
   }
@@ -321,7 +324,7 @@ public class SentRequests {
    * @param isShown whether anything about the Patient may be in it
    * @param form or null
    */
-  private static SentRequest request(
+  private SentRequest request(
       Connection connection, Held held, boolean isShown, SentRequest.Form form)
       throws SQLException {
     var facts = facts(connection, held.request());
@@ -332,6 +335,7 @@ public class SentRequests {
         held.practice().phone(),
         AnswerRows.current(connection, held.request()).orElse(null),
         AnswerKind.possibleAt(RequestRows.statusOf(connection, held.request())),
+        reminders.choice(connection, held.request()).orElse(null),
         RequestEmails.isUsbRefused(connection),
         isShown && facts.who() != null
             ? new SentRequest.Shown(software(connection), facts.patient(), facts.who(), form)

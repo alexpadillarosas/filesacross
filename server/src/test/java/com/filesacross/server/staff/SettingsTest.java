@@ -173,7 +173,9 @@ class SettingsTest {
             "UPLOAD_LINK",
             "NO_USB_STICKS",
             "REMINDER_INTERVAL",
-            "REMINDERS");
+            "REMINDERS",
+            "LATEST_CHOSEN_REMINDER",
+            "LINK_AFTER_PAUSE");
     assertThat(shown(admin, own(), Setting.UPLOAD_LINK))
         .containsEntry("value", 90)
         .containsEntry("source", "PLATFORM")

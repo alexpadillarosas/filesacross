@@ -20,6 +20,9 @@ final class TypedDate {
   private static final Pattern YEAR_FIRST =
       Pattern.compile("([1-9][0-9]{3})-([0-9]{2})-([0-9]{2})");
 
+  /** Nobody writes a day that long, and looking through more would take time. */
+  static final int LONGEST = 100;
+
   private TypedDate() {}
 
   /**
@@ -28,7 +31,7 @@ final class TypedDate {
    * @param typed or null
    */
   static Optional<LocalDate> of(String typed) {
-    if (typed == null || typed.length() > 100) {
+    if (typed == null || typed.length() > LONGEST) {
       return Optional.empty();
     }
     var plain = TypedName.clean(Normalizer.normalize(typed, Normalizer.Form.NFKC));

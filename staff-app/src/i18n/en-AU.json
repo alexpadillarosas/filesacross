@@ -1001,7 +1001,8 @@
       "UNSIGNED_REQUEST_KEPT": "Requests that are closed already keep the day of their deletion. The privacy page of the website names the standard time. It doesn't change by itself.",
       "WHO_MAY_CONFIRM": "Calls that wait for FilesAcross still wait after you change this back. Then a second person in the practice can decide too.",
       "NO_USB_STICKS": "The page of the link changes at once. Emails that wait to leave or were sent already keep their words.",
-      "UNSENT_UPLOAD": "Files that were uploaded already keep their time."
+      "UNSENT_UPLOAD": "Files that were uploaded already keep their time.",
+      "LONGEST_LINK": "A link that was sent already never ends sooner because of this."
     },
     "save": "Save this value",
     "saving": "Saving…",
@@ -1108,7 +1109,11 @@
       "CHECK_DELAY_TOLD": "When both practices are told that a check takes long",
       "LONGEST_CHECK": "Longest time to check what was sent",
       "QUESTION_EMAIL": "When an Old Practice is emailed about files that weren't accepted",
-      "QUESTION_UNANSWERED": "How long an Old Practice can answer about files that weren't accepted"
+      "QUESTION_UNANSWERED": "How long an Old Practice can answer about files that weren't accepted",
+      "LATEST_CHOSEN_REMINDER": "How far ahead an Old Practice can choose the day of a reminder",
+      "LINK_AFTER_PAUSE": "How long an extended link works after a pause of the reminders",
+      "LONGEST_LINK": "How long a link for an Old Practice can work at most",
+      "DATE_CHANGES_PER_DAY": "How often the days for the reminders of one Request can change within 24 hours"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1157,7 +1162,7 @@
       "REQUEST_TO_SEND": "It starts with the signature. A signed Request that nobody has sent by then is closed.",
       "TIME_TO_UNDO": "After somebody presses \"Send\", the email waits this long, and they can still stop it.",
       "SENDINGS_PER_DAY": "Each press of \"Send\" counts, also when it is undone. Far more than anybody needs.",
-      "UPLOAD_LINK": "It starts when the email with the link leaves. Until then, the Old Practice can upload the record.",
+      "UPLOAD_LINK": "It starts when the email with the link leaves. Until then, the Old Practice can upload the record. FilesAcross can set a shorter limit for all practices. A new link then works only until that limit.",
       "REQUEST_WARNING": "An email goes to the Reply Inbox of the practice so long before the end. It is the one that FilesAcross checked last, also when the practice has a newer one.",
       "UNSIGNED_REQUEST_KEPT": "Then it is deleted, with everything that was filled in.",
       "PASSKEY_CHALLENGE": "It starts when the page asks for the passkey.",
@@ -1177,9 +1182,9 @@
       "ACCEPT_XML": "Whether a file is XML is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay.",
       "ACCEPT_ZIP": "Whether a file is a ZIP is decided by the end of its name. With \"No\", such files can't be added any more. Files that are there already stay.",
       "REMINDER_INTERVAL": "An Old Practice that hasn't answered gets a reminder this long after the Request was sent, and again this long after each reminder. Reminders leave on weekday mornings at the Old Practice.",
-      "REMINDERS": "They are counted again each time that the Request is sent. When the time after the last one is over without an answer, the reminders have run out. With 0, no reminder is sent. Requests whose time is over meanwhile get none later.",
+      "REMINDERS": "They are counted again each time that the Request is sent. When the time after the last one is over without an answer, the reminders have run out. With 0, no reminder is sent. Requests whose time is over meanwhile get none later. A reminder that an Old Practice asks for isn't counted, and is sent also with 0.",
       "REMINDER_HOUR": "On weekdays, by the clock at the Old Practice: 9 means 9 am. They are spread over the morning, and none leaves after noon.",
-      "REMINDERS_PER_MORNING": "From all practices together. Urgent Requests come first, then those that have waited longest. The others wait for the next weekday, and no practice is told why.",
+      "REMINDERS_PER_MORNING": "From all practices together. Reminders that an Old Practice asked for come first, then urgent Requests, then those that have waited longest. The others wait for the next weekday, and no practice is told why.",
       "SCAN_LATE": "When the virus scanner says nothing about a file for so long, FilesAcross asks for a new scan and emails the Super Admin, at most once a day. Until there is a result, nobody can open the file.",
       "SCAN_TRIES": "Each time after the wait above. Then the file only waits, until it is deleted with everything else that wasn't sent or checked in time.",
       "UNPACKED_SIZE": "Counted while a file is opened to check it, over everything in it. A file with more is refused.",
@@ -1189,7 +1194,11 @@
       "CHECK_DELAY_TOLD": "The time starts when somebody presses \"Send records\". If a check still goes on then, the Old Practice and the Reply Inbox get one email.",
       "LONGEST_CHECK": "The time starts when somebody presses \"Send records\", and doesn't stand still for anything. What isn't checked by then is deleted, and the Old Practice is asked by email to send its files again.",
       "QUESTION_EMAIL": "The time starts with the first file that wasn't accepted after \"Send records\". The page of the link asks at once. 0 means that the email leaves at once, too.",
-      "QUESTION_UNANSWERED": "The time starts with the last file that wasn't accepted after \"Send records\", and stands still while nobody can use the link. Without an answer, all files are deleted, at the latest 13 days after the first one was uploaded."
+      "QUESTION_UNANSWERED": "The time starts with the last file that wasn't accepted after \"Send records\", and stands still while nobody can use the link. Without an answer, all files are deleted, at the latest 13 days after the first one was uploaded.",
+      "LATEST_CHOSEN_REMINDER": "On the page of its Request, an Old Practice can choose one day on which it wants a reminder. It must also be before its link ends.",
+      "LINK_AFTER_PAUSE": "When somebody pauses the reminders for longer than the link works, they are asked whether to extend it. It then works for this long after the last day of the pause.",
+      "LONGEST_LINK": "It starts when the link is made, and counts however often the link is extended. A new link never works for longer than this either. The time of a suspension or a hold comes on top.",
+      "DATE_CHANGES_PER_DAY": "A practice can pause the reminders this often, and the Old Practice can choose a day this often. Each has its own count. Far more than anybody needs. Ending a pause always works."
     }
   },
   "emailWords": {
@@ -1974,6 +1983,8 @@
     "linkLocked": "The link is locked",
     "onHold": "On hold",
     "hasNotes": "Has notes",
+    "pausedUntil": "Paused until {{day}}",
+    "askedOn": "Old practice asked for a reminder on {{day}}",
     "hideNames": "Hide names",
     "old": "This may be out of date, because the server doesn't answer. This page keeps trying by itself.",
     "oldPaused": "This may be out of date, because the server doesn't answer. Check again in a moment.",
@@ -2309,7 +2320,11 @@
       "FILES_LEFT_OUT": "The Old Practice chose to go on without files that weren't accepted.",
       "FILES_TAKEN_BACK": "The Old Practice took its files back, to replace those that weren't accepted.",
       "FILES_RETURNED": "The files of the Old Practice couldn't go on, so it must send files again.",
-      "CHECK_DELAYED": "The check of the files is taking longer than usual."
+      "CHECK_DELAYED": "The check of the files is taking longer than usual.",
+      "REMINDERS_PAUSED": "The reminders to the Old Practice were paused.",
+      "PAUSE_ENDED": "The pause of the reminders was ended early.",
+      "REMINDER_CHOSEN": "The Old Practice asked for a reminder on a day that it chose.",
+      "LINK_EXTENDED": "The link of the Old Practice was extended."
     },
     "filesRefused": "Of the files that the Old Practice sent, these weren't accepted: {{reasons}}.",
     "filesLeftOut_one": "The Old Practice chose to go on without {{count}} file that wasn't accepted.",
@@ -2361,6 +2376,34 @@
     "earlierReminder": {
       "SENT_EMAIL_CAME_BACK": "Reminder {{number}} of an earlier sending came back. The Request was sent again since then.",
       "SENT_EMAIL_MARKED_AS_SPAM": "Reminder {{number}} of an earlier sending was marked as spam. The Request was sent again since then."
+    },
+    "askedReminder": {
+      "REMINDER_MADE": "The Old Practice is reminded by email, because it asked for a reminder on {{day}}.",
+      "REMINDER_NEVER_LEFT": "The reminder that the Old Practice asked for on {{day}} never left.",
+      "REMINDER_UNCLEAR": "Nobody knows whether the reminder that the Old Practice asked for on {{day}} arrived.",
+      "SENT_EMAIL_CAME_BACK": "The reminder that the Old Practice asked for on {{day}} came back.",
+      "SENT_EMAIL_MARKED_AS_SPAM": "The reminder that the Old Practice asked for on {{day}} was marked as spam."
+    },
+    "earlierAskedReminder": {
+      "SENT_EMAIL_CAME_BACK": "The reminder that the Old Practice asked for on {{day}} came back. The Request was sent again since then.",
+      "SENT_EMAIL_MARKED_AS_SPAM": "The reminder that the Old Practice asked for on {{day}} was marked as spam. The Request was sent again since then."
+    },
+    "day": {
+      "REMINDERS_PAUSED": {
+        "first": "The reminders to the Old Practice were paused until {{after}}.",
+        "changed": "The pause of the reminders was changed. It was until {{before}}, and is now until {{after}}.",
+        "same": "The reason for the pause of the reminders was changed. The pause is still until {{after}}."
+      },
+      "PAUSE_ENDED": {
+        "ended": "The pause of the reminders was ended early. It was until {{before}}."
+      },
+      "REMINDER_CHOSEN": {
+        "first": "The Old Practice asked for a reminder on {{after}}.",
+        "changed": "The Old Practice asked for a reminder on {{after}}, and not on {{before}} any more."
+      },
+      "LINK_EXTENDED": {
+        "changed": "The link of the Old Practice was extended. It worked until {{before}}, and works now until {{after}}."
+      }
     },
     "notSent": "The Request wasn't sent. {{why}}",
     "partsChanged": "These details were changed: {{list}}.",
@@ -2561,6 +2604,55 @@
         "ADDRESS": "No reminder is sent, because the link that was sent doesn't work any more.",
         "NOT_POSSIBLE": "No reminder can be sent with this link. Phone the Old Practice: {{phone}}."
       }
+    }
+  },
+  "pause": {
+    "start": "Pause reminders",
+    "change": "Change",
+    "end": "End the pause",
+    "save": "Save the change",
+    "keep": "Close without changing anything",
+    "busy": "Please wait",
+    "until": "Paused until {{day}}.",
+    "linkWorks": "The link still works.",
+    "asked": "Old practice asked for a reminder on {{day}}.",
+    "reasonIs": "Reason:",
+    "day": "Pause until",
+    "dayHelp": "Such as 3/2/2027. From {{first}} to {{last}}, by the calendar at the Old Practice. Reminders go on from that day.",
+    "dayHelpNone": "Such as 3/2/2027. From {{first}} to {{last}}, by the calendar at the Old Practice. No reminder of your practice follows after it.",
+    "reason": "Reason",
+    "reasonHelp": "You can leave this empty. Only your practice sees it. Don't write medical details. The patient may have a right to ask for these notes.",
+    "reasonHidden": "What you typed is hidden. Select the field to see it.",
+    "reasonTooLong": "This is too long. Use 200 characters at most.",
+    "wrong": {
+      "MISSING": "Enter the day until which the reminders are paused, from {{first}} to {{last}}.",
+      "NO_SUCH_DAY": "This isn't a day in the calendar. Write it like 3/2/2027, from {{first}} to {{last}}.",
+      "TOO_EARLY": "This day is too early. The first possible day is {{first}}, and the last one is {{last}}.",
+      "TOO_LATE": "This day is too late. The first possible day is {{first}}, and the last one is {{last}}."
+    },
+    "longer": "The link ends on {{end}}. Extend it until {{newEnd}}?",
+    "longerHelp": "Otherwise the link ends before the Old Practice has time to answer after the pause. It stays the same link, and the Old Practice gets no email about this.",
+    "longerLatest": "Without extending the link, you can pause until {{day}} at the latest.",
+    "extend": "Extend and pause",
+    "earlier": "Choose an earlier day",
+    "done": {
+      "paused": "The reminders are paused.",
+      "changed": "The pause is changed.",
+      "ended": "The pause has ended. Reminders go on as before.",
+      "endedNone": "The pause has ended. No reminder of your practice follows.",
+      "endedOnly": "The pause has ended."
+    },
+    "limit": "Nothing was changed, because the pause of this Request was changed too many times within 24 hours. You can change it at {{time}} on {{date}}. You can end the pause at any time.",
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again",
+    "refused": {
+      "failed": "We can't say whether this was saved, because the server didn't answer. Please try again: nothing happens twice.",
+      "request-changed": "Nothing was changed, because something about this Request changed meanwhile. This is how it stands now.",
+      "link-ended": "Nothing was changed, because the link has ended.",
+      "request-ended": "Nothing was changed, because this Request has ended. Its status says how.",
+      "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
+      "practice-suspended": "Nothing was changed, because your practice is suspended.",
+      "not-found": "This Request wasn't found in your practice."
     }
   },
   "patientCheck": {

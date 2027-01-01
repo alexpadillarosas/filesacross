@@ -51,6 +51,12 @@ async function typeWrong(page: Page, code: string) {
   await type(page, code);
 }
 
+/** So many days from today in Sydney, as somebody types it. */
+function inDays(count: number): string {
+  const day = new Date(Date.now() + count * 86_400_000);
+  return day.toLocaleDateString('en-AU', { timeZone: 'Australia/Sydney' });
+}
+
 /** At the width of a phone, which a zoom of 200% also gives, nothing is cut off. */
 async function expectAccessibleOnPhone(page: Page) {
   const size = page.viewportSize();
@@ -856,6 +862,127 @@ for (const mode of MODES) {
     expect(visitor.mistakes).toEqual([]);
     // The reason that was missing first.
     expectOnlyRefusals(clinic.mistakes);
+    await visitor.context.close();
+    await clinic.context.close();
+  });
+
+  /** PAUSE, PAST_THE_LINK, REMIND_ME and BOTH of Story 5.2. */
+  test(`reminders are paused, and one is asked for in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(300_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Pausing ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Runa ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Tavi ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, `Paused ${label}`);
+    inDatabase(
+      'INSERT INTO transfers.patient_check (pack_id, practice_id, state, kind, checked_by, checked_at)' +
+        ` SELECT '${sent.pack}', '${practice.id}', 'RECORDED', 'PHOTO_ID_IN_PERSON', id, now()` +
+        ` FROM core.person WHERE email = '${staff.email}'`,
+    );
+    const why = secret(`Invented holidays of ${label}`);
+    const visitor = await open(browser, mode);
+    const clinic = await open(browser, mode);
+    const { page } = visitor;
+    const { page: desk } = clinic;
+
+    await test.step('the server makes the link itself, so it can be reminded of', async () => {
+      const code = await enter(page, sent);
+      await button(page, "I can't send this").press('Enter');
+      await button(page, "Can't send this").press('Enter');
+      await button(page, "Yes, we can't send them").press('Enter');
+      await expectHeading(page, `Thank you. ${practice.name} can see your answer`);
+      await signInAs(clinic.context, staff);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await button(desk, 'Send the Request again').press('Enter');
+      await expect(desk.getByText('The Request is sent.')).toBeVisible({ timeout: 40_000 });
+      const link = await inEmailTo(sent.address, /^(https:\S+\/upload#\S+)$/m);
+      secret(link.split('#')[1] ?? '');
+      await enter(page, { ...sent, link }, code);
+    });
+
+    await test.step('Staff pause them until a day, with a reason', async () => {
+      await desk.reload();
+      await button(desk, 'Pause reminders').press('Enter');
+      await expect(field(desk, 'Pause until')).toBeFocused();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await field(desk, 'Pause until').press('Enter');
+      await expect(desk.getByText(/^Enter the day until which the reminders/)).toBeVisible();
+      await expect(field(desk, 'Pause until')).toBeFocused();
+      await field(desk, 'Reason').fill(why);
+      await field(desk, 'Pause until').fill(inDays(20));
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await field(desk, 'Pause until').press('Enter');
+      await expect(desk.getByText('The reminders are paused.')).toBeFocused();
+      await expect(desk.getByText('The link still works.')).toBeVisible();
+      await expect(desk.getByText(why)).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+    });
+
+    await test.step('the old practice chooses a day, and hears nothing about the pause', async () => {
+      await page.reload();
+      await button(page, 'Remind me on…').press('Enter');
+      await expectScreen(page, 'When should we remind you?', mode);
+      await expectAccessibleOnPhone(page);
+      await field(page, 'Day').fill('31/2/2027');
+      await field(page, 'Day').press('Enter');
+      await expect(page.getByText(/^This isn't a day in the calendar\./)).toBeVisible();
+      await expectScreen(page, 'When should we remind you?', mode);
+      await expectAccessibleOnPhone(page);
+      await field(page, 'Day').fill(inDays(10));
+      await field(page, 'Day').press('Enter');
+      await expect(page.getByText('Thank you. The day is saved.')).toBeFocused();
+      await expect(page.getByText(/^We'll remind you by email on \w+day /)).toBeVisible();
+      await expect(button(page, 'Choose another day')).toBeVisible();
+      await expectScreen(page, `The records of ${sent.patient}`, mode);
+      await expectAccessibleOnPhone(page);
+      await expectNowhere(page, why, 'Paused until');
+    });
+
+    await test.step('the list shows both days, and not why', async () => {
+      await desk.goto(`${STAFF}/requests`);
+      await expect(desk.getByText(/^Paused until \d/)).toBeVisible();
+      await expect(desk.getByText(/^Old practice asked for a reminder on \d/)).toBeVisible();
+      await expectNowhere(desk, why);
+      await expectScreen(desk, 'All requests', mode);
+      await expectAccessibleOnPhone(desk);
+    });
+
+    await test.step('for a longer pause, Staff extend the link', async () => {
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(desk.getByText(/^Old practice asked for a reminder on \w+day/)).toBeVisible();
+      await button(desk, 'Change').press('Enter');
+      await field(desk, 'Pause until').fill(inDays(80));
+      await field(desk, 'Pause until').press('Enter');
+      await expect(desk.getByText(/^The link ends on .* Extend it until /)).toBeFocused();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await button(desk, 'Choose an earlier day').press('Enter');
+      await expect(field(desk, 'Pause until')).toBeFocused();
+      await expectScreen(desk, 'Request', mode);
+      await field(desk, 'Pause until').press('Enter');
+      await button(desk, 'Extend and pause').press('Enter');
+      await expect(desk.getByText('The pause is changed.')).toBeFocused();
+      await expect(desk.getByText(/^The link of the Old Practice was extended\./)).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+    });
+
+    await test.step('they end it, and the link works as before', async () => {
+      await button(desk, 'End the pause').press('Enter');
+      await expect(desk.getByText(/^The pause has ended\./)).toBeFocused();
+      await expect(button(desk, 'Pause reminders')).toBeVisible();
+      await expect(desk.getByText(why)).toHaveCount(0);
+      await expectScreen(desk, 'Request', mode);
+      await page.reload();
+      await expectHeading(page, OPENED);
+    });
+
+    // The days that weren't possible, and the link that was too short.
+    expectOnlyRefusals([...visitor.mistakes, ...clinic.mistakes]);
     await visitor.context.close();
     await clinic.context.close();
   });

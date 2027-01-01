@@ -68,7 +68,7 @@ record ReminderTimes(ZoneId zone, int hour) {
    * @param days by the calendar, whatever the clocks do meanwhile
    */
   Instant end(Instant from, int days) {
-    return dayOf(from).plusDays(days).atTime(hour, 0).atZone(zone).toInstant();
+    return morningOf(dayOf(from).plusDays(days));
   }
 
   /**
@@ -86,10 +86,21 @@ record ReminderTimes(ZoneId zone, int hour) {
     if (last != null && !day.isAfter(last)) {
       day = last.plusDays(1);
     }
-    while (isWeekend(day)) {
-      day = day.plusDays(1);
+    return weekdayFrom(day);
+  }
+
+  /** This day, or the Monday after it. */
+  static LocalDate weekdayFrom(LocalDate day) {
+    var weekday = day;
+    while (isWeekend(weekday)) {
+      weekday = weekday.plusDays(1);
     }
-    return day;
+    return weekday;
+  }
+
+  /** From when on something of this day is due, unless it is a weekend. */
+  Instant morningOf(LocalDate day) {
+    return day.atTime(hour, 0).atZone(zone).toInstant();
   }
 
   /** Whether one that is due like this can be made at this moment. */

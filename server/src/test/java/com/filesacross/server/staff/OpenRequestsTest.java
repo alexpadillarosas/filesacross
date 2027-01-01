@@ -365,6 +365,8 @@ class OpenRequestsTest {
             WHERE r.id = '%s'\
             """),
         new Changed(
+            "pause", "UPDATE transfers.request SET paused_until = '2027-01-08' WHERE id = '%s'"),
+        new Changed(
             "suburb",
             "UPDATE transfers.directory_entry SET suburb = 'Elsewhere' WHERE id = (SELECT entry_id FROM transfers.request WHERE id = '%s')"));
   }
@@ -388,6 +390,15 @@ class OpenRequestsTest {
     var id = add(Status.OPENED);
     var before = mark();
     change("UPDATE transfers.request SET status = 'REFUSED' WHERE id = '%s'".formatted(id));
+    assertThat(mark()).isNotEqualTo(before);
+  }
+
+  /** Only an opened one can have such a day. The Map shows neither, and the list shows both. */
+  @Test
+  void theMarkIsAnotherOneAfterTheOldPracticeChoseADay() {
+    var id = add(Status.OPENED);
+    var before = mark();
+    change("UPDATE transfers.request SET remind_on = '2027-01-08' WHERE id = '%s'".formatted(id));
     assertThat(mark()).isNotEqualTo(before);
   }
 

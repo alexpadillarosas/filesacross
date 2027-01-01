@@ -10,6 +10,8 @@ import java.util.List;
  * @param practicePhone as people write it
  * @param answer what somebody answered and still counts, or null. Never with the reason
  * @param possible what can be answered now
+ * @param reminder null when nobody can choose a day for a reminder. Never what the practice does
+ *     with reminders
  * @param isUsbRefused whether the practice asks for no USB sticks
  * @param shown null when what is stored isn't what was signed, when we can't read it, or when
  *     nothing says who signed. Then nothing shows that the Patient agreed, so nobody hears who it
@@ -22,6 +24,7 @@ public record SentRequest(
     String practicePhone,
     AnswerKind answer,
     List<AnswerKind> possible,
+    ReminderChoice reminder,
     boolean isUsbRefused,
     Shown shown) {
 

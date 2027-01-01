@@ -1,6 +1,7 @@
 package com.filesacross.server.testing;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.SignInHelper.postIn;
 
 import com.filesacross.transfers.requests.FormWords;
 import com.filesacross.transfers.requests.References;
@@ -8,8 +9,10 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -690,6 +693,21 @@ public class TwoPractices {
           WHERE entry_id = '%1$s' AND state = 'APPROVED' AND new_mark IS NULL\
         """
             .formatted(entry, address, clock.instant());
+  }
+
+  /** Staff pause the reminders of a Request for two weeks. */
+  public void pauseReminders(Practice practice, String request) {
+    var staff = person(practice, "STAFF");
+    postIn(
+            sessionOf(staff),
+            "/api/staff/practices/%s/requests/%s/pause".formatted(practice.id(), request),
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "until",
+                LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).plusDays(14).toString()))
+        .then()
+        .statusCode(204);
   }
 
   /** The last change of {@link #replaceAddress} was wrong. The mark is a third one. */

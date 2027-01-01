@@ -202,7 +202,7 @@ class RequestEmailTest {
         Template.REQUEST_REMINDER, values, RequestEmails.WORDS.text(Template.REQUEST_REMINDER));
   }
 
-  /** Word for word, and the same around both sentences. */
+  /** Word for word, and the same around each sentence. */
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
@@ -211,7 +211,9 @@ class RequestEmailTest {
             + " opened yet. The patient has moved to our practice and asked for their records to be"
             + " sent to us.",
         "so-far.opened | You have opened our signed request for a patient's records. You can upload"
-            + " the record with this link, and you can wait until any fee is paid."
+            + " the record with this link, and you can wait until any fee is paid.",
+        "so-far.asked | You asked us to remind you of our signed request for a patient's records. You"
+            + " can upload the record with this link, and you can wait until any fee is paid."
       },
       quoteCharacter = '`')
   void theReminderReadsAsAgreed(String soFar, String sentence) {
@@ -244,6 +246,13 @@ class RequestEmailTest {
     var urgent = reminder("Invented Harbour Practice", true, soFar);
     assertThat(urgent.subject()).isEqualTo("Urgent: " + letter.subject());
     assertThat(urgent.body()).isEqualTo(letter.body().replace("Hello,\n\n", "Hello,\n\nUrgent: "));
+  }
+
+  /** Only a page on which somebody can do so is spoken of, so it is a sentence of its own. */
+  @Test
+  void theReminderSaysHowToGetMoreTime() {
+    assertThat(RequestEmails.WORDS.line("so-far.more-time"))
+        .isEqualTo("If you need more time, open the link and choose \"Remind me on\".");
   }
 
   /** USB_OFF: the paragraph goes with its sentence, and leaves no gap. */

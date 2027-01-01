@@ -477,7 +477,34 @@ public enum Setting {
       "upload.question-email", Type.MINUTES, 5, 0, 60, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /** Without an answer to such a question, all files that it is about are deleted. */
   QUESTION_UNANSWERED(
-      "upload.question-unanswered", Type.HOURS, 72, 24, 72, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
+      "upload.question-unanswered", Type.HOURS, 72, 24, 72, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** How far ahead another business can choose the day of a reminder itself. */
+  LATEST_CHOSEN_REMINDER(
+      "reminder.latest-chosen", Type.DAYS, 30, 7, 60, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How long a link works after a pause of its reminders that it had to be extended for. Read when
+   * somebody does that. Less than a week could leave no time for the reminder after the pause.
+   */
+  LINK_AFTER_PAUSE(
+      "upload-link.after-pause", Type.DAYS, 14, 7, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * Since a link was made, however often it is extended. A suspension or a hold comes on top. A new
+   * one never gets more than this either. It never shortens a link that was sent.
+   */
+  LONGEST_LINK(
+      "upload-link.longest", Type.DAYS, 180, 60, 180, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * For one request within 24 hours: how often its practice can pause, and, counted apart, how
+   * often the other business can choose a day. Ending a pause always works.
+   */
+  DATE_CHANGES_PER_DAY(
+      "reminder.date-changes-per-day",
+      Type.COUNT,
+      10,
+      5,
+      50,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE);
 
   public enum Type {
     COUNT,

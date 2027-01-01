@@ -159,6 +159,7 @@ class OldPracticeSeesOnlyItselfTest {
     // Both were really asked, and not only refused for what the call had in it.
     assertThat(answers)
         .anyMatch(answer -> answer.startsWith("POST /answer\n200\n"))
+        .anyMatch(answer -> answer.startsWith("POST /reminder\n200\n"))
         .anyMatch(answer -> answer.contains("{\"answered\":true}"));
     assertThat(answers).anyMatch(answer -> answer.contains(OWN_FILE));
     var everything = String.join("\n", answers) + everythingIn(pdf[0]);
@@ -167,7 +168,9 @@ class OldPracticeSeesOnlyItselfTest {
         .doesNotContain(REASON, OTHER_FILE)
         .doesNotContain(practice.signingPack().toString(), OWN.entry().toString(), own.request())
         // The appointment. Its year alone could be a part of any number in the PDF.
-        .doesNotContain("3 February", "February 2027", "2027-02-03");
+        .doesNotContain("3 February", "February 2027", "2027-02-03")
+        // The days of the others.
+        .doesNotContain("2027-01-19", "2027-01-20");
     for (var one : all) {
       if (one != own) {
         assertThat(everything)
@@ -185,7 +188,7 @@ class OldPracticeSeesOnlyItselfTest {
     return new Seen(answers, pdf[0]);
   }
 
-  /** One of them got a reminder, and the reminders of another one have run out. */
+  /** Each other one got a reminder, ran out of them, is paused and asked for one. */
   private void remindTheOthers(Opened own) {
     helper.asAdministrator(
         """
@@ -193,9 +196,11 @@ class OldPracticeSeesOnlyItselfTest {
           made_on, practice_id)
         SELECT gen_random_uuid(), request_id, grant_id, 1, true, sent_at, sent_at::date, practice_id
           FROM transfers.request_sending WHERE request_id <> '%1$s';
-        UPDATE transfers.request SET reminders_ran_out_at = now() WHERE id <> '%1$s'\
+        UPDATE transfers.request SET reminders_ran_out_at = now() WHERE id <> '%1$s';
+        UPDATE transfers.request SET paused_until = '2027-01-20', pause_reason = '%2$s',
+          remind_on = '2027-01-19' WHERE id <> '%1$s'\
         """
-            .formatted(own.request()));
+            .formatted(own.request(), REASON));
   }
 
   /** Before anybody answers, because a Request that was refused takes no files. */
@@ -241,7 +246,9 @@ class OldPracticeSeesOnlyItselfTest {
             "kind",
             AnswerKind.NEEDS_HELP,
             "press",
-            press);
+            press,
+            "day",
+            "8/1/2027");
   }
 
   private static Response opened(Opened own) {

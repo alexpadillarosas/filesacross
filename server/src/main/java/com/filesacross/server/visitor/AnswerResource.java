@@ -4,12 +4,17 @@ import com.filesacross.core.gate.Action;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentLinkVisitor;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.visitor.LinkResource.LinkProblem;
+import com.filesacross.server.visitor.SentRequestResource.ReminderAnswer;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.AnswerResult;
+import com.filesacross.transfers.requests.ChosenDayResult;
+import com.filesacross.transfers.requests.ReminderDates;
 import com.filesacross.transfers.requests.RequestAnswers;
+import com.filesacross.transfers.requests.WrongDay;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -17,6 +22,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
@@ -25,8 +31,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * What an Old Practice answers when it doesn't send the Record. No answer of ours ever holds the
- * reason that somebody wrote: only the people of the practice that asked see it.
+ * What an Old Practice answers when it doesn't send the Record, or not yet. No answer of ours ever
+ * holds the reason that somebody wrote: only the people of the practice that asked see it.
  */
 @Path("/api/visitor/links")
 @Extension(name = "x-smallrye-profile-visitor", value = "")
@@ -70,11 +76,24 @@ public class AnswerResource {
   @Schema(requiredProperties = {"type", "status", "code"})
   public record AnswerProblem(String type, int status, String code, AnswerKind kind) {}
 
+  /**
+   * @param day as it was typed
+   */
+  @Schema(requiredProperties = "day")
+  public record ReminderToChoose(String day) {}
+
+  /** A {@link Problem} that says which days are possible, and never repeats what was typed. */
+  @Schema(requiredProperties = {"type", "status", "code", "why", "first", "last"})
+  public record ReminderDayProblem(
+      String type, int status, String code, WrongDay why, LocalDate first, LocalDate last) {}
+
   private final RequestAnswers answers;
+  private final ReminderDates dates;
   private final CurrentLinkVisitor visitor;
 
-  AnswerResource(RequestAnswers answers, CurrentLinkVisitor visitor) {
+  AnswerResource(RequestAnswers answers, ReminderDates dates, CurrentLinkVisitor visitor) {
     this.answers = answers;
+    this.dates = dates;
     this.visitor = visitor;
   }
 
@@ -155,8 +174,98 @@ public class AnswerResource {
   }
 
   /**
-   * For a page that never got the answer above. The link can have ended with it, and then nothing
-   * else tells whether it counts.
+   * One email with the same link on that day, or on the Monday after it. The Request stays as it
+   * is. The same day again is kept already, so a repeat needs no ID.
+   */
+  @POST
+  @Path("{link}/reminder")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.CHOOSE_REMINDER, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description = "It was kept, now or since before",
+      content = @Content(schema = @Schema(implementation = ReminderAnswer.class)))
+  @APIResponse(
+      responseCode = "400",
+      description = "bad-request",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for what is no ID",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description = "request-changed, when nobody can choose a day now. Nothing was kept",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "422",
+      description = "day-wrong. Nothing was kept",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = ReminderDayProblem.class)))
+  @APIResponse(
+      responseCode = "429",
+      description = "date-limit, or too-many-calls. Nothing was kept",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = LinkProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was kept",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response chooseReminder(@PathParam("link") UUID link, ReminderToChoose request) {
+    var asked = ProblemException.unlessPresent(request);
+    return switch (dates.choose(visitor.visit(), visitor.token(), asked.day())) {
+      case ChosenDayResult.Done(var choice) -> Response.ok(ReminderAnswer.of(choice)).build();
+      case ChosenDayResult.NotOpen() -> throw new ProblemException(ProblemCode.NOT_SIGNED_IN);
+      case ChosenDayResult.ChangedMeanwhile() ->
+          throw new ProblemException(ProblemCode.REQUEST_CHANGED);
+      case ChosenDayResult.DayWrong(var why, var first, var last) -> {
+        var problem = ProblemCode.DAY_WRONG;
+        yield Response.status(problem.status())
+            .type(Problem.MEDIA_TYPE)
+            .entity(
+                new ReminderDayProblem(
+                    "about:blank", problem.status(), problem.code(), why, first, last))
+            .build();
+      }
+      case ChosenDayResult.Limit(var nextAt) -> {
+        var problem = ProblemCode.DATE_LIMIT;
+        yield Response.status(problem.status())
+            .type(Problem.MEDIA_TYPE)
+            .entity(new LinkProblem("about:blank", problem.status(), problem.code(), null, nextAt))
+            .build();
+      }
+    };
+  }
+
+  /**
+   * For a page that never got the answer of {@link #answerRequest}. The link can have ended with
+   * it, and then nothing else tells whether it counts.
    */
   @POST
   @Path("{link}/answered")

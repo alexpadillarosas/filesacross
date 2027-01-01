@@ -243,6 +243,17 @@ public enum HistoryEvent {
   /** Nobody answered in time, and the practice sends no reminders. */
   ANSWER_TIME_OVER,
   /**
+   * Somebody of the practice wants no reminders until a day, with the day of before when there was
+   * one. Never why. Its subject is the Request, as in the three below.
+   */
+  REMINDERS_PAUSED,
+  /** By a person, before the day had come. */
+  PAUSE_ENDED,
+  /** The other business chose the day of one reminder itself. */
+  REMINDER_CHOSEN,
+  /** The same link works until a later day. Both days are details. */
+  LINK_EXTENDED,
+  /**
    * The other business had got a request that ended since, and the email that says so couldn't be
    * delivered. So only a call can tell it.
    */

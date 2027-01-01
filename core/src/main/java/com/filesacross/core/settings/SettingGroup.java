@@ -61,7 +61,11 @@ public enum SettingGroup {
           REMINDER_INTERVAL,
           REMINDERS,
           REMINDER_HOUR,
-          REMINDERS_PER_MORNING ->
+          REMINDERS_PER_MORNING,
+          LATEST_CHOSEN_REMINDER,
+          LINK_AFTER_PAUSE,
+          LONGEST_LINK,
+          DATE_CHANGES_PER_DAY ->
           SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,
           LINK_CODE_BLOCK,

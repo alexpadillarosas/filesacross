@@ -8,6 +8,7 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -23,18 +24,45 @@ final class ReminderRows {
 
   /**
    * @param grant of the link in it
-   * @param number which one it is with that link
+   * @param number which one it is with that link, of those that the practice wants. Null for one
+   *     that the Old Practice asked for, which isn't one of them
    * @param wasOpened whether that link had been opened, which its words say
    * @param madeOn the day at the Old Practice
+   * @param askedOn the day that the Old Practice chose, when it is for that, or null
    */
   record Reminder(
       UUID id,
       UUID request,
       UUID grant,
-      int number,
+      Integer number,
       boolean wasOpened,
       Instant madeAt,
-      LocalDate madeOn) {}
+      LocalDate madeOn,
+      LocalDate askedOn) {
+
+    /** For the History. */
+    Detail which() {
+      return ReminderRows.which(number, askedOn);
+    }
+  }
+
+  private static Detail which(Integer number, LocalDate askedOn) {
+    return number == null
+        ? Detail.changed(Detail.Name.DEADLINE, null, askedOn)
+        : Detail.of(Detail.Name.NUMBER, number);
+  }
+
+  /**
+   * SQL: the day that the Old Practice chose for the Request "r", while no reminder that was made
+   * for it counts. So one that never left is due again. A chosen day lies ahead, so none was made
+   * for the same day before.
+   */
+  static final String STILL_ASKED_ON =
+      """
+      CASE WHEN r.status = 'OPENED' AND r.remind_on IS NOT NULL AND NOT EXISTS (
+        SELECT FROM transfers.request_reminder m WHERE m.request_id = r.id
+          AND m.asked_on = r.remind_on AND m.never_left_at IS NULL) THEN r.remind_on END\
+      """;
 
   private ReminderRows() {}
 
@@ -43,17 +71,32 @@ final class ReminderRows {
         connection.prepareStatement(
             """
             INSERT INTO transfers.request_reminder (id, request_id, grant_id, number, was_opened, made_at,
-              made_on)
-            VALUES (?, ?, ?, ?, ?, ?, ?)\
+              made_on, asked_on)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)\
             """)) {
       change.setObject(1, one.id());
       change.setObject(2, one.request());
       change.setObject(3, one.grant());
-      change.setInt(4, one.number());
+      change.setObject(4, one.number(), Types.INTEGER);
       change.setBoolean(5, one.wasOpened());
       change.setObject(6, one.madeAt().atOffset(ZoneOffset.UTC));
       change.setObject(7, one.madeOn());
+      change.setObject(8, one.askedOn(), Types.DATE);
       change.executeUpdate();
+    }
+  }
+
+  /** Whether one was made for this day that the Old Practice chose, also one that never left. */
+  static boolean wasMadeFor(Connection connection, UUID request, LocalDate askedOn)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM transfers.request_reminder WHERE request_id = ? AND asked_on = ?")) {
+      question.setObject(1, request);
+      question.setObject(2, askedOn);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
     }
   }
 
@@ -61,7 +104,7 @@ final class ReminderRows {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT request_id, grant_id, number, was_opened, made_at, made_on
+            SELECT request_id, grant_id, number, was_opened, made_at, made_on, asked_on
             FROM transfers.request_reminder WHERE id = ?\
             """)) {
       question.setObject(1, id);
@@ -72,10 +115,11 @@ final class ReminderRows {
                     id,
                     answer.getObject(1, UUID.class),
                     answer.getObject(2, UUID.class),
-                    answer.getInt(3),
+                    answer.getObject(3, Integer.class),
                     answer.getBoolean(4),
                     answer.getObject(5, OffsetDateTime.class).toInstant(),
-                    answer.getObject(6, LocalDate.class)))
+                    answer.getObject(6, LocalDate.class),
+                    answer.getObject(7, LocalDate.class)))
             : Optional.empty();
       }
     }
@@ -98,7 +142,7 @@ final class ReminderRows {
           HistoryEvent.REMINDER_UNCLEAR,
           Actor.JOB,
           one.get().request(),
-          Detail.of(Detail.Name.NUMBER, one.get().number()));
+          one.get().which());
     }
   }
 
@@ -109,7 +153,7 @@ final class ReminderRows {
         connection.prepareStatement(
             """
             UPDATE transfers.request_reminder SET never_left_at = ?
-            WHERE id = ? AND never_left_at IS NULL RETURNING request_id, number\
+            WHERE id = ? AND never_left_at IS NULL RETURNING request_id, number, asked_on\
             """)) {
       change.setObject(1, now.atOffset(ZoneOffset.UTC));
       change.setObject(2, id);
@@ -120,7 +164,7 @@ final class ReminderRows {
               HistoryEvent.REMINDER_NEVER_LEFT,
               Actor.JOB,
               answer.getObject(1, UUID.class),
-              Detail.of(Detail.Name.NUMBER, answer.getInt(2)));
+              which(answer.getObject(2, Integer.class), answer.getObject(3, LocalDate.class)));
         }
       }
     }
@@ -133,15 +177,34 @@ final class ReminderRows {
   static void removeWaiting(
       Connection connection, Outbox outbox, History history, Instant now, UUID request)
       throws SQLException {
+    removeWaiting(connection, outbox, history, now, request, true);
+  }
+
+  /** As above, but one that the Old Practice asked for still leaves. */
+  static void removeUsualWaiting(
+      Connection connection, Outbox outbox, History history, Instant now, UUID request)
+      throws SQLException {
+    removeWaiting(connection, outbox, history, now, request, false);
+  }
+
+  private static void removeWaiting(
+      Connection connection,
+      Outbox outbox,
+      History history,
+      Instant now,
+      UUID request,
+      boolean isAskedToo)
+      throws SQLException {
     var waiting = new ArrayList<UUID>();
     try (var question =
         connection.prepareStatement(
             """
             SELECT m.id FROM transfers.request_reminder m
               JOIN core.email e ON e.about_id = m.id AND e.template = 'REQUEST_REMINDER'
-            WHERE m.request_id = ? AND e.state = 'WAITING'\
+            WHERE m.request_id = ? AND e.state = 'WAITING' AND (? OR m.asked_on IS NULL)\
             """)) {
       question.setObject(1, request);
+      question.setBoolean(2, isAskedToo);
       try (var answer = question.executeQuery()) {
         while (answer.next()) {
           waiting.add(answer.getObject(1, UUID.class));

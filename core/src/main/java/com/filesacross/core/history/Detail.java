@@ -149,8 +149,13 @@ public final class Detail {
     return new Detail(name, "{\"OLD\":%d,\"NEW\":%d}".formatted(before, after));
   }
 
+  /**
+   * @param before null when there was none
+   * @param after null when there is none any more
+   */
   public static Detail changed(Name name, LocalDate before, LocalDate after) {
-    return change(name, before.toString(), after.toString());
+    return change(
+        name, before == null ? null : before.toString(), after == null ? null : after.toString());
   }
 
   public static Detail of(Name name, Collection<? extends Enum<?>> values) {

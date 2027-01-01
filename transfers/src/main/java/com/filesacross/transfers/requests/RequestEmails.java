@@ -340,7 +340,7 @@ public class RequestEmails implements ModuleEmails {
       details.add(Detail.of(Detail.Name.CHOICE, WhichSending.EARLIER));
     }
     if (reminder != null) {
-      details.add(Detail.of(Detail.Name.NUMBER, reminder.number()));
+      details.add(reminder.which());
     }
     history.record(
         connection,

@@ -14,6 +14,7 @@ import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.Authority;
 import com.filesacross.transfers.requests.FormCopy;
 import com.filesacross.transfers.requests.PatientDetails;
+import com.filesacross.transfers.requests.ReminderChoice;
 import com.filesacross.transfers.requests.SentCopy;
 import com.filesacross.transfers.requests.SentRequest;
 import com.filesacross.transfers.requests.SentRequests;
@@ -152,9 +153,32 @@ public class SentRequestResource {
   }
 
   /**
+   * When this Old Practice can be reminded because it wants that. All of these are days there, and
+   * nothing here says what the practice that asks does with reminders.
+   *
+   * @param first that can be chosen
+   * @param last that can be chosen
+   * @param chosen what somebody chose here. Left out without that, and once it is over
+   * @param comesOn the weekday on which that email comes. Left out as above
+   */
+  @Schema(
+      name = "ChosenReminder",
+      requiredProperties = {"first", "last"})
+  public record ReminderAnswer(
+      LocalDate first, LocalDate last, LocalDate chosen, LocalDate comesOn) {
+
+    static ReminderAnswer of(ReminderChoice choice) {
+      return choice == null
+          ? null
+          : new ReminderAnswer(choice.first(), choice.last(), choice.chosen(), choice.comesOn());
+    }
+  }
+
+  /**
    * @param answer what somebody answered and still counts. Left out without one, and never with
    *     what they wrote
    * @param answers what can be answered now
+   * @param reminder left out when nobody can choose a day for one
    * @param usbRefused whether the practice asks for no USB sticks
    * @param software the program of the practice that asks, as it wrote that itself
    * @param patient left out only when the form can't be shown
@@ -180,6 +204,7 @@ public class SentRequestResource {
       AskingPracticeAnswer practice,
       AnswerKind answer,
       List<AnswerKind> answers,
+      ReminderAnswer reminder,
       boolean usbRefused,
       FormState formState,
       String software,
@@ -199,6 +224,7 @@ public class SentRequestResource {
               practice,
               request.answer(),
               request.possible(),
+              ReminderAnswer.of(request.reminder()),
               request.isUsbRefused(),
               FormState.CHANGED,
               null,
@@ -213,6 +239,7 @@ public class SentRequestResource {
               practice,
               request.answer(),
               request.possible(),
+              ReminderAnswer.of(request.reminder()),
               request.isUsbRefused(),
               shown.form() == null ? FormState.NOT_NOW : FormState.READY,
               shown.software(),

@@ -28,6 +28,9 @@ import java.util.UUID;
  *     Never when something else is missing too
  * @param isTwice whether another Request of the same form is for the same Old Practice, so that
  *     Staff must close one of them
+ * @param pausedUntil the day at the Old Practice on which its reminders go on, or null when they
+ *     aren't paused. Never why
+ * @param askedOn the day on which the Old Practice wants to be reminded, or null once that is done
  */
 public record ListedRequest(
     UUID id,
@@ -47,4 +50,6 @@ public record ListedRequest(
     boolean hasNotes,
     AddressNews addressNews,
     boolean isToSendAgain,
-    boolean isTwice) {}
+    boolean isTwice,
+    LocalDate pausedUntil,
+    LocalDate askedOn) {}

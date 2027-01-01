@@ -98,7 +98,11 @@ public enum Running {
           CHECK_DELAY_TOLD,
           LONGEST_CHECK,
           QUESTION_EMAIL,
-          QUESTION_UNANSWERED ->
+          QUESTION_UNANSWERED,
+          LATEST_CHOSEN_REMINDER,
+          LINK_AFTER_PAUSE,
+          LONGEST_LINK,
+          DATE_CHANGES_PER_DAY ->
           NOTHING;
     };
   }

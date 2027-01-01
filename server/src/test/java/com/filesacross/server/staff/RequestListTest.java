@@ -299,7 +299,11 @@ class RequestListTest {
             "toSendAgain",
             "namedAs",
             "rejected",
-            "twice")
+            "twice",
+            "pausedUntil",
+            "askedOn")
+        .containsEntry("askedOn", null)
+        .containsEntry("pausedUntil", null)
         .containsEntry("twice", null)
         .containsEntry("namedAs", null)
         .containsEntry("rejected", null)

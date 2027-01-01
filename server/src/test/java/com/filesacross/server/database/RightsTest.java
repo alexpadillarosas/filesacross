@@ -12,6 +12,7 @@ import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TwoPractices;
+import com.filesacross.server.testing.TwoPractices.Practice;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
 import java.util.HashMap;
@@ -193,6 +194,7 @@ class RightsTest {
         "UPDATE transfers.request_reminder SET made_on = '2027-01-04'",
         "UPDATE transfers.request_reminder SET was_opened = true",
         "UPDATE transfers.request_reminder SET number = 2",
+        "UPDATE transfers.request_reminder SET asked_on = '2027-01-04'",
         "UPDATE transfers.request_reminder SET grant_id = gen_random_uuid()",
         "DELETE FROM transfers.request_reminder",
         "ALTER TABLE transfers.request_reminder DISABLE TRIGGER keep_never_left",
@@ -423,7 +425,7 @@ class RightsTest {
         .containsExactly(
             "core.access_code ended_at expires_at tries",
             "core.access_grant codes_sent confirmed_at end_reason ended_at expires_at locked_at"
-                + " opened_at tries unlocked_at wrong_answers",
+                + " opened_at times_extended tries unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
             "core.incoming_file cancelled_at check_tries checking_since delete_at etag finished_at"
@@ -465,7 +467,8 @@ class RightsTest {
             "transfers.directory_entry is_rejected needs_approval same_as",
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
-                + " is_urgent named_as not_sent remind_from reminders_ran_out_at send_by sending_at sending_by"
+                + " is_urgent named_as not_sent pause_reason paused_until remind_from remind_on"
+                + " reminders_ran_out_at send_by sending_at sending_by"
                 + " sending_next sending_to sending_tries sending_version"
                 + " sent_mark sent_to sent_urgent sign_by status status_since warned_at",
             "transfers.request_reminder never_left_at",
@@ -546,7 +549,7 @@ class RightsTest {
         });
   }
 
-  /** No setting shortens a link that was sent, so its end moves in neither direction. */
+  /** No setting shortens a link that was sent, and it gets longer only when that is counted. */
   @ParameterizedTest
   @ValueSource(strings = {"-", "+"})
   void theEndOfAnUploadLinkNeverMoves(String direction) {
@@ -619,9 +622,8 @@ class RightsTest {
             + " expires_at = expires_at + interval '1 minute'");
   }
 
-  @Test
-  void theEndOfAnUploadLinkStays() {
-    var practice = practices.add().one();
+  /** A new link of the practice, which works for 60 days. */
+  private void addUploadLink(Practice practice) {
     helper.asAdministrator(
         """
         INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, made_by, made_at, expires_at,
@@ -631,13 +633,95 @@ class RightsTest {
         FROM core.access_grant WHERE practice_id = '%s' LIMIT 1\
         """
             .formatted(practice.id()));
-    for (var sign : List.of("+", "-")) {
+  }
+
+  private static final String MOVE_END =
+      "UPDATE core.access_grant SET %s WHERE purpose = 'UPLOAD' AND expires_at > made_at + interval '59 days'";
+
+  private void assertEndRefused(Practice practice, String change) {
+    assertThatThrownBy(() -> runIn(PracticeScope.of(practice.id()), MOVE_END.formatted(change)))
+        .as(change)
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error ->
+                assertThat(error.getServerErrorMessage().getConstraint())
+                    .isEqualTo("end_never_later"));
+  }
+
+  /** Only later, only when it is counted once, and never after 180 days and one hour. */
+  @Test
+  void theEndOfAnUploadLinkStays() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    for (var change :
+        List.of(
+            "expires_at = expires_at + interval '1 second'",
+            "expires_at = expires_at - interval '1 second'",
+            // The count is no change by itself.
+            "times_extended = times_extended + 1",
+            "times_extended = 7",
+            "expires_at = expires_at - interval '1 second', times_extended = times_extended + 1",
+            "expires_at = expires_at + interval '1 day', times_extended = times_extended + 2",
+            "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1,"
+                + " ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
+            "expires_at = made_at + interval '4321 hours 1 second',"
+                + " times_extended = times_extended + 1")) {
+      assertEndRefused(practice, change);
+    }
+    runIn(
+        PracticeScope.of(practice.id()),
+        MOVE_END.formatted(
+            "expires_at = made_at + interval '4321 hours', times_extended = times_extended + 1"));
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT times_extended || ' ' || (expires_at - made_at) FROM core.access_grant
+                WHERE token_hash = sha256('invented')\
+                """))
+        .containsExactly("1 180 days 01:00:00");
+  }
+
+  @Test
+  void anUploadLinkThatEndedNeverGetsLonger() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    helper.asAdministrator(
+        """
+        UPDATE core.access_grant SET ended_at = made_at, end_reason = 'NOT_POSSIBLE'
+        WHERE token_hash = sha256('invented')\
+        """);
+    assertEndRefused(
+        practice,
+        "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1");
+  }
+
+  /** The Super Admin who helps a practice finds no link of a Request there. */
+  @Test
+  void whoeverHelpsAPracticeExtendsNoUploadLink() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    runIn(
+        PracticeScope.helping(practice.id()),
+        MOVE_END.formatted(
+            "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1"));
+    assertThat(
+            helper.asAdministrator(
+                "SELECT times_extended FROM core.access_grant WHERE token_hash = sha256('invented')"))
+        .containsExactly("0");
+  }
+
+  /** What is counted for an Upload Link opens nothing for the others. */
+  @Test
+  void noOtherEndMovesBecauseItIsCounted() {
+    var scope = PracticeScope.of(practices.add().one().id());
+    for (var change : List.of("expires_at = expires_at + interval '1 second', ", "")) {
       assertThatThrownBy(() ->
               runIn(
-                  PracticeScope.of(practice.id()),
-                  "UPDATE core.access_grant SET expires_at = expires_at %s interval '1 second'"
-                          .formatted(sign)
-                      + " WHERE purpose = 'UPLOAD'"))
+                  scope,
+                  "UPDATE core.access_grant SET "
+                      + change
+                      + "times_extended = times_extended + 1 WHERE purpose <> 'UPLOAD'"))
           .cause()
           .isInstanceOf(PSQLException.class)
           .hasMessageContaining("never gets longer");
@@ -1060,6 +1144,8 @@ class RightsTest {
         "request | sending_at = now() | request_sending_only_ready_check",
         "request | not_sent = 'ADDRESS' | request_sending_only_ready_check",
         "request | sent_to = 'Not one' | request_sent_to_check",
+        "request | pause_reason = 'Invented' | request_reason_only_of_pause_check",
+        "request | paused_until = '2027-01-04', pause_reason = '' | request_pause_reason_check",
         "request_reminder | never_left_at = now() | request_reminder_never_left",
         "request_answer | kind = 'OTHER' | request_answer_kind_check",
         "request_answer | reason = '' | request_answer_reason_check",
@@ -1070,6 +1156,19 @@ class RightsTest {
     practices.add();
     assertRefusedBy(
         rule, () -> helper.asAdministrator("UPDATE transfers.%s SET %s".formatted(table, change)));
+  }
+
+  /** One that never left can't be changed at all, so this happens without the triggers. */
+  @ParameterizedTest
+  @ValueSource(strings = {"asked_on = '2027-01-04'", "number = NULL"})
+  void aReminderHasEitherANumberOrTheDayThatWasAskedFor(String change) {
+    practices.add();
+    assertRefusedBy(
+        "request_reminder_number_or_day",
+        () ->
+            helper.asAdministrator(
+                "SET LOCAL session_replication_role = replica; UPDATE transfers.request_reminder SET "
+                    + change));
   }
 
   /** Whoever writes, what was signed stays. The appointment stands on no form. */

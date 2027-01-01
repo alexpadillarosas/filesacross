@@ -390,7 +390,7 @@ public class Requests {
             answer.getObject(6, LocalDate.class),
             lockedAt == null ? null : lockedAt.toInstant(),
             Known.of(AddressNews.class, answer.getString(4)),
-            reminders.of(connection, request).map(ReminderPlan::shown).orElse(null),
+            reminders.shown(connection, request).orElse(null),
             earlier(connection, request));
       }
     }

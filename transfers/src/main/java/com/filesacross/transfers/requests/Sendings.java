@@ -27,6 +27,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -348,8 +349,12 @@ public class Sendings {
       return;
     }
     lifecycle.change(connection, Actor.JOB, request, Status.SENT, null);
-    var until =
-        TimeZones.after(connection, moment, SettingValues.period(connection, Setting.UPLOAD_LINK));
+    // The practice may have chosen more than the Super Admin allows since then.
+    var days =
+        Math.min(
+            SettingValues.period(connection, Setting.UPLOAD_LINK).getDays(),
+            SettingValues.period(connection, Setting.LONGEST_LINK).getDays());
+    var until = TimeZones.after(connection, moment, Period.ofDays(days));
     var grant =
         links.make(connection, request, now.by(), until, RequestRows.markOf(connection, request));
     emails.add(connection, request, grant, until);

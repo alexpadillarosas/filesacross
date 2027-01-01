@@ -1000,9 +1000,9 @@ class PracticeTablesTest {
             "transfers.directory_entry SELECT id is_rejected needs_approval same_as state",
             "transfers.past_hold SELECT began ended entry_id mark",
             "transfers.renewed_mark SELECT earlier_mark later_mark",
-            "transfers.request SELECT address_noted delete_at entry_id id is_urgent pack_id practice_id reference"
-                + " remind_from reminders_ran_out_at sending_next sent_mark sent_urgent status status_since",
-            "transfers.request_reminder SELECT grant_id made_at made_on never_left_at request_id",
+            "transfers.request SELECT address_noted delete_at entry_id id is_urgent pack_id paused_until practice_id"
+                + " reference remind_from remind_on reminders_ran_out_at sending_next sent_mark sent_urgent status status_since",
+            "transfers.request_reminder SELECT asked_on grant_id made_at made_on never_left_at request_id",
             "transfers.request_sending SELECT address entry_id grant_id mark practice_id request_id"
                 + " sent_at",
             "transfers.signed_recipient SELECT entry_id pack_id",

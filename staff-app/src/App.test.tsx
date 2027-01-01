@@ -9056,6 +9056,337 @@ describe('the Requests', () => {
       });
     });
 
+    describe('a pause of the reminders', () => {
+      const PAUSE = `POST practices/${PRACTICE}/requests/one/pause`;
+      const END = `${PAUSE}/end`;
+      const its = words.pause;
+      const DAYS = { firstDay: '2027-01-05', lastDay: '2027-06-14' };
+      const REASON = 'They move to other rooms';
+      /** As the server says it. */
+      const NOTHING = { why: null, pausedUntil: null, pauseReason: null, askedOn: null };
+      const LINK = { linkWorks: true, goOn: true };
+      const saysNo = (status: number, code: string, more: object) => () =>
+        Response.json(
+          { type: 'about:blank', status, code, ...more },
+          { status, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      const paused = (more: object = {}, status = 'SENT') =>
+        gone('DELIVERED', {
+          status,
+          sent: {
+            ...{ address: ADDRESS, urgent: false, emailState: 'DELIVERED', earlier: [] },
+            reminders: {
+              ...{ sent: 1, most: 4, nextOn: '2027-01-11' },
+              ...{ ...NOTHING, ...DAYS, ...LINK, ...more },
+            },
+          },
+        });
+      const day = () => screen.getByRole<HTMLInputElement>('textbox', { name: its.day });
+      const reason = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: its.reason });
+      const type = (box: HTMLElement, value: string) =>
+        fireEvent.change(box, { target: { value } });
+      const LONGER = { linkEnds: '2027-03-05', extendTo: '2027-03-29', latest: '2027-03-02' };
+      const QUESTION =
+        'The link ends on Friday, 5 March 2027. Extend it until Monday, 29 March 2027?';
+
+      beforeEach(() => {
+        answers[OPEN] = paused();
+        answers[PAUSE] = () => {
+          answers[OPEN] = paused({ pausedUntil: '2027-03-15', pauseReason: REASON });
+          return nothing();
+        };
+      });
+
+      it('begins with a day and a reason, and says until when', async () => {
+        await open('/requests/one');
+        await press(its.start);
+        expect(document.activeElement).toBe(day());
+        expect(text()).toContain(
+          'From Tuesday, 5 January 2027 to Monday, 14 June 2027, by the calendar at the Old Practice.',
+        );
+        expect(text()).toContain("Don't write medical details.");
+        type(day(), '15/3/2027');
+        type(reason(), REASON);
+        await press(its.start);
+        expect(bodies(PAUSE)).toEqual([{ pressedBy: EMAIL, until: '15/3/2027', reason: REASON }]);
+        expect(focused()).toBe(its.done.paused);
+        expect(text()).toContain('Paused until Monday, 15 March 2027. The link still works.');
+        expect(text()).toContain(`Reason: ${REASON}`);
+        expect(button(its.start)).toBeNull();
+      });
+
+      it('is changed from what it is now, and can stay as it is', async () => {
+        answers[OPEN] = paused({ pausedUntil: '2027-02-01', pauseReason: 'Away' });
+        await open('/requests/one');
+        await press(its.change);
+        expect([day().value, reason().value]).toEqual(['1/2/2027', 'Away']);
+        await press(its.keep);
+        expect(focused()).toBe(its.change);
+        expect(times(PAUSE)).toBe(0);
+        await press(its.change);
+        type(day(), '15/3/2027');
+        await press(its.save);
+        expect(bodies(PAUSE)).toEqual([
+          { pressedBy: EMAIL, until: '15/3/2027', reason: 'Away', shownUntil: '2027-02-01' },
+        ]);
+        expect(focused()).toBe(its.done.changed);
+      });
+
+      it('can be ended, as the one that the page shows', async () => {
+        answers[OPEN] = paused({ pausedUntil: '2027-02-01' });
+        answers[END] = () => {
+          answers[OPEN] = paused();
+          return nothing();
+        };
+        await open('/requests/one');
+        await press(its.end);
+        expect(bodies(END)).toEqual([{ pressedBy: EMAIL, shownUntil: '2027-02-01' }]);
+        expect(focused()).toBe(its.done.ended);
+        expect(text()).not.toContain('Paused until');
+        expect(button(its.start)).not.toBeNull();
+      });
+
+      it('that was set before can be ended also where none can begin', async () => {
+        answers[OPEN] = paused({
+          ...{ pausedUntil: '2027-02-01', firstDay: null, lastDay: null },
+        });
+        await open('/requests/one');
+        expect(button(its.change)).toBeNull();
+        expect(button(its.end)).not.toBeNull();
+        cleanup();
+        answers[OPEN] = paused({ ...NOTHING, firstDay: null, lastDay: null });
+        await open('/requests/one');
+        expect(button(its.start)).toBeNull();
+      });
+
+      it('says that the link works only when it does', async () => {
+        answers[OPEN] = paused({ pausedUntil: '2027-02-01', linkWorks: false });
+        await open('/requests/one');
+        expect(text()).toContain('Paused until Monday, 1 February 2027.');
+        expect(text()).not.toContain(its.linkWorks);
+      });
+
+      it.each([
+        [true, its.done.ended, 'Reminders go on from that day.'],
+        [false, its.done.endedNone, 'No reminder of your practice follows after it.'],
+      ])('says what follows after it: %s', async (goOn, says, help) => {
+        answers[OPEN] = paused({ pausedUntil: '2027-02-01', goOn });
+        answers[END] = () => {
+          answers[OPEN] = paused({ goOn });
+          return nothing();
+        };
+        await open('/requests/one');
+        await press(its.change);
+        expect(text()).toContain(help);
+        await press(its.keep);
+        await press(its.end);
+        expect(focused()).toBe(says);
+      });
+
+      it('is shown and can be ended while the Old Practice has nothing to do', async () => {
+        const waiting = { firstDay: null, lastDay: null, nextOn: null, goOn: null };
+        const helps = (more: object) => paused({ ...waiting, ...more }, 'CANNOT_UPLOAD');
+        answers[OPEN] = helps({ pausedUntil: '2027-02-01', pauseReason: REASON });
+        answers[END] = () => {
+          answers[OPEN] = helps({});
+          return nothing();
+        };
+        await open('/requests/one');
+        expect(text()).toContain(`Reason: ${REASON}`);
+        expect(button(its.change)).toBeNull();
+        await press(its.end);
+        expect(bodies(END)).toEqual([{ pressedBy: EMAIL, shownUntil: '2027-02-01' }]);
+        expect(focused()).toBe(its.done.endedOnly);
+      });
+
+      it('sends the day that the form began with, until somebody heard of another one', async () => {
+        answers[OPEN] = paused({ pausedUntil: '2027-02-01' });
+        await open('/requests/one');
+        await press(its.change);
+        type(day(), '15/3/2027');
+        // A colleague changed it, and the page loads that because of something else.
+        answers[OPEN] = paused({ pausedUntil: '2027-02-10' });
+        answers[`POST practices/${PRACTICE}/requests/one/notes`] = nothing;
+        type(screen.getByRole('textbox', { name: words.note.box }), 'They called');
+        await press(words.note.save);
+        expect(text()).toContain('Paused until Wednesday, 10 February 2027.');
+        const done = answers[PAUSE];
+        answers[PAUSE] = problem(409, 'request-changed');
+        await press(its.save);
+        expect(focused()).toBe(its.refused['request-changed']);
+        if (done) {
+          answers[PAUSE] = done;
+        }
+        await press(its.save);
+        expect(bodies(PAUSE)).toEqual(
+          ['2027-02-01', '2027-02-10'].map((shownUntil) => ({
+            ...{ pressedBy: EMAIL, until: '15/3/2027', reason: '', shownUntil },
+          })),
+        );
+      });
+
+      it('can not be changed while it is being ended', async () => {
+        answers[OPEN] = paused({ pausedUntil: '2027-02-01' });
+        answers[END] = () => new Promise(() => undefined);
+        await open('/requests/one');
+        await press(its.end);
+        expect(button(its.change)?.getAttribute('aria-disabled')).toBe('true');
+        await press(its.change);
+        expect(screen.queryByRole('textbox', { name: its.day })).toBeNull();
+      });
+
+      it.each(Object.keys(its.wrong) as (keyof typeof its.wrong)[])(
+        'needs a day that is possible: %s',
+        async (why) => {
+          answers[PAUSE] = saysNo(422, 'day-wrong', {
+            ...{ why, first: '2027-01-06', last: '2027-06-15' },
+          });
+          await open('/requests/one');
+          await press(its.start);
+          type(day(), 'someday');
+          type(reason(), REASON);
+          await press(its.start);
+          expect(document.activeElement).toBe(day());
+          expect(text()).toContain(
+            its.wrong[why]
+              .replace('{{first}}', 'Wednesday, 6 January 2027')
+              .replace('{{last}}', 'Tuesday, 15 June 2027'),
+          );
+          expect([day().value, reason().value]).toEqual(['someday', REASON]);
+        },
+      );
+
+      it('says at the reason that it is too long', async () => {
+        answers[PAUSE] = problem(422, 'reason-too-long');
+        await open('/requests/one');
+        await press(its.start);
+        await press(its.start);
+        expect(document.activeElement).toBe(reason());
+        expect(text()).toContain(its.reasonTooLong);
+      });
+
+      it('asks before the link gets longer, and extends it to that day', async () => {
+        const done = answers[PAUSE];
+        answers[PAUSE] = saysNo(409, 'link-too-short', LONGER);
+        await open('/requests/one');
+        await press(its.start);
+        type(day(), '15/3/2027');
+        await press(its.start);
+        expect(focused()).toBe(QUESTION);
+        expect(text()).toContain('you can pause until Tuesday, 2 March 2027 at the latest.');
+        // Nobody knows whether it arrived, so the same question can be answered again.
+        answers[PAUSE] = () => Promise.reject(new TypeError('failed'));
+        await press(its.extend);
+        expect(focused()).toBe(its.refused.failed);
+        expect(text()).toContain(QUESTION);
+        if (done) {
+          answers[PAUSE] = done;
+        }
+        await press(its.extend);
+        expect(bodies(PAUSE).slice(1)).toEqual(
+          [1, 2].map(() => ({
+            ...{ pressedBy: EMAIL, until: '15/3/2027', reason: '', extendTo: '2027-03-29' },
+          })),
+        );
+        expect(focused()).toBe(its.done.paused);
+      });
+
+      it('goes back to the day when somebody says no to a longer link', async () => {
+        answers[PAUSE] = saysNo(409, 'link-too-short', LONGER);
+        await open('/requests/one');
+        await press(its.start);
+        type(day(), '15/3/2027');
+        type(reason(), REASON);
+        await press(its.start);
+        await press(its.earlier);
+        expect(document.activeElement).toBe(day());
+        expect([day().value, reason().value]).toEqual(['15/3/2027', REASON]);
+        expect(text()).toContain('you can pause until Tuesday, 2 March 2027 at the latest.');
+        expect(text()).not.toContain(QUESTION);
+        expect(times(PAUSE)).toBe(1);
+        // Where no day is possible without that, none is named.
+        answers[PAUSE] = saysNo(409, 'link-too-short', { ...LONGER, latest: null });
+        await press(its.start);
+        expect(text()).toContain(QUESTION);
+        expect(text()).not.toContain('Without extending');
+      });
+
+      it.each([
+        [409, 'request-changed', 1],
+        [409, 'link-ended', 1],
+        [409, 'request-ended', 1],
+        [503, 'temporarily-unavailable', 0],
+        [403, 'practice-suspended', 1],
+      ] as const)('says that nothing was changed: %i %s', async (status, code, again) => {
+        answers[PAUSE] = problem(status, code);
+        await open('/requests/one');
+        const before = times(OPEN);
+        await press(its.start);
+        type(day(), '15/3/2027');
+        await press(its.start);
+        expect(focused()).toBe(its.refused[code]);
+        expect(times(OPEN)).toBe(before + again);
+        expect(day().value).toBe('15/3/2027');
+      });
+
+      it('says when it can be changed again', async () => {
+        answers[PAUSE] = saysNo(429, 'date-limit', { nextAt: '2027-01-05T03:04:05Z' });
+        await open('/requests/one');
+        await press(its.start);
+        await press(its.start);
+        expect(focused()).toMatch(/^Nothing was changed.*You can change it at .+2027/);
+      });
+
+      it('and a day that the Old Practice chose are both shown', async () => {
+        answers[OPEN] = paused({ pausedUntil: '2027-02-01', askedOn: '2027-01-18' });
+        await open('/requests/one');
+        expect(text()).toContain('Paused until Monday, 1 February 2027.');
+        expect(text()).toContain('Old practice asked for a reminder on Monday, 18 January 2027.');
+      });
+
+      it.each([
+        ['REMINDERS_PAUSED', undefined, '2027-02-01', 'were paused until 1 February 2027.'],
+        [
+          ...(['REMINDERS_PAUSED', '2027-02-01', '2027-03-15'] as const),
+          'It was until 1 February 2027, and is now until 15 March 2027.',
+        ],
+        [
+          ...(['REMINDERS_PAUSED', '2027-02-01', '2027-02-01'] as const),
+          'The reason for the pause of the reminders was changed. The pause is still until 1 February 2027.',
+        ],
+        ['PAUSE_ENDED', '2027-02-01', undefined, 'ended early. It was until 1 February 2027.'],
+        ['REMINDER_CHOSEN', undefined, '2027-01-18', 'asked for a reminder on 18 January 2027.'],
+        [
+          ...(['REMINDER_CHOSEN', '2027-01-18', '2027-01-20'] as const),
+          'asked for a reminder on 20 January 2027, and not on 18 January 2027 any more.',
+        ],
+        [
+          ...(['LINK_EXTENDED', '2027-03-05', '2027-03-29'] as const),
+          'It worked until 5 March 2027, and works now until 29 March 2027.',
+        ],
+        ['LINK_EXTENDED', undefined, undefined, words.history.event.LINK_EXTENDED],
+        ['REMINDER_MADE', undefined, '2027-01-18', 'it asked for a reminder on 18 January 2027.'],
+      ])('is in the History: %s, %s, %s', async (event, dayBefore, dayAfter, sentence) => {
+        answers[OPEN] = gone('DELIVERED', {
+          history: [entry('1', { event, dayBefore, dayAfter })],
+        });
+        await open('/requests/one');
+        expect(text()).toContain(sentence);
+        expect(text()).not.toMatch(/\{\{|Invalid|undefined/);
+      });
+
+      it('leaves an earlier sending as such in the History', async () => {
+        const asked = { dayAfter: '2027-01-18', earlierSending: true };
+        answers[OPEN] = gone('DELIVERED', {
+          history: [entry('1', { event: 'SENT_EMAIL_CAME_BACK', ...asked })],
+        });
+        await open('/requests/one');
+        expect(text()).toContain(
+          'The reminder that the Old Practice asked for on 18 January 2027 came back. The Request was sent again since then.',
+        );
+      });
+    });
+
     describe('again', () => {
       const AGAIN = `POST practices/${PRACTICE}/requests/one/send-again`;
       const NEW = 'desk@harbour.example';

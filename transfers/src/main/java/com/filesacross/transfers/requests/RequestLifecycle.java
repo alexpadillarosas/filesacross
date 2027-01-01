@@ -285,7 +285,8 @@ public class RequestLifecycle {
               not_sent = NULL,
               remind_from = CASE WHEN ? THEN ?::timestamptz
                 WHEN ? THEN coalesce(remind_from, status_since) END,
-              reminders_ran_out_at = CASE WHEN NOT ? THEN reminders_ran_out_at END
+              reminders_ran_out_at = CASE WHEN NOT ? THEN reminders_ran_out_at END,
+              remind_on = NULL
             WHERE id = ?\
             """)) {
       change.setString(1, to.name());
@@ -381,7 +382,8 @@ public class RequestLifecycle {
    * Nobody can send files for it any more. So nothing opens it from now on: no code, also one that
    * is on its way, no browser that has it open or is remembered, and no typed Reference. An email
    * that hasn't left would bring a dead link. Each sending makes a new one, after what was there
-   * ended here.
+   * ended here. A pause and a chosen day belong to the link, so they end too, and nothing in the
+   * History says it apart.
    */
   private void endLink(Connection connection, UUID request) throws SQLException {
     // Before it ends, because afterwards nobody finds it. Whoever makes another one holds the pack.
@@ -394,6 +396,15 @@ public class RequestLifecycle {
     links.endFor(connection, request);
     outbox.removeWaiting(connection, Outbox.Subject.request(request));
     ReminderRows.removeWaiting(connection, outbox, history, clock.instant(), request);
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.request SET paused_until = NULL, pause_reason = NULL, remind_on = NULL
+            WHERE id = ? AND num_nonnulls(paused_until, remind_on) > 0\
+            """)) {
+      change.setObject(1, request);
+      change.executeUpdate();
+    }
   }
 
   /**
@@ -924,6 +935,156 @@ public class RequestLifecycle {
         areWanted ? HistoryEvent.REMINDERS_RAN_OUT : HistoryEvent.ANSWER_TIME_OVER,
         Actor.JOB,
         request);
+  }
+
+  /**
+   * No usual reminder comes before this day. One that waits is removed, and doesn't count. One that
+   * the Old Practice asked for still comes. {@link ReminderDates} has checked the day, and holds
+   * everything.
+   *
+   * @param before the day of a pause that lasts, or null
+   * @param reason or null. It goes nowhere else, and never in the History
+   * @param startsAgain whether those that have run out come back, because its link gets longer
+   */
+  void pause(
+      Connection connection,
+      Actor actor,
+      UUID request,
+      LocalDate before,
+      LocalDate until,
+      String reason,
+      boolean startsAgain)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.request
+            SET paused_until = ?, pause_reason = ?,
+              reminders_ran_out_at = CASE WHEN NOT ? THEN reminders_ran_out_at END
+            WHERE id = ?\
+            """)) {
+      change.setObject(1, until);
+      change.setString(2, reason);
+      change.setBoolean(3, startsAgain);
+      change.setObject(4, request);
+      change.executeUpdate();
+    }
+    ReminderRows.removeUsualWaiting(connection, outbox, history, clock.instant(), request);
+    history.record(
+        connection,
+        HistoryEvent.REMINDERS_PAUSED,
+        actor,
+        request,
+        Detail.changed(Detail.Name.DEADLINE, before, until));
+  }
+
+  /** Before its day. It brings no reminder sooner than without the pause. */
+  void endPause(Connection connection, Actor actor, UUID request, LocalDate before)
+      throws SQLException {
+    forgetPause(connection, request);
+    history.record(
+        connection,
+        HistoryEvent.PAUSE_ENDED,
+        actor,
+        request,
+        Detail.changed(Detail.Name.DEADLINE, before, null));
+  }
+
+  /** With its reason, which nobody can see any more once its day has come. It is held already. */
+  void forgetPause(Connection connection, UUID request) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.request SET paused_until = NULL, pause_reason = NULL WHERE id = ?")) {
+      change.setObject(1, request);
+      change.executeUpdate();
+    }
+  }
+
+  /**
+   * The reminder that the Old Practice asked for can't come any more. Then no other one can come
+   * either, so Staff must phone. Everything is held.
+   */
+  void dropChosen(Connection connection, UUID request, ReminderPlan plan) throws SQLException {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    boolean hadRunOut;
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE transfers.request r SET remind_on = NULL,
+              reminders_ran_out_at = CASE WHEN ? THEN coalesce(r.reminders_ran_out_at, ?)
+                ELSE r.reminders_ran_out_at END
+            FROM transfers.request before WHERE r.id = ? AND before.id = r.id
+            RETURNING before.reminders_ran_out_at IS NOT NULL\
+            """)) {
+      change.setBoolean(1, plan.hasRunOut());
+      change.setObject(2, now);
+      change.setObject(3, request);
+      try (var answer = change.executeQuery()) {
+        answer.next();
+        hadRunOut = answer.getBoolean(1);
+      }
+    }
+    var day = plan.missedOn();
+    if (!day.isAfter(plan.today()) && !ReminderRows.wasMadeFor(connection, request, day)) {
+      history.record(
+          connection,
+          HistoryEvent.REMINDER_NEVER_LEFT,
+          Actor.JOB,
+          request,
+          Detail.changed(Detail.Name.DEADLINE, null, day));
+    }
+    if (plan.hasRunOut() && !hadRunOut && plan.shown().most() == 0) {
+      history.record(connection, HistoryEvent.ANSWER_TIME_OVER, Actor.JOB, request);
+    }
+  }
+
+  /**
+   * The Old Practice wants to be reminded on this day. Whatever waits is removed, so no other one
+   * comes before it. Those that have run out stay so. As with a pause, {@link ReminderDates} has
+   * checked the day.
+   *
+   * @param before the day that was chosen and is still to come, or null
+   */
+  void chooseReminder(Connection connection, UUID request, LocalDate before, LocalDate day)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement("UPDATE transfers.request SET remind_on = ? WHERE id = ?")) {
+      change.setObject(1, day);
+      change.setObject(2, request);
+      change.executeUpdate();
+    }
+    ReminderRows.removeWaiting(connection, outbox, history, clock.instant(), request);
+    history.record(
+        connection,
+        HistoryEvent.REMINDER_CHOSEN,
+        Actor.VISITOR,
+        request,
+        Detail.changed(Detail.Name.DEADLINE, before, day));
+  }
+
+  /**
+   * The only way to make the end of an Upload Link later. It stays the same link, for whoever has
+   * it. The practice, the pack, the Request and the link are held.
+   *
+   * @param link as it was found while it was held
+   * @param ends of this link, from the same moment
+   * @param newEnd with everything that was added for a suspension or a hold until now
+   * @throws IllegalArgumentException when the link is over, or would work too long. Then nothing
+   *     was changed
+   */
+  void extendLink(
+      Connection connection, Actor actor, UploadLinks.Link link, LinkEnds ends, Instant newEnd)
+      throws SQLException {
+    if (newEnd.isAfter(ends.longestEnd())) {
+      throw new IllegalArgumentException("No link may work that long");
+    }
+    links.extend(connection, link, newEnd);
+    history.record(
+        connection,
+        HistoryEvent.LINK_EXTENDED,
+        actor,
+        link.subject(),
+        Detail.changed(Detail.Name.DEADLINE, ends.lastDay(), ends.times().dayOf(newEnd)));
   }
 
   /**

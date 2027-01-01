@@ -140,6 +140,18 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/{request}/resume': {
     ...{ ...SHORT, in: 'asksForHelp', press: () => press(words.answer.resume) },
   },
+  'POST requests/{request}/pause': {
+    ...SHORT,
+    in: 'pausable',
+    press: async () => {
+      await press(words.pause.start);
+      await fill(words.pause.day, '15/1/2027');
+      await press(words.pause.start);
+    },
+  },
+  'POST requests/{request}/pause/end': {
+    ...{ ...SHORT, in: 'paused', press: () => press(words.pause.end) },
+  },
   'POST requests/{request}/unlock': {
     ...{ ...SHORT, in: 'locked', press: () => press(words.linkLock.unlock) },
   },
@@ -488,6 +500,8 @@ describe('while names are hidden', () => {
     ],
     leaving: [TO_FORM, 'button Undo', CORRECTED, ...ENDS],
     sent: [TO_FORM, ...ENDS],
+    pausable: [TO_FORM, 'button Pause reminders', ...ENDS],
+    paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
     locked: [TO_FORM, 'button Unlock the link', ...ENDS],
     asksForHelp: [TO_FORM, SHOW, 'button Resume', ...ENDS],
     refused: [TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],

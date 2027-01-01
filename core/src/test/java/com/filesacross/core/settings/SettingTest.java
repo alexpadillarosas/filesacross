@@ -140,6 +140,18 @@ class SettingTest {
     assertRange(Setting.REMINDER_HOUR, 9, 8, 11);
     assertRange(Setting.REMINDERS_PER_MORNING, 10, 1, 50);
     assertThat(Setting.REMINDER_INTERVAL.type()).isEqualTo(Setting.Type.DAYS);
+    assertRange(Setting.LATEST_CHOSEN_REMINDER, 30, 7, 60);
+    assertRange(Setting.LINK_AFTER_PAUSE, 14, 7, 30);
+    // The database refuses every end after 180 days, so it can't be more.
+    assertRange(Setting.LONGEST_LINK, 180, 60, 180);
+    assertRange(Setting.DATE_CHANGES_PER_DAY, 10, 5, 50);
+    for (var setting :
+        List.of(Setting.LATEST_CHOSEN_REMINDER, Setting.LINK_AFTER_PAUSE, Setting.LONGEST_LINK)) {
+      assertThat(setting.type()).isEqualTo(Setting.Type.DAYS);
+    }
+    assertThat(Setting.LINK_AFTER_PAUSE.changedBy()).isEqualTo(Setting.ChangedBy.PRACTICE_ADMIN);
+    assertThat(Setting.LONGEST_LINK.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
+    assertThat(Setting.DATE_CHANGES_PER_DAY.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {
@@ -211,7 +223,9 @@ class SettingTest {
             Setting.UPLOAD_LINK,
             Setting.NO_USB_STICKS,
             Setting.REMINDER_INTERVAL,
-            Setting.REMINDERS);
+            Setting.REMINDERS,
+            Setting.LATEST_CHOSEN_REMINDER,
+            Setting.LINK_AFTER_PAUSE);
   }
 
   /** Written by hand, because a wrong kind would leave something open for too long. */
