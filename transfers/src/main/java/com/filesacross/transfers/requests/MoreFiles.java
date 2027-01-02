@@ -88,7 +88,6 @@ public class MoreFiles {
           }
           var found = Sendings.hold(connection, request);
           // The time of the session can have ended in the wait.
-          PracticeLock.check(connection, clock, who, Action.SEND_REQUEST_AGAIN);
           if (found.isEmpty()) {
             return new MoreFilesResult.NotFound();
           }
@@ -102,7 +101,6 @@ public class MoreFiles {
           if (!canAskAt(now.status()) || now.status() != shown.status()) {
             return new MoreFilesResult.ChangedMeanwhile();
           }
-          PracticeLock.check(connection, clock, who, actionAt(now.status()));
           var newest = ReleaseRows.rounds(connection, request).stream().findFirst();
           if (!newest
               .map(ReleaseRows.Round::delivery)

@@ -112,7 +112,7 @@ public class ReleaseNews {
     // Whoever got a later link can be somebody else.
     return links
             .newest(connection, link.subject())
-            .filter(newest -> true)
+            .filter(newest -> newest.id().equals(link.id()))
             .isPresent()
         ? ReleaseRows.released(connection, link.subject())
             .filter(released -> !released.sentAt().isBefore(link.madeAt()))
