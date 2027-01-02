@@ -74,6 +74,8 @@ class FinishAfterTheEndTest {
   private static final byte[] CONTENT = "An invented record".getBytes(StandardCharsets.UTF_8);
   private static final Duration SECOND = Duration.ofSeconds(1);
   private static final String HOLD = "SELECT 1 FROM core.practice FOR UPDATE";
+  private static final String HOLD_LINK =
+      "SELECT 1 FROM core.access_grant WHERE purpose = 'UPLOAD' FOR UPDATE";
 
   /**
    * A draft begins so long before the end, and its files are kept for 24 hours from then on. It is
@@ -615,12 +617,13 @@ class FinishAfterTheEndTest {
 
   // AT_ONCE
 
-  /** The call waits for the lock, and the end passes meanwhile. */
-  @Test
-  void aFileThatIsAddedWhileTheTimeEndsIsNotTaken() throws Exception {
+  /** The call waits for the practice or for the link itself, and the end passes meanwhile. */
+  @ParameterizedTest
+  @ValueSource(strings = {HOLD, HOLD_LINK})
+  void aFileThatIsAddedWhileTheTimeEndsIsNotTaken(String hold) throws Exception {
     upload("a.pdf");
     clock.stopAt(end.minus(Duration.ofMillis(50)));
-    var answer = helper.whileOneWaits(HOLD, () -> add("late.pdf", null), () -> clock.stopAt(end));
+    var answer = helper.whileOneWaits(hold, () -> add("late.pdf", null), () -> clock.stopAt(end));
     answer.then().statusCode(409).body("code", equalTo("files-closed"));
     assertThat(one("SELECT count(*) FROM core.incoming_file")).isEqualTo("1");
     assertThat(files().getList("files")).hasSize(1);

@@ -96,6 +96,10 @@
           }
         }
       },
+      "AustralianState" : {
+        "type" : "string",
+        "enum" : [ "NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT" ]
+      },
       "Authority" : {
         "type" : "string",
         "enum" : [ "PARENT", "GUARDIAN", "ATTORNEY", "OTHER" ]
@@ -232,6 +236,14 @@
             "type" : "string"
           }
         }
+      },
+      "FormFault" : {
+        "type" : "string",
+        "enum" : [ "MISSING", "TOO_LONG", "LIKE_NUMBER", "OTHER_SIGNS", "LIKE_ADDRESS", "LIKE_SENTENCE", "WRONG", "IN_FUTURE", "TWICE", "TOO_MANY" ]
+      },
+      "FormField" : {
+        "type" : "string",
+        "enum" : [ "NAME", "DATE_OF_BIRTH", "PREVIOUS_NAME", "EMAIL", "PHONE", "CONTACT", "SIGNER_NAME", "SIGNER_EMAIL", "SIGNER_PHONE", "AUTHORITY", "AUTHORITY_WORDS", "OLD_PRACTICES", "OLD_PRACTICE", "OLD_PRACTICE_NAME", "OLD_PRACTICE_SUBURB", "HELPER" ]
       },
       "FormFromEmail" : {
         "required" : [ "form", "device", "now" ],
@@ -454,6 +466,20 @@
         "format" : "date",
         "examples" : [ "2022-03-10" ]
       },
+      "NamedOldPracticeRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "suburb" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          }
+        }
+      },
       "OpenFormRequest" : {
         "required" : [ "code" ],
         "type" : "object",
@@ -476,10 +502,13 @@
         }
       },
       "OpenPage" : {
-        "required" : [ "page", "name", "phone", "secondsLeft", "secondsUntilWarning", "canStay" ],
+        "required" : [ "page", "visit", "name", "phone", "mostOldPractices", "secondsLeft", "secondsUntilWarning", "canStay" ],
         "type" : "object",
         "properties" : {
           "page" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "visit" : {
             "$ref" : "#/components/schemas/UUID"
           },
           "name" : {
@@ -490,6 +519,10 @@
           },
           "colour" : {
             "type" : "string"
+          },
+          "mostOldPractices" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "secondsLeft" : {
             "type" : "integer",
@@ -570,6 +603,172 @@
             "format" : "int32"
           },
           "code" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PublicForm" : {
+        "required" : [ "isUnder18", "takenAs", "fingerprint", "name", "born", "intro", "detailsHeading", "details", "agreeHeading", "oldPractices", "knowHeading", "know", "question", "yes", "agreement", "ownSignature" ],
+        "type" : "object",
+        "properties" : {
+          "isUnder18" : {
+            "type" : "boolean"
+          },
+          "takenAs" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TakenAs"
+            }
+          },
+          "fingerprint" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "born" : {
+            "type" : "string"
+          },
+          "intro" : {
+            "type" : "string"
+          },
+          "detailsHeading" : {
+            "type" : "string"
+          },
+          "details" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FormDetail"
+            }
+          },
+          "who" : {
+            "$ref" : "#/components/schemas/FormWho"
+          },
+          "agreeHeading" : {
+            "type" : "string"
+          },
+          "oldPractices" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "knowHeading" : {
+            "type" : "string"
+          },
+          "know" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "question" : {
+            "type" : "string"
+          },
+          "yes" : {
+            "type" : "string"
+          },
+          "agreement" : {
+            "type" : "string"
+          },
+          "ownSignature" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PublicFormProblem" : {
+        "required" : [ "type", "status", "code", "wrong" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "wrong" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WrongInPublicForm"
+            }
+          }
+        }
+      },
+      "PublicFormRequest" : {
+        "required" : [ "form", "oldPractices" ],
+        "type" : "object",
+        "properties" : {
+          "form" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "dateOfBirth" : {
+            "type" : "string"
+          },
+          "previousName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "helper" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "$ref" : "#/components/schemas/TypedSignerRequest"
+          },
+          "oldPractices" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NamedOldPracticeRequest"
+            }
+          }
+        }
+      },
+      "PublicOldPractice" : {
+        "required" : [ "name", "suburb", "state" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "suburb" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          }
+        }
+      },
+      "PublicSearch" : {
+        "required" : [ "oldPractices", "hasMore" ],
+        "type" : "object",
+        "properties" : {
+          "oldPractices" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PublicOldPractice"
+            }
+          },
+          "hasMore" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "PublicSearchRequest" : {
+        "required" : [ "text" ],
+        "type" : "object",
+        "properties" : {
+          "text" : {
             "type" : "string"
           }
         }
@@ -1071,6 +1270,10 @@
           }
         }
       },
+      "TakenAs" : {
+        "type" : "string",
+        "enum" : [ "LISTED", "TYPED" ]
+      },
       "TypedSignerRequest" : {
         "type" : "object",
         "properties" : {
@@ -1290,6 +1493,22 @@
       "WrongDay" : {
         "type" : "string",
         "enum" : [ "MISSING", "NO_SUCH_DAY", "TOO_EARLY", "TOO_LATE" ]
+      },
+      "WrongInPublicForm" : {
+        "type" : "object",
+        "required" : [ "field", "fault" ],
+        "properties" : {
+          "field" : {
+            "$ref" : "#/components/schemas/FormField"
+          },
+          "fault" : {
+            "$ref" : "#/components/schemas/FormFault"
+          },
+          "place" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
       },
       "WrongSignature" : {
         "type" : "string",
@@ -4543,6 +4762,174 @@
         },
         "summary" : "Continue On Public Page",
         "tags" : [ "Public Page Visit Resource" ],
+        "x-sign-in" : "PAGE_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/public-pages/{page}/form" : {
+      "post" : {
+        "operationId" : "checkPublicForm",
+        "parameters" : [ {
+          "name" : "page",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PublicFormRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "What the form says with these details",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicForm"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "page-not-available, also when it isn't open in this browser",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "public-form-wrong, with everything that must be corrected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicFormProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long or too many ask at once",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Check Public Form",
+        "tags" : [ "Public Form Resource" ],
+        "x-sign-in" : "PAGE_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/public-pages/{page}/search" : {
+      "post" : {
+        "operationId" : "searchFromPublicPage",
+        "parameters" : [ {
+          "name" : "page",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PublicSearchRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Those that fit",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicSearch"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "page-not-available, also when it isn't open in this browser",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "page-search-limit, for this browser or this internet connection within an hour. Or too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long or too many ask at once",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Search From Public Page",
+        "tags" : [ "Public Form Resource" ],
         "x-sign-in" : "PAGE_VISITOR",
         "x-roles" : [ ]
       }

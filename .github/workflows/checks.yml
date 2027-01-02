@@ -18,11 +18,12 @@ concurrency:
 
 jobs:
   release:
-    name: Releases ${{ matrix.copy }}
+    name: Releases ${{ matrix.kind }} ${{ matrix.copy }}
     strategy:
       fail-fast: false
       matrix:
         copy: [1, 2, 3, 4, 5, 6]
+        kind: [before, after]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -40,6 +41,9 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
+      - if: matrix.kind == 'before'
+        run: cp Unpacking.before transfers/src/main/java/com/filesacross/transfers/filecheck/Unpacking.java
+      - run: rm Unpacking.before
       - run: ./check.sh release
       - if: always()
         run: cat /tmp/samples.txt
