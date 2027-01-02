@@ -533,7 +533,7 @@ public class PaperForms {
       Connection connection, LocalDate day, Integer version, Optional<Print> newest)
       throws SQLException {
     var now = clock.instant();
-    var zone = TimeZones.zone(connection);
+    var zone = java.time.ZoneId.of("Australia/Sydney");
     if (day.isAfter(LocalDate.ofInstant(now, zone))) {
       return Optional.of(WrongPaper.DATE_IN_FUTURE);
     }
