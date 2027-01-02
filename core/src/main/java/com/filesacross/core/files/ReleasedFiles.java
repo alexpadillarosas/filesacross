@@ -188,6 +188,34 @@ public class ReleasedFiles {
     }
   }
 
+  /**
+   * SQL: whether the practice has one of a subject that somebody can open. Nobody gets one in which
+   * a virus was found since.
+   *
+   * @param subject as SQL
+   */
+  public static String hasOneToOpen(String subject) {
+    return """
+    EXISTS (SELECT FROM core.incoming_file f
+      WHERE f.subject_id = %s AND f.state = 'PASSED' AND f.virus_found_at IS NULL)\
+    """
+        .formatted(subject);
+  }
+
+  /**
+   * SQL: how many of those that the practice has of a subject nobody gets, because a virus was
+   * found in them since.
+   *
+   * @param subject as SQL
+   */
+  public static String countBlocked(String subject) {
+    return """
+    (SELECT count(*) FROM core.incoming_file f
+      WHERE f.subject_id = %s AND f.state = 'PASSED' AND f.virus_found_at IS NOT NULL)\
+    """
+        .formatted(subject);
+  }
+
   /** Only a hint, so one file with an unknown one never keeps anybody from the others. */
   private static Compared compared(String stored) {
     return Arrays.stream(Compared.values())

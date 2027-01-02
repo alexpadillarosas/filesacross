@@ -12,6 +12,7 @@ import { RequestList } from './features/requests/RequestList';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { PRIMEREACT } from './shared/primereact';
+import { waiting } from './testing/inventedRequests';
 
 /** The Map, "Hide names", and how both views notice a change (Story 8.2). */
 
@@ -44,6 +45,7 @@ const harbour = { id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state
 const one = (more: object = {}) => ({
   ...{ id: 'one', reference: '7KQ-4TX', patient: 'Zoë Invented', oldPractice: harbour },
   ...{ status: 'SENT', aboutToLeave: false, locked: false, onHold: false },
+  needsAction: false,
   ...more,
 });
 const now = (mark: string, askAgainSeconds = 15) => ({ mark, askAgainSeconds });
@@ -190,7 +192,7 @@ describe('the Map', () => {
       one({ id: '1', patient: 'Ana', status: 'READY_TO_SEND', aboutToLeave: true }),
       one({ id: '2', patient: 'Ben', status: 'CANNOT_UPLOAD', locked: true, onHold: true }),
       one({ id: '3', patient: 'Cem', status: 'BEING_CHECKED' }),
-      one({ id: '4', patient: 'Dan', status: 'RECEIVED' }),
+      one({ id: '4', patient: 'Dan', status: 'RECEIVED', needsAction: true }),
     );
     await open('/');
     fireEvent.click(screen.getByRole('link', { name: 'Map' }));
@@ -205,7 +207,7 @@ describe('the Map', () => {
     expect(islands[1]).toContain('Harbour Medical');
     expect(boats()).toEqual([
       'Ana, Harbour Medical, Ready to send, About to be sent',
-      'Dan, Harbour Medical, Received',
+      'Dan, Harbour Medical, Received, Needs you',
       "Ben, Harbour Medical, Can't upload, The link is locked, On hold",
       'Cem, Harbour Medical, Being checked',
     ]);
@@ -961,7 +963,7 @@ describe('"Hide names"', () => {
     answers[OPEN] = () =>
       Response.json({
         ...{ ...row(), pack: 'pack-of-one', packVersion: 1, canCheckPatient: false, missing: [] },
-        ...{ notBelieved: false, dateOfBirth: '1961-04-03', phone: '0491570006' },
+        ...{ waiting, notBelieved: false, dateOfBirth: '1961-04-03', phone: '0491570006' },
         ...{ someoneElseSigns: false, answers: [], history: [], moreHistory: false },
         ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [], rounds: [], ended: [] },
         oldPractice: {

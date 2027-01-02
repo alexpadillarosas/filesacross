@@ -52,7 +52,9 @@ public class AccessFilter {
           Action.PAUSE_REMINDERS,
           Action.EXTEND_LINK,
           Action.DOWNLOAD_RECORD,
-          Action.CONFIRM_FILES);
+          Action.CONFIRM_FILES,
+          Action.CHOOSE_CALL_AGAIN,
+          Action.END_CALL_TO_PERSON);
 
   /**
    * The header with which one tab says that the Super Admin acts in a practice. It holds the ID of

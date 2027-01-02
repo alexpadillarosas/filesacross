@@ -13,6 +13,7 @@ import './i18n';
 import words from './i18n/en-AU.json';
 import { forgetOpenedPage, startOpenedPage } from './shared/openedPage';
 import { PRIMEREACT } from './shared/primereact';
+import { waiting } from './testing/inventedRequests';
 
 const nothing = () => new Response(null, { status: 204 });
 const problem = (status: number, code: string) => () =>
@@ -6023,6 +6024,7 @@ describe('a Request', () => {
     someoneElseSigns: false,
     canCheckPatient: false,
     notBelieved: false,
+    waiting,
     missing: [],
     requests: [requestTo(HARBOUR)],
   };
@@ -6938,6 +6940,7 @@ describe('the Requests', () => {
     answers: [],
     canCheckPatient: false,
     notBelieved: false,
+    waiting,
     missing: [],
     sentOthers: [],
     filesDeleted: false,

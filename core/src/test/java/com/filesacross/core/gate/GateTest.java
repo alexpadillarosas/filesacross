@@ -424,6 +424,8 @@ class GateTest {
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.REOPEN_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.CHOOSE_CALL_AGAIN, PERSON_OF_PRACTICE),
+          entry(Action.END_CALL_TO_PERSON, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
           entry(Action.EMAIL_LINK_ENDS_SOON, WORKER),
           entry(Action.EMAIL_REQUEST_ANSWERED, WORKER),

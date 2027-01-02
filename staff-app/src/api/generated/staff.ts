@@ -905,6 +905,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/needs-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Needs You */
+        get: operations["needsYou"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/needs-you/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Needs You Mark */
+        get: operations["needsYouMark"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/people": {
         parameters: {
             query?: never;
@@ -1162,6 +1196,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/{request}/call-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Call Again */
+        post: operations["callAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/requests/{request}/close": {
         parameters: {
             query?: never;
@@ -1411,6 +1462,23 @@ export interface paths {
         put?: never;
         /** Send Request Again */
         post: operations["sendRequestAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/told": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Told */
+        post: operations["told"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2302,6 +2370,8 @@ export interface components {
         Authority: "PARENT" | "GUARDIAN" | "ATTORNEY" | "OTHER";
         /** @enum {string} */
         By: "PERSON" | "SUPPORT" | "FILESACROSS";
+        /** @enum {string} */
+        CallAbout: "OLD_PRACTICE" | "PATIENT";
         CallOfPractice: {
             practice: components["schemas"]["UUID"];
             practiceName: string;
@@ -2319,6 +2389,16 @@ export interface components {
         };
         /** @enum {string} */
         CallState: "WAITING" | "CONFIRMED" | "NOT_LISTED" | "OVERTAKEN";
+        CallToPutOff: {
+            pressedBy: string;
+            about: components["schemas"]["CallAbout"];
+            day: string;
+            version: string;
+        };
+        CallsMade: {
+            pressedBy: string;
+            calls: string[];
+        };
         CallsOfPractices: {
             calls: components["schemas"]["CallOfPractice"][];
             more: boolean;
@@ -2790,6 +2870,8 @@ export interface components {
             askedOn?: components["schemas"]["LocalDate"];
             linkEndsOn?: components["schemas"]["LocalDate"];
             linkOver?: boolean;
+            needsAction: boolean;
+            callAgainOn?: components["schemas"]["LocalDate"];
         };
         ListingRequest: {
             /** Format: int32 */
@@ -2833,6 +2915,17 @@ export interface components {
         NamedPractice: {
             id: components["schemas"]["UUID"];
             name: string;
+        };
+        Need: {
+            reason: components["schemas"]["TaskReason"];
+            about?: components["schemas"]["CallAbout"];
+            day?: components["schemas"]["LocalDate"];
+            message?: components["schemas"]["PatientMessage"];
+        };
+        NeedsYou: {
+            tasks: components["schemas"]["Task"][];
+            today: components["schemas"]["LocalDate"];
+            now: components["schemas"]["OpenRequestsMark"];
         };
         NewInvitationRequest: {
             form: components["schemas"]["UUID"];
@@ -3113,6 +3206,7 @@ export interface components {
             moreHistory: boolean;
             notes: components["schemas"]["RequestNote"][];
             moreNotes: boolean;
+            waiting: components["schemas"]["WaitingWork"];
         };
         OpenedSetUp: {
             email: string;
@@ -3227,6 +3321,8 @@ export interface components {
             version: number;
             withdrawnBy: string;
         };
+        /** @enum {string} */
+        PatientMessage: "SENT" | "ARRIVED" | "PROBLEM" | "WITHDRAWN";
         PauseDayProblem: {
             type: string;
             /** Format: int32 */
@@ -3527,7 +3623,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED" | "REMINDER_MADE" | "REMINDER_NEVER_LEFT" | "REMINDER_UNCLEAR" | "REMINDERS_RAN_OUT" | "ANSWER_TIME_OVER" | "FILES_REFUSED" | "FILES_LEFT_OUT" | "FILES_TAKEN_BACK" | "FILES_RETURNED" | "CHECK_DELAYED" | "REMINDERS_PAUSED" | "PAUSE_ENDED" | "REMINDER_CHOSEN" | "LINK_EXTENDED" | "SIGNING_LINK_EMAILED" | "SIGNING_LINK_RETURNED" | "FILES_CONFIRMED" | "FILE_NOT_THEIRS" | "SENT_FILE_REMOVED" | "LINK_END_WARNED" | "FILES_RECEIVED" | "RECEIPT_NOT_DELIVERED" | "FILE_DOWNLOADED" | "ARRIVAL_EMAIL_NOT_DELIVERED" | "RECEIVED_FILES_CONFIRMED" | "UNCONFIRMED_FILES_DELETED" | "DELETION_WARNING_NOT_DELIVERED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED" | "REMINDER_MADE" | "REMINDER_NEVER_LEFT" | "REMINDER_UNCLEAR" | "REMINDERS_RAN_OUT" | "ANSWER_TIME_OVER" | "FILES_REFUSED" | "FILES_LEFT_OUT" | "FILES_TAKEN_BACK" | "FILES_RETURNED" | "CHECK_DELAYED" | "REMINDERS_PAUSED" | "PAUSE_ENDED" | "REMINDER_CHOSEN" | "LINK_EXTENDED" | "SIGNING_LINK_EMAILED" | "SIGNING_LINK_RETURNED" | "FILES_CONFIRMED" | "FILE_NOT_THEIRS" | "SENT_FILE_REMOVED" | "LINK_END_WARNED" | "FILES_RECEIVED" | "RECEIPT_NOT_DELIVERED" | "FILE_DOWNLOADED" | "ARRIVAL_EMAIL_NOT_DELIVERED" | "RECEIVED_FILES_CONFIRMED" | "UNCONFIRMED_FILES_DELETED" | "DELETION_WARNING_NOT_DELIVERED" | "CALL_AGAIN_CHOSEN" | "PERSON_TOLD";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -3571,6 +3667,8 @@ export interface components {
             receipt?: components["schemas"]["ReceiptKind"];
             /** Format: int32 */
             blocked?: number;
+            callTo?: components["schemas"]["CallAbout"];
+            told?: components["schemas"]["PatientMessage"];
         };
         RequestLimitProblem: {
             type: string;
@@ -3616,6 +3714,7 @@ export interface components {
             aboutToLeave: boolean;
             locked: boolean;
             onHold: boolean;
+            needsAction: boolean;
         };
         RequestOpening: {
             id: components["schemas"]["UUID"];
@@ -3804,7 +3903,7 @@ export interface components {
         /** @enum {string} */
         SessionState: "SIGNED_IN" | "NEW_APP" | "SAVE_CODES";
         /** @enum {string} */
-        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "PAGE_CODE" | "PAGE_CODES_PER_BROWSER" | "PAGE_CODES_PER_NETWORK" | "PAGE_CODES_PER_WIDE_NETWORK" | "PAGE_CODES_PER_PAGE" | "PAGE_CODES_OF_ALL" | "PAGE_CODES_PER_ADDRESS" | "PAGE_CODES_PER_ADDRESS_PER_DAY" | "WRONG_PAGE_CODES" | "WRONG_PAGE_CODES_BY_NETWORK" | "WRONG_PAGE_CODES_BY_WIDE_NETWORK" | "PAGE_CODE_BLOCK" | "UNCONFIRMED_RECORD" | "UNCONFIRMED_WARNING" | "UNCONFIRMED_LAST_WARNING";
+        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "PAGE_CODE" | "PAGE_CODES_PER_BROWSER" | "PAGE_CODES_PER_NETWORK" | "PAGE_CODES_PER_WIDE_NETWORK" | "PAGE_CODES_PER_PAGE" | "PAGE_CODES_OF_ALL" | "PAGE_CODES_PER_ADDRESS" | "PAGE_CODES_PER_ADDRESS_PER_DAY" | "WRONG_PAGE_CODES" | "WRONG_PAGE_CODES_BY_NETWORK" | "WRONG_PAGE_CODES_BY_WIDE_NETWORK" | "PAGE_CODE_BLOCK" | "UNCONFIRMED_RECORD" | "UNCONFIRMED_WARNING" | "UNCONFIRMED_LAST_WARNING" | "NOT_OPENED_CALL" | "LATEST_CALL_AGAIN";
         SettingChange: {
             id: components["schemas"]["UUID"];
             at: components["schemas"]["Instant"];
@@ -4021,6 +4120,27 @@ export interface components {
         SystemStatus: {
             status: components["schemas"]["SystemState"];
         };
+        Task: {
+            id: string;
+            step: components["schemas"]["TaskStep"];
+            call: boolean;
+            request?: components["schemas"]["UUID"];
+            pack?: components["schemas"]["UUID"];
+            reference?: string;
+            patient?: string;
+            oldPractice?: components["schemas"]["ListedOldPractice"];
+            entry?: components["schemas"]["OldPractice"];
+            callName?: string;
+            signer?: boolean;
+            phone?: string;
+            reasons: components["schemas"]["Need"][];
+            urgent: boolean;
+            appointment?: components["schemas"]["LocalDate"];
+        };
+        /** @enum {string} */
+        TaskReason: "REFUSED" | "CANNOT_UPLOAD" | "LOCKED" | "CHANGE_PROPOSED" | "ADDRESS_REPLACED" | "CONFIRMED_AGAIN" | "EMAIL_RETURNED" | "RAN_OUT" | "NOT_OPENED" | "RECORD_BLOCKED" | "NOT_COLLECTED" | "TELL_PATIENT" | "FORM_RETURNED" | "FORM_ADDRESS" | "FORM_LOCKED" | "FORM_UNSIGNED" | "FORM_OVER" | "TO_SEND" | "FILE_OF_ANOTHER" | "FILE_OF_SEVERAL" | "RECORD_ARRIVED" | "FILE_BLOCKED" | "LINK_ENDS" | "SECOND_CALL" | "DECIDE_CHANGE";
+        /** @enum {string} */
+        TaskStep: "PHONE_OLD_PRACTICE" | "PHONE_PATIENT" | "CORRECT_FORM" | "SEND_FORM_AGAIN" | "CHECK_AND_SEND" | "COMPARE_DETAILS" | "OPEN_RECORD" | "EXTEND_LINK" | "CHECK_ADDRESS" | "DECIDE_CHANGE";
         Team: {
             you: components["schemas"]["UUID"];
             people: components["schemas"]["PersonOfPractice"][];
@@ -4049,6 +4169,15 @@ export interface components {
         UUID: string;
         /** @enum {string} */
         VisitKind: "PRACTICE_HELP_STARTED" | "PRACTICE_HELP_LEFT" | "PRACTICE_HELP_ENDED" | "PRACTICE_PAGE_SEEN";
+        WaitingCall: {
+            about: components["schemas"]["CallAbout"];
+            version: string;
+            putOffUntil?: components["schemas"]["LocalDate"];
+            name?: string;
+            signer?: boolean;
+            phone?: string;
+            ids: string[];
+        };
         WaitingCalls: {
             calls: components["schemas"]["OldPracticeCall"][];
             more: boolean;
@@ -4070,6 +4199,14 @@ export interface components {
             typedEmail?: string;
             unusual: boolean;
             tooManyWords: boolean;
+        };
+        WaitingWork: {
+            needsAction: boolean;
+            reasons: components["schemas"]["Need"][];
+            calls: components["schemas"]["WaitingCall"][];
+            firstDay: components["schemas"]["LocalDate"];
+            lastDay: components["schemas"]["LocalDate"];
+            practiceName: string;
         };
         /** @enum {string} */
         What: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE" | "ROLE" | "NUMBER_CALLED" | "EMAIL" | "PUBLIC_PAGE_ADDRESS";
@@ -8182,6 +8319,122 @@ export interface operations {
             };
         };
     };
+    needsYou: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What this person can do now, each thing once. Urgent ones first, then the nearest coming appointment, then the oldest */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeedsYou"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    needsYouMark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What stands for all tasks of this person now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenRequestsMark"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listPeople: {
         parameters: {
             query?: never;
@@ -9494,6 +9747,103 @@ export interface operations {
             };
         };
     };
+    callAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallToPutOff"];
+            };
+        };
+        responses: {
+            /** @description It is put off until then, now or since before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-changed, when other calls wait than the page showed, or none. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description day-wrong. Nothing was changed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PauseDayProblem"];
+                };
+            };
+            /** @description date-limit. Nothing was changed */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     closeRequest: {
         parameters: {
             query?: never;
@@ -10730,6 +11080,76 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    told: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallsMade"];
+            };
+        };
+        responses: {
+            /** @description These calls are made, now or since before. Who was first stays */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice or a call about another Request, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */

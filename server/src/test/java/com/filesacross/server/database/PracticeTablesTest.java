@@ -525,7 +525,8 @@ class PracticeTablesTest {
           'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED', 'FILES_RECEIVED',
           'RECEIPT_NOT_DELIVERED', 'FILE_DOWNLOADED', 'ARRIVAL_EMAIL_NOT_DELIVERED',
           'RECEIVED_FILES_CONFIRMED', 'UNCONFIRMED_FILES_DELETED',
-          'DELETION_WARNING_NOT_DELIVERED']) type\
+          'DELETION_WARNING_NOT_DELIVERED',
+          'CALL_AGAIN_CHOSEN', 'PERSON_TOLD']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -946,6 +947,7 @@ class PracticeTablesTest {
             "transfers.check_moved_request()",
             "transfers.check_note()",
             "transfers.check_note_deletion()",
+            "transfers.check_patient_call()",
             "transfers.check_signed_recipient()",
             "transfers.check_status()",
             "transfers.check_whole_release()",

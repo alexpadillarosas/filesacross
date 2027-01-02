@@ -122,6 +122,8 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/search': { how: 'list' },
   'GET requests/open': { how: 'list' },
   'GET requests/open/mark': { how: 'list' },
+  'GET needs-you': { how: 'list' },
+  'GET needs-you/mark': { how: 'list' },
   'POST signing-packs': { how: 'list' },
   'POST signing-packs/{pack}': FORM,
   'POST signing-packs/{pack}/open': FORM,
@@ -166,6 +168,22 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
     ...SHORT,
     in: 'extendable',
     press: () => press(words.linkTime.extend.replace('{{day}}', longDate('2027-03-22', 'en-AU'))),
+  },
+  'POST requests/{request}/call-again': {
+    ...SHORT,
+    in: 'refused',
+    press: async () => {
+      await press(words.needsYou.callAgain);
+      await fill(words.needsYou.day, '5/1/2027');
+      await press(words.needsYou.save);
+    },
+  },
+  'POST requests/{request}/told': {
+    ...{ ...SHORT, in: 'tellSigner' },
+    press: async () => {
+      await press(words.needsYou.told);
+      await press(words.needsYou.toldYes);
+    },
   },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
@@ -433,7 +451,12 @@ const controls = (inside: string) => {
 
 describe('everything that can be pressed or filled in', () => {
   /** The only ones that one of the two has and the other doesn't. */
-  const ONLY_THERE = ['a Map /map/one', 'a All requests /requests', 'a Back to Home /'];
+  const ONLY_THERE = [
+    'a Needs you /needs-you',
+    'a Map /map/one',
+    'a All requests /requests',
+    'a Back to Home /',
+  ];
   const onlyHere = (now: Situation) => [
     ...['button Close', 'a Open its own page /requests/one'],
     now === 'fromWebsite'
@@ -456,9 +479,9 @@ describe('everything that can be pressed or filled in', () => {
     for (const all of [onPage, inPanel]) {
       expect(all.includes(`button ${words.viewed.show}`)).toBe(role === 'PRACTICE_ADMIN');
     }
-    expect(onPage.slice(-3)).toEqual(ONLY_THERE);
+    expect(onPage.slice(-4)).toEqual(ONLY_THERE);
     expect(inPanel.slice(0, 3)).toEqual(onlyHere(now));
-    expect(inPanel.slice(3)).toEqual(onPage.slice(0, -3));
+    expect(inPanel.slice(3)).toEqual(onPage.slice(0, -4));
     expect(onPage.length).toBeGreaterThan(5);
   });
 });
@@ -513,6 +536,7 @@ describe('while names are hidden', () => {
 
   const TO_FORM = 'a Open the form of this Request /prepare/pack';
   const SHOW = 'button Show details';
+  const AGAIN = 'button Call again on another day';
   const URGENT = 'input Mark it as urgent';
   const CORRECTED = 'a Prepare a corrected form /prepare/pack/corrected';
   const DEVICES = ['button Practice tablet', 'button Personal phone'];
@@ -533,15 +557,16 @@ describe('while names are hidden', () => {
     sent: [TO_FORM, ...ENDS],
     pausable: [TO_FORM, 'button Pause reminders', ...ENDS],
     paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
-    locked: [TO_FORM, 'button Unlock the link', ...ENDS],
+    locked: [AGAIN, TO_FORM, 'button Unlock the link', ...ENDS],
     extendable: [TO_FORM, 'button Extend until 22 March 2027', ...ENDS],
-    asksForHelp: [TO_FORM, SHOW, 'button Resume', ...ENDS],
-    refused: [TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
-    toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
+    asksForHelp: [AGAIN, TO_FORM, SHOW, 'button Resume', ...ENDS],
+    refused: [AGAIN, TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
+    tellSigner: [SHOW, 'button Done, I told them', AGAIN, TO_FORM, ...ENDS],
+    toSendAgain: [AGAIN, TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
     arriving: [TO_FORM, ...ENDS],
     arrived: [TO_FORM],
     toConfirm: [TO_FORM],
-    notCollected: [TO_FORM, ...ENDS],
+    notCollected: [AGAIN, TO_FORM, ...ENDS],
     twice: [
       ...['a See both Requests /prepare/pack', TO_FORM],
       'input I have seen both names. Send it to Harbour Medical, Nowra.',

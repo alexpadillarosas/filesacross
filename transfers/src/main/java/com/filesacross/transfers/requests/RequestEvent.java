@@ -75,7 +75,9 @@ public enum RequestEvent {
   ARRIVAL_EMAIL_NOT_DELIVERED,
   RECEIVED_FILES_CONFIRMED,
   UNCONFIRMED_FILES_DELETED,
-  DELETION_WARNING_NOT_DELIVERED;
+  DELETION_WARNING_NOT_DELIVERED,
+  CALL_AGAIN_CHOSEN,
+  PERSON_TOLD;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -146,7 +148,9 @@ public enum RequestEvent {
           ARRIVAL_EMAIL_NOT_DELIVERED,
           RECEIVED_FILES_CONFIRMED,
           UNCONFIRMED_FILES_DELETED,
-          DELETION_WARNING_NOT_DELIVERED ->
+          DELETION_WARNING_NOT_DELIVERED,
+          CALL_AGAIN_CHOSEN,
+          PERSON_TOLD ->
           false;
     };
   }

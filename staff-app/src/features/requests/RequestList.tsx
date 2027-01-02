@@ -279,6 +279,14 @@ export function Row(props: {
               {t('requests.pausedUntil', { day: longDate(pausedUntil, i18n.language) })}
             </span>
           )}
+          {request.needsAction && (
+            <span className="block font-bold text-need">{t('requests.needsYou')}</span>
+          )}
+          {request.callAgainOn && (
+            <span className="block">
+              {t('requests.callAgainOn', { day: longDate(request.callAgainOn, i18n.language) })}
+            </span>
+          )}
           {askedOn && (
             <span className="block">
               {t('requests.askedOn', { day: longDate(askedOn, i18n.language) })}

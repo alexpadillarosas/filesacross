@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.SortedMap;
 import java.util.UUID;
 
@@ -50,6 +51,7 @@ import java.util.UUID;
  * @param lastEmail of the form, or null when it was never emailed or nothing waits for a signature
  * @param history the first part
  * @param notes the first part
+ * @param waiting what it needs from whoever asks
  */
 public record OpenedRequest(
     SigningPack.Request request,
@@ -79,7 +81,37 @@ public record OpenedRequest(
     LinkTime linkTime,
     LastEmail lastEmail,
     HistoryPart history,
-    NotesPart notes) {
+    NotesPart notes,
+    Waiting waiting) {
+
+  /**
+   * What waits for whoever asks, for "What to do".
+   *
+   * @param versions of the calls, as {@link Needs#version} gives them, for each side that has one
+   * @param callName of the Patient, or of whoever signed. Null without such a call, and when
+   *     nothing says who signed
+   * @param isSigner whether that is somebody else than the Patient
+   * @param phone of that person, or null when none is known. That of the Old Practice stands with
+   *     its entry
+   * @param firstDay for "Call again on", by the calendar of the practice
+   * @param practiceName what emails call it, for what Staff say on the phone
+   */
+  public record Waiting(
+      Needs needs,
+      Map<CallAbout, String> versions,
+      String callName,
+      boolean isSigner,
+      String phone,
+      LocalDate firstDay,
+      LocalDate lastDay,
+      String practiceName) {
+
+    /** Never the name or the number, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Waiting " + needs;
+    }
+  }
 
   /**
    * @param form as {@link FormProgress.Emailed} names it

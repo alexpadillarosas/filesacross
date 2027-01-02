@@ -782,6 +782,7 @@ describe('what the Map shows', () => {
     ['about to leave', { aboutToLeave: true }],
     ['locked', { locked: true }],
     ['on hold', { onHold: true }],
+    ['that it needs somebody', { needsAction: true }],
     ['the name', { patient: 'Quokka Inventedson-Reed' }],
     ['the suburb', { oldPractice: other }],
   ] as const;

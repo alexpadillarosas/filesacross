@@ -36,6 +36,8 @@ const STATUSES = [
   ['RECEIVED', 'Received', 'arrived'],
   ['NOT_COLLECTED', 'Not collected', 'arrived'],
 ] as const;
+/** Somebody must phone. The one at Sent has no email here, so to the server it never left. */
+const TO_PHONE = ['SENT', 'CANNOT_UPLOAD', 'REFUSED', 'NOT_COLLECTED'];
 
 /** Without the rules for the next status, which the tests of the server look at. */
 const change = (sql: string) => {
@@ -88,6 +90,14 @@ const setStatus = (request: string, status: string) => {
 
 const boats = (page: Page) => page.locator(`${MAP} [data-boat]`);
 const boat = (page: Page, id: string) => page.locator(`${MAP} [data-boat="${id}"]`);
+/** The parts of a boat after its names. Other ones would be between them or after them. */
+const expectEndsWith = (page: Page, id: string, last: string[]) =>
+  expect
+    .poll(async () => {
+      const parts = await boat(page, id).locator('a > span > span').allInnerTexts();
+      return parts.slice(2).map((text) => text.replace(/, *$/, '').trim());
+    })
+    .toEqual(last);
 
 /** Nothing lies on anything else, and nothing is outside of the Map or of the window. */
 async function expectNothingCovered(page: Page) {
@@ -255,6 +265,8 @@ for (const mode of MODES) {
         entry,
         patient,
         words,
+        // Its last parts, so that no name can stand for a status.
+        last: TO_PHONE.includes(status) ? [words, 'Needs you'] : [words],
         place,
       };
     });
@@ -264,14 +276,13 @@ for (const mode of MODES) {
     await test.step('every status has its place', async () => {
       await page.reload();
       await expect(boats(page)).toHaveCount(12);
-      for (const { id, entry, patient, words, place } of all) {
+      for (const { id, entry, patient, last, place } of all) {
         await expect(boat(page, id)).toHaveAttribute('data-place', place);
-        // Its last part, so that no name can stand for a status.
-        await expect(boat(page, id).locator('a > span > span').last()).toHaveText(words);
+        await expectEndsWith(page, id, last);
         // The whole of a long name, too.
         await expect(boat(page, id).getByRole('link')).toHaveAccessibleName(
           new RegExp(
-            `^${patient} ?, ${entry === west ? `Currawong ${label} Family Practice` : `Bettong ${label} Practice, ${entry === north ? 'Nowra' : 'Dubbo'}`} ?, ${words}$`,
+            `^${patient} ?, ${entry === west ? `Currawong ${label} Family Practice` : `Bettong ${label} Practice, ${entry === north ? 'Nowra' : 'Dubbo'}`} ?, ${last.join(' ?, ')}$`,
           ),
         );
       }
@@ -325,8 +336,8 @@ for (const mode of MODES) {
 
     await test.step('the list has the same ones', async () => {
       // The status itself, because a name could have the same words.
-      for (const { id, words } of all) {
-        await expect(boat(page, id).locator('a > span > span').last()).toHaveText(words);
+      for (const { id, last } of all) {
+        await expectEndsWith(page, id, last);
       }
       const onMap = await boats(page).evaluateAll((found) =>
         found.map((one) => one.dataset.boat ?? ''),

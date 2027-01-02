@@ -11,6 +11,7 @@ const request = (more: Partial<OpenRequest> = {}): OpenRequest => {
   return {
     ...{ id: `id-${String(number)}`, reference: `REF-${String(number)}`, patient: 'Zoë Invented' },
     ...{ oldPractice: HARBOUR, status: 'SENT', aboutToLeave: false, locked: false, onHold: false },
+    needsAction: false,
     ...more,
   };
 };
@@ -223,7 +224,7 @@ describe('what a screen reader hears', () => {
     expect(whatChanged([one, two], [opened, two])).toEqual({ what: 'moved', request: opened });
     expect(whatChanged([one], [one, two])).toEqual({ what: 'new', request: two });
     expect(whatChanged([one, two], [two])).toEqual({ what: 'gone', request: one });
-    for (const condition of ['aboutToLeave', 'locked', 'onHold'] as const) {
+    for (const condition of ['aboutToLeave', 'locked', 'onHold', 'needsAction'] as const) {
       expect(whatChanged([one], [{ ...one, [condition]: true }])?.what).toBe('moved');
     }
   });

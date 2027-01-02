@@ -18,6 +18,7 @@ import java.util.UUID;
  * @param since when it got its status
  * @param days since then, by the calendar of the practice
  * @param appointment or null
+ * @param isUrgent whether somebody chose that, the last time that it was sent
  * @param isAboutToLeave whether somebody pressed "Send" and it hasn't left
  * @param email what is known of the newest email, only while it is sent and nobody opened it, or
  *     null
@@ -36,6 +37,7 @@ import java.util.UUID;
  *     as the practice isn't told of it: see {@link LinkDeadlines}
  * @param isLinkOver whether that moment has come, so that the Request closes soon. Not while the
  *     Old Practice still finishes
+ * @param needs what it needs from whoever asks. Another person can see something else
  */
 public record ListedRequest(
     UUID id,
@@ -48,7 +50,9 @@ public record ListedRequest(
     ClosedReason reason,
     Instant since,
     long days,
+    Instant createdAt,
     LocalDate appointment,
+    boolean isUrgent,
     boolean isAboutToLeave,
     EmailState email,
     boolean isLocked,
@@ -60,4 +64,5 @@ public record ListedRequest(
     LocalDate pausedUntil,
     LocalDate askedOn,
     LocalDate linkEndsOn,
-    boolean isLinkOver) {}
+    boolean isLinkOver,
+    Needs needs) {}

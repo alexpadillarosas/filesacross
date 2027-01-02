@@ -818,6 +818,8 @@ class TeamTest {
     PAUSE_REMINDERS,
     END_PAUSE,
     ADD_NOTE,
+    CHOOSE_CALL_AGAIN,
+    END_CALL_TO_PERSON,
     EMAIL_FORM,
     DOWNLOAD_FILE,
     // Staff may not do these.
@@ -1286,6 +1288,24 @@ class TeamTest {
                       "Another note",
                       "press",
                       UUID.randomUUID()));
+          case CHOOSE_CALL_AGAIN ->
+              postIn(
+                  session,
+                  own + "/requests/%s/call-again".formatted(both.one().request()),
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "about",
+                      "PATIENT",
+                      "day",
+                      "4/1/2027",
+                      "version",
+                      "000000"));
+          case END_CALL_TO_PERSON ->
+              postIn(
+                  session,
+                  own + "/requests/%s/told".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "calls", List.of(both.one().patientCall())));
           case DELETE_NOTE ->
               postIn(
                   session,
@@ -1381,6 +1401,8 @@ class TeamTest {
         "PAUSE_REMINDERS",
         "END_PAUSE",
         "ADD_NOTE",
+        "CHOOSE_CALL_AGAIN",
+        "END_CALL_TO_PERSON",
         "EMAIL_FORM",
         "DOWNLOAD_FILE"
       })
@@ -1448,6 +1470,8 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.request_note t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id)
                 FROM transfers.request_note_deletion t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY request_id, about) FROM transfers.call_again t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM transfers.patient_call t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.outside_entry t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.signer_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.patient_check t)
