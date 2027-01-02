@@ -84,7 +84,7 @@ final class PatientNews {
     return canBeTrue(message, status, reason)
         && (message != PatientMessage.SENT
             || status != Status.SENT
-            || request == null || hasLeft(request));
+            || request != null && hasLeft(request));
   }
 
   /** One that came back told the Old Practice nothing, so the Patient waits too. */

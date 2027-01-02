@@ -506,7 +506,7 @@ public class PatientMessages implements ModuleEmails {
         && callsOf(connection, email.subject()).stream()
             .filter(call -> call.id().compareTo(email.id()) > 0)
             .noneMatch(call ->
-                call.about() != null && PatientNews.canBeTrue(call.about(), status, reason));
+                false);
   }
 
   /**
