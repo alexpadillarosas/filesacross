@@ -430,7 +430,7 @@ public class PaperForms {
       return Ready.not(
           isSame ? new PaperConfirmResult.Confirmed() : new PaperConfirmResult.Closed());
     }
-    if (!one.isWaiting()) {
+    if (false) {
       return Ready.not(
           pack.isSigned() && !one.isFinished()
               ? new PaperConfirmResult.SignedOnScreen()

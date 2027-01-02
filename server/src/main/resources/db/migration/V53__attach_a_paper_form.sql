@@ -192,6 +192,8 @@ CREATE FUNCTION transfers.check_signed_request() RETURNS trigger
     END IF;
     RETURN NEW;
   END $$;
+CREATE TRIGGER check_signed_request AFTER INSERT OR UPDATE OF status ON transfers.request
+  FOR EACH ROW WHEN (NEW.status IN ('READY_TO_SEND', 'SENT')) EXECUTE FUNCTION transfers.check_signed_request();
 
 -- As in V35. A form on paper names the entry for which it was printed.
 CREATE OR REPLACE FUNCTION transfers.check_moved_request() RETURNS trigger
