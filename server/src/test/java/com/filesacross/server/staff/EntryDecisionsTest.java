@@ -630,7 +630,7 @@ class EntryDecisionsTest {
     var one = getIn(session, path(practice, "entries/" + later));
     one.then().statusCode(200);
     // Whoever added it also sees the address that it typed, as before (Story 3.2).
-    answers.add(one.asString().replaceAll("\"typedEmail\":(null|\"[^\"]*\")", ""));
+    answers.add(one.asString().replaceAll("\"typedEmail\":\"[^\"]*\",", ""));
     var found = postIn(session, path(practice, "search"), Map.of("text", "middle dubbo"));
     found.then().statusCode(200);
     answers.add(found.asString());
