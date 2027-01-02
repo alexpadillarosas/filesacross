@@ -122,7 +122,7 @@ public class CallsAgain {
       return new CallAgainResult.DayWrong(wrong, first, last);
     }
     var wait = waitUntil(connection, request);
-    if (wait.isPresent() && version == null) {
+    if (wait.isPresent()) {
       return new CallAgainResult.Limit(wait.get());
     }
     save(connection, request, about, typed.day(), needs.keys(about));

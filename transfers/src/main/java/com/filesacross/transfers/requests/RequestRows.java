@@ -273,11 +273,11 @@ final class RequestRows {
       """
       CASE WHEN r.status = 'READY_TO_SEND' THEN %s AND (
         EXISTS (SELECT FROM transfers.directory_entry d
-          WHERE d.id = r.entry_id AND d.needs_approval AND d.same_as IS NULL AND NOT d.is_rejected)
+          WHERE false)
         OR r.entry_id IN (%s) OR %s) ELSE false END\
       """
           .formatted(
-              HAS_ALL_CHECKS, Addresses.onHoldAt("given.moment"), "false");
+              HAS_ALL_CHECKS, Addresses.onHoldAt("given.moment"), Calls.isWaiting("r.entry_id"));
 
   /** SQL: whether the practice has a file for the Request "r" that somebody can open. */
   private static final String HAS_RECORD =

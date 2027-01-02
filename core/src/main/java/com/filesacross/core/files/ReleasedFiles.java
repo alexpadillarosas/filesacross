@@ -197,7 +197,7 @@ public class ReleasedFiles {
   public static String hasOneToOpen(String subject) {
     return """
     EXISTS (SELECT FROM core.incoming_file f
-      WHERE f.subject_id = %s AND f.state = 'PASSED')\
+      WHERE f.subject_id = %s AND f.state = 'PASSED' AND f.virus_found_at IS NULL)\
     """
         .formatted(subject);
   }
