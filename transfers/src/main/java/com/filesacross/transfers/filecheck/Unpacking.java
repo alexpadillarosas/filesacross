@@ -1,7 +1,8 @@
 package com.filesacross.transfers.filecheck;
 
 import java.io.IOException;
-import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -11,6 +12,13 @@ import java.nio.file.StandardOpenOption;
  * names there are numbers: one from inside a file never becomes a name on the disk.
  */
 final class Unpacking {
+
+  /**
+   * After so much, what was written goes to the disk before more is. What waits for that counts for
+   * the 256 MB of the unit, and the system slows down a program whose share is full of it: a check
+   * that takes seconds then takes minutes, until its time is over.
+   */
+  private static final int AT_ONCE = 8 << 20;
 
   private final Path folder;
   private final Limits limits;
@@ -41,8 +49,7 @@ final class Unpacking {
     var path = folder.resolve(Integer.toString(++names));
     try {
       return new Piece(
-          path,
-          Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE));
+          path, FileChannel.open(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE));
     } catch (IOException _) {
       throw new DiskException();
     }
@@ -64,9 +71,10 @@ final class Unpacking {
   final class Piece implements AutoCloseable {
 
     private final Path path;
-    private final OutputStream out;
+    private final FileChannel out;
+    private int waiting;
 
-    private Piece(Path path, OutputStream out) {
+    private Piece(Path path, FileChannel out) {
       this.path = path;
       this.out = out;
     }
@@ -75,7 +83,15 @@ final class Unpacking {
     void write(byte[] from, int count) {
       countBytes(count);
       try {
-        out.write(from, 0, count);
+        var rest = ByteBuffer.wrap(from, 0, count);
+        while (rest.hasRemaining()) {
+          out.write(rest);
+        }
+        waiting += count;
+        if (waiting >= AT_ONCE) {
+          out.force(false);
+          waiting = 0;
+        }
       } catch (IOException _) {
         throw new DiskException();
       }
