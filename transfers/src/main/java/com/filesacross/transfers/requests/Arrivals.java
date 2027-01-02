@@ -84,7 +84,7 @@ public class Arrivals {
               || notices.tellingOf(connection, request) != shown.telling()) {
             return new ArrivalResult.ChangedMeanwhile();
           }
-          if (heldUntil(RecordDownloads.rounds(connection, request, clock.instant())).isPresent()) {
+          if (heldUntil(RecordDownloads.rounds(connection, request, clock.instant())).isPresent() && route == null) {
             return new ArrivalResult.FilesHeld();
           }
           lifecycle.arrive(connection, Actor.person(who.person()), request, route);
@@ -103,7 +103,7 @@ public class Arrivals {
     return switch (status) {
       case null -> false;
       case SENT, OPENED, CANNOT_UPLOAD, REFUSED, BEING_CHECKED -> true;
-      case READY_TO_SEND -> wasSent || !wasSent;
+      case READY_TO_SEND -> wasSent;
       case WAITING_FOR_SIGNATURE, NEW_FROM_WEBSITE, RECEIVED, NOT_COLLECTED, COMPLETE, CLOSED ->
           false;
     };
