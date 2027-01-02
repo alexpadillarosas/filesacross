@@ -40,7 +40,7 @@ public class PatientCalls {
       """
       ARRAY(SELECT c.id || ' ' || c.about FROM transfers.patient_call c
         WHERE c.request_id = r.id AND c.told_at IS NULL AND %s
-        ORDER BY c.about = 'PROBLEM', c.made_at, c.id)\
+        ORDER BY c.made_at, c.id)\
       """
           .formatted(PatientNews.SQL);
 
