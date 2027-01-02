@@ -93,6 +93,7 @@ const LOOKS = {
   aboutToLeave: 'block text-ink',
   locked: 'block text-need',
   onHold: 'block text-need',
+  needsAction: 'block font-bold text-need',
 };
 
 interface PartOfBoat {
@@ -112,6 +113,9 @@ function usePartsOf(statusText: StatusText) {
       : []),
     ...(request.locked ? [{ kind: 'locked', text: t('requests.linkLocked') } as const] : []),
     ...(request.onHold ? [{ kind: 'onHold', text: t('requests.onHold') } as const] : []),
+    ...(request.needsAction
+      ? [{ kind: 'needsAction', text: t('requests.needsYou') } as const]
+      : []),
   ];
 }
 

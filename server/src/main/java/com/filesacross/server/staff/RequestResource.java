@@ -13,6 +13,7 @@ import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.AskedOldPracticeAnswer;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
+import com.filesacross.server.staff.NeedsYouResource.NeedAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestNoteResource.NoteAnswer;
 import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
@@ -23,6 +24,7 @@ import com.filesacross.server.web.ProblemException;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.AddressNews;
 import com.filesacross.transfers.requests.AnswerKind;
+import com.filesacross.transfers.requests.CallAbout;
 import com.filesacross.transfers.requests.CloseChoice;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.DeliveryKind;
@@ -39,6 +41,7 @@ import com.filesacross.transfers.requests.HistoryPart;
 import com.filesacross.transfers.requests.LinkState;
 import com.filesacross.transfers.requests.ListedRequest;
 import com.filesacross.transfers.requests.MissingForSending;
+import com.filesacross.transfers.requests.Need;
 import com.filesacross.transfers.requests.NoExtension;
 import com.filesacross.transfers.requests.NoReminder;
 import com.filesacross.transfers.requests.NotReopened;
@@ -50,6 +53,7 @@ import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.Openings;
 import com.filesacross.transfers.requests.PackPart;
 import com.filesacross.transfers.requests.PatientCheckKind;
+import com.filesacross.transfers.requests.PatientMessage;
 import com.filesacross.transfers.requests.ReceiptKind;
 import com.filesacross.transfers.requests.RecordDownloads;
 import com.filesacross.transfers.requests.RequestEvent;
@@ -78,6 +82,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Year;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -186,6 +191,9 @@ public class RequestResource {
    *     practice. Left out as long as that is far away, and while it still moves
    * @param linkOver whether that moment has come, so that it closes by itself soon. Left out
    *     otherwise, also while the Old Practice still finishes
+   * @param needsAction whether whoever asks has something to do about it in "Needs you"
+   * @param callAgainOn the day at the practice on which a call comes back that somebody put off.
+   *     Left out when none is put off
    */
   @Schema(
       name = "ListedRequest",
@@ -200,7 +208,8 @@ public class RequestResource {
         "locked",
         "onHold",
         "hasNotes",
-        "toSendAgain"
+        "toSendAgain",
+        "needsAction"
       })
   public record ListedRequestAnswer(
       UUID id,
@@ -225,7 +234,9 @@ public class RequestResource {
       LocalDate pausedUntil,
       LocalDate askedOn,
       LocalDate linkEndsOn,
-      Boolean linkOver) {
+      Boolean linkOver,
+      boolean needsAction,
+      LocalDate callAgainOn) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -252,7 +263,9 @@ public class RequestResource {
           one.pausedUntil(),
           one.askedOn(),
           one.linkEndsOn(),
-          one.isLinkOver() ? true : null);
+          one.isLinkOver() ? true : null,
+          one.needs().isAction(),
+          one.needs().callAgainOn());
     }
   }
 
@@ -299,7 +312,7 @@ public class RequestResource {
    *
    * @param patient the name
    * @param status left out when this version doesn't know it
-   * @param aboutToLeave as in the list, and so are the next two
+   * @param aboutToLeave as in the list, and so are the next three
    */
   @Schema(
       name = "RequestOnMap",
@@ -310,7 +323,8 @@ public class RequestResource {
         "oldPractice",
         "aboutToLeave",
         "locked",
-        "onHold"
+        "onHold",
+        "needsAction"
       })
   public record OpenRequestAnswer(
       UUID id,
@@ -320,7 +334,8 @@ public class RequestResource {
       Status status,
       boolean aboutToLeave,
       boolean locked,
-      boolean onHold) {
+      boolean onHold,
+      boolean needsAction) {
 
     static OpenRequestAnswer of(ListedRequest one) {
       return new OpenRequestAnswer(
@@ -331,7 +346,8 @@ public class RequestResource {
           one.status(),
           one.isAboutToLeave(),
           one.isLocked(),
-          one.isOnHold());
+          one.isOnHold(),
+          one.needs().isAction());
     }
   }
 
@@ -569,6 +585,8 @@ public class RequestResource {
    * @param receipt which receipt never arrived, or null
    * @param blocked how many files were deleted that nobody could confirm, because a virus was found
    *     in them, or null
+   * @param callTo whom somebody put off phoning, or null. The day is the one afterwards
+   * @param told what somebody told the Patient, or whoever signed, on the phone, or null
    */
   @Schema(
       name = "RequestHistoryEntry",
@@ -608,7 +626,9 @@ public class RequestResource {
       Integer file,
       Integer round,
       ReceiptKind receipt,
-      Integer blocked) {
+      Integer blocked,
+      CallAbout callTo,
+      PatientMessage told) {
 
     /** Never a name, because this can get into a log. */
     @Override
@@ -652,7 +672,9 @@ public class RequestResource {
           entry.file(),
           entry.round(),
           entry.receipt(),
-          entry.blocked());
+          entry.blocked(),
+          entry.callTo(),
+          entry.told());
     }
   }
 
@@ -1326,6 +1348,7 @@ public class RequestResource {
    * @param moreHistory whether there are entries before these
    * @param notes of the people of the practice, the newest first
    * @param moreNotes whether there are some before these
+   * @param waiting what it needs from whoever asks
    */
   @Schema(
       name = "OpenedRequest",
@@ -1354,7 +1377,8 @@ public class RequestResource {
         "history",
         "moreHistory",
         "notes",
-        "moreNotes"
+        "moreNotes",
+        "waiting"
       })
   public record OpenedRequestAnswer(
       UUID id,
@@ -1409,7 +1433,8 @@ public class RequestResource {
       List<HistoryEntryAnswer> history,
       boolean moreHistory,
       List<NoteAnswer> notes,
-      boolean moreNotes) {
+      boolean moreNotes,
+      WaitingAnswer waiting) {
 
     static OpenedRequestAnswer of(OpenedRequest opened) {
       var request = opened.request();
@@ -1474,7 +1499,93 @@ public class RequestResource {
           opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
           opened.history().hasMore(),
           opened.notes().notes().stream().map(NoteAnswer::of).toList(),
-          opened.notes().hasMore());
+          opened.notes().hasMore(),
+          WaitingAnswer.of(opened.waiting(), request.oldPractice().phone()));
+    }
+  }
+
+  /**
+   * What waits for whoever asks, with what they need to do it.
+   *
+   * @param needsAction as in the lists: whether any of it isn't put off
+   * @param reasons all of them, also of calls that somebody put off. Empty when nothing waits
+   * @param calls one for each side that somebody must phone, also when it is put off
+   * @param firstDay that somebody can choose to put off a call, by the calendar of the practice
+   * @param practiceName for what Staff say on the phone
+   */
+  @Schema(
+      name = "WaitingWork",
+      requiredProperties = {
+        "needsAction",
+        "reasons",
+        "calls",
+        "firstDay",
+        "lastDay",
+        "practiceName"
+      })
+  public record WaitingAnswer(
+      boolean needsAction,
+      List<NeedAnswer> reasons,
+      List<CallAnswer> calls,
+      LocalDate firstDay,
+      LocalDate lastDay,
+      String practiceName) {
+
+    static WaitingAnswer of(OpenedRequest.Waiting waiting, String phone) {
+      var calls = new ArrayList<CallAnswer>();
+      for (var about : CallAbout.values()) {
+        var version = waiting.versions().get(about);
+        if (version != null) {
+          var isToPatient = about == CallAbout.PATIENT;
+          calls.add(
+              new CallAnswer(
+                  about,
+                  version,
+                  waiting.needs().until(about),
+                  isToPatient ? waiting.callName() : null,
+                  isToPatient && waiting.isSigner() ? true : null,
+                  isToPatient ? waiting.phone() : phone,
+                  waiting.needs().all().stream()
+                      .filter(need -> isToPatient && need.call() != null)
+                      .map(Need::call)
+                      .toList()));
+        }
+      }
+      return new WaitingAnswer(
+          waiting.needs().isAction(),
+          waiting.needs().all().stream().map(NeedAnswer::of).toList(),
+          calls,
+          waiting.firstDay(),
+          waiting.lastDay(),
+          waiting.practiceName());
+    }
+  }
+
+  /**
+   * @param version stands for the reasons to phone, and goes back with a day
+   * @param putOffUntil left out unless somebody put it off and nothing new came since
+   * @param name of the Patient, or of whoever signed. Left out for the Old Practice, and when
+   *     nobody knows who signed
+   * @param signer whether it is whoever signed for the Patient. Left out otherwise
+   * @param phone left out when none is known
+   * @param ids of the calls to the Patient, which go back with "Done". Empty for the Old Practice
+   */
+  @Schema(
+      name = "WaitingCall",
+      requiredProperties = {"about", "version", "ids"})
+  public record CallAnswer(
+      CallAbout about,
+      String version,
+      LocalDate putOffUntil,
+      String name,
+      Boolean signer,
+      String phone,
+      List<UUID> ids) {
+
+    /** Never the name or the number, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "CallAnswer " + about;
     }
   }
 

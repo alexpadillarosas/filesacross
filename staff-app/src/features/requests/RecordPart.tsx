@@ -15,6 +15,7 @@ import { longDate } from '../../shared/dates';
 import { heading } from '../../shared/focus';
 import { isolated } from '../../shared/isolated';
 import { Problem } from '../../shared/Problem';
+import { RECORD } from '../../shared/places';
 import { sizeOf } from '../../shared/size';
 import { TextButton } from '../../shared/TextButton';
 import { dateOf, TimeZone } from '../../shared/times';
@@ -114,7 +115,7 @@ export function RecordPart(props: RecordPartProps) {
         className="grid grid-cols-1 justify-items-start gap-3 wrap-anywhere"
         onFocus={keepsFocus}
       >
-        <h2 ref={title} tabIndex={-1} className="text-lg font-bold">
+        <h2 id={RECORD} ref={title} tabIndex={-1} className="text-lg font-bold">
           {t('record.title', { patient })}
         </h2>
         <p>

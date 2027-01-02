@@ -160,8 +160,6 @@ class WebsiteRequestTest {
   void nobodyOfThePracticeCanSendIt(boolean isTyped) {
     var request = isTyped ? typed : listed;
     putTheRestInOrder();
-    // The page isn't even given one.
-    assertThat(open(request).getString("sending")).isNull();
     var version =
         Integer.parseInt(
             one(
@@ -195,6 +193,8 @@ class WebsiteRequestTest {
     sendings.runDue();
     assertThat(everything()).isEqualTo(before);
     assertNobodyGotAnything();
+    // And nothing to send is shown.
+    assertThat(open(request).getString("sending")).isNull();
   }
 
   /**

@@ -51,6 +51,8 @@ import java.util.UUID;
  * @param receipt which receipt never arrived, or null
  * @param blocked how many files were deleted that nobody could confirm, because a virus was found
  *     in them, or null
+ * @param callTo whom somebody put off phoning, or null
+ * @param told what somebody told the Patient, or whoever signed, on the phone, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -87,7 +89,9 @@ public record RequestHistoryEntry(
     Integer file,
     Integer round,
     ReceiptKind receipt,
-    Integer blocked) {
+    Integer blocked,
+    CallAbout callTo,
+    PatientMessage told) {
 
   /** Never a name, because this can get into a log. */
   @Override
@@ -155,7 +159,9 @@ public record RequestHistoryEntry(
             ? entry.round()
             : null,
         event == RequestEvent.RECEIPT_NOT_DELIVERED ? receiptOf(entry) : null,
-        isEndOfFiles(event) ? entry.number() : null);
+        isEndOfFiles(event) ? entry.number() : null,
+        event == RequestEvent.CALL_AGAIN_CHOSEN ? Known.of(CallAbout.class, entry.choice()) : null,
+        event == RequestEvent.PERSON_TOLD ? Known.of(PatientMessage.class, entry.choice()) : null);
   }
 
   private static boolean isEndOfFiles(RequestEvent event) {

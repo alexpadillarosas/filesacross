@@ -102,7 +102,8 @@ public class TwoPractices {
       UUID notePress,
       UUID delivery,
       UUID upload,
-      UUID publicPage) {
+      UUID publicPage,
+      UUID patientCall) {
 
     /** The same practice with another pack, for which no form was open yet. */
     public Practice withPack(UUID pack) {
@@ -136,7 +137,8 @@ public class TwoPractices {
           notePress,
           delivery,
           upload,
-          publicPage);
+          publicPage,
+          patientCall);
     }
   }
 
@@ -167,6 +169,7 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -433,6 +436,7 @@ public class TwoPractices {
         now,
         id);
     addNotes(practice);
+    addCalls(practice);
     addFilesAsked(practice);
     addUpload(practice);
     run(
@@ -766,6 +770,29 @@ public class TwoPractices {
         FROM transfers.request_note WHERE id = ?\
         """,
         deleted);
+  }
+
+  /** A call that was put off until tomorrow, and one to the Patient that nobody has made. */
+  private void addCalls(Practice practice) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO transfers.call_again (request_id, about, until, reasons, practice_id)
+        VALUES (?, 'OLD_PRACTICE', ?, ARRAY[?], ?)\
+        """,
+        practice.request(),
+        now.plusDays(1).toLocalDate(),
+        remember("INVENTED_REASON " + practice.request()),
+        practice.id());
+    run(
+        """
+        INSERT INTO transfers.patient_call (id, request_id, about, made_at, practice_id)
+        VALUES (?, ?, 'WITHDRAWN', ?, ?)\
+        """,
+        practice.patientCall(),
+        practice.request(),
+        now,
+        practice.id());
   }
 
   private void addFilesAsked(Practice practice) {

@@ -31,6 +31,10 @@ final class FilesAsked {
         AND d.released_at IS NOT NULL AND d.round > a.after_round)\
       """;
 
+  /** SQL: when somebody asked for the last time for the Request "r", or nothing. */
+  static final String LAST_ASKED_AT =
+      "SELECT max(a.asked_at) FROM transfers.files_asked a WHERE a.request_id = r.id";
+
   private FilesAsked() {}
 
   /** What came with a press before. */

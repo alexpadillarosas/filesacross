@@ -536,6 +536,57 @@ class DisposalTest {
     assertThat(helper.asAdministrator(entries)).isEmpty();
   }
 
+  /**
+   * DELETE: somebody put the call to its Patient off, and somebody made it. Neither event nor row
+   * may keep the Request.
+   */
+  @Test
+  void aRequestWhosePatientWasPhonedGoesToo() {
+    var staff = practices.person(both.one(), "STAFF");
+    var session = practices.sessionOf(staff);
+    var path = "/api/staff/practices/%s/requests/%s".formatted(both.one().id(), request);
+    var page = Map.of("page", UUID.randomUUID(), "openedBy", staff.email());
+    var opened = postIn(session, path + "/open", page);
+    opened.then().statusCode(200);
+    postIn(
+            session,
+            path + "/call-again",
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "about",
+                "PATIENT",
+                "day",
+                "7/1/2027",
+                "version",
+                opened
+                    .jsonPath()
+                    .getString("waiting.calls.find { it.about == 'PATIENT' }.version")))
+        .then()
+        .statusCode(204);
+    postIn(
+            session,
+            path + "/told",
+            Map.of("pressedBy", staff.email(), "calls", List.of(both.one().patientCall())))
+        .then()
+        .statusCode(204);
+    var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
+    assertThat(helper.asAdministrator(entries)).contains("CALL_AGAIN_CHOSEN", "PERSON_TOLD");
+    closeWithWords();
+    after(30);
+    assertThat(dispose()).isTrue();
+
+    assertThat(left()).isEmpty();
+    assertThat(helper.asAdministrator(entries)).isEmpty();
+    for (var table : List.of("call_again", "patient_call")) {
+      assertThat(
+              helper.asAdministrator(
+                  "SELECT practice_id FROM transfers.%s WHERE practice_id = '%s'"
+                      .formatted(table, both.one().id())))
+          .isEmpty();
+    }
+  }
+
   /** DELETE: a Practice Admin deleted a note of it before, which the History says. */
   @Test
   void aRequestWithADeletedNoteGoesToo() {
@@ -1249,6 +1300,10 @@ class DisposalTest {
         "SELECT text FROM transfers.request_note",
         "DELETE FROM transfers.request_note",
         "DELETE FROM transfers.request_note_deletion",
+        "SELECT reasons FROM transfers.call_again",
+        "DELETE FROM transfers.call_again",
+        "SELECT about FROM transfers.patient_call",
+        "DELETE FROM transfers.patient_call",
         "SET ROLE filesacross_lookup",
         "SET ROLE filesacross_migrator",
         "CREATE TEMPORARY TABLE a (id int)",

@@ -134,7 +134,9 @@ public enum Running {
           // As the block for links, its end is never stored.
           PAGE_CODE_BLOCK,
           UNCONFIRMED_WARNING,
-          UNCONFIRMED_LAST_WARNING ->
+          UNCONFIRMED_LAST_WARNING,
+          NOT_OPENED_CALL,
+          LATEST_CALL_AGAIN ->
           NOTHING;
     };
   }

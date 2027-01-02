@@ -443,6 +443,16 @@ public enum HistoryEvent {
    */
   DELETION_WARNING_NOT_DELIVERED,
   /**
+   * By somebody of the practice, until a day, which is a detail. So everybody can see who took a
+   * call off the list of all. Whom to phone is the choice. Its subject is the request.
+   */
+  CALL_AGAIN_CHOSEN,
+  /**
+   * Somebody of the practice says that they told a private person on the phone. What it was about
+   * is the choice, one of our own words. Its subject is the request.
+   */
+  PERSON_TOLD,
+  /**
    * By the person: something was missing, so the other business was asked for more files. Never
    * what is missing. Its subject is the request.
    */

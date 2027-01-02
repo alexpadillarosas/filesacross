@@ -167,7 +167,8 @@ public final class EndpointRegistry {
           // Everything typed on a public page. The ID of the form in it is made up there.
           "details",
           "shownUntil",
-          "extendTo");
+          "extendTo",
+          "about");
 
   private static final Separation NOTHING = new NamesNothing();
 
@@ -607,6 +608,16 @@ public final class EndpointRegistry {
               "POST", "requests/{request}/pause", new Id("request", Practice::request)),
           openWorkOfPractice(
               "POST", "requests/{request}/pause/end", new Id("request", Practice::request)),
+          // And of these four in NeedsYouTest and CallAgainTest.
+          openWorkOfPractice("GET", "needs-you"),
+          openWorkOfPractice("GET", "needs-you/mark"),
+          openWorkOfPractice(
+              "POST", "requests/{request}/call-again", new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/told",
+              new Id("request", Practice::request),
+              new Id("calls", practice -> List.of(practice.patientCall()))),
           // And of these three in NotesTest.
           openWorkOfPractice(
               "POST",

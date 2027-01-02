@@ -176,6 +176,14 @@ class SettingTest {
       assertThat(setting.changedBy()).isEqualTo(Setting.ChangedBy.PRACTICE_ADMIN);
       assertThat(setting.behaviour()).isEqualTo(Setting.Behaviour.LIVE);
     }
+    assertRange(Setting.NOT_OPENED_CALL, 3, 1, 10);
+    assertRange(Setting.LATEST_CALL_AGAIN, 14, 1, 30);
+    assertThat(Setting.NOT_OPENED_CALL.type()).isEqualTo(Setting.Type.COUNT);
+    assertThat(Setting.LATEST_CALL_AGAIN.type()).isEqualTo(Setting.Type.DAYS);
+    for (var setting : List.of(Setting.NOT_OPENED_CALL, Setting.LATEST_CALL_AGAIN)) {
+      assertThat(setting.changedBy()).isEqualTo(Setting.ChangedBy.PRACTICE_ADMIN);
+      assertThat(setting.behaviour()).isEqualTo(Setting.Behaviour.LIVE);
+    }
     assertRange(Setting.PAGE_SEARCHES_PER_BROWSER, 100, 30, 300);
     assertRange(Setting.PAGE_SEARCHES_PER_NETWORK, 1000, 300, 5000);
     assertRange(Setting.PAGE_SEARCHES_PER_WIDE_NETWORK, 5000, 5000, 50_000);
@@ -289,7 +297,9 @@ class SettingTest {
             Setting.UPLOAD_LINK_WARNING,
             Setting.UNCONFIRMED_RECORD,
             Setting.UNCONFIRMED_WARNING,
-            Setting.UNCONFIRMED_LAST_WARNING);
+            Setting.UNCONFIRMED_LAST_WARNING,
+            Setting.NOT_OPENED_CALL,
+            Setting.LATEST_CALL_AGAIN);
   }
 
   /** Written by hand, because a wrong kind would leave something open for too long. */

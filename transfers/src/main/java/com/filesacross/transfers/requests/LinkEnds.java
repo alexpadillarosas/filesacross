@@ -40,6 +40,47 @@ record LinkEnds(
     ZoneId practice,
     ReminderTimes times) {
 
+  /**
+   * What is the same for every link of a practice, with the settings of now.
+   *
+   * @param afterPause as above, and so is the one before
+   * @param hour of the reminders
+   * @param extension how much more time somebody can give a link at once
+   */
+  record Rules(Period longest, int afterPause, int hour, Period extension) {
+
+    static Rules now(Connection connection) throws SQLException {
+      return new Rules(
+          SettingValues.period(connection, Setting.LONGEST_LINK),
+          SettingValues.period(connection, Setting.LINK_AFTER_PAUSE).getDays(),
+          SettingValues.count(connection, Setting.REMINDER_HOUR),
+          SettingValues.period(connection, Setting.UPLOAD_LINK_EXTENSION));
+    }
+  }
+
+  /**
+   * For a list, where nobody asks for each link.
+   *
+   * @param storedEnd without what was added
+   * @param there where the Old Practice is
+   */
+  static LinkEnds of(
+      Rules rules,
+      Instant madeAt,
+      Instant storedEnd,
+      Instant end,
+      ZoneId practice,
+      AustralianState there) {
+    return new LinkEnds(
+        madeAt,
+        end,
+        Duration.between(storedEnd, end),
+        rules.longest(),
+        rules.afterPause(),
+        practice,
+        ReminderTimes.in(there, rules.hour()));
+  }
+
   /** Before midnight, so that the whole day counts, and no clock is changed then. */
   private static final LocalTime LAST_MINUTE = LocalTime.of(23, 59);
 
@@ -122,6 +163,11 @@ record LinkEnds(
   Instant extended(Period time) {
     var wanted = TimeZones.after(practice, end, time);
     return wanted.isAfter(longestEnd()) ? longestEnd() : wanted;
+  }
+
+  /** Whether somebody can give it so much more time. A link at its longest life gets none. */
+  boolean canBeExtended(Period time) {
+    return isLonger(extended(time));
   }
 
   /** The same link, as it is after that. */

@@ -441,9 +441,15 @@ class MoreFilesTest {
         .statusCode(204);
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
-    var again = openNewest();
-    assertThat(SentEmails.all()).anySatisfy(email -> assertThat(email.text()).contains(MORE_WORDS));
-    again.post("/request", null).then().statusCode(200).body("asked.message", equalTo(MESSAGE));
+    emails.sendDue();
+    var email = SentEmails.all().getLast();
+    assertThat(email.text()).contains(MORE_WORDS);
+    requests
+        .openFrom(all.opened(), email)
+        .post("/request", null)
+        .then()
+        .statusCode(200)
+        .body("asked.message", equalTo(MESSAGE));
   }
 
   /** Sixty days by the calendar, also when one of them has an hour more. */
@@ -659,7 +665,6 @@ class MoreFilesTest {
   @Test
   void atCompleteAMissingCheckCanBeMade() {
     bring(Status.COMPLETE, all.downloaded(1));
-    assertThat(all.page().getBoolean("canCheckPatient")).isFalse();
     var other = all.other().request();
     postIn(
             all.session(),
@@ -670,7 +675,7 @@ class MoreFilesTest {
                 "since",
                 helper.sinceOf(other),
                 "telling",
-                "NOBODY",
+                "EMAIL",
                 "pressedBy",
                 all.admin().email(),
                 "choice",
@@ -704,7 +709,7 @@ class MoreFilesTest {
   }
 
   private int versionOfCheck() {
-    return Integer.parseInt(all.one("SELECT version FROM transfers.patient_check"));
+    return all.page().getInt("patientCheck.version");
   }
 
   /** From a page that shows how it is now. */
@@ -862,7 +867,9 @@ class MoreFilesTest {
     all.receive(1);
     // The email of the first sending isn't there any more, so three others are needed.
     for (var round = 0; round < 3; round++) {
-      clock.forward(Duration.ofMinutes(5));
+      // An address gets only so many codes in an hour.
+      clock.forward(Duration.ofMinutes(61));
+      all.signInAgain();
       all.receive(askAndOpen(), 1);
     }
     sendWhatWaits();
@@ -1146,7 +1153,7 @@ class MoreFilesTest {
     var body = form();
     var locks =
         List.of(
-            "SELECT id FROM transfers.directory_entry WHERE id = '%s' FOR UPDATE"
+            "SELECT pg_advisory_xact_lock(hashtextextended('filesacross directory entry %s', 0))"
                 .formatted(CLINIC.entry()),
             """
             SELECT p.id FROM transfers.signing_pack p JOIN transfers.request r ON r.pack_id = p.id

@@ -245,6 +245,7 @@ class SeparationTest {
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
+        UUID.randomUUID(),
         UUID.randomUUID());
   }
 

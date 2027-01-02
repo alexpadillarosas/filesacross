@@ -939,6 +939,7 @@ test('what a browser could show is saved, also under a long name', async ({ brow
     if (await opened.isVisible()) {
       await opened.press('Enter');
       await button(visitor.page, yes(patient, name)).press('Enter');
+      // Nobody waits for the answer: it may not take the focus from what comes next.
     }
   }
   await field(visitor.page, 'Your name').fill('Priya Invented');
