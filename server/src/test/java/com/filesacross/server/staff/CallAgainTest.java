@@ -310,7 +310,7 @@ class CallAgainTest {
   @Test
   void eachSideHasADayOfItsOwn() {
     var which = locked();
-    ways.tell(which, PatientMessage.PROBLEM);
+    ways.tell(which, PatientMessage.WITHDRAWN);
     putOff(which, "2027-01-05");
     assertThat(seen.ids(all.one())).containsExactly("patient-" + which.request());
     putOff(which, "PATIENT", "2026-12-27", version(which, "PATIENT")).then().statusCode(204);

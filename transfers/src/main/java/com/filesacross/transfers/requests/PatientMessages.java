@@ -64,7 +64,7 @@ public class PatientMessages implements ModuleEmails {
   private static final Duration DAY = Duration.ofHours(24);
 
   /** What happens when a Request changes. */
-  public enum Telling {
+  public enum PersonTelling {
     /** Something else tells them, or nothing does. */
     NOBODY,
     /** They heard the same already, so they don't hear it again. */
@@ -81,7 +81,7 @@ public class PatientMessages implements ModuleEmails {
     EXPECTED_SIGNER
   }
 
-  public record Told(Telling telling, Reader reader) {}
+  public record Told(PersonTelling telling, Reader reader) {}
 
   /** Why an email told nobody. The names are stored. */
   public enum NotTold {
@@ -220,12 +220,13 @@ public class PatientMessages implements ModuleEmails {
       throws SQLException {
     var message = PatientNews.dueFor(to, reason);
     var facts = message == null ? null : factsOf(connection, request);
-    var telling = facts == null ? Telling.NOBODY : tellingOf(connection, facts, message).telling();
-    var isNews = telling == Telling.EMAIL || telling == Telling.CALL;
+    var telling =
+        facts == null ? PersonTelling.NOBODY : tellingOf(connection, facts, message).telling();
+    var isNews = telling == PersonTelling.EMAIL || telling == PersonTelling.CALL;
     endWaiting(connection, request, other -> isNews || !PatientNews.canBeTrue(other, to, reason));
-    if (telling == Telling.CALL) {
+    if (telling == PersonTelling.CALL) {
       calls.add(connection, request, message);
-    } else if (telling == Telling.EMAIL) {
+    } else if (telling == PersonTelling.EMAIL) {
       email(connection, facts, message);
     }
   }
@@ -269,15 +270,15 @@ public class PatientMessages implements ModuleEmails {
     if (message == PatientMessage.PROBLEM && facts.isOnlyOnPage()) {
       // However it ends. Staff haven't sent it, so the story of these forms (7.5) tells of every
       // end but a withdrawal, in words of its own.
-      return new Told(Telling.NOBODY, reader);
+      return new Told(PersonTelling.NOBODY, reader);
     }
     // While nobody has phoned, they don't know it yet. There is only one call about it, and never
     // an email beside it.
     if (facts.isCallOpen(message)) {
-      return new Told(Telling.CALL, reader);
+      return new Told(PersonTelling.CALL, reader);
     }
     if (isToldBefore(connection, facts, message)) {
-      return new Told(Telling.TOLD_BEFORE, reader);
+      return new Told(PersonTelling.TOLD_BEFORE, reader);
     }
     var canBeEmailed =
         reader != Reader.EXPECTED_SIGNER
@@ -287,7 +288,7 @@ public class PatientMessages implements ModuleEmails {
             && !FormEmailRows.isRefused(connection, facts.address())
             && Outbox.countToPerson(connection, facts.address(), clock.instant().minus(DAY))
                 < FormEmails.MOST_TO_ONE_ADDRESS;
-    return new Told(canBeEmailed ? Telling.EMAIL : Telling.CALL, reader);
+    return new Told(canBeEmailed ? PersonTelling.EMAIL : PersonTelling.CALL, reader);
   }
 
   private boolean isToldBefore(Connection connection, Facts facts, PatientMessage message)

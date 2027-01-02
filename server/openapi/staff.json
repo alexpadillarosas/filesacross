@@ -3119,12 +3119,16 @@
           }
         }
       },
+      "PersonTelling" : {
+        "type" : "string",
+        "enum" : [ "NOBODY", "TOLD_BEFORE", "EMAIL", "CALL" ]
+      },
       "PersonTold" : {
         "type" : "object",
         "required" : [ "telling", "reader" ],
         "properties" : {
           "telling" : {
-            "$ref" : "#/components/schemas/Telling"
+            "$ref" : "#/components/schemas/PersonTelling"
           },
           "reader" : {
             "$ref" : "#/components/schemas/Reader"
@@ -3826,7 +3830,7 @@
             "$ref" : "#/components/schemas/Instant"
           },
           "telling" : {
-            "$ref" : "#/components/schemas/Telling1"
+            "$ref" : "#/components/schemas/Telling"
           },
           "pressedBy" : {
             "type" : "string"
@@ -4362,7 +4366,7 @@
             "type" : "boolean"
           },
           "telling" : {
-            "$ref" : "#/components/schemas/Telling1"
+            "$ref" : "#/components/schemas/Telling"
           },
           "onWithdrawal" : {
             "$ref" : "#/components/schemas/PersonTold"
@@ -4432,7 +4436,7 @@
             "$ref" : "#/components/schemas/Instant"
           },
           "telling" : {
-            "$ref" : "#/components/schemas/Telling1"
+            "$ref" : "#/components/schemas/Telling"
           },
           "pressedBy" : {
             "type" : "string"
@@ -5419,10 +5423,6 @@
         "enum" : [ "PRACTICE_ADMIN", "STAFF" ]
       },
       "Telling" : {
-        "type" : "string",
-        "enum" : [ "NOBODY", "TOLD_BEFORE", "EMAIL", "CALL" ]
-      },
-      "Telling1" : {
         "type" : "string",
         "enum" : [ "NOBODY", "EMAIL", "PHONE", "PHONE_UNSURE", "PHONE_EARLIER", "PHONE_NOT_TOLD" ]
       },

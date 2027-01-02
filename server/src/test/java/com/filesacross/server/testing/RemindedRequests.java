@@ -64,6 +64,7 @@ public class RemindedRequests {
   private final ReminderPlans plans;
   private final ReminderEmails reminderEmails;
   private final EmailWorker emails;
+  private final PersonEmails people;
   private final Sendings sendings;
   private final UploadLinks links;
   private final Gate gate;
@@ -84,6 +85,7 @@ public class RemindedRequests {
       ReminderPlans plans,
       ReminderEmails reminderEmails,
       EmailWorker emails,
+      PersonEmails people,
       Sendings sendings,
       UploadLinks links,
       Gate gate,
@@ -98,6 +100,7 @@ public class RemindedRequests {
     this.plans = plans;
     this.reminderEmails = reminderEmails;
     this.emails = emails;
+    this.people = people;
     this.sendings = sendings;
     this.links = links;
     this.gate = gate;
@@ -175,6 +178,29 @@ public class RemindedRequests {
 
   /** Its address is confirmed. */
   public Sent send(Practice practice, UUID entry) {
+    var ready = ready(practice, entry);
+    press(practice, ready.request(), "send", ready.address()).then().statusCode(204);
+    return leavesAgain(ready);
+  }
+
+  /** The seconds to undo it pass, and it leaves with a new link. */
+  public Sent leavesAgain(Sent which) {
+    return new Sent(
+        which.practice(),
+        which.entry(),
+        which.request(),
+        which.address(),
+        leaves(which.request(), which.link().asked().reference(), which.entry()));
+  }
+
+  /** The usual one, which nobody has sent yet. Its link is none. */
+  public Sent ready() {
+    var entry = entry("NSW");
+    practices.confirmAddress(one, entry, MAILBOX);
+    return ready(one, entry);
+  }
+
+  private Sent ready(Practice practice, UUID entry) {
     number++;
     var reference = new StringBuilder();
     Integer.toString(512 + number, 8)
@@ -197,20 +223,19 @@ public class RemindedRequests {
         ask(
             "SELECT address FROM transfers.directory_address WHERE entry_id = '%s'"
                 .formatted(entry));
-    press(practice, request, "send", address).then().statusCode(204);
+    var asked = new Asked(entry, "Middle Clinic", "Dubbo", "0255501010", reference.toString());
     return new Sent(
-        practice, entry, request, address, leaves(request, reference.toString(), entry));
+        practice,
+        entry,
+        request,
+        address,
+        new Opened(asked, request, null, null, new LinkedHashMap<>()));
   }
 
   /** Staff press "Send again", and it leaves with a new link. */
   public Sent sendAgain(Sent which) {
     press(which.practice(), which.request(), "send-again", which.address()).then().statusCode(204);
-    return new Sent(
-        which.practice(),
-        which.entry(),
-        which.request(),
-        which.address(),
-        leaves(which.request(), which.link().asked().reference(), which.entry()));
+    return leavesAgain(which);
   }
 
   /** Somebody can still undo it. */
@@ -236,8 +261,8 @@ public class RemindedRequests {
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
     SentEmails.clear();
-    emails.sendDue();
-    var token = remember(SentEmails.tokenIn(SentEmails.withoutNewsToPeople().getFirst()));
+    people.sendOthers();
+    var token = remember(SentEmails.tokenIn(people.others().getFirst()));
     var link =
         ask(
             """

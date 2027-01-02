@@ -32,6 +32,7 @@ import com.filesacross.core.history.Actor;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.files.LocalFileStore;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -102,6 +103,7 @@ class SendRequestTest {
   @Inject Sendings sendings;
   @Inject RequestEmails requestEmails;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Outbox outbox;
   @Inject EmailSender recording;
   @Inject SendingAddress from;
@@ -287,8 +289,8 @@ class SendRequestTest {
   private void report(String request, EmailReports.Kind kind) {
     var id =
         one(
-            "SELECT message_id FROM core.email WHERE about_id = '%s' ORDER BY id DESC LIMIT 1"
-                .formatted(request));
+            "SELECT message_id FROM %s AND about_id = '%s' ORDER BY id DESC LIMIT 1"
+                .formatted(EMAILS, request));
     reports.add(new EmailReports.Report(id, kind, "receipt"));
     workerWith(recording).readReports();
     assertThat(reports).isEmpty();
@@ -1747,7 +1749,7 @@ class SendRequestTest {
     failOn(
         "UPDATE", "core.email", "OLD.about_id = '%s' AND NEW.report IS NOT NULL".formatted(first));
     for (var request : List.of(first, second)) {
-      var id = one("SELECT message_id FROM core.email WHERE about_id = '%s'".formatted(request));
+      var id = one("SELECT message_id FROM %s AND about_id = '%s'".formatted(EMAILS, request));
       reports.add(new EmailReports.Report(id, EmailReports.Kind.DELIVERED, request));
     }
     workerWith(recording).readReports();
@@ -1861,7 +1863,7 @@ class SendRequestTest {
               due_at, sender_name, reply_to, grant_id, practice_id)
             SELECT gen_random_uuid(), template, '%1$s', recipient, subject, body, valid_until,
               due_at, sender_name, reply_to, '%2$s', practice_id
-            FROM core.email WHERE about_id = '%3$s';
+            FROM core.email WHERE about_id = '%3$s' AND template = 'REQUEST';
           SET session_replication_role = origin\
           """
               .formatted(

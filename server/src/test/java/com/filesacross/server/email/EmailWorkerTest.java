@@ -521,11 +521,7 @@ class EmailWorkerTest {
           SENDING_RECEIPT,
           SENDING_RECEIPT_INCOMPLETE,
           PAGE_FORM_SIGNED,
-          DELIVERY_RECEIPT,
-          PERSON_SENT,
-          PERSON_ARRIVED,
-          PERSON_PROBLEM,
-          PERSON_WITHDRAWN -> {
+          DELIVERY_RECEIPT -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");
@@ -533,6 +529,12 @@ class EmailWorkerTest {
       case COLLEAGUE_RESET -> {
         columns.put("person_id", "gen_random_uuid()");
         columns.put("reader_id", "gen_random_uuid()");
+      }
+      case PERSON_SENT, PERSON_ARRIVED, PERSON_PROBLEM, PERSON_WITHDRAWN -> {
+        columns.put("about_id", "gen_random_uuid()");
+        columns.put("sender_name", "'Invented Practice'");
+        columns.put("reply_to", "'reply@clinic.example'");
+        columns.put("address_hash", "sha256('invented')");
       }
       case SIGN_IN_RESET, PASSWORD_CHANGED -> putAccount(columns);
       case SCANS_LATE -> {

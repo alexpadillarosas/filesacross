@@ -619,7 +619,7 @@ public class TaskWays {
             .formatted(clock.instant(), which.request(), count));
   }
 
-  /** As the story with the messages to Patients will do it. */
+  /** Somebody must phone, although an email could tell it. */
   public void tell(Sent which, PatientMessage about) {
     transactions.run(
         PracticeScope.of(which.practice().id()),

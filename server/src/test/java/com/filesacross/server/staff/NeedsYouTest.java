@@ -541,7 +541,8 @@ class NeedsYouTest {
   void whatMovesInBetweenIsThereOnce(String what) {
     ways.begin();
     var which = all.opened();
-    ways.tell(which, PatientMessage.PROBLEM);
+    // It is true whatever becomes of the Request.
+    ways.tell(which, PatientMessage.ARRIVED);
     var close =
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '%s'";
     var open =

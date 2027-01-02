@@ -3,14 +3,17 @@ package com.filesacross.server.staff;
 import static com.filesacross.server.testing.RemindedRequests.moment;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.email.EmailSender.Email;
+import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.settings.Setting;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.RemindedRequests;
 import com.filesacross.server.testing.RemindedRequests.Sent;
 import com.filesacross.server.testing.SeenTasks;
@@ -24,13 +27,19 @@ import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.PatientMessage;
 import com.filesacross.transfers.requests.Sendings;
 import com.filesacross.transfers.requests.Status;
+import com.filesacross.transfers.requests.StatusTable;
 import jakarta.inject.Inject;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,10 +56,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class PatientMessagesTest {
 
   private static final String PATIENT = "mia.told@patient.example";
+  private static final String NEWER = "mia.newer@patient.example";
   private static final String SIGNER = "sig.told@signer.example";
-
-  /** Until an email that had to wait is looked at again. */
-  private static final Duration LOOK_AGAIN = Duration.ofMinutes(16);
 
   @Inject SignInHelper helper;
   @Inject TestClock clock;
@@ -59,6 +66,7 @@ class PatientMessagesTest {
   @Inject TaskWays ways;
   @Inject SeenTasks seen;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Transactions transactions;
   @Inject LinkKeys keys;
   @Inject Sendings sendings;
@@ -67,14 +75,12 @@ class PatientMessagesTest {
   void aPatientWithAnEmailAddress() {
     ways.begin();
     changeForm("patient_email = '%s', patient_phone = '0491570156'".formatted(PATIENT));
-    // Otherwise each one is one of several.
-    helper.asAdministrator(
-        "DELETE FROM transfers.request_opening WHERE request_id = '%1$s'; DELETE FROM transfers.request WHERE id = '%1$s'"
-            .formatted(all.one().request()));
+    people.stay();
   }
 
   @AfterEach
   void runNormally() {
+    people.leaveWithOthers();
     clock.runNormally();
   }
 
@@ -130,7 +136,7 @@ class PatientMessagesTest {
             .formatted(which.request()));
   }
 
-  /** What somebody must phone about, or has. */
+  /** What somebody must phone about, or has, also what isn't shown because it isn't true now. */
   private List<String> calls(Sent which) {
     return helper.asAdministrator(
         """
@@ -140,11 +146,22 @@ class PatientMessagesTest {
             .formatted(which.request()));
   }
 
+  /** What somebody must phone about now, as its page says it. */
+  private List<String> shown(Sent which) {
+    var found = all.page(which).<String>getList("waiting.reasons.message");
+    return found == null ? List.of() : found.stream().filter(Objects::nonNull).toList();
+  }
+
+  /** The IDs of these calls. */
+  private List<String> shownCalls(Sent which) {
+    return all.page(which).getList("waiting.calls.find { it.about == 'PATIENT' }.ids");
+  }
+
   private List<String> history(Sent which) {
     return helper.asAdministrator(
         """
-        SELECT concat_ws(' ', replace(type, 'PERSON_', ''), details #>> '{CHOICE,NEW}',
-          details #>> '{REASON,NEW}', details #>> '{SIGNER,NEW}') FROM core.history
+        SELECT concat_ws(' ', replace(type, 'PERSON_', ''), details ->> 'CHOICE',
+          details ->> 'REASON', details ->> 'SIGNER') FROM core.history
         WHERE subject_id = '%s' AND type IN ('PERSON_EMAILED', 'PERSON_NOT_EMAILED')
         ORDER BY happened_at, ctid\
         """
@@ -155,9 +172,9 @@ class PatientMessagesTest {
   private List<Email> leave() {
     SentEmails.clear();
     emails.sendDue();
-    clock.forward(LOOK_AGAIN);
+    clock.forward(PersonEmails.LOOK_AGAIN);
     emails.sendDue();
-    return SentEmails.all().stream().filter(SentEmails::isNewsToPerson).toList();
+    return people.left();
   }
 
   /** Sent, and the Patient knows it. */
@@ -189,6 +206,7 @@ class PatientMessagesTest {
   @Test
   void whoeverAskedHearsThatItWasSent() {
     var which = all.sent();
+    deleteTheUnsignedOne();
     assertThat(leave())
         .singleElement()
         .satisfies(email -> {
@@ -222,14 +240,8 @@ class PatientMessagesTest {
 
   @Test
   void whatIsUndoneInTimeTellsNobody() {
-    var which = all.sent();
-    helper.asAdministrator("DELETE FROM core.email");
-    helper.asAdministrator("TRUNCATE core.history");
-    closeByStaff(which);
-    reopen(which);
+    var which = all.ready();
     var staff = practices.person(all.one(), "STAFF");
-    helper.asAdministrator("DELETE FROM core.email");
-    helper.asAdministrator("TRUNCATE core.history");
     all.press(all.one(), which.request(), "send", which.address()).then().statusCode(204);
     var version =
         all.ask(
@@ -241,9 +253,12 @@ class PatientMessagesTest {
             Map.of("pressedBy", staff.email(), "version", Integer.parseInt(version)))
         .then()
         .statusCode(204);
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
     assertThat(leave()).isEmpty();
     assertThat(rows(which)).isEmpty();
     assertThat(history(which)).isEmpty();
+    assertThat(calls(which)).isEmpty();
   }
 
   // ARRIVED and SILENT
@@ -327,6 +342,8 @@ class PatientMessagesTest {
     var which = told();
     clock.stopAt(moment(refused));
     refuse(which);
+    emails.sendDue();
+    assertThat(rows(which)).containsExactly("SENT SENT", "PROBLEM SENT");
     clock.stopAt(moment(refused).plus(Duration.ofDays(1)).plusSeconds(seconds));
     closeByStaff(which);
     assertThat(history(which))
@@ -373,10 +390,11 @@ class PatientMessagesTest {
   void aCallCountsLikeAnEmail(boolean isDone) {
     changeForm("patient_email = NULL");
     var which = all.opened();
+    clock.forward(Duration.ofSeconds(1));
     refuse(which);
     assertThat(calls(which)).containsExactly("SENT", "PROBLEM");
     if (isDone) {
-      ways.told(which, ways.openCalls(which)).then().statusCode(204);
+      ways.told(which, shownCalls(which)).then().statusCode(204);
     }
     assertThat(says(which, "stop.onClosing"))
         .isEqualTo((isDone ? "TOLD_BEFORE" : "CALL") + " PATIENT");
@@ -391,23 +409,37 @@ class PatientMessagesTest {
   @ParameterizedTest
   @CsvSource({"1, 0, your request", "3, 0, one of your requests", "3, 2, one of your requests"})
   void itNeverSaysWhichOrHowMany(int requests, int closed, String says) {
-    var last = all.sent();
+    // One that waits for a signature is there already, and each of these is for the same form.
     for (var number = 1; number < requests; number++) {
+      var other = all.sent();
       if (number <= closed) {
-        closeByStaff(last);
+        closeByStaff(other);
       }
-      last = all.sent();
     }
-    leave();
-    var reference = last.link().asked().reference();
-    refuse(all.sendAgain(last));
-    closeByStaff(last);
+    var last = all.opened();
+    if (requests == 1) {
+      deleteTheUnsignedOne();
+    }
+    assertThat(leave())
+        .filteredOn(email -> email.text().contains("We have sent"))
+        .hasSize(requests - closed)
+        .last()
+        .satisfies(email -> assertThat(email.text()).contains(says + " for records"));
+    refuse(last);
     assertThat(leave())
         .singleElement()
         .satisfies(email ->
             assertThat(email.text())
                 .contains("There is a problem with " + says + ".")
-                .doesNotContain("3", reference, "Middle"));
+                .doesNotContain("3", last.link().asked().reference(), "Middle"));
+  }
+
+  private void deleteTheUnsignedOne() {
+    helper.asAdministrator(
+        "DELETE FROM transfers.request_opening WHERE request_id = '%s'"
+            .formatted(all.one().request()));
+    helper.asAdministrator(
+        "DELETE FROM transfers.request WHERE id = '%s'".formatted(all.one().request()));
   }
 
   // SIGNER, NO_SIGNER and UNSIGNED
@@ -460,7 +492,8 @@ class PatientMessagesTest {
     refuse(which);
     assertThat(all.statusOf(which)).isEqualTo("REFUSED");
     assertThat(rows(which)).isEmpty();
-    assertThat(calls(which)).containsExactly("SENT", "PROBLEM");
+    assertThat(calls(which)).containsExactlyInAnyOrder("SENT", "PROBLEM");
+    assertThat(shown(which)).containsExactly("PROBLEM");
     assertThat(all.page(which).getString("waiting.calls[0].phone")).isNull();
   }
 
@@ -489,24 +522,25 @@ class PatientMessagesTest {
       assertThat(calls(which)).containsExactly(message);
       var page = all.page(which);
       assertThat(page.getBoolean("waiting.calls[0].stillToSign")).isTrue();
-      assertThat(seen.of(all.one()).getBoolean("tasks[0].stillToSign")).isTrue();
+      assertThat(
+              seen.of(all.one())
+                  .getBoolean(
+                      "tasks.find { it.id == 'request-%s' }.stillToSign"
+                          .formatted(which.request())))
+          .isTrue();
     } else {
       assertThat(rows(which)).containsExactly(message + " WAITING " + PATIENT);
       assertThat(calls(which)).isEmpty();
     }
   }
 
+  /** The Request of the form that really nobody has signed. */
   private Sent unsigned() {
-    var which = all.sent();
-    helper.asAdministrator("DELETE FROM core.email");
-    helper.asAdministrator("TRUNCATE core.history");
-    behindTheDatabase(
-        """
-        UPDATE transfers.request SET status = 'WAITING_FOR_SIGNATURE', sent_to = NULL
-        WHERE id = '%s'\
-        """
-            .formatted(which.request()));
-    return which;
+    return ofForm(all.one().request());
+  }
+
+  private Sent ofForm(Object request) {
+    return new Sent(all.one(), null, request.toString(), null, null);
   }
 
   /** What belongs to it goes with it, or nothing of it could ever be deleted. */
@@ -517,12 +551,20 @@ class PatientMessagesTest {
     changeForm("someone_else_signs = " + isForAnother);
     closeByStaff(which);
     leave();
+    if (!isForAnother) {
+      report(which, PatientMessage.PROBLEM, EmailReports.Kind.RETURNED);
+      assertThat(history(which))
+          .containsExactly("EMAILED PROBLEM PATIENT", "NOT_EMAILED PROBLEM CAME_BACK PATIENT");
+    }
+    assertThat(calls(which)).containsExactly("PROBLEM");
+    var isThere =
+        "SELECT count(*) FROM transfers.request WHERE id = '%s'".formatted(which.request());
     clock.forward(Duration.ofDays(29));
     all.cleanUp();
-    assertThat(all.ask("SELECT count(*) FROM transfers.request")).isEqualTo("1");
+    assertThat(all.ask(isThere)).isEqualTo("1");
     clock.forward(Duration.ofDays(2));
     all.cleanUp();
-    assertThat(all.ask("SELECT count(*) FROM transfers.request")).isEqualTo("0");
+    assertThat(all.ask(isThere)).isEqualTo("0");
     assertThat(history(which)).isEmpty();
     assertThat(calls(which)).isEmpty();
     assertThat(rows(which)).isEmpty();
@@ -534,17 +576,19 @@ class PatientMessagesTest {
   void withoutAnAddressEachOneIsACall() {
     changeForm("patient_email = NULL");
     var which = all.opened();
+    assertThat(shown(which)).containsExactly("SENT");
     assertThat(says(which, "stop.onClosing")).isEqualTo("CALL PATIENT");
+    clock.forward(Duration.ofSeconds(1));
     all.move(which, Status.COMPLETE);
+    assertThat(shown(which)).containsExactly("ARRIVED");
     which = all.sendAgain(which);
+    assertThat(shown(which)).containsExactly("SENT", "ARRIVED");
     clock.forward(Duration.ofSeconds(1));
     closeByStaff(which);
     assertThat(calls(which)).containsExactly("SENT", "ARRIVED", "PROBLEM");
     assertThat(rows(which)).isEmpty();
     assertThat(history(which)).isEmpty();
-    // The end is the newest news, and it is the one to begin with.
-    assertThat(all.page(which).getList("waiting.reasons.message"))
-        .containsExactly("SENT", "ARRIVED", "PROBLEM");
+    assertThat(shown(which)).containsExactly("ARRIVED", "PROBLEM");
     seen.areTheSameEverywhere(all.one(), practices.person(all.one(), "STAFF"));
   }
 
@@ -663,14 +707,242 @@ class PatientMessagesTest {
     assertThat(rows(second)).containsExactly("SENT WAITING " + PATIENT);
     report(which, PatientMessage.SENT, EmailReports.Kind.COMPLAINT);
     assertThat(leave()).isEmpty();
-    assertThat(rows(second)).containsExactly("SENT FAILED");
+    assertThat(rows(second)).isEmpty();
     assertThat(calls(second)).containsExactly("SENT");
     assertThat(history(second)).endsWith("NOT_EMAILED SENT NOT_DELIVERED PATIENT");
     // This is where an emailed form looks, too.
+    assertThat(spamReports()).containsExactly(hash(PATIENT));
+    assertThat(all.ask("SELECT practice_id FROM transfers.form_spam_report"))
+        .isEqualTo(all.one().id().toString());
+  }
+
+  private List<String> spamReports() {
+    return helper.asAdministrator(
+        "SELECT encode(address_hash, 'hex') FROM transfers.form_spam_report");
+  }
+
+  /** The mark of somebody who signed stops their address, and not the one of the Patient. */
+  @Test
+  void aMarkOfWhoeverSignedIsForTheirAddress() {
+    signedBySomebodyElse(SIGNER);
+    var which = told();
+    report(which, PatientMessage.SENT, EmailReports.Kind.COMPLAINT);
+    assertThat(spamReports()).containsExactly(hash(SIGNER));
+    assertThat(history(which)).endsWith("NOT_EMAILED SENT MARKED_AS_SPAM SOMEONE_ELSE");
+  }
+
+  /** What was true when it left, and is true no more. There is no newer message. */
+  @ParameterizedTest
+  @EnumSource(
+      value = EmailReports.Kind.class,
+      names = {"NOT_TRIED", "RETURNED", "NO_MAILBOX", "COMPLAINT"})
+  void aProblemThatIsOverIsNoCall(EmailReports.Kind kind) {
+    var which = all.sendAgain(after(PatientMessage.PROBLEM));
+    leave();
+    assertThat(rows(which)).containsExactly("SENT SENT", "PROBLEM SENT");
+    report(which, PatientMessage.PROBLEM, kind);
+    assertThat(calls(which)).isEmpty();
+  }
+
+  /** The address of the older one is gone at once, and not only when it would have left. */
+  @Test
+  void somethingNewerRemovesWhatWaits() {
+    var which = told();
+    refuse(which);
+    clock.forward(Duration.ofSeconds(1));
+    move(which, Status.CLOSED, ClosedReason.WITHDRAWN);
+    assertThat(rows(which)).containsExactly("SENT SENT", "WITHDRAWN WAITING " + PATIENT);
+    assertThat(history(which))
+        .containsExactly(
+            "EMAILED SENT PATIENT",
+            "EMAILED PROBLEM PATIENT",
+            "NOT_EMAILED PROBLEM OVERTAKEN PATIENT",
+            "EMAILED WITHDRAWN PATIENT");
+  }
+
+  /** The Patient heard of the sending, and has to hear now that it arrived. */
+  @Test
+  void anOldOneThatCameBackIsNoCallBesideANewerCall() {
+    var which = told();
+    changeForm("patient_email = NULL");
+    all.move(which, Status.COMPLETE);
+    which = all.sendAgain(which);
+    assertThat(calls(which)).containsExactly("ARRIVED");
+    report(which, PatientMessage.SENT, EmailReports.Kind.RETURNED);
+    assertThat(calls(which)).containsExactly("ARRIVED");
+  }
+
+  /** It was read, so the same within 24 hours is nothing new, although it became no call. */
+  @Test
+  void aProblemThatWasMarkedWasHeard() {
+    var which = all.sendAgain(after(PatientMessage.PROBLEM));
+    report(which, PatientMessage.PROBLEM, EmailReports.Kind.COMPLAINT);
+    assertThat(says(which, "stop.onClosing")).isEqualTo("TOLD_BEFORE PATIENT");
+    closeByStaff(which);
+    assertThat(calls(which)).isEmpty();
+    assertThat(leave()).isEmpty();
+  }
+
+  /** The one that came back is the one that doesn't count, and not the newest. */
+  @Test
+  void onlyTheOneThatCameBackDoesNotCount() {
+    all.set(Setting.PROBLEM_MESSAGES_PER_DAY, 2);
+    var which = told();
+    closeByStaff(which);
+    emails.sendDue();
+    var first = messageOfProblem(which);
+    reopen(which);
+    clock.forward(Duration.ofHours(2));
+    closeByStaff(which);
+    emails.sendDue();
+    reopen(which);
+    ways.report(first, EmailReports.Kind.RETURNED);
+    // The one that is left was 22 hours ago, and two are allowed.
+    clock.forward(Duration.ofHours(22));
+    assertThat(says(which, "stop.onClosing")).isEqualTo("CALL PATIENT");
+    closeByStaff(which);
+    assertThat(calls(which)).containsExactly("PROBLEM");
+  }
+
+  private String messageOfProblem(Sent which) {
+    return all.ask(
+        """
+        SELECT message_id FROM core.email WHERE about_id = '%s' AND template = 'PERSON_PROBLEM'
+        ORDER BY id DESC\
+        """
+            .formatted(which.request()));
+  }
+
+  // A call is there only while it is true
+
+  /** And it is the same call again when it is true again. */
+  @Test
+  void aCallIsThereOnlyWhileItIsTrue() {
+    changeForm("patient_email = NULL");
+    var which = all.opened();
+    clock.forward(Duration.ofSeconds(1));
+    refuse(which);
+    var problem = shownCalls(which);
+    assertThat(shown(which)).containsExactly("PROBLEM");
+    which = all.sendAgain(which);
+    assertThat(shown(which)).containsExactly("SENT");
+    // A page that is older than this can't end it.
+    ways.told(which, problem).then().statusCode(409);
+    assertThat(calls(which)).containsExactly("SENT", "PROBLEM");
+    all.openAgain(which);
+    refuse(which);
+    assertThat(shownCalls(which)).isEqualTo(problem);
+    ways.told(which, problem).then().statusCode(204);
+    assertThat(calls(which)).containsExactly("SENT", "PROBLEM done");
+    assertThat(shown(which)).isEmpty();
+  }
+
+  /** It can be older than what else they must hear. But it is how it stands now. */
+  @Test
+  void aProblemIsSaidLast() {
+    changeForm("patient_email = NULL");
+    var which = all.opened();
+    clock.forward(Duration.ofSeconds(1));
+    refuse(which);
+    which = all.sendAgain(which);
+    all.move(which, Status.COMPLETE);
+    which = all.sendAgain(which);
+    all.openAgain(which);
+    clock.forward(Duration.ofDays(2));
+    refuse(which);
+    assertThat(calls(which)).containsExactly("SENT", "PROBLEM", "ARRIVED");
+    assertThat(shown(which)).containsExactly("ARRIVED", "PROBLEM");
+  }
+
+  /** The page and the list ask the database, and whoever writes an email asks the same in Java. */
+  @Test
+  void theDatabaseKnowsTheSameTruth() throws Exception {
+    var news = Class.forName("com.filesacross.transfers.requests.PatientNews");
+    var field = news.getDeclaredField("SQL");
+    field.setAccessible(true);
+    var isTrue =
+        news.getDeclaredMethod(
+            "isTrue", PatientMessage.class, Status.class, ClosedReason.class, EmailState.class);
+    isTrue.setAccessible(true);
+    var which = sentButNotLeft();
+    var states = new ArrayList<EmailState>(List.of(EmailState.values()));
+    states.add(null);
+    for (var state : states) {
+      bringRequestEmailTo(state);
+      for (var status : Status.values()) {
+        for (var reason :
+            status == Status.CLOSED
+                ? List.of(ClosedReason.values())
+                : Collections.<ClosedReason>singletonList(null)) {
+          var found =
+              helper.asAdministrator(
+                  """
+                  SELECT c.about FROM (VALUES ('SENT'), ('ARRIVED'), ('PROBLEM'), ('WITHDRAWN'))
+                    AS c (about), (SELECT '%s'::uuid AS id, '%s' AS status, %s::text
+                    AS closed_reason) AS r WHERE %s\
+                  """
+                      .formatted(
+                          which.request(),
+                          status,
+                          reason == null ? "NULL" : "'" + reason + "'",
+                          field.get(null)));
+          var wanted = new ArrayList<String>();
+          for (var message : PatientMessage.values()) {
+            if ((boolean) isTrue.invoke(null, message, status, reason, state)) {
+              wanted.add(message.name());
+            }
+          }
+          assertThat(found)
+              .as("%s %s, and its email is %s", status, reason, state)
+              .containsExactlyInAnyOrderElementsOf(wanted);
+        }
+      }
+    }
+  }
+
+  /** Only forwards, from one that waits. */
+  private void bringRequestEmailTo(EmailState state) {
+    if (state == null) {
+      helper.asAdministrator("DELETE FROM core.email WHERE template = 'REQUEST'");
+      return;
+    }
+    var over =
+        "recipient = NULL, subject = NULL, body = NULL, closed_link = NULL, sender_name = NULL,"
+            + " reply_to = NULL, try_failed = false, ";
+    var sent = over + "state = 'SENT', message_id = 'recorded-invented'," + " report = ";
+    behindTheDatabase(
+        "UPDATE core.email SET %s WHERE template = 'REQUEST'"
+            .formatted(
+                switch (state) {
+                  case NOT_SENT -> "try_failed = false";
+                  case TRYING_AGAIN -> "try_failed = true";
+                  case FAILED -> over + "state = 'FAILED', message_id = NULL, report = NULL";
+                  case SENT -> sent + "NULL";
+                  default -> sent + "'" + state + "'";
+                }));
     assertThat(
             helper.asAdministrator(
-                "SELECT practice_id || ' ' || encode(address_hash, 'hex') FROM transfers.form_spam_report"))
-        .containsExactly(all.one().id() + " " + hash(PATIENT));
+                "SELECT %s FROM core.email e WHERE template = 'REQUEST'".formatted(EmailState.SQL)))
+        .containsExactly(state.name());
+  }
+
+  // The limit for each address
+
+  /** From one practice in 24 hours, whatever they are about. */
+  @Test
+  void afterTenInADaySomebodyPhones() {
+    var which = told();
+    for (var more = 0; more < 9; more++) {
+      all.sent();
+      leave();
+    }
+    assertThat(says(which, "stop.onClosing")).isEqualTo("CALL PATIENT");
+    refuse(which);
+    assertThat(calls(which)).containsExactly("PROBLEM");
+    clock.forward(Duration.ofDays(1));
+    var later = all.opened();
+    assertThat(leave()).hasSize(1);
+    assertThat(calls(later)).isEmpty();
   }
 
   private String hash(String address) {
@@ -684,6 +956,7 @@ class PatientMessagesTest {
         "INSERT INTO transfers.form_spam_report VALUES ('%s', '\\x%s', '%s')"
             .formatted(all.one().id(), hash(PATIENT), clock.instant()));
     var which = all.opened();
+    clock.forward(Duration.ofSeconds(1));
     refuse(which);
     assertThat(rows(which)).isEmpty();
     assertThat(calls(which)).containsExactly("SENT", "PROBLEM");
@@ -695,6 +968,7 @@ class PatientMessagesTest {
   @Test
   void itWaitsForTheEmailWithTheRequest() {
     var which = sentButNotLeft();
+    assertThat(rows(which)).containsExactly("SENT WAITING " + PATIENT);
     helper.asAdministrator(
         "UPDATE core.email SET due_at = due_at + interval '20 days' WHERE template = 'REQUEST'");
     for (var day = 0; day < 19; day++) {
@@ -707,50 +981,95 @@ class PatientMessagesTest {
     assertThat(calls(which)).isEmpty();
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void withoutTheEmailWithTheRequestNobodyIsTold(boolean isRefused) {
-    var which = sentButNotLeft();
-    if (isRefused) {
-      move(which, Status.OPENED, null);
-      refuse(which);
-      assertThat(rows(which)).containsExactly("PROBLEM WAITING " + PATIENT);
-      return;
-    }
-    behindTheDatabase(
-        """
-        UPDATE core.email SET state = 'FAILED', recipient = NULL, subject = NULL, body = NULL,
-          closed_link = NULL, sender_name = NULL, reply_to = NULL WHERE template = 'REQUEST'\
-        """);
-    assertThat(leave()).isEmpty();
-    assertThat(rows(which)).containsExactly("SENT FAILED");
-    assertThat(calls(which)).isEmpty();
-    assertThat(history(which)).endsWith("NOT_EMAILED SENT OVERTAKEN PATIENT");
+  /** How the email with a Request can fail to tell the Old Practice. */
+  enum NotThere {
+    FAILED,
+    NOT_TRIED,
+    RETURNED,
+    NO_MAILBOX,
+    /** Its address was replaced before it left. */
+    REMOVED
   }
 
-  /** As at the moment when it left the list of Staff. */
+  /** Neither by email nor on the phone. The next sending tells them. */
+  @ParameterizedTest
+  @EnumSource(NotThere.class)
+  void whileTheOldPracticeHasNoEmailNobodyHearsThatItWasSent(NotThere why) {
+    for (var hasEmail : List.of(true, false)) {
+      changeForm("patient_email = " + (hasEmail ? "'%s'".formatted(PATIENT) : "NULL"));
+      var which = sentButNotLeft();
+      lose(which, why);
+      assertThat(leave()).isEmpty();
+      clock.forward(Duration.ofDays(1));
+      assertThat(leave()).isEmpty();
+      assertThat(shown(which)).isEmpty();
+      assertThat(rows(which)).isEqualTo(hasEmail ? List.of("SENT WAITING " + PATIENT) : List.of());
+      assertThat(calls(which)).isEqualTo(hasEmail ? List.of() : List.of("SENT"));
+
+      var address = why == NotThere.REMOVED ? "third@middle.example" : which.address();
+      which = all.sendAgain(ways.sentTo(which, address));
+      assertThat(leave()).hasSize(hasEmail ? 1 : 0);
+      assertThat(shown(which)).isEqualTo(hasEmail ? List.of() : List.of("SENT"));
+      assertThat(rows(which)).isEqualTo(hasEmail ? List.of("SENT SENT") : List.of());
+    }
+  }
+
+  private void lose(Sent which, NotThere why) {
+    switch (why) {
+      case REMOVED -> practices.replaceAddress(all.two(), which.entry(), "third@middle.example");
+      case FAILED ->
+          behindTheDatabase(
+              """
+              UPDATE core.email SET state = 'FAILED', recipient = NULL, subject = NULL,
+                body = NULL, closed_link = NULL, sender_name = NULL, reply_to = NULL
+              WHERE template = 'REQUEST' AND about_id = '%s'\
+              """
+                  .formatted(which.request()));
+      case NOT_TRIED, RETURNED, NO_MAILBOX -> {
+        people.sendOthers();
+        ways.report(
+            all.ask(
+                "SELECT message_id FROM core.email WHERE template = 'REQUEST' AND about_id = '%s'"
+                    .formatted(which.request())),
+            EmailReports.Kind.valueOf(why.name()));
+      }
+    }
+  }
+
+  /** Whoever refused it has it, whatever the outbox says. */
+  @Test
+  void aProblemDoesNotWaitForTheEmailWithTheRequest() {
+    var which = sentButNotLeft();
+    move(which, Status.OPENED, null);
+    refuse(which);
+    assertThat(rows(which)).containsExactly("PROBLEM WAITING " + PATIENT);
+    assertThat(history(which))
+        .containsExactly(
+            "EMAILED SENT PATIENT",
+            "NOT_EMAILED SENT OVERTAKEN PATIENT",
+            "EMAILED PROBLEM PATIENT");
+  }
+
+  /** As at the moment when it left the list of Staff. Nothing has left yet. */
   private Sent sentButNotLeft() {
-    var which = all.sent();
-    helper.asAdministrator(
-        "DELETE FROM core.email WHERE template LIKE 'PERSON_%' OR template = 'REQUEST'");
-    helper.asAdministrator("TRUNCATE core.history");
-    closeByStaff(which);
-    reopen(which);
-    helper.asAdministrator("DELETE FROM core.email");
-    helper.asAdministrator("TRUNCATE core.history");
+    var which = all.ready();
     all.press(all.one(), which.request(), "send", which.address()).then().statusCode(204);
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
-    assertThat(rows(which)).containsExactly("SENT WAITING " + PATIENT);
     return which;
   }
 
-  /** A suspension holds it. After seven days it is no news that an email can bring. */
+  /**
+   * A suspension holds it. After seven days a problem is no news that an email can bring. That it
+   * was sent is asked again when it leaves, so it can wait.
+   */
   @ParameterizedTest
-  @CsvSource({"6, true", "8, false"})
-  void aSuspensionHoldsIt(int days, boolean isEmailed) {
-    var which = told();
-    refuse(which);
+  @CsvSource({"PROBLEM, 6, true", "PROBLEM, 8, false", "SENT, 8, true"})
+  void aSuspensionHoldsIt(PatientMessage message, int days, boolean isEmailed) {
+    var which = message == PatientMessage.SENT ? all.opened() : told();
+    if (message == PatientMessage.PROBLEM) {
+      refuse(which);
+    }
     behindTheDatabase(
         "UPDATE core.practice SET status = 'SUSPENDED' WHERE id = '%s'".formatted(all.one().id()));
     assertThat(leave()).isEmpty();
@@ -758,19 +1077,127 @@ class PatientMessagesTest {
     behindTheDatabase(
         "UPDATE core.practice SET status = 'ACTIVE' WHERE id = '%s'".formatted(all.one().id()));
     assertThat(leave()).hasSize(isEmailed ? 1 : 0);
-    assertThat(calls(which)).isEqualTo(isEmailed ? List.of() : List.of("PROBLEM"));
+    assertThat(calls(which)).isEqualTo(isEmailed ? List.of() : List.of(message.name()));
   }
 
-  /** It went to an address that the form doesn't have any more. */
+  // The address of the form is changed while another Request of it still waits for the signature
+
+  /** Another Request of the form that nobody has signed. */
+  private Sent another() {
+    return ofForm(
+        all.ask(
+            """
+            INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+              created_at, practice_id)
+            SELECT gen_random_uuid(), pack_id, '%s', 'QQQ-RRR', status, status_since, created_at,
+              practice_id FROM transfers.request WHERE id = '%s' RETURNING id\
+            """
+                .formatted(all.entry("NSW"), all.one().request())));
+  }
+
+  /** As Staff do it on the page of the form. Its Old Practices stay. */
+  private void saveForm(String email) {
+    var pack =
+        "/api/staff/practices/%s/signing-packs/%s"
+            .formatted(all.one().id(), all.one().signingPack());
+    var staff = practices.person(all.one(), "STAFF");
+    var session = practices.sessionOf(staff);
+    var page = UUID.randomUUID();
+    var opened = postIn(session, pack + "/open", Map.of("page", page, "openedBy", staff.email()));
+    opened.then().statusCode(200);
+    var form = opened.jsonPath();
+    var born = LocalDate.parse(form.getString("dateOfBirth"));
+    var details =
+        Map.of(
+            "name",
+            form.getString("name"),
+            "dateOfBirth",
+            "%d/%d/%d".formatted(born.getDayOfMonth(), born.getMonthValue(), born.getYear()),
+            "email",
+            email,
+            "phone",
+            "0491 570 156",
+            "someoneElseSigns",
+            form.getBoolean("someoneElseSigns"));
+    postIn(
+            session,
+            pack,
+            Map.of(
+                "version",
+                form.getInt("version"),
+                "typedBy",
+                staff.email(),
+                "page",
+                page,
+                "details",
+                details,
+                "oldPractices",
+                helper.asAdministrator(
+                    """
+                    SELECT entry_id FROM transfers.request
+                    WHERE pack_id = '%s' AND status = 'WAITING_FOR_SIGNATURE'\
+                    """
+                        .formatted(all.one().signingPack())),
+                "shown",
+                List.of()))
+        .then()
+        .statusCode(200);
+  }
+
+  /** It would go to an address that the form doesn't have any more. */
   @Test
   void afterTheAddressChangedSomebodyPhones() {
-    var which = told();
-    refuse(which);
-    changeForm("patient_email = 'mia.newer@patient.example'");
+    var which = unsigned();
+    another();
+    closeByStaff(which);
+    saveForm(NEWER);
     assertThat(leave()).isEmpty();
-    assertThat(rows(which)).containsExactly("SENT SENT", "PROBLEM FAILED");
+    assertThat(rows(which)).isEmpty();
     assertThat(calls(which)).containsExactly("PROBLEM");
     assertThat(history(which)).endsWith("NOT_EMAILED PROBLEM NOT_DELIVERED PATIENT");
+  }
+
+  /** It is the address that marked it, and never the one that the form has by then. */
+  @Test
+  void aMarkAsSpamIsForTheAddressItWentTo() {
+    var which = unsigned();
+    var second = another();
+    closeByStaff(which);
+    leave();
+    saveForm(NEWER);
+    report(which, PatientMessage.PROBLEM, EmailReports.Kind.COMPLAINT);
+    assertThat(spamReports()).containsExactly(hash(PATIENT));
+    assertThat(says(second, "stop.onClosing")).isEqualTo("EMAIL PATIENT");
+    closeByStaff(second);
+    assertThat(leave()).singleElement().satisfies(one -> assertThat(one.to()).isEqualTo(NEWER));
+  }
+
+  /** What came back says nothing about the right address. */
+  @Test
+  void aCorrectedAddressIsEmailedAgain() {
+    var which = unsigned();
+    var second = another();
+    closeByStaff(which);
+    leave();
+    report(which, PatientMessage.PROBLEM, EmailReports.Kind.NO_MAILBOX);
+    assertThat(says(second, "stop.onClosing")).isEqualTo("CALL PATIENT");
+    saveForm(NEWER);
+    assertThat(says(second, "stop.onClosing")).isEqualTo("EMAIL PATIENT");
+    closeByStaff(second);
+    assertThat(leave()).singleElement().satisfies(one -> assertThat(one.to()).isEqualTo(NEWER));
+  }
+
+  /** Nobody at the new address knows what the old one was told. */
+  @Test
+  void whatAnotherAddressWasToldDoesNotCount() {
+    var which = unsigned();
+    another();
+    closeByStaff(which);
+    leave();
+    reopen(which);
+    assertThat(says(which, "stop.onClosing")).isEqualTo("TOLD_BEFORE PATIENT");
+    saveForm(NEWER);
+    assertThat(says(which, "stop.onClosing")).isEqualTo("EMAIL PATIENT");
   }
 
   /** Then no email has a name or a number of it. */
@@ -822,18 +1249,36 @@ class PatientMessagesTest {
   // At the same moment, and other practices
 
   /** The one that waits for the other finds its message and adds none. */
-  @Test
-  void twoEndsAtOnceAreSaidOnce() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void twoEndsAtOnceAreSaidOnce(boolean isRefusedFirst) throws Exception {
     var which = told();
-    var refused = CompletableFuture.runAsync(() -> refuse(which));
-    var closed = CompletableFuture.runAsync(() -> closeByStaff(which));
-    for (var end : List.of(refused, closed)) {
-      // Once it is closed, nobody can refuse it any more.
-      end.handle((_, _) -> null).get(30, TimeUnit.SECONDS);
+    Callable<Void> refusal =
+        () -> {
+          refuse(which);
+          return null;
+        };
+    Callable<Void> closing =
+        () -> {
+          closeByStaff(which);
+          return null;
+        };
+    var both =
+        helper.whileLocked(
+            "SELECT FROM transfers.request WHERE id = '%s' FOR UPDATE".formatted(which.request()),
+            isRefusedFirst ? refusal : closing,
+            isRefusedFirst ? closing : refusal);
+    both.getFirst().get();
+    if (isRefusedFirst) {
+      both.getLast().get();
+    } else {
+      // Nobody can refuse what is closed.
+      assertThatThrownBy(() -> both.getLast().get()).isInstanceOf(ExecutionException.class);
     }
     assertThat(all.statusOf(which)).startsWith("CLOSED");
     assertThat(history(which)).filteredOn(one -> one.startsWith("EMAILED PROBLEM")).hasSize(1);
     assertThat(leave()).hasSize(1);
+    assertThat(calls(which)).isEmpty();
   }
 
   @Test
@@ -858,5 +1303,88 @@ class PatientMessagesTest {
             });
     assertThat(found).isZero();
     assertThat(seen.ids(all.two())).isEmpty();
+  }
+
+  // Every change of the table
+
+  /** What is due, by the table of the story and not by the code. */
+  private static String dueBy(Status to, ClosedReason reason) {
+    return switch (to + (to == Status.CLOSED ? " " + reason : "")) {
+      case "SENT" -> "SENT";
+      case "COMPLETE" -> "ARRIVED";
+      case "REFUSED", "CLOSED EXPIRED", "CLOSED NOT_SENT_IN_TIME", "CLOSED CLOSED_BY_STAFF" ->
+          "PROBLEM";
+      case "CLOSED WITHDRAWN" -> "WITHDRAWN";
+      default -> null;
+    };
+  }
+
+  /** By the only way that changes a status, with an address and without one. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void everyChangeTellsWhatTheTableSays(boolean hasEmail) {
+    if (!hasEmail) {
+      changeForm("patient_email = NULL");
+    }
+    var which = all.ready();
+    var changes = 0;
+    for (var change : StatusTable.ALL) {
+      if (change.from() == null) {
+        continue;
+      }
+      // For a Request that is closed, the reasons are those that it was closed for.
+      var wasClosed = change.from() == Status.CLOSED;
+      for (var reason :
+          change.reasons().isEmpty()
+              ? Collections.<ClosedReason>singletonList(null)
+              : List.copyOf(change.reasons())) {
+        helper.asAdministrator("DELETE FROM core.email WHERE template <> 'REQUEST'");
+        helper.asAdministrator("TRUNCATE core.history, transfers.patient_call");
+        clock.forward(Duration.ofDays(2));
+        behindTheDatabase(
+            "UPDATE transfers.request SET status = '%s', closed_reason = %s WHERE id = '%s'"
+                .formatted(
+                    change.from(), wasClosed ? "'" + reason + "'" : "NULL", which.request()));
+        move(which, change.to(), wasClosed ? null : reason);
+        var due = dueBy(change.to(), wasClosed ? null : reason);
+        var as = change.from() + " to " + change.to() + " " + reason;
+        assertThat(history(which))
+            .as(as)
+            .isEqualTo(
+                due == null || !hasEmail ? List.of() : List.of("EMAILED " + due + " PATIENT"));
+        assertThat(rows(which))
+            .as(as)
+            .isEqualTo(due == null || !hasEmail ? List.of() : List.of(due + " WAITING " + PATIENT));
+        assertThat(calls(which))
+            .as(as)
+            .isEqualTo(due == null || hasEmail ? List.of() : List.of(due));
+        changes++;
+      }
+    }
+    assertThat(changes).isGreaterThan(StatusTable.ALL.size());
+  }
+
+  /** The Patient isn't forgotten, and the Request isn't half closed. */
+  @Test
+  void aFaultWhileItIsWrittenUndoesTheWholeChange() {
+    var which = told();
+    helper.asAdministrator(
+        """
+        CREATE FUNCTION core.invented_fault() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN RAISE EXCEPTION 'invented'; END $$;
+        CREATE TRIGGER invented_fault BEFORE INSERT ON core.email FOR EACH ROW
+          WHEN (NEW.template LIKE 'PERSON\\_%') EXECUTE FUNCTION core.invented_fault()\
+        """);
+    var before = history(which);
+    try {
+      assertThatThrownBy(() -> closeByStaff(which)).isInstanceOf(RuntimeException.class);
+      assertThat(all.statusOf(which)).isEqualTo("OPENED");
+      assertThat(history(which)).isEqualTo(before);
+      assertThat(calls(which)).isEmpty();
+    } finally {
+      helper.asAdministrator("DROP FUNCTION core.invented_fault CASCADE");
+    }
+    closeByStaff(which);
+    assertThat(leave()).hasSize(1);
   }
 }
