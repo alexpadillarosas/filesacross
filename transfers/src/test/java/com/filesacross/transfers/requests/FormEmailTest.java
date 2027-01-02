@@ -65,6 +65,36 @@ class FormEmailTest {
             """);
   }
 
+  /** Nobody has checked anything yet, so it names nobody, no Old Practice and no Reference. */
+  @Test
+  void theOneAfterAPublicPageSaysOnlyThis() {
+    var letter =
+        Wordings.example(
+            Template.PAGE_FORM_SIGNED,
+            Map.of(
+                Field.PRACTICE_NAME,
+                "Invented Hill Clinic",
+                Field.PHONE,
+                FormWords.grouped("0255501199")),
+            FormEmails.WORDS.text(Template.PAGE_FORM_SIGNED));
+    assertThat(letter.subject()).isEqualTo("We have your form, Invented Hill Clinic");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            We have your form. We will check the details first. Nothing has been sent to your old \
+            practice yet.
+
+            Please never email a copy of an ID to us.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199.
+
+            Thank you,
+            Invented Hill Clinic\
+            """);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"https://evil.example/x", "www.evil.example", "a.b@c.d", "{FORM_LINK}"})
   void aNameIsNeverALink(String typed) {

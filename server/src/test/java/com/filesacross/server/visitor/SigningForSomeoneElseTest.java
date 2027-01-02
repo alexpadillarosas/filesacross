@@ -19,6 +19,7 @@ import com.filesacross.core.database.Transactions;
 import com.filesacross.core.history.Actor;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.SignedPapers;
 import com.filesacross.server.testing.Sites;
 import com.filesacross.server.testing.StoredFiles;
 import com.filesacross.server.testing.TestClock;
@@ -73,6 +74,7 @@ class SigningForSomeoneElseTest {
   @Inject TwoPractices practices;
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
+  @Inject SignedPapers papers;
 
   private Both both;
   private Person staff;
@@ -642,11 +644,15 @@ class SigningForSomeoneElseTest {
     openRequest().then().body("status", equalTo("SENT"));
   }
 
-  /** Such as for a form on paper, or if the row of the signer were ever lost. */
+  /**
+   * If the row of the signer were ever lost. On paper that can't happen, because the signer is a
+   * part of the form there: nothing is sent before the check of whoever signed, and messages go to
+   * that person.
+   */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void whenNothingSaysWhoSignedNothingIsSentAndNobodyGetsAMessage(boolean hasForm) {
-    if (hasForm) {
+  void whenNothingSaysWhoSignedNothingIsSentAndNobodyGetsAMessage(boolean isOnScreen) {
+    if (isOnScreen) {
       signedBySomeoneElse();
       helper.asAdministrator("DELETE FROM transfers.signer");
       openRequest()
@@ -656,11 +662,28 @@ class SigningForSomeoneElseTest {
           .body("signedForm.canCheck", equalTo(false));
     } else {
       someoneElseSigns();
-      move(Status.READY_TO_SEND, null);
+      papers.clear();
+      papers.sign(papers.desk(both.one(), request, staff));
+      openRequest()
+          .then()
+          .body("missing", contains("SIGNER_CHECK"))
+          .body("signedForm", nullValue())
+          .body("paperForm.signer.name", equalTo(SignedPapers.SIGNER))
+          .body("paperForm.canCheck", equalTo(true));
     }
     assertThat(missing()).containsExactly(MissingForSending.SIGNER_CHECK);
-    assertThatThrownBy(() -> move(Status.SENT, null)).isInstanceOf(NotReadyToSendException.class);
-    assertThatThrownBy(this::contact).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> move(Status.SENT, null))
+        .isInstanceOfSatisfying(
+            NotReadyToSendException.class,
+            refused ->
+                assertThat(refused.missing()).containsExactly(MissingForSending.SIGNER_CHECK));
+    if (isOnScreen) {
+      assertThatThrownBy(this::contact).isInstanceOf(IllegalStateException.class);
+    } else {
+      assertThat(contact())
+          .isEqualTo(new PatientContact(SignedPapers.SIGNER, SignedPapers.SIGNER_EMAIL, null));
+    }
+    // That is the check of the form on a screen, and nobody signed there who is known.
     assertRefused(check(0, SEEN), 404, "not-found");
   }
 
@@ -852,7 +875,7 @@ class SigningForSomeoneElseTest {
   }
 
   private PatientContact contact() {
-    return inPractice(connection -> PatientContact.of(connection, UUID.fromString(pack)));
+    return inPractice(connection -> PatientContact.ofRequest(connection, request));
   }
 
   /** The release before this one names nobody, and there only Patients could sign. */

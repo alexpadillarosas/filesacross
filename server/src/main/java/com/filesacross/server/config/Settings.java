@@ -81,6 +81,24 @@ public class Settings {
    */
   public static final String FORM_BY_EMAIL = "FILESACROSS_FORM_BY_EMAIL_ENABLED";
 
+  /**
+   * Whether Staff can print a form and attach the signed paper. Empty means no. Production accepts
+   * nothing else, until a lawyer has read the words on that paper (T-19). Only another version of
+   * the program can change that.
+   */
+  public static final String PAPER_FORM = "FILESACROSS_PAPER_FORM_ENABLED";
+
+  /**
+   * Whether practices have a public page, where anybody can start. Empty means no, and {@code open}
+   * yes. Production accepts nothing but empty, so neither a screen nor a line in the settings of
+   * the server can open one. Only another version of the program can: it takes this refusal away
+   * once the whole form behind the page is finished, and the privacy notice for it is there.
+   */
+  public static final String PUBLIC_PAGES = "FILESACROSS_PUBLIC_PAGES";
+
+  private static final String NO_EMAILS = "no form can be emailed yet";
+  private static final String NO_PAPER = "no form can be signed on paper yet";
+
   private static final Pattern LOCAL_STORE =
       Pattern.compile("https?://127\\.0\\.0\\.1:\\d{1,5}/[a-z][a-z-]{1,40}");
 
@@ -206,7 +224,16 @@ public class Settings {
 
   /** Asked again, as above. */
   public static boolean emailsForms(String enabled, String profile) {
-    var problem = whyWrongForms(enabled, isProduction(profile));
+    return isOn(FORM_BY_EMAIL, NO_EMAILS, enabled, profile);
+  }
+
+  /** Asked again, as above. */
+  public static boolean takesPaperForms(String enabled, String profile) {
+    return isOn(PAPER_FORM, NO_PAPER, enabled, profile);
+  }
+
+  private static boolean isOn(String name, String why, String enabled, String profile) {
+    var problem = whyWrongSwitch(name, why, enabled, isProduction(profile));
     if (problem != null) {
       throw new UnsafeSettingsException(List.of(problem));
     }
@@ -214,13 +241,33 @@ public class Settings {
   }
 
   /** Null when it is right. */
-  private static String whyWrongForms(String enabled, boolean isProduction) {
+  private static String whyWrongSwitch(
+      String name, String why, String enabled, boolean isProduction) {
     if (enabled.isEmpty() || enabled.equals("false") || enabled.equals("true") && !isProduction) {
       return null;
     }
+    return isProduction ? name + " must be empty: " + why : name + " must be true, false or empty";
+  }
+
+  /** Asked again, as above. */
+  public static boolean opensPublicPages(String value, String profile) {
+    var problem = whyWrongPages(value, isProduction(profile));
+    if (problem != null) {
+      throw new UnsafeSettingsException(List.of(problem));
+    }
+    return value.equals("open");
+  }
+
+  /** Null when it is right. */
+  private static String whyWrongPages(String value, boolean isProduction) {
+    if (value.isEmpty() || value.equals("open") && !isProduction) {
+      return null;
+    }
     return isProduction
-        ? FORM_BY_EMAIL + " must be empty: no form can be emailed yet"
-        : FORM_BY_EMAIL + " must be true, false or empty";
+        ? PUBLIC_PAGES
+            + " must be empty: no public page can be opened before its whole form and the privacy"
+            + " notice for it are finished"
+        : PUBLIC_PAGES + " must be open or empty";
   }
 
   /** Asked again, as above. */
@@ -305,9 +352,17 @@ public class Settings {
     if (wrongUploads != null) {
       problems.add(wrongUploads);
     }
-    var wrongForms = whyWrongForms(get(FORM_BY_EMAIL), production);
+    var wrongForms = whyWrongSwitch(FORM_BY_EMAIL, NO_EMAILS, get(FORM_BY_EMAIL), production);
     if (wrongForms != null) {
       problems.add(wrongForms);
+    }
+    var wrongPapers = whyWrongSwitch(PAPER_FORM, NO_PAPER, get(PAPER_FORM), production);
+    if (wrongPapers != null) {
+      problems.add(wrongPapers);
+    }
+    var wrongPages = whyWrongPages(get(PUBLIC_PAGES), production);
+    if (wrongPages != null) {
+      problems.add(wrongPages);
     }
     for (var name :
         List.of(

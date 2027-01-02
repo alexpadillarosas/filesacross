@@ -55,6 +55,10 @@ function useValueText() {
     if (what === 'EMAIL' && before == null) {
       return t('changes.sentTo', { address: textOf(what, after) });
     }
+    // A practice chooses it once, and every address stays.
+    if (what === 'PUBLIC_PAGE_ADDRESS') {
+      return t('changes.publicPage', { address: textOf(what, after) });
+    }
     return t('changes.value', {
       what: t(`changes.what.${what}`),
       before: textOf(what, before),

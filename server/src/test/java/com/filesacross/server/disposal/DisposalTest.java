@@ -1,6 +1,7 @@
 package com.filesacross.server.disposal;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -18,6 +19,7 @@ import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.OutsideFiles;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.SignedPapers;
 import com.filesacross.server.testing.StoredFiles;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
@@ -71,6 +73,7 @@ class DisposalTest {
   @Inject RequestLifecycle lifecycle;
   @Inject OpenRequests openRequests;
   @Inject CleanUp cleanUp;
+  @Inject SignedPapers papers;
   @Inject EntryMoves moves;
 
   private Both both;
@@ -84,9 +87,12 @@ class DisposalTest {
   void aPackThatNobodySigned() {
     helper.startEmpty();
     both = practices.add();
+    practices.addReceipt(both.one());
+    practices.addReceipt(both.other());
     // The other practice keeps what was signed there, and who signed it.
     for (var table :
         List.of(
+            "transfers.receipt",
             "transfers.signer_check",
             "transfers.signer",
             "transfers.signed_form",
@@ -160,6 +166,7 @@ class DisposalTest {
     var staff = practices.person(both.one(), "STAFF");
     var body = new HashMap<String, String>(why);
     body.put("status", "WAITING_FOR_SIGNATURE");
+    body.put("since", helper.sinceOf(request));
     body.put("telling", "NOBODY");
     body.put("pressedBy", staff.email());
     postIn(
@@ -179,7 +186,7 @@ class DisposalTest {
             .run();
     said = output.toString(UTF_8);
     // Never whom it is about.
-    assertThat(said).doesNotContain("Zo", "Neversigned", "1961", PHONE, REFERENCE);
+    assertThat(withoutIds(said)).doesNotContain("Zo", "Neversigned", "1961", PHONE, REFERENCE);
     return isFine;
   }
 
@@ -425,6 +432,7 @@ class DisposalTest {
             RequestEvent.SIGNED_FORM_CHANGED,
             RequestEvent.SIGNER_CHECKED,
             RequestEvent.SIGNER_CHECK_CORRECTED,
+            RequestEvent.PAPER_FORM_CONFIRMED,
             RequestEvent.SENDING_STARTED,
             RequestEvent.SENDING_UNDONE,
             RequestEvent.SENDING_STOPPED,
@@ -440,6 +448,7 @@ class DisposalTest {
             RequestEvent.PAUSE_ENDED,
             RequestEvent.REMINDER_CHOSEN,
             RequestEvent.LINK_EXTENDED,
+            RequestEvent.LINK_END_WARNED,
             RequestEvent.ENDED_EMAIL_NOT_DELIVERED,
             RequestEvent.LINK_OPENED,
             RequestEvent.BROWSER_REMEMBERED,
@@ -464,7 +473,15 @@ class DisposalTest {
             RequestEvent.CHECK_DELAYED,
             RequestEvent.FILES_CONFIRMED,
             RequestEvent.FILE_NOT_THEIRS,
-            RequestEvent.SENT_FILE_REMOVED);
+            RequestEvent.FILES_RECEIVED,
+            RequestEvent.RECEIPT_NOT_DELIVERED,
+            RequestEvent.FILE_DOWNLOADED,
+            RequestEvent.ARRIVAL_EMAIL_NOT_DELIVERED,
+            RequestEvent.SENT_FILE_REMOVED,
+            RequestEvent.RECEIVED_FILES_CONFIRMED,
+            RequestEvent.UNCONFIRMED_FILES_DELETED,
+            RequestEvent.DELETION_WARNING_NOT_DELIVERED,
+            RequestEvent.MORE_FILES_ASKED);
     assertThat(
             helper.asAdministrator(
                 """
@@ -521,6 +538,57 @@ class DisposalTest {
 
     assertThat(left()).isEmpty();
     assertThat(helper.asAdministrator(entries)).isEmpty();
+  }
+
+  /**
+   * DELETE: somebody put the call to its Patient off, and somebody made it. Neither event nor row
+   * may keep the Request.
+   */
+  @Test
+  void aRequestWhosePatientWasPhonedGoesToo() {
+    var staff = practices.person(both.one(), "STAFF");
+    var session = practices.sessionOf(staff);
+    var path = "/api/staff/practices/%s/requests/%s".formatted(both.one().id(), request);
+    var page = Map.of("page", UUID.randomUUID(), "openedBy", staff.email());
+    var opened = postIn(session, path + "/open", page);
+    opened.then().statusCode(200);
+    postIn(
+            session,
+            path + "/call-again",
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "about",
+                "PATIENT",
+                "day",
+                "7/1/2027",
+                "version",
+                opened
+                    .jsonPath()
+                    .getString("waiting.calls.find { it.about == 'PATIENT' }.version")))
+        .then()
+        .statusCode(204);
+    postIn(
+            session,
+            path + "/told",
+            Map.of("pressedBy", staff.email(), "calls", List.of(both.one().patientCall())))
+        .then()
+        .statusCode(204);
+    var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
+    assertThat(helper.asAdministrator(entries)).contains("CALL_AGAIN_CHOSEN", "PERSON_TOLD");
+    closeWithWords();
+    after(30);
+    assertThat(dispose()).isTrue();
+
+    assertThat(left()).isEmpty();
+    assertThat(helper.asAdministrator(entries)).isEmpty();
+    for (var table : List.of("call_again", "patient_call")) {
+      assertThat(
+              helper.asAdministrator(
+                  "SELECT practice_id FROM transfers.%s WHERE practice_id = '%s'"
+                      .formatted(table, both.one().id())))
+          .isEmpty();
+    }
   }
 
   /** DELETE: a Practice Admin deleted a note of it before, which the History says. */
@@ -840,6 +908,9 @@ class DisposalTest {
       strings = {
         "UPDATE transfers.request SET only_waited = false WHERE id = '%s'",
         "UPDATE transfers.signing_pack SET signed_at = now()"
+            + " WHERE id = (SELECT pack_id FROM transfers.request WHERE id = '%s')",
+        // On paper, for another Request of the same pack.
+        "UPDATE transfers.signing_pack SET frozen_at = now()"
             + " WHERE id = (SELECT pack_id FROM transfers.request WHERE id = '%s')"
       })
   void eachSignOfASignatureIsEnough(String sign) {
@@ -1076,17 +1147,73 @@ class DisposalTest {
     assertThat(left()).containsExactly("pack", "request");
   }
 
+  /** The copy of a scan belongs to its Request, and its pack can stay. */
+  @ParameterizedTest
+  @CsvSource({"STORING, true", "STORED, false"})
+  void theCopyOfAScanStopsTheDeletionOfItsRequest(String state, boolean isFine) {
+    another("QQQ-RRR");
+    file("PAPER_FORM", request, state);
+    move(request, Status.CLOSED, ClosedReason.WITHDRAWN);
+    after(30);
+    assertThat(dispose()).isEqualTo(isFine);
+    assertThat(said)
+        .contains(
+            isFine
+                ? "Waiting until their unfinished files are gone: 1"
+                : "Request " + request + " was not deleted");
+    assertThat(left()).containsExactly("pack", "request");
+    if (isFine) {
+      helper.asAdministrator("DELETE FROM core.job");
+      cleanUp.runDue();
+      assertThat(StoredFiles.names()).isEmpty();
+      assertThat(dispose()).isTrue();
+      assertThat(left()).containsExactly("pack");
+    }
+  }
+
+  /**
+   * One Request was signed on paper, and the other one never. Only that one goes, with its print.
+   */
+  @Test
+  void aPaperStaysWhenTheOtherRequestOfItsFormGoes() {
+    var signed = another("QQQ-RRR");
+    practices.check(both.one(), "0255501199");
+    var staff = practices.person(both.one(), "STAFF");
+    papers.clear();
+    SignedPapers.print(papers.desk(both.one(), request, staff));
+    papers.sign(papers.desk(both.one(), signed, staff));
+    move(request, Status.CLOSED, ClosedReason.WITHDRAWN);
+    after(31);
+    assertThat(dispose()).isTrue();
+    assertThat(said).startsWith("Deleted unsigned requests: 1.");
+    assertThat(left()).containsExactly("pack");
+    assertThat(placesOf(request)).isEmpty();
+    assertThat(placesOf(signed))
+        .contains(
+            "transfers.request.id",
+            "transfers.paper_form.request_id",
+            "transfers.paper_print.request_id",
+            "core.stored_file.subject_id",
+            "core.history.subject_id");
+    assertThat(StoredFiles.names()).hasSize(1);
+  }
+
   private void file(String state) {
+    file("SIGNED_FORM", pack, state);
+  }
+
+  private void file(String purpose, String subject, String state) {
     var name = UUID.randomUUID().toString();
     StoredFiles.put(name, new byte[] {1});
     helper.asAdministrator(
         """
         INSERT INTO core.stored_file (id, purpose, subject_id, stored_name, hash, size, made_at,
           state, delete_at, practice_id)
-        VALUES (gen_random_uuid(), 'SIGNED_FORM', '%s', '%s', sha256('a'), 1, now(), '%s', %s, '%s')\
+        VALUES (gen_random_uuid(), '%s', '%s', '%s', sha256('a'), 1, now(), '%s', %s, '%s')\
         """
             .formatted(
-                pack,
+                purpose,
+                subject,
                 name,
                 state,
                 state.equals("STORED") ? "NULL" : "'2026-12-24T02:00:00Z'",
@@ -1195,7 +1322,7 @@ class DisposalTest {
             "core.stored_file SELECT practice_id state subject_id",
             "transfers.request SELECT closed_at delete_at id only_waited pack_id practice_id status",
             "transfers.request UPDATE id",
-            "transfers.signing_pack SELECT id practice_id signed_at",
+            "transfers.signing_pack SELECT frozen_at id practice_id signed_at",
             "transfers.signing_pack UPDATE id");
     assertThat(
             helper.asAdministrator(
@@ -1236,6 +1363,10 @@ class DisposalTest {
         "SELECT text FROM transfers.request_note",
         "DELETE FROM transfers.request_note",
         "DELETE FROM transfers.request_note_deletion",
+        "SELECT reasons FROM transfers.call_again",
+        "DELETE FROM transfers.call_again",
+        "SELECT about FROM transfers.patient_call",
+        "DELETE FROM transfers.patient_call",
         "SET ROLE filesacross_lookup",
         "SET ROLE filesacross_migrator",
         "CREATE TEMPORARY TABLE a (id int)",
