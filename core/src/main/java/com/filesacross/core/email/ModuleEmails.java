@@ -2,6 +2,7 @@ package com.filesacross.core.email;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -51,6 +52,15 @@ public interface ModuleEmails {
    * @param recipient the address that it would go to
    */
   Validity validity(Connection connection, Sent email, String recipient) throws SQLException;
+
+  /**
+   * What it must say by now, or nothing when its words are still right. Only for one that can wait
+   * until they aren't. Asked after {@link #validity}, in the same transaction. It has no link and
+   * no code.
+   */
+  default Optional<Letter> wordsNow(Connection connection, Sent email) throws SQLException {
+    return Optional.empty();
+  }
 
   /**
    * It has never left, and nothing tries it again. In the transaction that ends it, while its row

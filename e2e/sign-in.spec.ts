@@ -16,6 +16,7 @@ import {
   STAFF,
   SUPER_ADMIN as EMAIL,
 } from './steps';
+import { addAnAddress } from './publicPages';
 import { stopPractices } from './stopping';
 
 /** Lets the sessions of the Super Admin end soon, as if they had been open for hours. */
@@ -31,14 +32,19 @@ type Role = 'textbox' | 'button' | 'checkbox' | 'link' | 'combobox';
 /** Moves with the Tab key only, as a person without a mouse. */
 async function tabTo(page: Page, role: Role, name: string) {
   const wanted = page.getByRole(role, { name, exact: true });
-  const places = page.locator('a, button, input, select, textarea, summary, [tabindex]');
   // Once through the whole page, also when the browser itself takes a turn. Counted again each time,
-  // because a list can arrive meanwhile.
-  for (let presses = 0; presses < (await places.count()) + 5; presses++) {
+  // because a list can arrive meanwhile. In one question, because this test presses Tab a thousand times.
+  for (let presses = 0, places = 0; presses < places + 5; presses++) {
     await page.keyboard.press('Tab');
-    if (await wanted.evaluate((element) => element === document.activeElement)) {
+    const found = await wanted.evaluate((element) => ({
+      isReached: element === document.activeElement,
+      places: document.querySelectorAll('a, button, input, select, textarea, summary, [tabindex]')
+        .length,
+    }));
+    if (found.isReached) {
       return;
     }
+    places = found.places;
   }
   throw new Error(`The Tab key doesn't reach "${name}"`);
 }
@@ -872,6 +878,7 @@ for (const [colorScheme, option, abn] of [
     await decideEntries(browser, page, colorScheme, `chromium ${colorScheme}`);
     await helpPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
     await stopPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
+    await addAnAddress(browser, page, colorScheme, `chromium ${colorScheme}`);
 
     // The end of the time, in two tabs, which nobody touches.
     await second.goto(`${STAFF}/security`);

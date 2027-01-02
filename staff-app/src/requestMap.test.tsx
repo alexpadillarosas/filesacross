@@ -963,7 +963,15 @@ describe('"Hide names"', () => {
         ...{ ...row(), pack: 'pack-of-one', packVersion: 1, canCheckPatient: false, missing: [] },
         ...{ notBelieved: false, dateOfBirth: '1961-04-03', phone: '0491570006' },
         ...{ someoneElseSigns: false, answers: [], history: [], moreHistory: false },
-        ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [] },
+        ...{
+          notes: [],
+          moreNotes: false,
+          refusedToo: [],
+          perhapsWrong: [],
+          rounds: [],
+          ended: [],
+          askedFiles: [],
+        },
         oldPractice: {
           ...{ ...harbour, phone: '0255501234', listing: 'https://a.example/' },
           emailState: 'NOT_CONFIRMED',

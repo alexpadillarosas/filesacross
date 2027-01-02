@@ -6,12 +6,13 @@ import com.filesacross.core.gate.Role;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 /**
- * One structured detail of a History entry. Its value can only be a number, a day or one of our own
- * fixed words, so a name or a code can't get in (AD-6). The one exception is what a practice says
- * about itself, and what a check of it found: there the History keeps the old and the new value.
- * The other is the address that an invitation went to.
+ * One structured detail of a History entry. Its value can only be a number, a day, one of our own
+ * fixed words or the ID of a file, so a name or a code can't get in (AD-6). The one exception is
+ * what a practice says about itself, and what a check of it found: there the History keeps the old
+ * and the new value. The other is the address that an invitation went to.
  */
 public final class Detail {
 
@@ -57,7 +58,11 @@ public final class Detail {
     /** How many, and never which. */
     FILES,
     /** Which one of several that come one after the other. */
-    NUMBER
+    NUMBER,
+    /** Of what was sent at different times, which time. */
+    ROUND,
+    /** Which one, as our own ID. Never its name. */
+    FILE
   }
 
   /**
@@ -73,7 +78,8 @@ public final class Detail {
     STATE,
     TIME_ZONE,
     /** Of the screens of its team. */
-    PALETTE
+    PALETTE,
+    PUBLIC_PAGE_ADDRESS
   }
 
   /** What a check of a practice found. */
@@ -109,6 +115,11 @@ public final class Detail {
 
   public static Detail of(Name name, long value) {
     return new Detail(name, Long.toString(value));
+  }
+
+  /** One file of a private person. Only our own ID of it. */
+  public static Detail file(UUID id) {
+    return new Detail(Name.FILE, '"' + id.toString() + '"');
   }
 
   /**

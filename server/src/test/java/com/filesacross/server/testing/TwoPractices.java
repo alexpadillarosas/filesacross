@@ -3,6 +3,7 @@ package com.filesacross.server.testing;
 import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 
+import com.filesacross.core.signin.SecretToken;
 import com.filesacross.transfers.requests.FormWords;
 import com.filesacross.transfers.requests.References;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -68,6 +69,8 @@ public class TwoPractices {
    * @param notePress the one that saved it
    * @param delivery what an Old Practice began to send for that Request, as if it had been sent
    * @param upload a file of it, whose first part was signed. Its press has the same ID
+   * @param publicPage which is off. It is at the address {@link #pageAddressOf}: see {@link
+   *     #openPage}
    */
   public record Practice(
       UUID id,
@@ -98,7 +101,8 @@ public class TwoPractices {
       UUID note,
       UUID notePress,
       UUID delivery,
-      UUID upload) {
+      UUID upload,
+      UUID publicPage) {
 
     /** The same practice with another pack, for which no form was open yet. */
     public Practice withPack(UUID pack) {
@@ -131,7 +135,8 @@ public class TwoPractices {
           note,
           notePress,
           delivery,
-          upload);
+          upload,
+          publicPage);
     }
   }
 
@@ -162,6 +167,7 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -427,6 +433,7 @@ public class TwoPractices {
         now,
         id);
     addNotes(practice);
+    addFilesAsked(practice);
     addUpload(practice);
     run(
         """
@@ -515,6 +522,7 @@ public class TwoPractices {
         clock.instant().minus(Duration.ofDays(1)));
     addReminder(practice);
     addEmailedForm(practice);
+    addPublicPage(practice);
     return practice;
   }
 
@@ -571,6 +579,16 @@ public class TwoPractices {
         practice.id());
     run(
         """
+        INSERT INTO core.invitation_answer (id, subject_id, wording, language, address, said_at,
+          practice_id)
+        VALUES (gen_random_uuid(), ?, 'Invented question?', 'en-AU', ?, ?, ?)\
+        """,
+        practice.delivery(),
+        remember("invited-" + practice.id() + "@old.example"),
+        now,
+        practice.id());
+    run(
+        """
         INSERT INTO transfers.file_confirmation (id, request_id, file_id, compared, name, said_at,
           practice_id)
         VALUES (gen_random_uuid(), ?, ?, 'NOT_READABLE', ?, ?, ?)\
@@ -598,6 +616,86 @@ public class TwoPractices {
         then.toLocalDate(),
         then,
         practice.id());
+  }
+
+  /** Off, as if it had been on, and a browser had it open then. */
+  private void addPublicPage(Practice practice) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        "INSERT INTO core.public_page (id, is_on, switched_at, practice_id) VALUES (?, false, ?, ?)",
+        practice.publicPage(),
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.public_page_address (address, page_id, added_at, practice_id)
+        VALUES (?, ?, ?, ?)\
+        """,
+        pageAddressOf(practice),
+        practice.publicPage(),
+        now,
+        practice.id());
+    addPageVisit(practice, "invented page of " + practice.id());
+    addConfirming(practice);
+  }
+
+  /**
+   * A code and a confirmed address of somebody who has gone, and an Old Practice that was typed.
+   */
+  private void addConfirming(Practice practice) {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.page_code (id, visit_id, form_id, address_hash, code_hash, key_version,
+          made_at, ends_at, practice_id)
+        VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'), sha256('b'), 1,
+          '%2$s', '%2$s'::timestamptz + interval '10 min', '%1$s');
+        INSERT INTO core.page_confirmation (id, visit_id, form_id, address_hash, pack_id,
+          confirmed_at, code_id, code_hash, key_version, practice_id)
+        VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'),
+          gen_random_uuid(), '%2$s', gen_random_uuid(), sha256('c'), 1, '%1$s');
+        INSERT INTO transfers.typed_recipient (pack_id, id, name, suburb, practice_id)
+        VALUES ('%3$s', gen_random_uuid(), 'Typed Rooms', 'Parkes', '%1$s')\
+        """
+            .formatted(practice.id(), clock.instant(), practice.signingPack()));
+  }
+
+  private void addPageVisit(Practice practice, String token) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO core.page_visit (id, page_id, token_hash, started_at, ends_at, practice_id)
+        VALUES (?, ?, sha256(?::text::bytea), ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.publicPage(),
+        token,
+        now,
+        now.plusDays(1),
+        practice.id());
+  }
+
+  /** What the practice chose for its public page. */
+  public static String pageAddressOf(Practice practice) {
+    return remember("invented-" + practice.publicPage());
+  }
+
+  /**
+   * The public page is on, and open in a browser.
+   *
+   * @return the cookie of that browser, with its name
+   */
+  public String openPage(Practice practice) {
+    run("UPDATE core.public_page SET is_on = true WHERE id = ?", practice.publicPage());
+    var token = remember(SecretToken.next());
+    addPageVisit(practice, token);
+    return SignInHelper.PAGE_VISIT + practice.publicPage() + "=1." + token;
+  }
+
+  /** As if it had never been switched on, so it has no address either. */
+  public void forgetPublicPages() {
+    helper.asAdministrator(
+        "TRUNCATE core.public_page, core.public_page_address, core.page_visit, core.page_code,"
+            + " core.page_confirmation");
   }
 
   /** One whose link has ended, so that no test finds a way to sign with it. */
@@ -668,6 +766,22 @@ public class TwoPractices {
         FROM transfers.request_note WHERE id = ?\
         """,
         deleted);
+  }
+
+  private void addFilesAsked(Practice practice) {
+    run(
+        """
+        INSERT INTO transfers.files_asked (id, request_id, after_round, message, asked_by, press,
+          asked_at, practice_id)
+        VALUES (?, ?, 0, ?, ?, ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.request(),
+        remember("Invented message " + practice.request()),
+        practice.practiceAdmin(),
+        UUID.randomUUID(),
+        clock.instant().atOffset(ZoneOffset.UTC),
+        practice.id());
   }
 
   /** The database takes only one that nobody has decided, for an address that is there. */
@@ -978,6 +1092,7 @@ public class TwoPractices {
     helper.asAdministrator("DELETE FROM transfers.signed_recipient");
     // The Patient will sign alone. A test that needs somebody else says so.
     helper.asAdministrator("UPDATE transfers.signing_pack SET someone_else_signs = false");
+    helper.asAdministrator("TRUNCATE transfers.receipt, core.invitation_answer");
     helper.asAdministrator("DELETE FROM core.stored_file");
     // So nothing was sent either, and nobody sent anything back.
     helper.asAdministrator(
@@ -1134,6 +1249,23 @@ public class TwoPractices {
     return new Person(id, row[1], linkOf(id));
   }
 
+  /** One more, who has no set-up link. {@link #person} can give either of them from then on. */
+  public Person addStaff(Practice practice) {
+    var id = UUID.randomUUID();
+    var email = remember(id + "@clinic.example");
+    run(
+        """
+        INSERT INTO core.person (id, name, email, role, created_at, practice_id)
+        VALUES (?, ?, ?, 'STAFF', ?, ?)\
+        """,
+        id,
+        remember("Invented Person " + id),
+        email,
+        clock.instant().atOffset(ZoneOffset.UTC),
+        practice.id());
+    return new Person(id, email, null);
+  }
+
   /**
    * The token of a new session.
    *
@@ -1173,6 +1305,23 @@ public class TwoPractices {
         now.plus(Duration.ofHours(8)),
         person.id());
     return token;
+  }
+
+  /**
+   * For tests that need a row in every table. What was added is still a draft, and the end of a
+   * Request deletes that, which nobody can once it has a receipt.
+   */
+  public void addReceipt(Practice practice) {
+    run(
+        """
+        INSERT INTO transfers.receipt (id, request_id, delivery_id, kind, file_id, made_at,
+          practice_id)
+        SELECT gen_random_uuid(), ?, ?, 'SENDING', file_id, signed_at, practice_id
+        FROM transfers.signed_form WHERE pack_id = ?\
+        """,
+        practice.request(),
+        practice.delivery(),
+        practice.signingPack());
   }
 
   /** Only what the gate reads, so no time gets longer. The button does more: see SuspensionTest. */

@@ -151,10 +151,10 @@ public class LinkTries {
    * @param blockedUntil or null
    * @param left more tries at this moment
    */
-  record Limit(Instant blockedUntil, int left) {}
+  public record Limit(Instant blockedUntil, int left) {}
 
   /** The latest end of a block, and the fewest tries. */
-  static Limit strictest(List<Limit> limits) {
+  public static Limit strictest(List<Limit> limits) {
     return new Limit(
         limits.stream()
             .map(Limit::blockedUntil)
@@ -217,7 +217,7 @@ public class LinkTries {
    *
    * @param question gives the newest tries, never more than that
    */
-  static Limit limit(PreparedStatement question, int most, Duration block, Instant now)
+  public static Limit limit(PreparedStatement question, int most, Duration block, Instant now)
       throws SQLException {
     try (var answer = question.executeQuery()) {
       Instant last = null;
@@ -323,9 +323,20 @@ public class LinkTries {
     holdText(connection, "filesacross network " + HexFormat.of().formatHex(network));
   }
 
-  static void holdText(Connection connection, String what) throws SQLException {
-    try (var question =
-        connection.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+  public static void holdText(Connection connection, String what) throws SQLException {
+    hold(connection, "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", what);
+  }
+
+  /**
+   * Many can share it at the same moment, and whoever holds it alone waits for them. Those who come
+   * after that wait too, so it is never put off for ever.
+   */
+  public static void shareText(Connection connection, String what) throws SQLException {
+    hold(connection, "SELECT pg_advisory_xact_lock_shared(hashtextextended(?, 0))", what);
+  }
+
+  private static void hold(Connection connection, String sql, String what) throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
       question.setString(1, what);
       question.execute();
     }

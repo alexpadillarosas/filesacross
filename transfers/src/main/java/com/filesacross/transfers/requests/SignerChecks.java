@@ -62,7 +62,7 @@ public class SignerChecks {
           if (before != null && before.seen().equals(seen) && before.by().equals(who.person())) {
             return new SignerCheckResult.Done(before);
           }
-          if (found.state() == State.ENDED) {
+          if (found.state() == State.ENDED && !found.canCheckSigner()) {
             return new SignerCheckResult.Ended();
           }
           if (!found.canCheckSigner()) {

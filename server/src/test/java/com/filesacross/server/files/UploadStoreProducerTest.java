@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.files.RemovalWork;
+import com.filesacross.server.aws.RecordHelper;
+import com.filesacross.server.aws.S3RecordStore;
 import com.filesacross.server.aws.S3UploadStore;
 import com.filesacross.server.aws.UploadHelper;
 import com.filesacross.server.config.Settings;
 import com.filesacross.server.config.Settings.Uploads;
 import com.filesacross.server.config.UnsafeSettingsException;
+import com.filesacross.transfers.requests.ReleaseWork;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,6 +56,41 @@ class UploadStoreProducerTest {
     assertThat(producer.fileCheck()).isExactlyInstanceOf(check);
   }
 
+  /** Received files have a store of their own, and production only the real one. */
+  @ParameterizedTest
+  @CsvSource({
+    "AWS, com.filesacross.server.aws.S3RecordStore",
+    "OFF_IN_PRODUCTION, com.filesacross.server.aws.S3RecordStore",
+    "LOCAL, com.filesacross.server.files.LocalRecordStore",
+    "OFF, com.filesacross.server.aws.RecordHelper"
+  })
+  void eachKindHasItsStoreOfTheRecords(Uploads kind, Class<?> store) {
+    var producer = new UploadStoreProducer("http://127.0.0.1:1/invented", kind);
+    assertThat(producer.recordStore()).isExactlyInstanceOf(store);
+  }
+
+  /**
+   * A run of a release that was overtaken can delete a copy as long as it takes one question of
+   * each open Delivery. Until then the original must still be there, or the practice has nothing.
+   */
+  @ParameterizedTest
+  @EnumSource(
+      value = Uploads.class,
+      names = {"AWS", "OFF_IN_PRODUCTION", "LOCAL"})
+  void anOriginalStaysLongerThanAnyRunOfARelease(Uploads kind) {
+    var longest =
+        new UploadStoreProducer("http://127.0.0.1:1/invented", kind).recordStore().longest();
+    assertThat(ReleaseWork.longestOwned(longest)).isLessThan(RemovalWork.ORIGINAL_KEPT);
+  }
+
+  @Test
+  void onThisComputerTheRecordsAreBesideWhatArrives() {
+    for (var incoming :
+        new String[] {"http://127.0.0.1:1/incoming", "http://127.0.0.1:1/incoming/"}) {
+      assertThat(LocalRecordStore.recordsBeside(incoming)).isEqualTo("http://127.0.0.1:1/records");
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"http://127.0.0.1:24332/incoming", "local", "stand-in"})
   void productionRefusesTheStandIns(String uploads) {
@@ -80,6 +119,12 @@ class UploadStoreProducerTest {
     assertThat(store).isInstanceOf(UploadHelper.class);
     assertThatThrownBy(() -> store.find(UUID.randomUUID()))
         .isInstanceOf(TemporarilyUnavailableException.class);
+    var records = new UploadStoreProducer("", Uploads.OFF).recordStore();
+    assertThat(records).isInstanceOf(RecordHelper.class);
+    assertThatThrownBy(() -> records.copy(UUID.randomUUID(), "abc", 1))
+        .isInstanceOf(TemporarilyUnavailableException.class);
+    assertThatThrownBy(() -> records.remove(UUID.randomUUID()))
+        .isInstanceOf(TemporarilyUnavailableException.class);
   }
 
   /** That the installed server reaches it is in infra/tests/check-release.sh. */
@@ -87,5 +132,7 @@ class UploadStoreProducerTest {
   void theSocketIsTheOneOfTheUnit() throws IOException {
     assertThat(Files.readString(Path.of("../infra/server/units/filesacross-uploads.socket")))
         .contains("\nListenStream=" + S3UploadStore.SOCKET + "\n");
+    assertThat(Files.readString(Path.of("../infra/server/units/filesacross-records.socket")))
+        .contains("\nListenStream=" + S3RecordStore.SOCKET + "\n");
   }
 }

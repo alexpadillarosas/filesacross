@@ -11,6 +11,7 @@ import type { OpenedRequest } from '../../api/requests';
 import { News } from '../../shared/News';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
+import { ifTooLate, useWhenItCloses } from './round';
 import { StopQuestion } from './StopQuestion';
 import { EndOfSent, SentOthers, wasSent } from './StopSent';
 import type { Reload } from './WhoSigned';
@@ -36,6 +37,12 @@ type Refusal =
 /** After these, the same question can be answered again as it is. */
 const CAN_REPEAT: readonly Refusal[] = ['failed', 'temporarily-unavailable'];
 
+/** It ended for another reason, and somebody can still open it again. */
+const INSTEAD = {
+  withdraw: 'stop.endedInstead.withdraw',
+  notBelieved: 'stop.endedInstead.notBelieved',
+} as const;
+
 /** Two ways to end a Request until its Record has arrived, each with its question first. */
 export function StopRequest(props: StopRequestProps) {
   const { practice, email, request, onChanged, reload, onSessionChanged } = props;
@@ -49,20 +56,29 @@ export function StopRequest(props: StopRequestProps) {
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<WrongClosing>();
   const [refusal, setRefusal] = useState<Refusal>();
+  /** What the last press wanted, because what helps now depends on it. */
+  const [wanted, setWanted] = useState<keyof typeof INSTEAD>();
   const [done, setDone] = useState<{ kind: Kind; wasSent: boolean }>();
 
+  useWhenItCloses(request, () => {
+    setRefusal(ifTooLate);
+  });
+
   async function end(kind: Kind, about: OpenedRequest) {
-    const { id, status, stop } = about;
+    const { id, status, since, stop } = about;
     if (!status || !stop) {
       return;
     }
     setBusy(true);
     setWrong(undefined);
     setRefusal(undefined);
+    setWanted(kind === 'withdraw' ? kind : choice === 'NOT_BELIEVED' ? 'notBelieved' : undefined);
     const ending = kind === 'withdraw' ? { kind } : { kind, choice, note };
-    const answer = await endRequest(practice, id, email, status, stop.telling, ending).catch(
-      () => ({ result: 'failed' }) as const,
-    );
+    const answer = await endRequest(
+      ...([practice, id, email] as const),
+      { status, since, telling: stop.telling },
+      ending,
+    ).catch(() => ({ result: 'failed' }) as const);
     setBusy(false);
     switch (answer.result) {
       case 'done':
@@ -133,6 +149,9 @@ export function StopRequest(props: StopRequestProps) {
       ) : (
         <>
           <Problem takesFocus text={refusal && t(`stop.refused.${refusal}`)} />
+          {refusal === 'request-ended' && wanted && request.reopening?.to && (
+            <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t(INSTEAD[wanted])}</p>
+          )}
           {(done ?? refusal) && reload === 'failed' && (
             <>
               <Problem text={t('stop.notLoaded')} />

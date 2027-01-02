@@ -46,6 +46,11 @@ public class ReminderEmails implements ModuleEmails {
   /** The Old Practice took them back itself. The page says nothing about that. */
   private static final String TAKEN_BACK = RequestEmails.WORDS.line("so-far.taken-back");
 
+  private static final String MORE_NOT_OPENED = RequestEmails.WORDS.line("so-far.more-sent");
+  private static final String MORE_OPENED = RequestEmails.WORDS.line("so-far.more-opened");
+  private static final String MORE_ASKED = RequestEmails.WORDS.line("so-far.more-asked");
+  private static final String MORE_TAKEN_BACK = RequestEmails.WORDS.line("so-far.more-taken-back");
+
   private final Outbox outbox;
   private final UploadLinks links;
   private final RequestEmails first;
@@ -94,10 +99,15 @@ public class ReminderEmails implements ModuleEmails {
     // Never who chose the day. Whoever sent files that we don't have hears that first.
     var returned =
         plan.wasOpened() ? DeliveryRows.returned(connection, request).orElse(null) : null;
+    var isForMore = FilesAsked.isOpen(connection, request);
     var soFar =
         returned == null
-            ? isAsked ? ASKED : plan.wasOpened() ? OPENED : NOT_OPENED
-            : returned.why().isBySender() ? TAKEN_BACK : SENT_BEFORE;
+            ? isAsked
+                ? isForMore ? MORE_ASKED : ASKED
+                : plan.wasOpened()
+                    ? isForMore ? MORE_OPENED : OPENED
+                    : isForMore ? MORE_NOT_OPENED : NOT_OPENED
+            : returned.why().isBySender() ? isForMore ? MORE_TAKEN_BACK : TAKEN_BACK : SENT_BEFORE;
     values.put(
         Field.SO_FAR,
         ReminderPlans.canChooseDay(connection, plan) ? soFar + " " + MORE_TIME : soFar);
@@ -185,7 +195,7 @@ public class ReminderEmails implements ModuleEmails {
     return switch (LinkConditions.of(connection, gate, link.get(), now).state()) {
       case WORKS -> request.get().isAboutToLeave() ? Validity.WAIT : Validity.YES;
       case LOCKED, ON_HOLD -> Validity.WAIT;
-      case ENDED, STOPPED -> Validity.NO;
+      case ENDED, STOPPED, EXPIRED, FINISHING -> Validity.NO;
     };
   }
 

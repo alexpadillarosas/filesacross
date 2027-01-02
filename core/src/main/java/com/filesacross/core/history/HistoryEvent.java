@@ -253,6 +253,8 @@ public enum HistoryEvent {
   REMINDER_CHOSEN,
   /** The same link works until a later day. Both days are details. */
   LINK_EXTENDED,
+  /** The practice gets an email that says on which day the time of the link is over. */
+  LINK_END_WARNED,
   /**
    * The other business had got a request that ended since, and the email that says so couldn't be
    * delivered. So only a call can tell it.
@@ -348,6 +350,13 @@ public enum HistoryEvent {
   SENT_FILE_REMOVED,
   /** Their checks take long, and both sides were told. Once for each time that they were sent. */
   CHECK_DELAYED,
+  /**
+   * By the server: all that was sent together passed its checks, and the practice has it. How many
+   * files is a detail, and how many were left out the number.
+   */
+  FILES_RECEIVED,
+  /** The email with the receipt for that never arrived. Nothing else changes because of it. */
+  RECEIPT_NOT_DELIVERED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */
@@ -394,5 +403,48 @@ public enum HistoryEvent {
    */
   SIGNING_LINK_EMAILED,
   /** What the provider reported about that email is the reason. Once for each thing it says. */
-  SIGNING_LINK_RETURNED
+  SIGNING_LINK_RETURNED,
+  /**
+   * By a Practice Admin, with the address, which is public. The first time, it was chosen with it.
+   * Its subject is the practice, as in the two below.
+   */
+  PUBLIC_PAGE_SWITCHED_ON,
+  /** What visitors had open stops at its next use. The address stays with the practice. */
+  PUBLIC_PAGE_SWITCHED_OFF,
+  /** By the Super Admin, from outside the practice. The earlier ones go on. */
+  PUBLIC_PAGE_ADDRESS_ADDED,
+  /** Nothing was changed. Only counted, so it doesn't say which one. */
+  PUBLIC_PAGE_ADDRESS_REFUSED,
+  /**
+   * Somebody of the practice got a link to one received file, which works for a minute. Nobody
+   * knows whether all of it arrived. Its number, the round that it came with and its ID are
+   * details, and never its name. Its subject is the request.
+   */
+  FILE_DOWNLOADED,
+  /**
+   * The email that told the practice of new files never arrived. They are there all the same. Its
+   * subject is the request.
+   */
+  ARRIVAL_EMAIL_NOT_DELIVERED,
+  /**
+   * By the person: all received files of a request belong to the right person, so every copy was
+   * deleted. How many files is a detail, and how many more nobody could confirm, because a virus
+   * was found in them. Its subject is the request, as of the two below.
+   */
+  RECEIVED_FILES_CONFIRMED,
+  /**
+   * By the server: nobody confirmed files that were received together, and their time was over. How
+   * many, how many of those had a virus, and with which time they came, are details.
+   */
+  UNCONFIRMED_FILES_DELETED,
+  /**
+   * The email that warned the practice of that never arrived, or the files were deleted without the
+   * last one having left, because none could for too long.
+   */
+  DELETION_WARNING_NOT_DELIVERED,
+  /**
+   * By the person: something was missing, so the other business was asked for more files. Never
+   * what is missing. Its subject is the request.
+   */
+  MORE_FILES_ASKED
 }

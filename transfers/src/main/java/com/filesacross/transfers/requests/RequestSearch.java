@@ -24,8 +24,8 @@ import java.util.UUID;
 
 /**
  * Finds Requests by the name of the Patient, now or before, by the Old Practice, also under the
- * name that the Signed Form has for it, and by the Reference. Nothing else is searched: neither
- * notes nor dates of birth.
+ * name that the Signed Form has for it or as its Patient wrote it, and by the Reference. Nothing
+ * else is searched: neither notes nor dates of birth.
  *
  * <p>The database looks for whatever may fit, and {@link SearchedWords} decides. PostgreSQL alone
  * can't: with one wrong letter, "john" and "jahn" are no more alike for it than two other names.
@@ -64,10 +64,12 @@ final class RequestSearch {
         r.status_since, r.reference, names
       FROM transfers.request r
       JOIN transfers.signing_pack p ON p.id = r.pack_id AND p.practice_id = r.practice_id
-      JOIN transfers.directory_entry e ON e.id = r.entry_id
+      LEFT JOIN transfers.directory_entry e ON e.id = r.entry_id
+      LEFT JOIN transfers.typed_recipient t ON (t.pack_id, t.id) = (r.pack_id, r.typed_id)
       LEFT JOIN transfers.directory_entry f ON f.id = r.named_as
       CROSS JOIN LATERAL (SELECT ' ' || p.name_words || '%1$s' || coalesce(p.previous_name_words, '')
-        || '%1$s' || e.name_words || '%1$s' || coalesce(f.name_words, '') || ' ' AS names) n
+        || '%1$s' || coalesce(e.name_words, t.name_words) || '%1$s' || coalesce(f.name_words, '')
+        || ' ' AS names) n
       WHERE r.practice_id = core.current_practice()\
       """
           .formatted(SearchedWords.BETWEEN);

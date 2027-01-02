@@ -1,18 +1,20 @@
 /**
  * A whole Request from the Map with nothing but a keyboard (Story 8.3). It goes as far as the program
- * does today: there are no records to check yet. Stories 4.7 and 4.8 go on from "Opened" with "Being
- * checked", "Received", "Open the record" and "Right patient", in place of the close at the end here.
+ * does today, to the download of the record. Story 4.8 goes on with "Right patient".
  */
 import { expect, test, type Browser } from '@playwright/test';
 import { confirmAddress } from './deciding';
 import { checkCompletely, newOldPractice, newPerson, newPractice, signInAs } from './people';
 import { button, field, link, open } from './screens';
 import { expectHeading, inEmailTo, secret, STAFF, tabTo } from './steps';
-import { enter } from './uploads';
+import { aboutPatient, enter, holdRelease, letRelease, pdf } from './uploads';
 
 const BROWSERS = ['running', 'firefox', 'webkit'];
 /** The Map asks every 15 seconds, and a busy computer needs some more. */
 const SOON = { timeout: 25_000 };
+
+// The trace of a failed test is kept, and would hold signed addresses and what is in the file.
+test.use({ trace: 'off' });
 
 /** The Patient, on another device. That one needs no more than a keyboard either. */
 async function signOnTablet(browser: Browser, code: string, patient: string) {
@@ -59,11 +61,16 @@ test('a whole Request from the Map, with only the keyboard', async ({ browser },
   });
   await signInAs(context, staff);
   await page.goto(`${STAFF}/map`);
+  context.on('request', (request) => {
+    const signature = new URL(request.url()).searchParams.get('X-Amz-Signature');
+    if (signature) {
+      secret(signature);
+    }
+  });
   // Nothing below uses anything else of whoever works here.
   const { keyboard } = page;
   const panel = page.locator('[data-panel]');
   const boat = page.locator('[data-boat]');
-  const own = page.locator('#own-island');
   const list = (name: string) => page.getByRole('combobox', { name, exact: true });
 
   await test.step('a new Request, from the empty Map', async () => {
@@ -137,40 +144,97 @@ test('a whole Request from the Map, with only the keyboard', async ({ browser },
     await expect(boat).toHaveAttribute('data-place', 'there');
   });
 
+  const visitor = await open(browser, 'light');
   await test.step('the Old Practice opens it', async () => {
     const upload = await inEmailTo(address, /^(https:\S+\/upload#\S+)$/m);
     secret(upload.split('#')[1] ?? '');
-    const visitor = await open(browser, 'light');
     await enter(visitor.page, {
       ...{ request: '', patient, oldPractice: place, address, grant: '', link: upload },
       ...{ reference: '', pack: '' },
     });
-    await visitor.context.close();
     await expect(boat).toContainText('Opened', SOON);
     await expect(panel.getByText('Opened', { exact: true })).toBeVisible();
   });
 
-  await test.step('a note, a reason, and back to the Map', async () => {
+  await test.step('a note', async () => {
     await tabTo(page, field(page, 'New note'));
     await keyboard.type(secret(`They found the file, ${label}.`));
     await tabTo(page, button(page, 'Save the note'));
     await keyboard.press('Enter');
     await expect(page.getByText('The note is saved.')).toBeVisible();
-    await tabTo(page, button(page, 'Close it for another reason'), 'back');
+  });
+
+  const file = secret(`keyed-${label}.pdf`);
+  const download = page.getByRole('button', { name: new RegExp(`^Download .*${file}`) });
+  await test.step('the record is sent, checked and received', async () => {
+    const chooser = visitor.page.waitForEvent('filechooser');
+    await button(visitor.page, 'Choose files').press('Enter');
+    await (
+      await chooser
+    ).setFiles({
+      name: file,
+      mimeType: 'application/pdf',
+      buffer: pdf('', aboutPatient(patient)),
+    });
+    await expect(visitor.page.getByText('1 of 1 file has arrived.')).toBeVisible({
+      timeout: 60_000,
+    });
+    await field(visitor.page, 'Your name').fill(secret(`Ines ${label}`));
+    await visitor.page.getByRole('radio', { name: 'Full record' }).press('Space');
+    holdRelease(practice.id);
+    await field(visitor.page, 'Your name').press('Enter');
+    await expect(boat).toContainText('Being checked', SOON);
+    await expect(panel.getByText('Being checked', { exact: true })).toBeVisible();
+    letRelease(practice.id);
+    // The server looks every 30 seconds, and the Map asks a little later.
+    await expect(boat).toContainText('Received', { timeout: 120_000 });
+    await visitor.context.close();
+  });
+
+  await test.step('it is downloaded beside the Map, and from the list', async () => {
+    await expect(panel.getByRole('heading', { name: /'s record is here$/ })).toBeVisible();
+    await tabTo(page, download, 'back');
+    const first = page.waitForEvent('download');
     await keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Close this Request?' })).toBeFocused();
-    await tabTo(page, list('Reason'));
-    await keyboard.type('The records');
-    await tabTo(page, button(page, 'Close this Request'));
-    await keyboard.press('Enter');
-    await expect(page.getByText(/^The Request is closed\./)).toBeFocused();
-    await expect(page.getByText(/^This Request is finished, so/)).toBeVisible();
-    await expect(boat).toHaveCount(0);
+    expect((await first).suggestedFilename()).toMatch(/^[2-9A-Z]{3}-[2-9A-Z]{3}-1\.pdf$/);
+    await expect(panel.getByText(/^First downloaded on /)).toBeVisible();
+    await expect(download).toBeFocused();
     await keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
-    // Its island has gone with it.
-    await expect(own).toBeFocused();
     expect(page.url()).toBe(`${STAFF}/map`);
+    await page.goto(`${STAFF}/requests`);
+    const row = page.getByRole('link', { name: new RegExp(patient) });
+    await tabTo(page, row);
+    await keyboard.press('Enter');
+    await expectHeading(page, 'Request');
+    await tabTo(page, download);
+    const second = page.waitForEvent('download');
+    await keyboard.press('Enter');
+    await (await second).path();
+    await expect(page.getByText('File 1 was downloaded.')).toHaveCount(2);
+  });
+
+  await test.step('it is the right patient, beside the Map, and every copy goes', async () => {
+    await page.goto(`${STAFF}/map`);
+    await tabTo(page, boat);
+    await keyboard.press('Enter');
+    const yes = panel.getByRole('button', { name: /^Yes, it is / });
+    await tabTo(page, yes, 'back');
+    await keyboard.press('Enter');
+    await expect(panel.getByRole('heading', { name: /^Confirm this file is / })).toBeFocused();
+    await keyboard.press('Escape');
+    // Only the question is closed.
+    await expect(yes).toBeFocused();
+    await keyboard.press('Enter');
+    await tabTo(page, button(page, 'Confirm and delete'));
+    await keyboard.press('Enter');
+    await expect(panel.getByText(/^Confirmed\. Nobody can start a new download/)).toBeVisible();
+    await expect(panel.getByText('Complete', { exact: true }).first()).toBeVisible();
+    await expect(panel.getByText(file)).toHaveCount(0);
+    await keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    // It is over, so it has no boat any more.
+    await expect(boat).toHaveCount(0, SOON);
   });
 
   expect(mistakes).toEqual([]);
