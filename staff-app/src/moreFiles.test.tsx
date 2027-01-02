@@ -39,7 +39,12 @@ const TITLE = 'Ask Harbour Medical for more files';
 const MESSAGE = 'Page 2 for <b>Quokka</b>';
 const DONE = 'Harbour Medical was asked for more files. The Request waits for them now.';
 const asking = (more: object = {}) => ({
-  askedFiles: [{ id: 'asked-1', by: 'Lee Clinic', at: AT, message: MESSAGE, open: true, ...more }],
+  askedFiles: [
+    {
+      ...{ id: 'asked-1', press: 'press-1', by: 'Lee Clinic', at: AT, message: MESSAGE },
+      ...{ open: true, ...more },
+    },
+  ],
 });
 
 let answers: Record<string, Answer>;
@@ -94,6 +99,13 @@ async function open(more: object = {}, situation: Situation = 'toAskForMore') {
 const later = (situation: Situation, more: object = {}) => {
   answers[OPEN_ONE] = json(requestIn(situation, more));
 };
+/** As the server knows it once it has the press that was made here. */
+const withOwn = (situation: Situation, more: object = {}, asked: object = {}) => {
+  answers[OPEN_ONE] = (request) =>
+    json(requestIn(situation, { ...asking({ press: presses()[0]?.press, ...asked }), ...more }))(
+      request,
+    );
+};
 async function openForm(more: object = {}, situation?: Situation) {
   await open(more, situation);
   await press(ASK_BUTTON);
@@ -147,12 +159,14 @@ describe('before anybody asks', () => {
       'What is missing?',
       "Harbour Medical sees this only after entering a code. It isn't in the email.",
       'We email a new link to records@old.example now. The old link stops working.',
+      'Confirmed by phone on2 November 2026',
       "You can go on downloading the files that are here. You can confirm that they're Quokka Inventedson's only after new files arrive.",
       "They're deleted on 20 January 2027 if nobody has confirmed them by then.",
     ]) {
       expect(text()).toContain(sentence);
     }
-    await write(MESSAGE);
+    // What stands around it isn't counted, so it isn't sent.
+    await write(`\n  ${' '.repeat(20_000)}${MESSAGE}\n`);
     later('sent', { rounds: [ROUND], ...asking() });
     await press('Send');
     expect(presses()).toEqual([
@@ -322,12 +336,23 @@ describe('twice', () => {
 
   it('once the page shows it, a lost answer is no failure', async () => {
     await openForm();
-    await write(`${MESSAGE}\n`);
+    await write(`Page  2\n\n\nfor Quokka\n`);
     answers[ASK] = () => Promise.reject(new TypeError('failed'));
-    later('sent', asking());
+    // The server tidies what somebody types, so the words aren't the same.
+    withOwn('sent', {}, { message: 'Page 2\n\nfor Quokka' });
     await press('Send');
     expect(text()).toContain(DONE);
     expect(headings()).not.toContain(TITLE);
+  });
+
+  it('a colleague who asked for the same isn’t taken for the own press', async () => {
+    await openForm();
+    await write(MESSAGE);
+    answers[ASK] = () => Promise.reject(new TypeError('failed'));
+    later('sent', asking());
+    await press('Send');
+    expect(text()).not.toContain(DONE);
+    expect(alerts()).toContain('We can’t say'.replace('’', "'"));
   });
 
   it('without any answer it says so, and the next press is the same one', async () => {
@@ -371,8 +396,8 @@ describe('what was asked for', () => {
   it('stays after the files came, folded away', async () => {
     await open({
       askedFiles: [
-        { id: 'asked-2', at: AT, message: 'The second', open: false },
-        { id: 'asked-1', by: 'Lee Clinic', at: AT, message: MESSAGE, open: false },
+        { id: 'asked-2', press: 'press-2', at: AT, message: 'The second', open: false },
+        ...asking({ open: false }).askedFiles,
       ],
     });
     const folded = document.querySelector('details');
@@ -394,6 +419,177 @@ describe('what was asked for', () => {
     expect(shown[0]?.closest('[hidden]')).not.toBeNull();
     // What somebody had only begun to write is gone.
     expect(document.body.innerHTML).not.toContain('The blood test');
-    expect(headings()).not.toContain(TITLE);
+    expect(field()?.value).toBe('');
   });
+
+  it.each([
+    ['files-changed', 'Nothing was sent, because new files have arrived. Look at them first.'],
+    ['address-changed', 'Nothing was sent, because the Old Practice has another confirmed'],
+    ['message-too-long', 'You have 24.'],
+  ])('a refusal isn’t lost when the names are hidden meanwhile: %s', async (code, sentence) => {
+    window.history.replaceState(null, '', '/map/one');
+    await openForm();
+    await write(MESSAGE);
+    let give: (() => void) | undefined;
+    answers[ASK] = (request) =>
+      new Promise((resolve) => {
+        give = () => {
+          resolve(problem(code.startsWith('message') ? 422 : 409, code)(request));
+        };
+      });
+    await press('Send');
+    await press('Hide names');
+    expect(document.body.innerHTML).not.toContain('Page 2');
+    give?.();
+    await pass();
+    await press('Hide names');
+    expect(text()).toContain(sentence);
+    expect(text()).not.toContain('What you wrote is still here.');
+    expect(headings()).toContain(TITLE);
+  });
+});
+
+describe('afterwards', () => {
+  const INCOMPLETE = { ...ROUND, leftOut: [{ why: 'VIRUS', count: 1 }] };
+  /** The second button stands beside what is missing. */
+  async function pressBeside() {
+    const both = [...document.querySelectorAll('button')].filter(
+      (one) => one.textContent === ASK_BUTTON,
+    );
+    expect(both).toHaveLength(2);
+    fireEvent.click(both[0] ?? document.body);
+    await pass();
+  }
+
+  it('the button beside what is missing opens the same form, and the focus comes back', async () => {
+    await open({ rounds: [INCOMPLETE] });
+    for (let times = 0; times < 2; times++) {
+      await pressBeside();
+      expect(headings()).toContain(TITLE);
+      expect(plain(document.activeElement?.textContent)).toBe(TITLE);
+      await press('Go back');
+      expect(document.activeElement?.textContent).toBe(ASK_BUTTON);
+    }
+  });
+
+  it.each(['RECEIVED', 'CLOSED', 'BEING_CHECKED'])(
+    'nobody reads that the Request waits once it is %s',
+    async (status) => {
+      await openForm();
+      await write(MESSAGE);
+      answers[OPEN_ONE] = () => Promise.reject(new TypeError('failed'));
+      await press('Send');
+      expect(text()).toContain(DONE);
+      withOwn('sent', { status }, { open: status !== 'RECEIVED' });
+      await press('Try again');
+      expect(text()).toContain(MESSAGE);
+      expect(text()).not.toContain(DONE);
+    },
+  );
+
+  it('nor above the form for the next time', async () => {
+    await openForm();
+    await write(MESSAGE);
+    later('toAskForMore', { rounds: [INCOMPLETE] });
+    await press('Send');
+    expect(text()).toContain(DONE);
+    await pressBeside();
+    expect(headings()).toContain(TITLE);
+    expect(text()).not.toContain(DONE);
+  });
+});
+
+describe('before "Send"', () => {
+  it('warns of another open Request to the same Old Practice', async () => {
+    await openForm({
+      moreFiles: {
+        ...MORE_FILES,
+        others: [{ id: 'other', reference: '8ML-2RS', preparedAt: AT }],
+      },
+    });
+    expect(text()).toContain('This patient has another open Request to the same Old Practice.');
+    expect(
+      [...document.querySelectorAll('a')].find(({ textContent }) =>
+        textContent.startsWith('8ML-2RS'),
+      )?.pathname,
+    ).toBe('/requests/other');
+  });
+
+  it.each([true, false])('says when nobody can open it again: %s', async (lastTime) => {
+    await openForm({ moreFiles: { ...MORE_FILES, lastTime } });
+    const sentence =
+      'If nothing arrives, this Request is closed in the end, and nobody can open it again, because its signature will be too old by then.';
+    expect(text().includes(sentence)).toBe(lastTime);
+  });
+
+  it('what was typed is marked, so that nobody loses it by closing the panel', async () => {
+    await openForm();
+    expect(document.querySelector('[data-unsaved]')).toBeNull();
+    await write(MESSAGE);
+    expect(document.querySelector('[data-unsaved]')).toBe(field());
+  });
+});
+
+describe('what its sender said', () => {
+  const sent = (at: string, id: string, sentAs: string) => ({
+    ...{ id, at, event: 'RECORDS_SENT', actor: 'VISITOR', changed: [], earlierSending: false },
+    ...{ files: 2, sentAs },
+  });
+  const BEFORE = '2026-12-20T01:00:00Z';
+  const AFTER = '2026-12-28T01:00:00Z';
+  const LATER = { ...ROUND, id: 'round-2', round: 2, receivedAt: AFTER, forMore: true };
+
+  it('is about what was asked for, in every round after the first question', async () => {
+    await open({
+      ...asking({ open: false }),
+      rounds: [
+        { ...LATER, id: 'round-3', round: 3, kind: 'SUMMARY' },
+        LATER,
+        { ...ROUND, receivedAt: BEFORE },
+      ],
+      history: [
+        sent(AFTER, 'h3', 'SUMMARY'),
+        sent(AFTER, 'h2', 'FULL'),
+        sent(BEFORE, 'h1', 'FULL'),
+      ],
+    });
+    for (const sentence of [
+      'Only a part of what was asked for.',
+      'Everything that was asked for, as Harbour Medical says.',
+      'Full record.',
+      'The Old Practice sent 2 files and said that they are only a part of what was asked for.',
+      'The Old Practice sent 2 files and said that they are everything that was asked for.',
+      'The Old Practice sent 2 files and called them the full record.',
+    ]) {
+      expect(text().split(sentence)).toHaveLength(2);
+    }
+  });
+
+  it('each round has its day, and its time when two came on one', async () => {
+    await open({ rounds: [LATER, { ...ROUND, receivedAt: BEFORE }] });
+    expect(headings().filter((one) => one.startsWith('Files of'))).toEqual([
+      'Files of 28 December 2026',
+      'Files of 20 December 2026',
+    ]);
+    cleanup();
+    await open({
+      rounds: [LATER, { ...ROUND, receivedAt: '2026-12-28T03:30:00Z' }],
+    });
+    const both = headings().filter((one) => one.startsWith('Files of'));
+    expect(both).toHaveLength(2);
+    expect(both[0]).toMatch(/\d:\d\d/);
+    expect(new Set(both).size).toBe(2);
+  });
+});
+
+it('a server that is older than the page doesn’t break it', async () => {
+  await open({ askedFiles: undefined, moreFiles: undefined });
+  expect(headings()).toContain("Quokka Inventedson's record is here");
+  expect(button(ASK_BUTTON)).toBeUndefined();
+});
+
+it('a check of the Patient is offered at the end only when asking needs it', async () => {
+  // One of the same signature is complete, so the server allows it for the pack.
+  await open({ patientCheck: undefined, canCheckPatient: true, moreFiles: undefined }, 'finished');
+  expect(text()).not.toContain(words.patientCheck.field);
 });

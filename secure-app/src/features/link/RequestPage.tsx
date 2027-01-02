@@ -149,6 +149,7 @@ export function RequestPage({ view, store }: RequestProps) {
           <Files
             store={view.uploads}
             people={{ practice, patient }}
+            isForMore={Boolean(request.asked)}
             others={{
               answers: request.answers,
               onAnswer: (kind) => {

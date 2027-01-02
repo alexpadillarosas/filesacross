@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
@@ -111,6 +112,20 @@ final class FilesAsked {
     }
   }
 
+  /** The last round before anybody asked for the first time, or nothing when nobody has. */
+  static OptionalInt firstAfter(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT min(after_round) FROM transfers.files_asked WHERE request_id = ?")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        var round = answer.getObject(1, Integer.class);
+        return round == null ? OptionalInt.empty() : OptionalInt.of(round);
+      }
+    }
+  }
+
   static boolean isOpen(Connection connection, UUID request) throws SQLException {
     return open(connection, request).isPresent();
   }
@@ -118,11 +133,11 @@ final class FilesAsked {
   /** Every one, for the practice itself, the newest first. Only the newest can be open. */
   static List<OpenedRequest.AskedFiles> all(Connection connection, UUID request)
       throws SQLException {
-    record Row(UUID id, UUID by, Instant at, String message, boolean isOpen) {}
+    record Row(UUID id, UUID press, UUID by, Instant at, String message, boolean isOpen) {}
     var rows = new ArrayList<Row>();
     try (var question =
         connection.prepareStatement(
-            "SELECT id, asked_by, asked_at, message, "
+            "SELECT id, press, asked_by, asked_at, message, "
                 + IS_OPEN
                 + " FROM transfers.files_asked a WHERE request_id = ?"
                 + NEWEST_FIRST)) {
@@ -133,9 +148,10 @@ final class FilesAsked {
               new Row(
                   answer.getObject(1, UUID.class),
                   answer.getObject(2, UUID.class),
-                  answer.getObject(3, OffsetDateTime.class).toInstant(),
-                  answer.getString(4),
-                  rows.isEmpty() && answer.getBoolean(5)));
+                  answer.getObject(3, UUID.class),
+                  answer.getObject(4, OffsetDateTime.class).toInstant(),
+                  answer.getString(5),
+                  rows.isEmpty() && answer.getBoolean(6)));
         }
       }
     }
@@ -143,7 +159,7 @@ final class FilesAsked {
     return rows.stream()
         .map(row ->
             new OpenedRequest.AskedFiles(
-                row.id(), names.get(row.by()), row.at(), row.message(), row.isOpen()))
+                row.id(), row.press(), names.get(row.by()), row.at(), row.message(), row.isOpen()))
         .toList();
   }
 }

@@ -87,6 +87,7 @@ public final class EndpointRegistry {
           "listed",
           "listing",
           "lockedAt",
+          "message",
           "method",
           "mode",
           "modified",
@@ -556,6 +557,7 @@ public final class EndpointRegistry {
               "requests/{request}/more-files",
               Work.SENDING_AGAIN,
               new Id("request", Practice::request),
+              new Id("press", practice -> UUID.randomUUID()),
               new Id("newest", Practice::delivery)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),

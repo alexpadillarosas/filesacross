@@ -49,6 +49,7 @@ public class ReminderEmails implements ModuleEmails {
   private static final String MORE_NOT_OPENED = RequestEmails.WORDS.line("so-far.more-sent");
   private static final String MORE_OPENED = RequestEmails.WORDS.line("so-far.more-opened");
   private static final String MORE_ASKED = RequestEmails.WORDS.line("so-far.more-asked");
+  private static final String MORE_SENT_BEFORE = RequestEmails.WORDS.line("so-far.more-returned");
   private static final String MORE_TAKEN_BACK = RequestEmails.WORDS.line("so-far.more-taken-back");
 
   private final Outbox outbox;
@@ -107,7 +108,9 @@ public class ReminderEmails implements ModuleEmails {
                 : plan.wasOpened()
                     ? isForMore ? MORE_OPENED : OPENED
                     : isForMore ? MORE_NOT_OPENED : NOT_OPENED
-            : returned.why().isBySender() ? isForMore ? MORE_TAKEN_BACK : TAKEN_BACK : SENT_BEFORE;
+            : returned.why().isBySender()
+                ? isForMore ? MORE_TAKEN_BACK : TAKEN_BACK
+                : isForMore ? MORE_SENT_BEFORE : SENT_BEFORE;
     values.put(
         Field.SO_FAR,
         ReminderPlans.canChooseDay(connection, plan) ? soFar + " " + MORE_TIME : soFar);

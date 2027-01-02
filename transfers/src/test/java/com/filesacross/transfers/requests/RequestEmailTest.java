@@ -251,6 +251,8 @@ class RequestEmailTest {
             + " You can upload them with this link.",
         "so-far.more-asked | You asked us to remind you that we need more files for a patient's"
             + " records. You can upload them with this link.",
+        "so-far.more-returned | You sent more files for a patient's records, but we don't have them."
+            + " The page behind this link shows you why. Please send those files again.",
         "so-far.more-taken-back | You sent more files for a patient's records and then took them"
             + " back, so we don't have them. What we need is on the page behind this link."
       },

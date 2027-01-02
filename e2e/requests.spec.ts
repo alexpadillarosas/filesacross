@@ -923,6 +923,11 @@ for (const mode of MODES) {
         visitor.page.getByText('<b>and the blood test</b>', { exact: false }),
       ).toBeVisible();
       await expect(visitor.page.getByText(`invented-first-${label}.pdf`)).toHaveCount(0);
+      // It is asked for these, and not for the whole record again.
+      await expect(
+        visitor.page.getByRole('radio', { name: 'Everything that is asked for here' }),
+      ).toBeVisible();
+      await expect(visitor.page.getByRole('radio', { name: 'Full record' })).toHaveCount(0);
       await expectScreen(visitor.page, `The records of ${sent.patient}`, mode);
       await expectRoom(visitor.page);
       const kept = await visitor.page.evaluate(() =>
@@ -941,6 +946,9 @@ for (const mode of MODES) {
         await expect(page.getByText(`invented-${name}-${label}.pdf`).first()).toBeVisible();
       }
       await expect(page.getByRole('heading', { level: 3, name: /^Files of / })).toHaveCount(2);
+      await expect(
+        page.getByText('Everything that was asked for, as', { exact: false }),
+      ).toHaveCount(1);
       await page.getByText('1 earlier message', { exact: true }).click();
       await expect(page.getByText('<b>and the blood test</b>', { exact: false })).toBeVisible();
       await expectScreen(page, 'Request', mode);
