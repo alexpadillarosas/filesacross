@@ -420,6 +420,7 @@ class GateTest {
           entry(Action.EMAIL_LINK_CODE, WORKER),
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.REOPEN_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
           entry(Action.EMAIL_LINK_ENDS_SOON, WORKER),
           entry(Action.EMAIL_REQUEST_ANSWERED, WORKER),
@@ -755,13 +756,17 @@ class GateTest {
             Action.CHANGE_REQUEST,
             Action.WITHDRAW_REQUEST,
             Action.CLOSE_REQUEST,
+            Action.REOPEN_REQUEST,
             Action.CHECK_PRIVATE_PERSON,
             Action.CHECK_SIGNER,
             Action.ADD_NOTE)) {
       assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);
       assertThat(gate.decide(switchedOff, action))
-          .isEqualTo(action == Action.PREPARE_REQUEST ? PRODUCT_OFF : ALLOWED);
+          .isEqualTo(
+              action == Action.PREPARE_REQUEST || action == Action.REOPEN_REQUEST
+                  ? PRODUCT_OFF
+                  : ALLOWED);
     }
     var admin =
         new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(true, TRANSFERS));

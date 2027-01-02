@@ -60,6 +60,7 @@ public enum SettingGroup {
           REQUESTS;
       case TIME_TO_UNDO,
           SENDINGS_PER_DAY,
+          SENT_PER_DAY,
           UPLOAD_LINK,
           NO_USB_STICKS,
           REMINDER_INTERVAL,

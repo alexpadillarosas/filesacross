@@ -107,6 +107,9 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
           : t('history.closed', { reason });
       }
       const names = { from: nameOf(from), to: nameOf(to) };
+      if (from === 'CLOSED' && names.to) {
+        return t('history.reopened', { to: names.to });
+      }
       const answer = `answer.kind.${entry.answer ?? ''}`;
       if (names.from && names.to && i18n.exists(answer)) {
         return t('history.answered', { ...names, answer: t(answer as 'answer.kind.NEEDS_HELP') });

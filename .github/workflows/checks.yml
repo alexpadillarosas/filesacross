@@ -38,4 +38,4 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='RecordDownloadTest'
+      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='RecordDownloadTest,LocalUploadStoreTest,CallLimitTest,RequestGuardTest,AccessTest,PublicPageTest,LinkTest'

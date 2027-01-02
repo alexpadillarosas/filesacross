@@ -559,6 +559,8 @@ class RecordDownloadTest {
   @Test
   void theFileOfAnotherRequestIsNotFoundEvenInTheOwnPractice() {
     var file = receiveOne();
+    // The other one has files too, or nobody would even look for this one among them.
+    receive(other, Compared.MATCHED);
     var answer =
         postIn(session, path(practice, other.request(), file), Map.of("openedBy", admin.email()));
     assertRefused(answer, 404, "not-found");

@@ -220,9 +220,17 @@ public enum Action implements Gate.Rule {
    * one, it needs no practice that was checked, because it only ends something.
    */
   WITHDRAW_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** For a reason of the practice. */
+  /** For a reason of the practice. It can be opened again later. */
   CLOSE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** For the first time. Asked when somebody presses, and again when it really leaves (FR-1). */
+  /**
+   * One that had closed. It sends nothing, so it needs no practice that was checked. But it is work
+   * that goes on from the beginning, so it stops with what is new.
+   */
+  REOPEN_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /**
+   * For the first time, or after it was opened again. Asked when somebody presses, and again when
+   * it really leaves (FR-1).
+   */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** One that was sent before. Asked twice, as above. */
   SEND_REQUEST_AGAIN(Who.PERSON_OF_PRACTICE, Work.SENDING_AGAIN),

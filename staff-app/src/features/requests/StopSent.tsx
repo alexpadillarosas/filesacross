@@ -29,9 +29,11 @@ interface EffectsAfterSendingProps {
 export function EffectsAfterSending({ request, telling }: EffectsAfterSendingProps) {
   const { t } = useTranslation();
   const { name, phone } = request.oldPractice;
+  // At Ready to send, it was opened again, and the link ended before that.
+  const hasStopped = request.status === 'REFUSED' || request.status === 'READY_TO_SEND';
   return (
     <>
-      <p>{t(request.status === 'REFUSED' ? 'stop.linkStopped' : 'stop.linkStops', { name })}</p>
+      <p>{t(hasStopped ? 'stop.linkStopped' : 'stop.linkStops', { name })}</p>
       {request.status === 'BEING_CHECKED' ? (
         <p>{t('stop.notBackChecked', { name })}</p>
       ) : (

@@ -556,6 +556,7 @@ public final class EndpointRegistry {
               "POST", "requests/{request}/withdraw", new Id("request", Practice::request)),
           openWorkOfPractice(
               "POST", "requests/{request}/close", new Id("request", Practice::request)),
+          newWorkOfPractice("requests/{request}/reopen", new Id("request", Practice::request)),
           // Whether a practice reaches those of another one is in SendRequestTest.
           workOfPractice(
               "POST",

@@ -184,10 +184,39 @@ class StatusTableTest {
             + (next == Status.WAITING_FOR_SIGNATURE ? "NULL" : "now()"));
     helper.asAdministrator("ALTER TABLE transfers.signing_pack ENABLE TRIGGER keep_signed");
     helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
-    // Only a closed one has a day on which it is deleted.
-    helper.asAdministrator("UPDATE transfers.request SET delete_at = NULL");
+    // Only a closed one has a day on which it is deleted. The form names it, until a row needs that
+    // it doesn't.
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET delete_at = NULL;
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+          SELECT pack_id, entry_id, practice_id FROM transfers.request WHERE id = '%s'
+          ON CONFLICT DO NOTHING\
+        """
+            .formatted(practice.request()));
     write(status, reason);
     helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    if (status == Status.CLOSED
+        && (next == Status.READY_TO_SEND || next == Status.NEW_FROM_WEBSITE)) {
+      wasSignedBefore(next == Status.READY_TO_SEND);
+    }
+  }
+
+  /**
+   * A closed one goes back to where it was, and only the signature and the name on the form say
+   * that. Which of the steps it is, {@link ReopenRequestTest} shows.
+   */
+  private void wasSignedBefore(boolean isNamed) {
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET only_waited = false WHERE id = '%1$s';
+        DELETE FROM transfers.signed_recipient;
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+          SELECT pack_id, entry_id, practice_id FROM transfers.request WHERE id = '%1$s' AND %2$s\
+        """
+            .formatted(practice.request(), isNamed));
   }
 
   private void write(Status status, ClosedReason reason) {

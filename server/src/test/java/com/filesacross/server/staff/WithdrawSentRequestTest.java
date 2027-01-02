@@ -37,6 +37,7 @@ import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.ReferenceWork;
+import com.filesacross.transfers.requests.Sendings;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.enterprise.inject.Any;
@@ -94,6 +95,7 @@ class WithdrawSentRequestTest {
   @Inject Transactions transactions;
   @Inject EmailWorker emails;
   @Inject ReferenceWork references;
+  @Inject Sendings sendings;
   @Inject Outbox outbox;
   @Inject EmailSender recording;
   @Inject SendingAddress from;
@@ -176,6 +178,7 @@ class WithdrawSentRequestTest {
   private Response end(Opened request, String kind, String shown, String choice, String telling) {
     var body = new HashMap<String, Object>();
     body.put("status", shown);
+    body.put("since", helper.sinceOf(request.request()));
     body.put("telling", telling);
     body.put("pressedBy", staff.email());
     if (kind.equals("close")) {
@@ -705,6 +708,83 @@ class WithdrawSentRequestTest {
     assertThat(page(opened).getString("history[0].event")).isEqualTo("ENDED_EMAIL_NOT_DELIVERED");
   }
 
+  private void reopen() {
+    clock.forward(Duration.ofSeconds(1));
+    postIn(
+            session,
+            path(opened, "reopen"),
+            Map.of("pressedBy", staff.email(), "since", helper.sinceOf(opened.request())))
+        .then()
+        .statusCode(204);
+  }
+
+  /**
+   * It was opened again and isn't sent yet, and the email about the first end never arrived. So
+   * with the next end somebody is asked to phone, and then nobody any more.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"RETURNED", "NO_MAILBOX", "NOT_TRIED", "FAILED"})
+  void anEndThatNobodyHeardOfIsToldByPhoneWithTheNextOne(String kind) {
+    end(opened, "close", "OPENED", "NOT_REACHED").then().statusCode(204);
+    if (kind.equals("FAILED")) {
+      // Its time was over before it could leave.
+      clock.forward(Duration.ofDays(8));
+      emails.sendDue();
+      session = practices.sessionOf(staff);
+    } else {
+      emails.sendDue();
+      clock.forward(Duration.ofSeconds(1));
+      report(opened, "REQUEST_ENDED", EmailReports.Kind.valueOf(kind));
+    }
+    assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
+    reopen();
+    assertThat(page(opened).getString("stop.telling")).isEqualTo("PHONE_NOT_TOLD");
+    assertRefused(
+        end(opened, "close", "READY_TO_SEND", "NOT_REACHED", "NOBODY"), 409, "request-changed");
+    end(opened, "close", "READY_TO_SEND", "NOT_REACHED", "PHONE_NOT_TOLD").then().statusCode(204);
+    assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
+    reopen();
+    assertThat(page(opened).getString("stop.telling")).isEqualTo("NOBODY");
+    var before = notices();
+    end(opened, "withdraw", "READY_TO_SEND", null, "NOBODY").then().statusCode(204);
+    emails.sendDue();
+    assertThat(notices()).isEqualTo(before);
+  }
+
+  /**
+   * It had left, so its row stays after the next sending, and what the mailbox says is recorded.
+   */
+  @Test
+  void aNoticeThatComesBackAfterTheNextSendingIsStillRecorded() {
+    end(opened, "close", "OPENED", "NOT_REACHED").then().statusCode(204);
+    emails.sendDue();
+    reopen();
+    postIn(
+            session,
+            path(opened, "send"),
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "address",
+                address,
+                "urgent",
+                false,
+                "version",
+                page(opened).getInt("sending.version")))
+        .then()
+        .statusCode(204);
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
+    emails.sendDue();
+    assertThat(stateOf(opened)).isEqualTo("SENT");
+    assertThat(notices()).containsExactly("SENT " + opened.request());
+    clock.forward(Duration.ofSeconds(1));
+    report(opened, "REQUEST_ENDED", EmailReports.Kind.RETURNED);
+    assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
+    // The new link has its own end, which nobody has told yet.
+    assertThat(page(opened).getString("stop.telling")).isEqualTo("EMAIL");
+  }
+
   /** The email with the Request came back only after the end. Nobody sends there any more. */
   @Test
   void aLateReportAboutTheRequestStillStopsTheAddress() {
@@ -932,9 +1012,14 @@ class WithdrawSentRequestTest {
                       "/api/staff/practices/%s/requests/%s/withdraw"
                           .formatted(both.other().id(), both.other().request()),
                       Map.of(
-                          "status", "WAITING_FOR_SIGNATURE",
-                          "telling", "NOBODY",
-                          "pressedBy", theirs.email()))
+                          "status",
+                          "WAITING_FOR_SIGNATURE",
+                          "since",
+                          helper.sinceOf(both.other().request()),
+                          "telling",
+                          "NOBODY",
+                          "pressedBy",
+                          theirs.email()))
                   .then()
                   .statusCode(204);
               assertThat(outside())

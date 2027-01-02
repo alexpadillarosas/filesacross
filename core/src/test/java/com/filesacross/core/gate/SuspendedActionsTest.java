@@ -40,6 +40,7 @@ class SuspendedActionsTest {
           PROPOSE_SHARED_ENTRY_CHANGE,
           DECIDE_SHARED_ENTRY_CHANGE,
           PREPARE_REQUEST,
+          REOPEN_REQUEST,
           SEND_REQUEST,
           USE_PUBLIC_PAGE,
           SWITCH_PUBLIC_PAGE_ON,

@@ -10,6 +10,7 @@ import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.History;
 import com.filesacross.core.signin.EmailAddress;
 import com.filesacross.core.signin.SuperAdminAccount;
+import com.filesacross.server.web.CallsOfVisitors;
 import io.restassured.response.Response;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -144,11 +145,13 @@ public class SignInHelper {
   String url;
 
   private final TestClock clock;
+  private final CallsOfVisitors calls;
   private Connection administrator;
   private int timesEmptied;
 
-  SignInHelper(TestClock clock) {
+  SignInHelper(TestClock clock, CallsOfVisitors calls) {
     this.clock = clock;
+    this.calls = calls;
   }
 
   /** An empty system at a fixed time. */
@@ -159,6 +162,7 @@ public class SignInHelper {
     StoredFiles.clear();
     OutsideFiles.clear();
     clock.stopAt(START);
+    calls.forget();
   }
 
   /**
@@ -657,6 +661,20 @@ public class SignInHelper {
       }
     }
     return places;
+  }
+
+  /**
+   * When a Request got the status that it has, as a page that was loaded now shows it. Any moment
+   * for one that isn't there.
+   */
+  public String sinceOf(Object request) {
+    return asAdministrator(
+            """
+            SELECT to_char(coalesce(max(status_since), now()) AT TIME ZONE 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') FROM transfers.request WHERE id = '%s'\
+            """
+                .formatted(request))
+        .getFirst();
   }
 
   /** Runs one statement with the role that sees every row, and gives the first column. */
