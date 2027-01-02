@@ -1366,6 +1366,176 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See Paper Form */
+        get: operations["seePaperForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Paper Form */
+        post: operations["confirmPaperForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/files/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach Paper Form */
+        post: operations["attachPaperForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/files/{file}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Continue Paper Form */
+        post: operations["continuePaperForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/files/{file}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish Paper Form */
+        post: operations["finishPaperForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/files/{file}/part": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Address Of Paper Part */
+        post: operations["addressOfPaperPart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/files/{file}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Paper Form */
+        post: operations["removePaperForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look At Paper Form */
+        post: operations["lookAtPaperForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Print Form */
+        post: operations["printForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/requests/{request}/paper-form/signer-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Paper Signer Check */
+        post: operations["recordPaperSignerCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/requests/{request}/pause": {
         parameters: {
             query?: never;
@@ -2338,6 +2508,9 @@ export interface components {
         AddAddressRequest: {
             address: string;
         };
+        AddedFile: {
+            file: components["schemas"]["UUID"];
+        };
         AddedPasskey: {
             id: components["schemas"]["UUID"];
         };
@@ -2408,8 +2581,17 @@ export interface components {
             others: components["schemas"]["OtherRequest"][];
             lastTime: boolean;
         };
+        AttachRequest: {
+            pressedBy: string;
+            press: components["schemas"]["UUID"];
+            name: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            modified: number;
+        };
         /** @enum {string} */
-        Audience: "PEOPLE_OF_A_PRACTICE" | "ACCOUNT_HOLDER" | "SUPER_ADMIN" | "REPLY_INBOX" | "OUTSIDER" | "SIGNER" | "PAGE_VISITOR";
+        Audience: "PEOPLE_OF_A_PRACTICE" | "ACCOUNT_HOLDER" | "SUPER_ADMIN" | "REPLY_INBOX" | "OUTSIDER" | "SIGNER" | "PAGE_VISITOR" | "PRIVATE_PERSON";
         /** @enum {string} */
         AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
         /** @enum {string} */
@@ -2540,12 +2722,32 @@ export interface components {
         CodeState: "WORKS" | "TOO_OLD" | "TOO_MANY_TRIES";
         /** @enum {string} */
         Compared: "MATCHED" | "DIFFERENT" | "NOT_FOUND" | "NOT_READABLE";
+        ConfirmPaperRequest: {
+            pressedBy: string;
+            file: components["schemas"]["UUID"];
+            /** Format: int32 */
+            version?: number;
+            signedOn: string;
+            helper?: string;
+            signer?: components["schemas"]["TypedSignerRequest"];
+            readable: boolean;
+            signed: boolean;
+            rightForm: boolean;
+        };
         ConfirmationRequest: {
             passkey?: components["schemas"]["UUID"];
         };
         ConfirmedFiles: {
             at: components["schemas"]["Instant"];
             by?: string;
+        };
+        ContinueScanRequest: {
+            pressedBy: string;
+            parts: components["schemas"]["PartRequest"][];
+        };
+        ContinuedFile: {
+            whole: boolean;
+            arrived: number[];
         };
         DeletedFiles: {
             why: components["schemas"]["ReturnedWhy"];
@@ -2673,7 +2875,7 @@ export interface components {
             by?: string;
         };
         /** @enum {string} */
-        EndReason: "UNUSED" | "REPLACED" | "RETURNED" | "TIMED_OUT" | "WRONG_ANSWERS" | "LEFT" | "OTHER_CODE" | "NOT_POSSIBLE" | "ACCESS_ENDED" | "SIGNED" | "CHANGED";
+        EndReason: "UNUSED" | "REPLACED" | "RETURNED" | "TIMED_OUT" | "WRONG_ANSWERS" | "LEFT" | "OTHER_CODE" | "NOT_POSSIBLE" | "ACCESS_ENDED" | "SIGNED" | "CHANGED" | "SIGNED_ON_PAPER";
         EndSuspensionRequest: {
             stop: components["schemas"]["UUID"];
             resetsDone: boolean;
@@ -2736,11 +2938,13 @@ export interface components {
             preparedAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "UNTIL" | "ARRIVED_BEFORE" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
+        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "UNTIL" | "ARRIVED_BEFORE" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK" | "WHICH";
         FileDownload: {
             address: string;
             firstDownloadedAt: components["schemas"]["Instant"];
         };
+        /** @enum {string} */
+        FileKind: "PDF" | "PNG" | "JPG" | "TIFF" | "XML" | "ZIP";
         FinishNewAppRequest: {
             code: string;
         };
@@ -3067,6 +3271,8 @@ export interface components {
         NotReopened: "WITHDRAWN" | "NOT_SIGNED" | "NOT_SENT_IN_TIME" | "NOT_OUR_PATIENT" | "UNKNOWN" | "NOT_ON_FORM" | "SIGNATURE_TOO_OLD" | "NEWER_REQUEST";
         /** @enum {string} */
         NotSent: "SIGNATURE_TOO_OLD" | "NEW_SIGNATURE" | "PATIENT_CHECK" | "SIGNER_CHECK" | "ADDRESS" | "SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "ADDRESS_STOPPED" | "CHANGE_PROPOSED" | "MERGED" | "TWICE_IN_FORM" | "REJECTED" | "ADDRESS_CHANGED" | "PRACTICE_SUSPENDED" | "PRACTICE_NOT_CHECKED" | "PRODUCT_OFF" | "SENDER_LEFT" | "OUR_FAULT";
+        /** @enum {string} */
+        NotTold: "OVERTAKEN" | "NOT_DELIVERED" | "CAME_BACK" | "MARKED_AS_SPAM";
         NoteProblem: {
             type: string;
             /** Format: int32 */
@@ -3219,6 +3425,7 @@ export interface components {
             closedNote?: string;
             reopening?: components["schemas"]["Reopening"];
             stop?: components["schemas"]["RequestStop"];
+            arrival?: components["schemas"]["PersonTold"];
             told?: components["schemas"]["Told"];
             filesDeleted: boolean;
             sentOthers: components["schemas"]["SentOther"][];
@@ -3258,7 +3465,10 @@ export interface components {
             canCheckPatient: boolean;
             notBelieved: boolean;
             missing: components["schemas"]["MissingForSending"][];
+            frozen: boolean;
+            othersWait: boolean;
             signedForm?: components["schemas"]["SignedForm"];
+            paperForm?: components["schemas"]["PaperForm"];
             lastEmail?: components["schemas"]["LastFormEmail"];
             history: components["schemas"]["RequestHistoryEntry"][];
             moreHistory: boolean;
@@ -3298,8 +3508,96 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        PaperDetail: {
+            label: string;
+            value: string;
+        };
+        PaperForm: {
+            kind: components["schemas"]["FileKind"];
+            signedOn: components["schemas"]["LocalDate"];
+            /** Format: int32 */
+            version: number;
+            helper?: string;
+            signer?: components["schemas"]["Signer"];
+            at: components["schemas"]["Instant"];
+            by?: string;
+            check?: components["schemas"]["SignerCheck"];
+            canCheck: boolean;
+        };
+        PaperProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong?: components["schemas"]["WrongPaper"][];
+            who?: components["schemas"]["WrongSigner"][];
+            why?: components["schemas"]["WhyVersion"];
+            /** Format: int32 */
+            newest?: number;
+        };
+        PaperScan: {
+            canPrint: boolean;
+            canAttach: boolean;
+            file?: components["schemas"]["PaperScanFile"];
+            refused?: components["schemas"]["RefusedWhy"];
+            keptUntil?: components["schemas"]["Instant"];
+            lookedAt: boolean;
+            limits: components["schemas"]["UploadLimits"];
+        };
+        PaperScanFile: {
+            id: components["schemas"]["UUID"];
+            kind: components["schemas"]["FileKind"];
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            modified: number;
+            /** Format: int32 */
+            partSize: number;
+            state: components["schemas"]["ScanState"];
+            begun: number[];
+            late: boolean;
+        };
+        PaperSigning: {
+            heading: string;
+            lines: string[];
+            signsAs?: string;
+            choices: string[];
+            agreement: string;
+            signature: string;
+            date: string;
+        };
+        PaperToSign: {
+            reference: string;
+            /** Format: int32 */
+            version: number;
+            title: string;
+            practice: string;
+            practiceDetail: components["schemas"]["PaperDetail"];
+            intro: string;
+            detailsHeading: string;
+            details: components["schemas"]["PaperDetail"][];
+            agreeHeading: string;
+            agree: string;
+            knowHeading: string;
+            know: string[];
+            signing: components["schemas"]["PaperSigning"];
+            oldPractice: string;
+            /** Format: int32 */
+            place: number;
+            /** Format: int32 */
+            of: number;
+            next?: components["schemas"]["UUID"];
+        };
         /** @enum {string} */
         Part: "NAME" | "ABN" | "PHONE" | "REPLY_INBOX";
+        PartAddress: {
+            address: string;
+        };
+        PartRequest: {
+            /** Format: int32 */
+            number: number;
+            checksum: string;
+        };
         PasskeyFirstUse: {
             endsOldWay: boolean;
             credential: string;
@@ -3431,6 +3729,12 @@ export interface components {
             timesSent: number;
             resetNeedsCall: boolean;
         };
+        /** @enum {string} */
+        PersonTelling: "NOBODY" | "TOLD_BEFORE" | "EMAIL" | "CALL";
+        PersonTold: {
+            telling: components["schemas"]["PersonTelling"];
+            reader: components["schemas"]["Reader"];
+        };
         Practice: {
             id: components["schemas"]["UUID"];
             name: string;
@@ -3553,6 +3857,10 @@ export interface components {
             closedReason?: components["schemas"]["ClosedReason"];
             oldPractice: components["schemas"]["AskedOldPractice"];
             closing?: components["schemas"]["RequestToClose"];
+            paperForm?: components["schemas"]["PaperForm"];
+        };
+        PressedRequest: {
+            pressedBy: string;
         };
         Problem: {
             type: string;
@@ -3588,6 +3896,8 @@ export interface components {
             code: string;
             proposal?: string;
         };
+        /** @enum {string} */
+        Reader: "PATIENT" | "SIGNER" | "EXPECTED_SIGNER";
         /** @enum {string} */
         ReceiptKind: "SENDING" | "DELIVERY" | "DELIVERY_COPY";
         ReceivedFile: {
@@ -3682,7 +3992,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED" | "REMINDER_MADE" | "REMINDER_NEVER_LEFT" | "REMINDER_UNCLEAR" | "REMINDERS_RAN_OUT" | "ANSWER_TIME_OVER" | "FILES_REFUSED" | "FILES_LEFT_OUT" | "FILES_TAKEN_BACK" | "FILES_RETURNED" | "CHECK_DELAYED" | "REMINDERS_PAUSED" | "PAUSE_ENDED" | "REMINDER_CHOSEN" | "LINK_EXTENDED" | "SIGNING_LINK_EMAILED" | "SIGNING_LINK_RETURNED" | "FILES_CONFIRMED" | "FILE_NOT_THEIRS" | "SENT_FILE_REMOVED" | "LINK_END_WARNED" | "FILES_RECEIVED" | "RECEIPT_NOT_DELIVERED" | "FILE_DOWNLOADED" | "ARRIVAL_EMAIL_NOT_DELIVERED" | "RECEIVED_FILES_CONFIRMED" | "UNCONFIRMED_FILES_DELETED" | "DELETION_WARNING_NOT_DELIVERED" | "CALL_AGAIN_CHOSEN" | "PERSON_TOLD" | "MORE_FILES_ASKED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED" | "REMINDER_MADE" | "REMINDER_NEVER_LEFT" | "REMINDER_UNCLEAR" | "REMINDERS_RAN_OUT" | "ANSWER_TIME_OVER" | "FILES_REFUSED" | "FILES_LEFT_OUT" | "FILES_TAKEN_BACK" | "FILES_RETURNED" | "CHECK_DELAYED" | "REMINDERS_PAUSED" | "PAUSE_ENDED" | "REMINDER_CHOSEN" | "LINK_EXTENDED" | "SIGNING_LINK_EMAILED" | "SIGNING_LINK_RETURNED" | "FILES_CONFIRMED" | "FILE_NOT_THEIRS" | "SENT_FILE_REMOVED" | "LINK_END_WARNED" | "FILES_RECEIVED" | "RECEIPT_NOT_DELIVERED" | "FILE_DOWNLOADED" | "ARRIVAL_EMAIL_NOT_DELIVERED" | "RECEIVED_FILES_CONFIRMED" | "UNCONFIRMED_FILES_DELETED" | "DELETION_WARNING_NOT_DELIVERED" | "CALL_AGAIN_CHOSEN" | "PERSON_TOLD" | "MORE_FILES_ASKED" | "FORM_PRINTED" | "PAPER_FORM_ATTACHED" | "PAPER_FORM_OPENED" | "PAPER_FORM_CONFIRMED" | "PERSON_EMAILED" | "PERSON_NOT_EMAILED";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -3728,6 +4038,9 @@ export interface components {
             blocked?: number;
             callTo?: components["schemas"]["CallAbout"];
             told?: components["schemas"]["PatientMessage"];
+            notTold?: components["schemas"]["NotTold"];
+            /** Format: int32 */
+            version?: number;
         };
         RequestLimitProblem: {
             type: string;
@@ -3843,6 +4156,8 @@ export interface components {
             keptDays: number;
             canWithdraw: boolean;
             telling: components["schemas"]["Telling"];
+            onWithdrawal?: components["schemas"]["PersonTold"];
+            onClosing?: components["schemas"]["PersonTold"];
             reopening: components["schemas"]["Reopening"];
         };
         RequestToClose: {
@@ -3914,6 +4229,14 @@ export interface components {
             now: components["schemas"]["SettingNow"];
             everywhere: boolean;
         };
+        ScanPartRequest: {
+            pressedBy: string;
+            /** Format: int32 */
+            number: number;
+            checksum: string;
+        };
+        /** @enum {string} */
+        ScanState: "UPLOADING" | "CHECKING" | "READY";
         SendAgainRequest: {
             email: string;
             /** Format: int32 */
@@ -3966,7 +4289,7 @@ export interface components {
         /** @enum {string} */
         SessionState: "SIGNED_IN" | "NEW_APP" | "SAVE_CODES";
         /** @enum {string} */
-        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "PAGE_CODE" | "PAGE_CODES_PER_BROWSER" | "PAGE_CODES_PER_NETWORK" | "PAGE_CODES_PER_WIDE_NETWORK" | "PAGE_CODES_PER_PAGE" | "PAGE_CODES_OF_ALL" | "PAGE_CODES_PER_ADDRESS" | "PAGE_CODES_PER_ADDRESS_PER_DAY" | "WRONG_PAGE_CODES" | "WRONG_PAGE_CODES_BY_NETWORK" | "WRONG_PAGE_CODES_BY_WIDE_NETWORK" | "PAGE_CODE_BLOCK" | "UNCONFIRMED_RECORD" | "UNCONFIRMED_WARNING" | "UNCONFIRMED_LAST_WARNING" | "INCOMPLETE_LINK" | "NOT_OPENED_CALL" | "LATEST_CALL_AGAIN";
+        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "PAPER_SIZE" | "PAPER_SCANS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "PAGE_CODE" | "PAGE_CODES_PER_BROWSER" | "PAGE_CODES_PER_NETWORK" | "PAGE_CODES_PER_WIDE_NETWORK" | "PAGE_CODES_PER_PAGE" | "PAGE_CODES_OF_ALL" | "PAGE_CODES_PER_ADDRESS" | "PAGE_CODES_PER_ADDRESS_PER_DAY" | "WRONG_PAGE_CODES" | "WRONG_PAGE_CODES_BY_NETWORK" | "WRONG_PAGE_CODES_BY_WIDE_NETWORK" | "PAGE_CODE_BLOCK" | "UNCONFIRMED_RECORD" | "UNCONFIRMED_WARNING" | "UNCONFIRMED_LAST_WARNING" | "INCOMPLETE_LINK" | "NOT_OPENED_CALL" | "LATEST_CALL_AGAIN" | "PROBLEM_MESSAGES_PER_DAY";
         SettingChange: {
             id: components["schemas"]["UUID"];
             at: components["schemas"]["Instant"];
@@ -4195,6 +4518,7 @@ export interface components {
             entry?: components["schemas"]["OldPractice"];
             callName?: string;
             signer?: boolean;
+            stillToSign?: boolean;
             phone?: string;
             reasons: components["schemas"]["Need"][];
             urgent: boolean;
@@ -4219,7 +4543,7 @@ export interface components {
         /** @enum {string} */
         Telling: "NOBODY" | "EMAIL" | "PHONE" | "PHONE_UNSURE" | "PHONE_EARLIER" | "PHONE_NOT_TOLD";
         /** @enum {string} */
-        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "SENDING_RECEIPT" | "SENDING_RECEIPT_INCOMPLETE" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN" | "RECORD_ARRIVED" | "PAGE_CODE" | "PAGE_FORM_SIGNED" | "DELIVERY_RECEIPT" | "DELIVERY_RECEIPT_COPY" | "FILES_DELETED_SOON";
+        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "SENDING_RECEIPT" | "SENDING_RECEIPT_INCOMPLETE" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN" | "RECORD_ARRIVED" | "PAGE_CODE" | "PAGE_FORM_SIGNED" | "DELIVERY_RECEIPT" | "DELIVERY_RECEIPT_COPY" | "FILES_DELETED_SOON" | "PERSON_SENT" | "PERSON_ARRIVED" | "PERSON_PROBLEM" | "PERSON_WITHDRAWN";
         ThisComputer: {
             remembered: boolean;
             possible: boolean;
@@ -4228,8 +4552,35 @@ export interface components {
         Told: "WAITING" | "EMAILED" | "NOT_TOLD" | "UNSURE";
         /** @enum {string} */
         Twice: "OPEN" | "COMPLETE";
+        TypedSignerRequest: {
+            name?: string;
+            email?: string;
+            phone?: string;
+            authority?: components["schemas"]["Authority"];
+            words?: string;
+        };
         /** Format: uuid */
         UUID: string;
+        UploadLimits: {
+            /** Format: int64 */
+            size: number;
+            /** Format: int32 */
+            files: number;
+            endings: string[];
+            /** Format: int32 */
+            partSize: number;
+            /** Format: int32 */
+            unsentHours: number;
+        };
+        UploadProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            why?: components["schemas"]["Why"];
+            nextAt?: components["schemas"]["Instant"];
+            parts?: number[];
+        };
         /** @enum {string} */
         VisitKind: "PRACTICE_HELP_STARTED" | "PRACTICE_HELP_LEFT" | "PRACTICE_HELP_ENDED" | "PRACTICE_PAGE_SEEN";
         WaitingCall: {
@@ -4238,6 +4589,7 @@ export interface components {
             putOffUntil?: components["schemas"]["LocalDate"];
             name?: string;
             signer?: boolean;
+            stillToSign?: boolean;
             phone?: string;
             ids: string[];
         };
@@ -4273,6 +4625,10 @@ export interface components {
         };
         /** @enum {string} */
         What: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE" | "ROLE" | "NUMBER_CALLED" | "EMAIL" | "PUBLIC_PAGE_ADDRESS";
+        /** @enum {string} */
+        Why: "KIND" | "EMPTY" | "TOO_LARGE" | "TOO_MANY" | "NAME";
+        /** @enum {string} */
+        WhyVersion: "UNKNOWN" | "OLDER" | "DETAILS_CHANGED" | "GROWN_UP";
         WithdrawRequest: {
             inbox: components["schemas"]["UUID"];
         };
@@ -4344,6 +4700,8 @@ export interface components {
         /** @enum {string} */
         WrongNote: "MISSING" | "TOO_LONG";
         /** @enum {string} */
+        WrongPaper: "NOT_LOOKED_AT" | "VERSION_MISSING" | "DATE_WRONG" | "DATE_IN_FUTURE" | "DATE_BEFORE_PRINT" | "DATE_TOO_OLD" | "NOT_READABLE" | "NOT_SIGNED" | "NOT_THE_RIGHT_FORM";
+        /** @enum {string} */
         WrongPatientCheck: "KIND_MISSING" | "KNOWN_MISSING" | "NOT_KNOWN";
         /** @enum {string} */
         WrongRequest: "NAME_MISSING" | "NAME_TOO_LONG" | "DATE_OF_BIRTH_MISSING" | "DATE_OF_BIRTH_WRONG" | "DATE_OF_BIRTH_IN_FUTURE" | "PREVIOUS_NAME_TOO_LONG" | "EMAIL_WRONG" | "PHONE_WRONG" | "CONTACT_MISSING" | "OLD_PRACTICE_MISSING" | "OLD_PRACTICE_TWICE" | "TOO_MANY_OLD_PRACTICES" | "APPOINTMENT_WRONG" | "APPOINTMENT_TOO_FAR";
@@ -4356,6 +4714,8 @@ export interface components {
             /** Format: int32 */
             most: number;
         };
+        /** @enum {string} */
+        WrongSigner: "HELPER_MISSING" | "HELPER_TOO_LONG" | "HELPER_LIKE_NUMBER" | "HELPER_OTHER_SIGNS" | "NAME_MISSING" | "NAME_TOO_LONG" | "NAME_LIKE_NUMBER" | "NAME_OTHER_SIGNS" | "EMAIL_WRONG" | "PHONE_WRONG" | "CONTACT_MISSING" | "AUTHORITY_MISSING" | "AUTHORITY_WORDS_MISSING" | "AUTHORITY_WORDS_TOO_LONG" | "AUTHORITY_WORDS_LIKE_NUMBER";
         /** @enum {string} */
         WrongSignerCheck: "MISSING" | "TOO_LONG" | "LOOKS_LIKE_NUMBER";
     };
@@ -10654,6 +11014,846 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    seePaperForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How far the scan is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperScan"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmPaperForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmPaperRequest"];
+            };
+        };
+        responses: {
+            /** @description It is the Signed Form of this Request now, and of no other one. Also when the same was said before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and when somebody else is signed in by now. Also while no form can be signed on paper here at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description paper-version, and why, when the paper doesn't say what the form says now. Or form-signed, when somebody signed on a screen meanwhile, request-changed, files-changed, entry-rejected or entry-twice. Nothing was confirmed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PaperProblem"];
+                };
+            };
+            /** @description paper-wrong, with everything that must be corrected. Nothing was confirmed, and what was typed is written nowhere */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PaperProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when the store doesn't answer or it takes too long. Nothing was confirmed, and the scan is still there */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    attachPaperForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachRequest"];
+            };
+        };
+        responses: {
+            /** @description It is written down, and can be sent part by part. It takes the place of the one before. A repeat gives the same file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedFile"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and when somebody else is signed in by now. Or when this press added a file that is gone. Also while no form can be signed on paper here at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description files-closed, when the Request waits for no signature any more, or uploads-off, when no file can be sent here yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description file-refused, and why. The one before is still there */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description upload-limit, and when another one can be attached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    continuePaperForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContinueScanRequest"];
+            };
+        };
+        responses: {
+            /** @description No part that was compared differs, so it goes on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContinuedFile"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for a file that isn't the one of this Request, or not any more, and when somebody else is signed in by now. Also while no form can be signed on paper here at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description file-changed, when a part has another content than before. Or files-closed, when the Request waits for no signature any more, or uploads-off, when no file can be sent here yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long or the store doesn't answer. The page tries again */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finishPaperForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PressedRequest"];
+            };
+        };
+        responses: {
+            /** @description All of it has arrived, now or before. That is recorded once */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for a file that isn't the one of this Request, or not any more, and when somebody else is signed in by now. Also while no form can be signed on paper here at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description parts-missing, with those that must be sent. Or files-closed, when the Request waits for no signature any more, or uploads-off, when no file can be sent here yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long or the store doesn't answer. The page tries again */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addressOfPaperPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanPartRequest"];
+            };
+        };
+        responses: {
+            /** @description Where to send this part, with exactly this content */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartAddress"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for a file that isn't the one of this Request, or not any more, and when somebody else is signed in by now. Also while no form can be signed on paper here at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description file-changed, when this part had another content before, or file-stuck, when its parts were sent too often. Or files-closed, when the Request waits for no signature any more, or uploads-off, when no file can be sent here yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long or the store doesn't answer. The page tries again */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removePaperForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: components["schemas"]["UUID"];
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PressedRequest"];
+            };
+        };
+        responses: {
+            /** @description It is gone, now or before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and when somebody else is signed in by now. Also while no form can be signed on paper here at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description files-closed, when the Request waits for no signature any more, or uploads-off, when no file can be sent here yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lookAtPaperForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PressedRequest"];
+            };
+        };
+        responses: {
+            /** @description The scan that waits, or the one that was confirmed. Each time counts as an opening of the Request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and when somebody else is signed in by now, and when there is no scan that passed its checks */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signed-form-changed, when what is stored isn't what was confirmed. The Super Admin knows */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description opening-limit, when the person opened too many. Nothing was recorded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when the store doesn't answer, too many read at once or it takes too long. Nothing was recorded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PressedRequest"];
+            };
+        };
+        responses: {
+            /** @description Everything that is on the paper. It is recorded, and counts as an opening of the Request. The same words and facts have the same version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperToSign"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, practice-suspended, or practice-not-checked when nobody ever checked the practice */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and when somebody else is signed in by now. Also while no form can be signed on paper here at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-changed, when it waits for no signature. Or entry-rejected or entry-twice, when Staff must correct an Old Practice first, or entry-rejected-signed or entry-twice-signed, when a part of the form is signed already, so that they can only close the Request. Nothing was recorded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description opening-limit, when the person opened too many. Nothing was recorded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RequestLimitProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordPaperSignerCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignerCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description It is recorded. Also when the same person said the same before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignerCheck"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and when somebody else is signed in by now, and when nobody signed this Request on paper for the Patient */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signer-check-changed, when somebody recorded something since the page was loaded, pack-sent or pack-ended. Nothing was saved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signer-check-wrong. Nothing was saved, and what was typed is written nowhere */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SignerCheckProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.filesacross.core.files.CheckWork;
 import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
+import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.ScanWork;
 import com.filesacross.server.testing.OpenedRequests.Opened;
 import io.restassured.path.json.JsonPath;
@@ -150,6 +151,29 @@ public class TestSender {
             name,
             "kind",
             "FULL"));
+  }
+
+  /** The first one is accepted. The other one isn't, and is left out. */
+  public void sendWithout(Opened by, String file, String missing) {
+    send(by, file, missing).then().statusCode(200);
+    check(file, Compared.MATCHED);
+    check(missing, new Answer.Refused(RefusedWhy.PASSWORD, null));
+    leaveOut(by, missing).then().statusCode(200);
+  }
+
+  /** What was missing is sent. The page doesn't ask for a kind again. */
+  public static Response sendMissing(Opened by, String file) {
+    return by.post(
+        "/send",
+        Map.of(
+            "press",
+            UUID.randomUUID(),
+            "files",
+            List.of(file),
+            "confirmedFiles",
+            confirmed(by),
+            "name",
+            NAME));
   }
 
   public static Response leaveOut(Opened by, String file) {

@@ -21,6 +21,7 @@ import java.util.UUID;
  * @param callName whom to phone: the Patient, or whoever signed. Null when it is the Old Practice,
  *     when nobody must phone, and when nothing says who signed
  * @param isSigner whether that is somebody else than the Patient
+ * @param isStillToSign as {@link PatientContact.Found} says it
  * @param phone of whoever to phone, or null when it isn't a call, or no number is known
  * @param reasons each with what its words need. Never the key
  * @param since for the order: the oldest comes first
@@ -36,6 +37,7 @@ public record Task(
     DirectoryEntry oldPractice,
     String callName,
     boolean isSigner,
+    boolean isStillToSign,
     String phone,
     List<Need> reasons,
     boolean isUrgent,

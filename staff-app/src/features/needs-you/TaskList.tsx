@@ -6,6 +6,7 @@ import { longDate } from '../../shared/dates';
 import { groupPhone } from '../../shared/phone';
 import { usePlaceText } from '../../shared/usePlaceText';
 import { useReasonText } from './useReasonText';
+import { useExpectedText, useNumberText, useWhom } from './useWhom';
 
 interface TaskListProps {
   /** Of the list. */
@@ -37,11 +38,14 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
   const { t, i18n } = useTranslation();
   const { why } = useReasonText();
   const placeText = usePlaceText();
+  const expectedText = useExpectedText();
+  const numberText = useNumberText();
   const about = useId();
-  const { step, call, reference, patient, entry, reasons, urgent, appointment, signer } = task;
-  const { callName, phone } = task;
+  const { step, call, reference, patient, entry, reasons, urgent, appointment } = task;
+  const { callName, phone, signer, stillToSign } = task;
   const oldPractice = task.oldPractice ?? entry;
   const isToPatient = step === 'PHONE_PATIENT';
+  const whom = useWhom();
   const button = () => {
     if (step === 'PHONE_OLD_PRACTICE') {
       return oldPractice
@@ -49,9 +53,10 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
         : t('needsYou.step.unknown');
     }
     if (step === 'PHONE_PATIENT') {
-      return callName && !areHidden
+      // Of somebody who was going to sign, nobody knows the name.
+      return callName && !areHidden && !stillToSign
         ? t('needsYou.phone', { name: callName })
-        : t(signer ? 'needsYou.phoneSigner' : 'needsYou.phonePatient');
+        : whom(task);
     }
     // A later server can know another one.
     return i18n.exists(`needsYou.step.${step}`)
@@ -61,6 +66,9 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
   const number = () => {
     if (isToPatient && areHidden) {
       return undefined;
+    }
+    if (isToPatient) {
+      return numberText({ phone, signer, name: callName });
     }
     return phone ? groupPhone(phone) : t('needsYou.noNumber');
   };
@@ -87,12 +95,15 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
             )}
           </p>
         )}
-        {reasons.map((need, index) => (
+        {(isToPatient ? reasons.toReversed() : reasons).map((need, index) => (
           <p key={`${need.reason} ${String(index)}`}>{why(need)}</p>
         ))}
         {oldPractice && <p className="wrap-anywhere text-soft">{placeText(oldPractice)}</p>}
         {isToPatient && signer && callName && !areHidden && (
           <p className="wrap-anywhere">{t('needsYou.signedFor', { name: callName, patient })}</p>
+        )}
+        {isToPatient && stillToSign && (
+          <p className="wrap-anywhere">{expectedText(phone, areHidden ? undefined : patient)}</p>
         )}
         {call && <p className="font-semibold">{number()}</p>}
       </div>

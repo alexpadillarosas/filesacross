@@ -32,6 +32,7 @@ import com.filesacross.core.history.Actor;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.files.LocalFileStore;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -45,6 +46,7 @@ import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.LinkExtensions;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
@@ -101,6 +103,7 @@ class SendRequestTest {
   @Inject Sendings sendings;
   @Inject RequestEmails requestEmails;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Outbox outbox;
   @Inject EmailSender recording;
   @Inject SendingAddress from;
@@ -112,6 +115,7 @@ class SendRequestTest {
   @Inject ReadingPlaces places;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
+  @Inject PatientMessages messages;
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
@@ -285,8 +289,8 @@ class SendRequestTest {
   private void report(String request, EmailReports.Kind kind) {
     var id =
         one(
-            "SELECT message_id FROM core.email WHERE about_id = '%s' ORDER BY id DESC LIMIT 1"
-                .formatted(request));
+            "SELECT message_id FROM %s AND about_id = '%s' ORDER BY id DESC LIMIT 1"
+                .formatted(EMAILS, request));
     reports.add(new EmailReports.Report(id, kind, "receipt"));
     workerWith(recording).readReports();
     assertThat(reports).isEmpty();
@@ -345,6 +349,7 @@ class SendRequestTest {
                 new Transactions(between),
                 requestAnswers,
                 notices,
+                messages,
                 reminders,
                 extensions,
                 uploads,
@@ -408,8 +413,15 @@ class SendRequestTest {
     assertThat(statusOf(first)).isEqualTo("SENT");
     assertThat(statusOf(second)).isEqualTo("READY_TO_SEND");
     emails.sendDue();
+    // In whatever order they are looked at, the one to the Patient has left by then.
+    clock.forward(PersonEmails.LOOK_AGAIN);
+    emails.sendDue();
 
-    assertThat(SentEmails.all())
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(people.left())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).endsWith("@patient.example"));
+    assertThat(people.others())
         .singleElement()
         .satisfies(email -> {
           assertThat(email.to()).isEqualTo(address);
@@ -436,6 +448,8 @@ class SendRequestTest {
         .containsExactly(
             "SENDING_STARTED PERSON %s %s {}".formatted(staff.id(), first),
             "REQUEST_STATUS_CHANGED JOB %s {\"STATUS\": {\"NEW\": \"SENT\", \"OLD\": \"READY_TO_SEND\"}}"
+                .formatted(first),
+            "PERSON_EMAILED JOB %s {\"CHOICE\": \"SENT\", \"SIGNER\": \"PATIENT\"}"
                 .formatted(first));
     var after = open(first);
     assertThat(after.getString("sending")).isNull();
@@ -611,7 +625,8 @@ class SendRequestTest {
         };
     helper.whileLocked("SELECT 1 FROM core.practice FOR UPDATE", job, job);
     assertThat(count(EMAILS) + count(GRANTS)).isEqualTo("11");
-    assertThat(history()).hasSize(2);
+    // It started, it was sent, and the Patient is emailed.
+    assertThat(history()).hasSize(3);
   }
 
   /** Whatever fails last, nothing of it happened, and the next run does all of it once. */
@@ -1262,14 +1277,19 @@ class SendRequestTest {
         """
             .formatted(version, remember(link.substring(link.indexOf('#') + 1)), grant));
     workerWith(keys).sendDue();
-    assertThat(SentEmails.all()).extracting(Email::to).containsExactly(secondAddress);
+    assertThat(people.others()).extracting(Email::to).containsExactly(secondAddress);
     assertThat(one("SELECT tries || ' ' || due_at FROM " + EMAILS + " AND state = 'WAITING'"))
         .isEqualTo("0 2026-12-24 01:15:20+00");
     clock.forward(Duration.ofMinutes(15));
     emails.sendDue();
-    assertThat(SentEmails.all())
+    assertThat(people.others())
         .extracting(Email::to)
         .containsExactlyInAnyOrder(secondAddress, address);
+    // And now each Patient hears that theirs was sent.
+    clock.forward(PersonEmails.LOOK_AGAIN);
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(4);
+    assertThat(people.left()).hasSize(2);
   }
 
   /**
@@ -1367,7 +1387,9 @@ class SendRequestTest {
     helper.asAdministrator(what.formatted(first));
     clock.forward(Duration.ofSeconds(1));
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    // Somebody opened it, so it has arrived, and only that is news for the Patient.
+    assertThat(SentEmails.all()).hasSize(statusOf(first).equals("OPENED") ? 1 : 0);
+    assertThat(people.left()).hasSize(statusOf(first).equals("OPENED") ? 1 : 0);
     assertThat(count(EMAILS)).isEqualTo("0");
     // Nobody waits for it when the Request went on.
     if (statusOf(first).equals("SENT")) {
@@ -1482,7 +1504,11 @@ class SendRequestTest {
     } else {
       clock.forward(Duration.ofMinutes(5));
       emails.sendDue();
-      assertThat(SentEmails.all()).isEmpty();
+      // Only the Patient hears something: that the records have arrived.
+      assertThat(SentEmails.all())
+          .singleElement()
+          .satisfies(email -> assertThat(email.text()).contains("have arrived"));
+      assertThat(people.left()).hasSize(1);
       // Nobody knows whether it left. That stays, and nothing of what it said (Story 3.8).
       assertThat(
               one(
@@ -1789,7 +1815,7 @@ class SendRequestTest {
     failOn(
         "UPDATE", "core.email", "OLD.about_id = '%s' AND NEW.report IS NOT NULL".formatted(first));
     for (var request : List.of(first, second)) {
-      var id = one("SELECT message_id FROM core.email WHERE about_id = '%s'".formatted(request));
+      var id = one("SELECT message_id FROM %s AND about_id = '%s'".formatted(EMAILS, request));
       reports.add(new EmailReports.Report(id, EmailReports.Kind.DELIVERED, request));
     }
     workerWith(recording).readReports();
@@ -1885,6 +1911,9 @@ class SendRequestTest {
   @Test
   void aCodeThatComesInBetweenLeavesBeforeTheRest() {
     sent(first, address);
+    // The one to the Patient waits for the first of these, so it must not be looked at among them.
+    helper.asAdministrator(
+        "UPDATE core.email SET due_at = due_at + interval '1 minute' WHERE template = 'PERSON_SENT'");
     for (var count = 0; count < 7; count++) {
       var grant = UUID.randomUUID();
       var link = links.linkOf(grant, 1);
@@ -1903,7 +1932,7 @@ class SendRequestTest {
               due_at, sender_name, reply_to, grant_id, practice_id)
             SELECT gen_random_uuid(), template, '%1$s', recipient, subject, body, valid_until,
               due_at, sender_name, reply_to, '%2$s', practice_id
-            FROM core.email WHERE about_id = '%3$s';
+            FROM core.email WHERE about_id = '%3$s' AND template = 'REQUEST';
           SET session_replication_role = origin\
           """
               .formatted(

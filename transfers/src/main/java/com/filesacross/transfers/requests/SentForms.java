@@ -86,6 +86,9 @@ public class SentForms implements TimedWork {
               AND (EXISTS (SELECT FROM transfers.receipt c WHERE c.file_id = s.id)
                 OR EXISTS (SELECT FROM transfers.signed_form f JOIN transfers.request r
                     ON r.pack_id = f.pack_id
+                  WHERE f.file_id = s.id AND r.sent_to IS NOT NULL)
+                OR EXISTS (SELECT FROM transfers.paper_form f JOIN transfers.request r
+                    ON r.id = f.request_id
                   WHERE f.file_id = s.id AND r.sent_to IS NOT NULL))
             ORDER BY CASE WHEN s.locked_until < ? THEN 1 WHEN s.locked_until IS NULL THEN 2 ELSE 3 END,
               s.locked_until, s.id\

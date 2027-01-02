@@ -510,6 +510,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/links/{link}/paper-form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Paper Form */
+        post: operations["openPaperForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/links/{link}/released": {
         parameters: {
             query?: never;
@@ -884,6 +901,8 @@ export interface components {
             remember: boolean;
         };
         /** @enum {string} */
+        FileKind: "PDF" | "PNG" | "JPG" | "TIFF" | "XML" | "ZIP";
+        /** @enum {string} */
         FileState: "UPLOADING" | "CHECKING" | "QUESTION" | "CONFIRMED" | "PASSED";
         FormDetail: {
             label: string;
@@ -972,6 +991,7 @@ export interface components {
             signer?: components["schemas"]["SentSigner"];
             form?: components["schemas"]["SentForm"];
             asked?: components["schemas"]["AskedFiles"];
+            paper?: components["schemas"]["SentPaperForm"];
             uploads: boolean;
         };
         /**
@@ -1188,6 +1208,14 @@ export interface components {
             label?: string;
             text?: string;
             strokes?: number[][];
+        };
+        SentPaperForm: {
+            oldPractice: string;
+            signedOn: components["schemas"]["LocalDate"];
+            kind: components["schemas"]["FileKind"];
+            /** Format: int32 */
+            size: number;
+            sameAs?: string;
         };
         SentPatient: {
             name: string;
@@ -3527,6 +3555,73 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openPaperForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scan, as it was confirmed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description not-signed-in, when the link isn't open in this browser any more, whatever the reason */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description signed-form-changed, when what is stored isn't what was confirmed, or nobody signed on paper */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description copy-limit, when it was opened too often. Nothing was recorded. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LinkProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when the store doesn't answer, too many read at once or it takes too long. Nothing was recorded */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -3,10 +3,10 @@ package com.filesacross.transfers.requests;
 import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.access.UploadLinks.Link;
 import com.filesacross.core.database.LimitedTime;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.files.AddedFile;
 import com.filesacross.core.files.IncomingFiles;
-import com.filesacross.core.files.IncomingFiles.Arrived;
 import com.filesacross.core.files.IncomingFiles.NewUpload;
 import com.filesacross.core.files.IncomingFiles.Purpose;
 import com.filesacross.core.files.IncomingState;
@@ -19,12 +19,10 @@ import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
-import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.names.TypedName;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
-import com.filesacross.core.signin.RunningTries;
 import com.filesacross.transfers.directory.Addresses;
 import com.filesacross.transfers.requests.MissingFiles.Added;
 import com.filesacross.transfers.requests.RequestLinks.Held;
@@ -42,7 +40,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.jboss.logging.Logger;
 
 /**
  * The files that an Old Practice sends for a Request (FR-16, AD-17). There is one draft for each
@@ -59,17 +56,8 @@ import org.jboss.logging.Logger;
 @ApplicationScoped
 public class Deliveries {
 
-  private static final Logger LOG = Logger.getLogger(Deliveries.class);
-
   /** For the log. */
   private static final String WHAT = "Files of an old practice";
-
-  /**
-   * For each link, of everything that can ask the store. The page has three parts and two other
-   * files on their way at most. One too many is refused at once, so that nobody who waits keeps the
-   * places of others, and the page tries it again.
-   */
-  static final int AT_ONCE = 6;
 
   /**
    * How often one Request can be sent within 24 hours, after each way back of its files. Each time
@@ -85,12 +73,7 @@ public class Deliveries {
 
   private static final Duration DAY = Duration.ofDays(1);
 
-  private final RunningTries<UUID> asking = new RunningTries<>(AT_ONCE);
-  private final StoreQuestions questions;
-
-  /** For each file, so that nothing is completed twice at once. */
-  private final RunningTries<UUID> finishing = new RunningTries<>(1);
-
+  private final UploadSteps steps;
   private final Transactions transactions;
   private final RequestLinks visits;
   private final UploadLinks links;
@@ -123,7 +106,7 @@ public class Deliveries {
     this.uploads = uploads;
     this.history = history;
     this.clock = clock;
-    this.questions = new StoreQuestions(clock);
+    this.steps = new UploadSteps(transactions, files, clock, WHAT);
   }
 
   /**
@@ -269,11 +252,6 @@ public class Deliveries {
         throws SQLException;
   }
 
-  /** What to do with one file of its draft. */
-  private interface WithFile {
-    UploadResult run(Connection connection, Upload file) throws SQLException;
-  }
-
   /**
    * In a transaction in which nobody else changes the Request.
    *
@@ -337,7 +315,7 @@ public class Deliveries {
         });
   }
 
-  private UploadResult withFile(Visitor by, Action action, UUID file, WithFile work) {
+  private UploadResult withFile(Visitor by, Action action, UUID file, UploadSteps.WithFile work) {
     return withOpen(
         by,
         action,
@@ -357,7 +335,7 @@ public class Deliveries {
   }
 
   /** One that is still being uploaded. */
-  private UploadResult withUpload(Visitor by, UUID file, WithFile work) {
+  private UploadResult withUpload(Visitor by, UUID file, UploadSteps.WithFile work) {
     return withFile(
         by,
         Action.UPLOAD_FILE,
@@ -431,195 +409,56 @@ public class Deliveries {
     }
   }
 
-  /** Takes it out of the transaction. */
-  private static UploadResult keep(Upload[] found, Upload upload) {
-    found[0] = upload;
-    return null;
-  }
+  /** What is the same for every file that a browser sends, by {@link UploadSteps}. */
+  private final class Sender implements UploadSteps.Sender {
 
-  /** Null when the store knows it now. */
-  private UploadResult startIfNew(Visitor by, Upload file) {
-    if (!IncomingFiles.isNew(file)) {
-      return null;
+    private final Visitor by;
+
+    private Sender(Visitor by) {
+      this.by = by;
     }
-    var uploadId = files.start(by.visit().scope(), file);
-    return withUpload(
-        by,
-        file.id(),
-        (connection, _) -> {
-          files.noteStart(connection, file, uploadId);
-          return null;
-        });
+
+    @Override
+    public UUID id() {
+      return by.link();
+    }
+
+    @Override
+    public PracticeScope scope() {
+      return by.visit().scope();
+    }
+
+    @Override
+    public UploadResult withUpload(UUID file, UploadSteps.WithFile work) {
+      return Deliveries.this.withUpload(by, file, work);
+    }
   }
 
   /**
-   * Somebody chose a file again whose upload had stopped. It is another one only when a part
-   * differs that both know. A colleague can be sending the same file at this moment, so a part that
-   * nobody compared here is just sent again, and {@link #sign} compares it then.
+   * Somebody chose a file again whose upload had stopped: see {@link UploadSteps#goOn}.
    *
-   * @param checksums SHA-256 of the parts that were signed before, of the file that was chosen
    * @param replaces as for a new one
    */
   public UploadResult goOn(Visitor by, UUID file, Map<Integer, byte[]> checksums, UUID replaces) {
-    return asking.run(by.link(), () -> compareAndGoOn(by, file, checksums, replaces));
-  }
-
-  private UploadResult compareAndGoOn(
-      Visitor by, UUID file, Map<Integer, byte[]> checksums, UUID replaces) {
-    var found = new Upload[1];
-    var end =
-        withUpload(
-            by,
-            file,
-            (connection, upload) -> {
-              if (upload.state() != IncomingState.UPLOADING) {
-                return new UploadResult.Continued(true, List.of());
-              }
-              if (IncomingFiles.isOther(upload, checksums)) {
-                return new UploadResult.OtherFile();
-              }
-              if (replaces != null) {
-                RefusedFiles.replace(connection, replaces, file);
-              }
-              return keep(found, upload);
-            });
-    if (end != null) {
-      return end;
-    }
-    questions.ask(by.link());
-    var arrived = files.look(by.visit().scope(), found[0]);
-    if (arrived.isWhole()) {
-      var finished = noteWhole(by, found[0], arrived);
-      return finished instanceof UploadResult.Done
-          ? new UploadResult.Continued(true, List.of())
-          : finished;
-    }
-    return arrived.isLost()
-        ? beginAgain(by, found[0], new UploadResult.Continued(false, List.of()))
-        : new UploadResult.Continued(
-            false, arrived.numbers().stream().filter(checksums::containsKey).toList());
-  }
-
-  private UploadResult beginAgain(Visitor by, Upload file, UploadResult answer) {
-    return withUpload(
-        by,
-        file.id(),
-        (connection, _) -> {
-          files.beginAgain(connection, file);
-          return answer;
+    return steps.goOn(
+        new Sender(by),
+        file,
+        checksums,
+        connection -> {
+          if (replaces != null) {
+            RefusedFiles.replace(connection, replaces, file);
+          }
         });
   }
 
-  /**
-   * The address for one part.
-   *
-   * @param checksum SHA-256 of what will be sent
-   */
+  /** See {@link UploadSteps#sign}. */
   public UploadResult sign(Visitor by, UUID file, int number, byte[] checksum) {
-    return asking.run(by.link(), () -> signOne(by, file, number, checksum));
+    return steps.sign(new Sender(by), file, number, checksum);
   }
 
-  private UploadResult signOne(Visitor by, UUID file, int number, byte[] checksum) {
-    var found = new Upload[1];
-    var end =
-        withUpload(
-            by,
-            file,
-            (connection, upload) -> {
-              if (upload.state() != IncomingState.UPLOADING) {
-                return new UploadResult.Closed();
-              }
-              return switch (files.notePart(connection, upload, number, checksum)) {
-                case YES -> keep(found, upload);
-                case NO_SUCH_PART -> new UploadResult.NoSuchFile();
-                case OTHER_FILE -> new UploadResult.OtherFile();
-                case TOO_OFTEN -> new UploadResult.TooOften();
-              };
-            });
-    if (end != null) {
-      return end;
-    }
-    var isGiven = false;
-    try {
-      if (IncomingFiles.isNew(found[0])) {
-        end = startIfNew(by, found[0]);
-        if (end == null) {
-          // As it is now, because another window can have begun it first.
-          end = withUpload(by, file, (_, upload) -> keep(found, upload));
-        }
-        if (end != null) {
-          return end;
-        }
-      }
-      var address = files.sign(by.visit().scope(), found[0], number, checksum);
-      isGiven = true;
-      questions.gaveSignature(by.link());
-      return new UploadResult.Signed(address);
-    } finally {
-      if (!isGiven) {
-        giveBack(by, file);
-      }
-    }
-  }
-
-  /** Whatever ended it, also the Request. If this fails, too, one signature more has counted. */
-  private void giveBack(Visitor by, UUID file) {
-    try {
-      run(
-          by,
-          connection -> {
-            PracticeLock.hold(connection);
-            IncomingFiles.giveBack(connection, file);
-            return null;
-          });
-    } catch (RuntimeException e) {
-      LOG.errorf("A signature that was never given still counts: %s", ErrorSummary.of(e));
-    }
-  }
-
-  /** The page thinks that everything was sent. Only the store knows. */
+  /** See {@link UploadSteps#finish}. */
   public UploadResult finish(Visitor by, UUID file) {
-    return asking.run(by.link(), () -> finishing.run(file, () -> finishOne(by, file)));
-  }
-
-  private UploadResult finishOne(Visitor by, UUID file) {
-    var found = new Upload[1];
-    var end =
-        withUpload(
-            by,
-            file,
-            (_, upload) ->
-                upload.state() == IncomingState.UPLOADING
-                    ? keep(found, upload)
-                    : new UploadResult.Done());
-    if (end != null) {
-      return end;
-    }
-    questions.ask(by.link());
-    var arrived = files.look(by.visit().scope(), found[0]);
-    if (arrived.isWhole()) {
-      return noteWhole(by, found[0], arrived);
-    }
-    var missing = IncomingFiles.missing(found[0], arrived);
-    if (arrived.isLost()) {
-      return beginAgain(by, found[0], new UploadResult.PartsMissing(missing));
-    }
-    if (!missing.isEmpty()) {
-      return new UploadResult.PartsMissing(missing);
-    }
-    var whole = files.complete(by.visit().scope(), found[0], arrived);
-    return noteWhole(by, found[0], new Arrived(whole, List.of(), false));
-  }
-
-  private UploadResult noteWhole(Visitor by, Upload file, Arrived arrived) {
-    return withUpload(
-        by,
-        file.id(),
-        (connection, now) ->
-            now.state() != IncomingState.UPLOADING
-                    || files.finish(connection, file, arrived.whole())
-                ? new UploadResult.Done()
-                : new UploadResult.NoSuchFile());
+    return steps.finish(new Sender(by), file);
   }
 
   /**

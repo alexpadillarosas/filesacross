@@ -1,3 +1,4 @@
+import type { PaperForm } from '../../api/paperForms';
 import type { MissingForSending, PatientCheck } from '../../api/patientChecks';
 import type { OpenedRequest, SigningPack } from '../../api/requests';
 import type { RequestSending } from '../../api/sendings';
@@ -8,6 +9,8 @@ interface Checked {
   patientCheck?: PatientCheck;
   missing: MissingForSending[];
   signedForm?: SignedForm;
+  /** Of a Request that somebody signed on paper. Then there is no other form. */
+  paperForm?: PaperForm;
   /** Of a Request that is ready to be sent, with every other reason too. */
   sending?: RequestSending;
   /** The same for one where more files can be asked for. */
@@ -46,7 +49,16 @@ export function withPatientCheck<T extends Checked>(shown: T, check: PatientChec
 
 /** The same for the check of whoever signed. Once it is recorded, it can only be corrected. */
 export function withSignerCheck<T extends Checked>(shown: T, check: SignerCheck): T {
-  const { signedForm } = shown;
+  const { signedForm, paperForm } = shown;
+  if (paperForm) {
+    return (paperForm.check?.version ?? 0) > check.version
+      ? shown
+      : {
+          ...shown,
+          paperForm: { ...paperForm, check },
+          ...missingNow(shown, 'SIGNER_CHECK', false),
+        };
+  }
   if (!signedForm || (signedForm.check?.version ?? 0) > check.version) {
     return shown;
   }

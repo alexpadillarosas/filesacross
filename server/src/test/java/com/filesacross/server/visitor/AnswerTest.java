@@ -1,6 +1,7 @@
 package com.filesacross.server.visitor;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static com.filesacross.server.testing.Sites.VISITOR_HOST;
 import static com.filesacross.server.testing.Sites.VISITOR_ORIGIN;
@@ -20,6 +21,7 @@ import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -90,6 +92,7 @@ class AnswerTest {
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject ReferenceWork references;
 
   private final List<String> log = new ArrayList<>();
@@ -144,7 +147,7 @@ class AnswerTest {
     Logger.getLogger("").removeHandler(recorder);
     helper.asAdministrator("DROP FUNCTION IF EXISTS transfers.invented_failure CASCADE");
     clock.runNormally();
-    assertThat(String.join("\n", log)).doesNotContain(REASON, "Zoë", "1961");
+    assertThat(withoutIds(String.join("\n", log))).doesNotContain(REASON, "Zoë", "1961");
   }
 
   private static Response answer(Opened by, AnswerKind kind, String reason, UUID press) {
@@ -442,7 +445,11 @@ class AnswerTest {
         .statusCode(200);
     references.runDue();
     assertThat(notices()).hasSize(1);
-    assertThat(SentEmails.all()).hasSize(1);
+    // The practice hears of the answer, and the Patient that there is a problem.
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(people.left())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(OpenedRequests.EMAIL));
   }
 
   /** The pages that refuse to open say how to phone, and never what was answered. */
@@ -644,6 +651,11 @@ class AnswerTest {
     assertThat(notices()).hasSize(1);
   }
 
+  /** The answer itself, and after a refusal that the Patient is emailed about a problem. */
+  private static int entriesAfter(AnswerKind kind) {
+    return kind.status() == Status.REFUSED ? 2 : 1;
+  }
+
   // TWICE
 
   @ParameterizedTest
@@ -665,7 +677,7 @@ class AnswerTest {
     }
     assertThat(kept).isPositive();
     assertThat(rows()).containsExactly(kind + " " + REASON);
-    assertThat(history()).hasSize(1);
+    assertThat(history()).hasSize(entriesAfter(kind));
     assertThat(notices()).hasSize(1);
     assertThat(wasAnswered(opened, press)).isTrue();
   }
@@ -819,7 +831,7 @@ class AnswerTest {
     assertThat(wasAnswered(other, press)).isFalse();
     assertThat(rows()).containsExactly(first + " One");
     assertThat(status()).isEqualTo(first.status().name());
-    assertThat(history()).hasSize(1);
+    assertThat(history()).hasSize(entriesAfter(first));
     assertThat(notices()).hasSize(1);
   }
 

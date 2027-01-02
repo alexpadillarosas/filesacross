@@ -12,9 +12,10 @@ public enum Field {
       Audience.SUPER_ADMIN,
       Audience.OUTSIDER,
       Audience.SIGNER,
-      Audience.PAGE_VISITOR),
+      Audience.PAGE_VISITOR,
+      Audience.PRIVATE_PERSON),
   /** Of the practice, the last checked one, and never a newer one. */
-  PHONE(Audience.OUTSIDER, Audience.SIGNER, Audience.PAGE_VISITOR),
+  PHONE(Audience.OUTSIDER, Audience.SIGNER, Audience.PAGE_VISITOR, Audience.PRIVATE_PERSON),
   /** Of the other business itself, as it stands in the shared list. */
   BUSINESS_NAME(Audience.OUTSIDER),
   /** Whether it is urgent, in words of ours, or empty. */
@@ -63,7 +64,9 @@ public enum Field {
   /** Like a link: whoever has it can use it. */
   CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER, Audience.PAGE_VISITOR),
   /** Never stored readable, as {@link #LINK}. */
-  FORM_LINK(Audience.SIGNER);
+  FORM_LINK(Audience.SIGNER),
+  /** That it is about a request, or about one of several, in words of ours. Never which one. */
+  WHICH(Audience.PRIVATE_PERSON);
 
   private final Set<Audience> readers;
 
@@ -87,7 +90,8 @@ public enum Field {
         || this == SO_FAR
         || this == BLOCKED_FILES
         || this == UNTIL
-        || this == ARRIVED_BEFORE;
+        || this == ARRIVED_BEFORE
+        || this == WHICH;
   }
 
   /**

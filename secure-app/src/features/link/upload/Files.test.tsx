@@ -1,8 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { asServer } from '../../../../../config/asServer';
-import visitorApi from '../../../../../server/openapi/visitor.json';
 import { App } from '../../../App';
 import '../../../i18n';
 
@@ -372,11 +370,7 @@ beforeEach(() => {
       case `links/${LINK}`:
         return Response.json({ secondsLeft: 3600, secondsUntilWarning: 3540 });
       default:
-        return asServer(
-          visitorApi,
-          request,
-          answer(what, JSON.parse(body) as Record<string, unknown>),
-        );
+        return answer(what, JSON.parse(body) as Record<string, unknown>);
     }
   });
 });

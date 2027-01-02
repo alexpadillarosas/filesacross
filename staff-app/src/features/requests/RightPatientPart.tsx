@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   confirmRightPatient,
@@ -11,6 +11,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { AdditionsWarning, EndsAdding, useAdditions } from './Adding';
+import { PersonTold } from './PersonTold';
 import type { Reload } from './WhoSigned';
 
 interface RightPatientPartProps {
@@ -158,6 +159,7 @@ export function RightPatientPart(props: RightPatientPartProps) {
         {...{ asked, patient, problem, request }}
         isWarned={additions.isWarned}
         knowsAdditions={additions.sentAt !== undefined}
+        arrival={request.arrival}
         busy={isBusy}
         onYes={() => {
           additions.accept(additions.sentAt);
@@ -211,6 +213,7 @@ export function RightPatientPart(props: RightPatientPartProps) {
 
 interface QuestionProps {
   asked: Asked;
+  arrival: OpenedRequest['arrival'];
   patient: string;
   problem: string | undefined;
   request: OpenedRequest;
@@ -225,7 +228,7 @@ interface QuestionProps {
 
 /** What somebody says with it, and that it can't be undone. */
 function Question(props: QuestionProps) {
-  const { asked, patient, problem, request, isWarned, knowsAdditions, busy } = props;
+  const { asked, patient, problem, request, arrival, isWarned, knowsAdditions, busy } = props;
   const { onYes, onNo } = props;
   const { t } = useTranslation();
   const { count } = asked;
@@ -235,12 +238,8 @@ function Question(props: QuestionProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const here = useRef<HTMLDivElement>(null);
   const startsWithTitle = useRef(!isWarned);
+  // Before the title gets the focus, because somebody can press Escape at once.
   useLayoutEffect(() => {
-    if (startsWithTitle.current) {
-      title.current?.focus();
-    }
-  }, []);
-  useEffect(() => {
     const part = here.current;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented) {
@@ -256,6 +255,11 @@ function Question(props: QuestionProps) {
       part?.removeEventListener('keydown', onKey);
     };
   }, [busy, onNo]);
+  useLayoutEffect(() => {
+    if (startsWithTitle.current) {
+      title.current?.focus();
+    }
+  }, []);
   return (
     <div
       ref={here}
@@ -272,6 +276,7 @@ function Question(props: QuestionProps) {
       {blocked > 0 && <p>{t('right.deletesBlocked', { count: blocked })}</p>}
       <p>{t('right.stays')}</p>
       <EndsAdding request={request} />
+      <PersonTold told={arrival} about="ARRIVED" />
       <Problem takesFocus text={problem} />
       {isWarned ? (
         <AdditionsWarning busy={busy} isLooking={!knowsAdditions} onWait={onNo} onGoOn={onYes} />

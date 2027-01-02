@@ -1,6 +1,8 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.NoNulls.fieldsOf;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.deleteIn;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
@@ -88,6 +90,7 @@ class RequestListTest {
             + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
             + " transfers.form_email,"
             + " transfers.patient_check");
   }
@@ -290,6 +293,36 @@ class RequestListTest {
             "patient",
             "oldPractice",
             "status",
+            "since",
+            "days",
+            "appointment",
+            "aboutToLeave",
+            "locked",
+            "onHold",
+            "hasNotes",
+            "toSendAgain",
+            "needsAction")
+        .containsEntry("needsAction", false)
+        .containsEntry("toSendAgain", false)
+        .containsEntry("hasNotes", false)
+        .containsEntry("onHold", false)
+        .containsEntry("locked", false)
+        .containsEntry("aboutToLeave", false)
+        .containsEntry("id", id)
+        .containsEntry("patient", PATIENT)
+        .containsEntry("status", "WAITING_FOR_SIGNATURE")
+        .containsEntry("days", 4)
+        .containsEntry("appointment", "2027-01-05");
+    assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
+        .containsOnlyKeys("name", "suburb", "state")
+        .containsEntry("suburb", "Invented Town");
+    assertThat(fieldsOf(RequestResource.ListedRequestAnswer.class))
+        .containsExactlyInAnyOrder(
+            "id",
+            "reference",
+            "patient",
+            "oldPractice",
+            "status",
             "closedReason",
             "since",
             "days",
@@ -309,33 +342,10 @@ class RequestListTest {
             "linkEndsOn",
             "linkOver",
             "callAgainOn",
-            "needsAction")
-        .containsEntry("callAgainOn", null)
-        .containsEntry("needsAction", false)
-        .containsEntry("linkEndsOn", null)
-        .containsEntry("linkOver", null)
-        .containsEntry("askedOn", null)
-        .containsEntry("pausedUntil", null)
-        .containsEntry("twice", null)
-        .containsEntry("namedAs", null)
-        .containsEntry("rejected", null)
-        .containsEntry("toSendAgain", false)
-        .containsEntry("addressNews", null)
-        .containsEntry("hasNotes", false)
-        .containsEntry("onHold", false)
-        .containsEntry("locked", false)
-        .containsEntry("aboutToLeave", false)
-        .containsEntry("emailState", null)
-        .containsEntry("id", id)
-        .containsEntry("closedReason", null)
-        .containsEntry("patient", PATIENT)
-        .containsEntry("status", "WAITING_FOR_SIGNATURE")
-        .containsEntry("days", 4)
-        .containsEntry("appointment", "2027-01-05");
-    assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
-        .containsOnlyKeys("name", "suburb", "state")
-        .containsEntry("suburb", "Invented Town");
-    assertThat(answer.asString()).doesNotContain(EMAIL, "1970");
+            "needsAction");
+    assertThat(fieldsOf(RequestResource.ListedOldPracticeAnswer.class))
+        .containsExactlyInAnyOrder("name", "suburb", "state");
+    assertThat(withoutIds(answer.asString())).doesNotContain(EMAIL, "1970");
   }
 
   /**
@@ -362,6 +372,15 @@ class RequestListTest {
     var id = addOne(PATIENT, null, since);
     assertThat(ok(list("OPEN", null)).getInt("requests[0].days")).isEqualTo(days);
     assertThat(ok(open(id)).getInt("days")).isEqualTo(days);
+  }
+
+  /** The page waits for the signature as long as there is no form, and a null would be one. */
+  @Test
+  void aRequestThatNobodySignedHasNoSignedForm() {
+    var id = addOne(PATIENT, null, "2026-12-20T01:00:00Z");
+    assertThat(ok(open(id)).getMap(""))
+        .containsEntry("status", "WAITING_FOR_SIGNATURE")
+        .doesNotContainKeys("signedForm", "confirmed");
   }
 
   @Test
@@ -1257,6 +1276,7 @@ class RequestListTest {
               + " transfers.request_note, transfers.request_note_deletion,"
               + " transfers.call_again, transfers.patient_call,"
               + " transfers.files_asked,"
+              + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
               + " transfers.request_sending, transfers.request_reminder, transfers.request");
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER USER");
       dropped.forEach(helper::asAdministrator);

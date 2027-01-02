@@ -456,5 +456,27 @@ public enum HistoryEvent {
    * By the person: something was missing, so the other business was asked for more files. Never
    * what is missing. Its subject is the request.
    */
-  MORE_FILES_ASKED
+  MORE_FILES_ASKED,
+  /**
+   * What somebody can sign on paper, for one recipient. Which version it was is a detail. Its
+   * subject is the request, as in the three below.
+   */
+  FORM_PRINTED,
+  /** The scan of such a paper arrived. Nobody has looked at it yet, and it is no signature. */
+  PAPER_FORM_ATTACHED,
+  /** A person of the practice got that scan. Its ID is a detail, and never its name. */
+  PAPER_FORM_OPENED,
+  /**
+   * The person of the practice says that the scan can be read, is signed and is the right one. From
+   * then on it is what was signed. Its version is a detail, and never who signed it or when.
+   */
+  PAPER_FORM_CONFIRMED,
+  /**
+   * By the server: an email to a private person, or to whoever signed for them, was added. What it
+   * says is the choice, one of our own words, and for which of the two it is stands beside it. Its
+   * address is never here. Its subject is the request, as of the next one.
+   */
+  PERSON_EMAILED,
+  /** That email never left, came back or was marked as spam. Which of these is the reason. */
+  PERSON_NOT_EMAILED
 }

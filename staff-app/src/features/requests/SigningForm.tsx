@@ -12,6 +12,7 @@ import { EmailedForm } from './EmailedForm';
 import { SIGNING } from './places';
 import { Under18Reminder } from './Under18Reminder';
 import { useDeviceText } from './useDeviceText';
+import { unlessSigned } from './unlessSigned';
 import { useSigningForm } from './useSigningForm';
 
 /** Those with a code. */
@@ -24,6 +25,8 @@ interface SigningFormProps {
   /** Of the Patient, such as 1961-04-23. */
   dateOfBirth: string;
   someoneElseSigns: boolean;
+  /** A part of the form is signed, so nobody can change it any more. */
+  isFrozen: boolean;
   /** Of the Patient. */
   patientEmail: string | undefined;
   /** Where it was emailed to last, as the page was loaded. */
@@ -45,7 +48,8 @@ interface SigningFormProps {
  */
 export function SigningForm(props: SigningFormProps) {
   const { practice, pack, email, dateOfBirth, someoneElseSigns, isPatientChecked } = props;
-  const { patientEmail, lastEmail, onEmailed, isShort, onSessionChanged, onSigned } = props;
+  const { isFrozen, patientEmail, lastEmail, onEmailed, isShort, onSessionChanged, onSigned } =
+    props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('signing.limit');
   const deviceText = useDeviceText();
@@ -82,9 +86,13 @@ export function SigningForm(props: SigningFormProps) {
               ? t(correction as 'signing.correction.NAME')
               : t('signing.correction.SOMETHING_ELSE')}
           </p>
-          <Link to={`/prepare/${pack}`} className="justify-self-start rounded py-1 underline">
-            {t('signing.correct')}
-          </Link>
+          {isFrozen ? (
+            <p>{t('signing.closeInstead')}</p>
+          ) : (
+            <Link to={`/prepare/${pack}`} className="justify-self-start rounded py-1 underline">
+              {t('signing.correct')}
+            </Link>
+          )}
         </div>
       )}
       <Under18Reminder dateOfBirth={dateOfBirth} someoneElseSigns={someoneElseSigns} />
@@ -125,10 +133,12 @@ export function SigningForm(props: SigningFormProps) {
       <Problem
         text={
           problem &&
-          (problem.result === 'limit' ? limitText(problem) : t(`signing.refused.${problem.result}`))
+          (problem.result === 'limit'
+            ? limitText(problem)
+            : t(`signing.refused.${unlessSigned(problem.result, isFrozen)}`))
         }
       />
-      {(problem?.result === 'entry-rejected' || problem?.result === 'entry-twice') && (
+      {!isFrozen && (problem?.result === 'entry-rejected' || problem?.result === 'entry-twice') && (
         <Link to={`/prepare/${pack}`} className={LINK}>
           {t('signing.correct')}
         </Link>
@@ -143,6 +153,7 @@ export function SigningForm(props: SigningFormProps) {
             lastEmail={lastEmail}
             onEmailed={onEmailed}
             someoneElseSigns={someoneElseSigns}
+            isFrozen={isFrozen}
             isPatientChecked={isPatientChecked}
             progress={progress}
             onChanged={form.askAgain}

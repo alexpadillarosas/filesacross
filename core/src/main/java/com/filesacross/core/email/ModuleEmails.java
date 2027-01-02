@@ -23,12 +23,13 @@ public interface ModuleEmails {
   /**
    * An email of this module.
    *
+   * @param id its own
    * @param template its kind
    * @param subject what it is about
    * @param grant that its link or its code belongs to, or null when it has neither
    * @param code that it brings, or null
    */
-  record Sent(Template template, UUID subject, UUID grant, UUID code) {}
+  record Sent(UUID id, Template template, UUID subject, UUID grant, UUID code) {}
 
   /** Whether the module adds emails of this kind. At most one module does. */
   boolean isFor(Template template);

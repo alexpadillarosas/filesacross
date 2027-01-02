@@ -188,7 +188,9 @@ for (const mode of MODES) {
     });
 
     await test.step('one email says the same, without any detail', async () => {
-      const text = await inEmailTo(email, /^(Subject: We have your form[\s\S]*)/m);
+      const all = await inEmailTo(email, /^(Subject: We have your form[\s\S]*)/m);
+      // The ID of the practice can have the same digits.
+      const text = all.replaceAll(/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}/g, '');
       expect(text).toContain('Nothing has been sent to your old practice yet.');
       for (const one of [name, '1961', old, typed, suburb]) {
         expect(text).not.toContain(one);

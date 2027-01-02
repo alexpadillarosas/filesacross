@@ -16,6 +16,11 @@ public final class Ids {
     return new UUID(at.toEpochMilli() << 16 | 0x7000L, Long.MIN_VALUE);
   }
 
+  /** When it was made, to the millisecond. */
+  public static Instant madeAt(UUID id) {
+    return Instant.ofEpochMilli(id.getMostSignificantBits() >>> 16);
+  }
+
   public static UUID next(Instant now) {
     var timeAndVersion = now.toEpochMilli() << 16 | 0x7000L | RANDOM.nextInt(0x1000);
     var variant = RANDOM.nextLong() >>> 2 | Long.MIN_VALUE;

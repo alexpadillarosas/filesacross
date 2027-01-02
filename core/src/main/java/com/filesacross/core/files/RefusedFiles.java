@@ -64,7 +64,8 @@ public final class RefusedFiles {
       change.setString(3, file.name());
       change.setLong(4, file.size());
       change.setString(5, why.name());
-      change.setString(6, inner);
+      // Only whoever sends Records is asked to look for the one in it.
+      change.setString(6, file.isRecord() ? inner : null);
       change.setObject(7, now.atOffset(ZoneOffset.UTC));
       change.executeUpdate();
     }

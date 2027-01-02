@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.filesacross.server.testing.KnownSecrets;
+import com.filesacross.server.testing.NoNulls;
 import com.filesacross.server.testing.TestDatabase;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
@@ -261,6 +262,7 @@ class PackagedServerIT {
 
   private static Response openPage(String address) {
     return RestAssured.given()
+        .filter(new NoNulls())
         .baseUri("http://127.0.0.1")
         .port(port)
         .header("Host", VISITOR_HOST)
@@ -418,6 +420,7 @@ class PackagedServerIT {
 
   private static RequestSpecification staff() {
     return RestAssured.given()
+        .filter(new NoNulls())
         .baseUri("http://127.0.0.1")
         .port(port)
         .header("Host", STAFF_HOST)
@@ -506,6 +509,7 @@ class PackagedServerIT {
 
   private static Response get(String host, String path) {
     return RestAssured.given()
+        .filter(new NoNulls())
         .baseUri("http://127.0.0.1")
         .port(port)
         .header("Host", host)

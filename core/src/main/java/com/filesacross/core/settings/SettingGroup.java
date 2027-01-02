@@ -46,7 +46,9 @@ public enum SettingGroup {
           SIGNING_WARNING,
           EMAILED_FORM,
           FORM_EMAILS_PER_DAY,
-          FORM_EMAILS_PER_PRACTICE ->
+          FORM_EMAILS_PER_PRACTICE,
+          PAPER_SIZE,
+          PAPER_SCANS_PER_DAY ->
           SIGNING;
       case RECIPIENTS_PER_FORM,
           NEW_REQUESTS_PER_DAY,
@@ -79,7 +81,8 @@ public enum SettingGroup {
           UPLOAD_LINK_WARNING,
           INCOMPLETE_LINK,
           NOT_OPENED_CALL,
-          LATEST_CALL_AGAIN ->
+          LATEST_CALL_AGAIN,
+          PROBLEM_MESSAGES_PER_DAY ->
           SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,
           LINK_CODE_BLOCK,

@@ -23,6 +23,8 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -52,9 +54,80 @@ import java.util.stream.Stream;
 @ApplicationScoped
 public class IncomingFiles {
 
-  /** What a file is for. The names are stored. */
+  /**
+   * What a file is for, and with that what may arrive. The names are stored. Each has limits of its
+   * own for a day, so files for one purpose never use up those of another. Only the places at the
+   * store are for all files of a practice together: {@link #ask}.
+   */
   public enum Purpose {
-    RECORD
+    /**
+     * From another business, which can send several. The dots are more than an A0 poster has at 600
+     * an inch.
+     */
+    RECORD(Setting.UPLOAD_SIZE, 1_000_000_000),
+    /**
+     * The scan of a form that somebody signed on paper. There is one at a time for its subject, and
+     * a new one takes its place. Nobody compares what it says. Our pages draw it, with four bytes
+     * for each dot: A4 has 35 million at 600 an inch, and A3 has 70 million.
+     */
+    PAPER_FORM(Setting.PAPER_SIZE, 150_000_000);
+
+    /**
+     * Every browser shows the two kinds of pictures. No setting of the Records switches these off.
+     */
+    private static final Set<FileKind> SCANS =
+        Collections.unmodifiableSet(EnumSet.of(FileKind.PDF, FileKind.PNG, FileKind.JPG));
+
+    private final Setting size;
+    private final long dots;
+
+    Purpose(Setting size, long dots) {
+      this.size = size;
+      this.dots = dots;
+    }
+
+    /** How many a picture can have. Whoever opens it needs memory for each. */
+    long dots() {
+      return dots;
+    }
+
+    /** Those that may arrive now. */
+    Set<FileKind> kinds(Connection connection) throws SQLException {
+      if (this == PAPER_FORM) {
+        return SCANS;
+      }
+      var kinds = EnumSet.noneOf(FileKind.class);
+      for (var kind : FileKind.values()) {
+        if (kind.isAccepted(connection)) {
+          kinds.add(kind);
+        }
+      }
+      return kinds;
+    }
+
+    private int files(Connection connection) throws SQLException {
+      return this == PAPER_FORM ? 1 : SettingValues.count(connection, Setting.UPLOAD_FILES);
+    }
+
+    private int startsPerDay(Connection connection) throws SQLException {
+      return SettingValues.count(
+          connection, this == PAPER_FORM ? Setting.PAPER_SCANS_PER_DAY : Setting.UPLOADS_PER_DAY);
+    }
+
+    /** The number of scans is limit enough. */
+    private long sizePerDay(Connection connection) throws SQLException {
+      return this == PAPER_FORM
+          ? Long.MAX_VALUE
+          : SettingValues.bytes(connection, Setting.UPLOAD_SIZE_PER_DAY);
+    }
+
+    /**
+     * What is written down of a name. That of a scan is on the page of whoever chose it, and
+     * nowhere else: only its ending is needed here.
+     */
+    private String stored(String name) {
+      return this == PAPER_FORM ? "scan" + name.substring(name.lastIndexOf('.')) : name;
+    }
   }
 
   /**
@@ -125,17 +198,16 @@ public class IncomingFiles {
    */
   public record Limits(long size, int files, List<String> endings, int partSize, int unsentHours) {}
 
+  /** For Records. */
   public static Limits limits(Connection connection) throws SQLException {
-    var endings = new ArrayList<String>();
-    for (var kind : FileKind.values()) {
-      if (kind.isAccepted(connection)) {
-        endings.addAll(kind.endings());
-      }
-    }
+    return limits(connection, Purpose.RECORD);
+  }
+
+  public static Limits limits(Connection connection, Purpose purpose) throws SQLException {
     return new Limits(
-        SettingValues.bytes(connection, Setting.UPLOAD_SIZE),
-        SettingValues.count(connection, Setting.UPLOAD_FILES),
-        endings,
+        SettingValues.bytes(connection, purpose.size),
+        purpose.files(connection),
+        purpose.kinds(connection).stream().flatMap(kind -> kind.endings().stream()).toList(),
         PartPlan.PART,
         (int) SettingValues.time(connection, Setting.UNSENT_UPLOAD).toHours());
   }
@@ -208,13 +280,17 @@ public class IncomingFiles {
       return before.get();
     }
     var name = TypedName.clean(file.name());
-    var why = whyRefused(connection, subject, with, name, file.size());
+    var why = whyRefused(connection, purpose, subject, with, name, file.size());
     if (why != null) {
       return new AddedFile.Refused(why);
     }
-    var nextAt = nextAt(connection, limitedBy, file.size(), now);
+    var nextAt = nextAt(connection, purpose, limitedBy, file.size(), now);
     if (nextAt != null) {
       return new AddedFile.Limit(nextAt);
+    }
+    if (purpose == Purpose.PAPER_FORM) {
+      // Only now, so that one that isn't accepted leaves the other where it is.
+      endAll(connection, subject);
     }
     var id = Ids.next(now);
     try (var change =
@@ -229,7 +305,7 @@ public class IncomingFiles {
       change.setObject(3, subject);
       // By chance, and it says nothing about when.
       change.setObject(4, UUID.randomUUID());
-      change.setString(5, name);
+      change.setString(5, purpose.stored(name));
       change.setLong(6, file.size());
       change.setLong(7, file.modified());
       change.setInt(8, PartPlan.PART);
@@ -242,14 +318,15 @@ public class IncomingFiles {
     try (var change =
         connection.prepareStatement(
             """
-            INSERT INTO core.upload_start (id, subject_id, press, size, started_at)
-            VALUES (?, ?, ?, ?, ?)\
+            INSERT INTO core.upload_start (id, subject_id, press, size, started_at, purpose)
+            VALUES (?, ?, ?, ?, ?, ?)\
             """)) {
       change.setObject(1, id);
       change.setObject(2, limitedBy);
       change.setObject(3, file.press());
       change.setLong(4, file.size());
       change.setObject(5, now.atOffset(ZoneOffset.UTC));
+      change.setString(6, purpose.name());
       change.executeUpdate();
     }
     return new AddedFile.Begun(id);
@@ -257,7 +334,12 @@ public class IncomingFiles {
 
   /** Null when it can be sent. */
   private static Why whyRefused(
-      Connection connection, UUID subject, Collection<UUID> with, String name, long size)
+      Connection connection,
+      Purpose purpose,
+      UUID subject,
+      Collection<UUID> with,
+      String name,
+      long size)
       throws SQLException {
     if (TypedName.isMissing(name) || TypedName.isTooLong(name)) {
       return Why.NAME;
@@ -266,35 +348,39 @@ public class IncomingFiles {
       return Why.EMPTY;
     }
     var kind = FileKind.of(name);
-    if (kind.isEmpty() || !kind.get().isAccepted(connection)) {
+    if (kind.isEmpty() || !purpose.kinds(connection).contains(kind.get())) {
       return Why.KIND;
+    }
+    if (purpose == Purpose.PAPER_FORM) {
+      // It takes the place of the one that is there.
+      return size > SettingValues.bytes(connection, purpose.size) ? Why.TOO_LARGE : null;
     }
     var all = new ArrayList<>(with);
     all.add(subject);
     var there = total(connection, all);
     // Not added, because a browser can say any number.
-    if (size > SettingValues.bytes(connection, Setting.UPLOAD_SIZE) - there.size()) {
+    if (size > SettingValues.bytes(connection, purpose.size) - there.size()) {
       return Why.TOO_LARGE;
     }
-    return there.files() >= SettingValues.count(connection, Setting.UPLOAD_FILES)
-        ? Why.TOO_MANY
-        : null;
+    return there.files() >= purpose.files(connection) ? Why.TOO_MANY : null;
   }
 
   private record Start(Instant at, long size) {}
 
   /** When a file of this size can be begun, or null when it can be now. */
-  private static Instant nextAt(Connection connection, UUID limitedBy, long size, Instant now)
+  private static Instant nextAt(
+      Connection connection, Purpose purpose, UUID limitedBy, long size, Instant now)
       throws SQLException {
     var starts = new ArrayList<Start>();
     try (var question =
         connection.prepareStatement(
             """
             SELECT started_at, size FROM core.upload_start
-            WHERE subject_id = ? AND started_at > ? ORDER BY started_at, id\
+            WHERE subject_id = ? AND started_at > ? AND purpose = ? ORDER BY started_at, id\
             """)) {
       question.setObject(1, limitedBy);
       question.setObject(2, now.minus(DAY).atOffset(ZoneOffset.UTC));
+      question.setString(3, purpose.name());
       try (var answer = question.executeQuery()) {
         while (answer.next()) {
           starts.add(
@@ -302,8 +388,8 @@ public class IncomingFiles {
         }
       }
     }
-    var most = SettingValues.count(connection, Setting.UPLOADS_PER_DAY);
-    var largest = SettingValues.bytes(connection, Setting.UPLOAD_SIZE_PER_DAY);
+    var most = purpose.startsPerDay(connection);
+    var largest = purpose.sizePerDay(connection);
     var together = starts.stream().mapToLong(Start::size).sum() + size;
     Instant next = null;
     // The oldest ones stop counting first.

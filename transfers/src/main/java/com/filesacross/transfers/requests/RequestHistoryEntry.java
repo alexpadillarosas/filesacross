@@ -24,7 +24,7 @@ import java.util.UUID;
  * @param problem what the Patient said is wrong with the form, or null
  * @param ended why the form was closed unsigned, or null
  * @param method how the form was signed, or null
- * @param signedBy who signed the form, or null
+ * @param signedBy who signed the form, or for whom of them an email was, or null
  * @param device that the code or the form was for, or null
  * @param checkBefore how the Patient had been checked, or null
  * @param checkAfter how the Patient is checked since then, or null
@@ -52,7 +52,10 @@ import java.util.UUID;
  * @param blocked how many files were deleted that nobody could confirm, because a virus was found
  *     in them, or null
  * @param callTo whom somebody put off phoning, or null
- * @param told what somebody told the Patient, or whoever signed, on the phone, or null
+ * @param told what somebody told the Patient, or whoever signed, on the phone, or what an email to
+ *     them said or was to say, or null
+ * @param notTold why that email told nobody, or null
+ * @param version that stands on the form on paper that it is about, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -91,7 +94,9 @@ public record RequestHistoryEntry(
     ReceiptKind receipt,
     Integer blocked,
     CallAbout callTo,
-    PatientMessage told) {
+    PatientMessage told,
+    PatientMessages.NotTold notTold,
+    Integer version) {
 
   /** Never a name, because this can get into a log. */
   @Override
@@ -127,7 +132,7 @@ public record RequestHistoryEntry(
         event == RequestEvent.SIGNING_FINISHED
             ? Known.of(SigningMethod.class, entry.method())
             : null,
-        event == RequestEvent.SIGNING_FINISHED ? signedBy(entry) : null,
+        event == RequestEvent.SIGNING_FINISHED || isEmailToPerson(event) ? signedBy(entry) : null,
         event != null && event.isOnADevice() ? deviceOf(entry) : null,
         Known.of(PatientCheckKind.class, entry.oldPrivatePersonCheck()),
         Known.of(PatientCheckKind.class, entry.newPrivatePersonCheck()),
@@ -147,6 +152,7 @@ public record RequestHistoryEntry(
         event == RequestEvent.FILES_RECEIVED
                 || event == RequestEvent.FILE_DOWNLOADED
                 || isEndOfFiles(event)
+                || isAboutAVersion(event)
             ? null
             : entry.number(),
         RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()),
@@ -161,7 +167,17 @@ public record RequestHistoryEntry(
         event == RequestEvent.RECEIPT_NOT_DELIVERED ? receiptOf(entry) : null,
         isEndOfFiles(event) ? entry.number() : null,
         event == RequestEvent.CALL_AGAIN_CHOSEN ? Known.of(CallAbout.class, entry.choice()) : null,
-        event == RequestEvent.PERSON_TOLD ? Known.of(PatientMessage.class, entry.choice()) : null);
+        event == RequestEvent.PERSON_TOLD || isEmailToPerson(event)
+            ? Known.of(PatientMessage.class, entry.choice())
+            : null,
+        event == RequestEvent.PERSON_NOT_EMAILED
+            ? Known.of(PatientMessages.NotTold.class, reason)
+            : null,
+        isAboutAVersion(event) ? entry.number() : null);
+  }
+
+  private static boolean isEmailToPerson(RequestEvent event) {
+    return event == RequestEvent.PERSON_EMAILED || event == RequestEvent.PERSON_NOT_EMAILED;
   }
 
   private static boolean isEndOfFiles(RequestEvent event) {
@@ -174,6 +190,10 @@ public record RequestHistoryEntry(
     return entry.choice() == null
         ? ReceiptKind.SENDING
         : Known.of(ReceiptKind.class, entry.choice());
+  }
+
+  private static boolean isAboutAVersion(RequestEvent event) {
+    return event == RequestEvent.FORM_PRINTED || event == RequestEvent.PAPER_FORM_CONFIRMED;
   }
 
   /** At first only Patients could sign, without help, and the entries didn't say so. */

@@ -288,6 +288,10 @@
           }
         }
       },
+      "FileKind" : {
+        "type" : "string",
+        "enum" : [ "PDF", "PNG", "JPG", "TIFF", "XML", "ZIP" ]
+      },
       "FileState" : {
         "type" : "string",
         "enum" : [ "UPLOADING", "CHECKING", "QUESTION", "CONFIRMED", "PASSED" ]
@@ -525,6 +529,9 @@
           },
           "asked" : {
             "$ref" : "#/components/schemas/AskedFiles"
+          },
+          "paper" : {
+            "$ref" : "#/components/schemas/SentPaperForm"
           },
           "uploads" : {
             "type" : "boolean"
@@ -1167,6 +1174,28 @@
                 "format" : "int32"
               }
             }
+          }
+        }
+      },
+      "SentPaperForm" : {
+        "required" : [ "oldPractice", "signedOn", "kind", "size" ],
+        "type" : "object",
+        "properties" : {
+          "oldPractice" : {
+            "type" : "string"
+          },
+          "signedOn" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/FileKind"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sameAs" : {
+            "type" : "string"
           }
         }
       },
@@ -4342,6 +4371,86 @@
         "summary" : "Leave Link",
         "tags" : [ "Link Resource" ],
         "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/links/{link}/paper-form" : {
+      "post" : {
+        "operationId" : "openPaperForm",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The scan, as it was confirmed",
+            "content" : {
+              "application/octet-stream" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for what is no ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "signed-form-changed, when what is stored isn't what was confirmed, or nobody signed on paper",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "copy-limit, when it was opened too often. Nothing was recorded. Or too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LinkProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when the store doesn't answer, too many read at once or it takes too long. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Open Paper Form",
+        "tags" : [ "Sent Request Resource" ],
+        "x-sign-in" : "LINK_VISITOR",
         "x-roles" : [ ]
       }
     },

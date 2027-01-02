@@ -405,7 +405,17 @@ public enum Action implements Gate.Rule {
    * so it can be stopped without stopping what is open. From every other status it is {@link
    * #SEND_REQUEST_AGAIN}.
    */
-  ASK_FOR_FILES_AFTER_COMPLETE(Who.PERSON_OF_PRACTICE, Work.SENDING);
+  ASK_FOR_FILES_AFTER_COMPLETE(Who.PERSON_OF_PRACTICE, Work.SENDING),
+  /** What somebody signs on paper, for one recipient. It names the practice, as the screen does. */
+  PRINT_FORM(Who.PERSON_OF_PRACTICE, Work.SHOWN_TO_VISITORS),
+  /** The scan of it, and to say that it is the right one. */
+  ATTACH_PAPER_FORM(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /**
+   * What became of a request, to whoever it is about or who signed for that person. It waits for
+   * the end of a suspension. After a week only the one that the request was sent still leaves, and
+   * when it leaves it is asked again whether that is true. For the others, somebody must phone.
+   */
+  EMAIL_PRIVATE_PERSON(Who.WORKER, Work.OPEN);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */

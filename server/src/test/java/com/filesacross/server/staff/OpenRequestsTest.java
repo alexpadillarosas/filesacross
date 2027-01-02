@@ -1,6 +1,8 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.NoNulls.fieldsOf;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -69,6 +71,7 @@ class OpenRequestsTest {
             + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
             + " transfers.form_email,"
             + " transfers.patient_check");
     number = 0;
@@ -307,12 +310,25 @@ class OpenRequestsTest {
             "aboutToLeave",
             "locked",
             "onHold",
+            "needsAction");
+    assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
+        .containsOnlyKeys("id", "name", "suburb", "state");
+    assertThat(fieldsOf(RequestResource.OpenRequestAnswer.class))
+        .containsExactlyInAnyOrder(
+            "id",
+            "reference",
+            "patient",
+            "oldPractice",
+            "status",
+            "aboutToLeave",
+            "locked",
+            "onHold",
             "needsAction",
             "newestRound",
             "addedAt");
-    assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
-        .containsOnlyKeys("id", "name", "suburb", "state", "typedIn");
-    assertThat(answer.asString()).doesNotContain("1970", "patient.example", ADDRESS);
+    assertThat(fieldsOf(RequestResource.OpenPlaceAnswer.class))
+        .containsExactlyInAnyOrder("id", "name", "suburb", "state", "typedIn");
+    assertThat(withoutIds(answer.asString())).doesNotContain("1970", "patient.example", ADDRESS);
     var question = getIn(session, path(both.one(), "open/mark"));
     assertThat(question.jsonPath().getMap("")).containsOnlyKeys("mark", "askAgainSeconds");
     assertThat(question.asString()).doesNotContain(PATIENT, id);

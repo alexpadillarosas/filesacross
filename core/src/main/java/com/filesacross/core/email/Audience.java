@@ -27,7 +27,12 @@ public enum Audience {
    * Whoever fills in a form on the public page of a practice, at an address that they typed. It may
    * belong to somebody else, so the email holds nothing else that was typed there.
    */
-  PAGE_VISITOR;
+  PAGE_VISITOR,
+  /**
+   * Whoever a request is about, or who signed for that person. It can be a wrong address, or a
+   * mailbox that others read, so the email says hardly more than that there is a request.
+   */
+  PRIVATE_PERSON;
 
   /** Whether the address isn't stored with the email. */
   boolean isAskedLater() {

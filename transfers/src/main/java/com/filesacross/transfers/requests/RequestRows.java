@@ -127,12 +127,15 @@ final class RequestRows {
   private static final String HAS_ALL_CHECKS =
       """
       r.sending_at IS NULL
-        AND EXISTS (SELECT FROM transfers.signed_recipient n
-          WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id)))
+        AND (EXISTS (SELECT FROM transfers.paper_form f WHERE f.request_id = r.id)
+          OR EXISTS (SELECT FROM transfers.signed_recipient n
+            WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id))))
         AND EXISTS (SELECT FROM transfers.patient_check k WHERE k.pack_id = p.id AND k.state = 'RECORDED')
         AND (NOT p.someone_else_signs
           OR EXISTS (SELECT FROM transfers.signer s JOIN transfers.signer_check k USING (pack_id)
-            WHERE s.pack_id = p.id))\
+            WHERE s.pack_id = p.id
+              AND NOT EXISTS (SELECT FROM transfers.paper_form f WHERE f.request_id = r.id))
+          OR EXISTS (SELECT FROM transfers.paper_signer_check k WHERE k.request_id = r.id))\
       """;
 
   /** SQL: the same for one that was sent before, with what an entry needs to be used at all. */

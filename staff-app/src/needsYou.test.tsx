@@ -257,9 +257,15 @@ describe('the list', () => {
   });
 
   it('says when there is no number', async () => {
-    show('t1', toTell('a', { phone: undefined, callName: undefined }));
+    show(
+      't1',
+      toTell('a', { phone: undefined, callName: undefined }),
+      toTell('b', { phone: undefined }),
+    );
     await open(ALL);
-    row('patient-a').getByText(own.noNumber);
+    // Nobody knows who signed.
+    row('patient-a').getByText(own.unknownSigner);
+    row('patient-b').getByText(own.noNumber);
     row('patient-a').getByRole('link', { name: own.phoneSigner });
   });
 
@@ -390,6 +396,28 @@ describe('the History', () => {
     [{ callTo: 'SOMEBODY' }, words.history.event.CALL_AGAIN_CHOSEN],
     [{ event: 'PERSON_TOLD', told: 'ARRIVED' }, words.history.told.ARRIVED],
     [{ event: 'PERSON_TOLD', told: 'SOMETHING' }, words.history.event.PERSON_TOLD],
+    ...(['SENT', 'ARRIVED', 'PROBLEM', 'WITHDRAWN'] as const).flatMap((told) =>
+      (['PATIENT', 'SOMEONE_ELSE'] as const).flatMap((signedBy): [object, string][] => {
+        const reader = { reader: words.history.emailed.reader[signedBy] };
+        return [
+          [{ event: 'PERSON_EMAILED', told, signedBy }, say(words.history.emailed[told], reader)],
+          ...(['OVERTAKEN', 'NOT_DELIVERED', 'CAME_BACK', 'MARKED_AS_SPAM'] as const).map(
+            (notTold): [object, string] => [
+              { event: 'PERSON_NOT_EMAILED', told, signedBy, notTold },
+              say(words.history.notEmailed[notTold][told], reader),
+            ],
+          ),
+        ];
+      }),
+    ),
+    [
+      { event: 'PERSON_EMAILED', told: 'SOMETHING', signedBy: 'PATIENT' },
+      words.history.event.PERSON_EMAILED,
+    ],
+    [
+      { event: 'PERSON_NOT_EMAILED', told: 'SENT', signedBy: 'PATIENT', notTold: 'SOMETHING' },
+      words.history.event.PERSON_NOT_EMAILED,
+    ],
   ])('says what somebody did: %o', async (entry, text) => {
     const at = '2026-12-24T01:00:00Z';
     await openRequest('sent', {
@@ -526,8 +554,8 @@ describe('what to do about a Request', () => {
     const question = within(screen.getByRole('group', { name: own.toldQuestion }));
     expect(document.activeElement?.textContent).toBe(own.toldQuestion);
     expect(question.getAllByRole('listitem').map((one) => one.textContent)).toEqual([
-      own.message.SENT,
       own.message.ARRIVED,
+      own.message.SENT,
     ]);
     question.getByText(own.toldEffect);
     expect(count(TOLD)).toBe(0);
@@ -547,6 +575,83 @@ describe('what to do about a Request', () => {
     expect(screen.queryByRole('button', { name: own.told })).toBeNull();
   });
 
+  const READERS = {
+    PATIENT: { name: 'Quokka Inventedson' },
+    SIGNER: { name: 'Signa Tory', signer: true },
+    EXPECTED_SIGNER: { stillToSign: true },
+  };
+  const toCall = (messages: string[], more: object) => ({
+    waiting: {
+      ...{ ...waiting, needsAction: true },
+      calls: [{ about: 'PATIENT', version: 'v2', ids: ['c1'], phone: '0491570006', ...more }],
+      reasons: messages.map((message) => need('TELL_PATIENT', { about: 'PATIENT', message })),
+    },
+  });
+
+  it.each([
+    ...(['SENT', 'ARRIVED', 'PROBLEM', 'WITHDRAWN'] as const).flatMap((message) => [
+      ['PATIENT', message, own.tell[message].PATIENT] as const,
+      ['SIGNER', message, own.tell[message].SIGNER] as const,
+    ]),
+    ['EXPECTED_SIGNER', 'ARRIVED', own.tell.ARRIVED.EXPECTED_SIGNER] as const,
+    ['EXPECTED_SIGNER', 'PROBLEM', own.tell.PROBLEM.EXPECTED_SIGNER] as const,
+    ['EXPECTED_SIGNER', 'WITHDRAWN', own.tell.WITHDRAWN.EXPECTED_SIGNER] as const,
+  ])(
+    'has the words for %s about %s, and no Old Practice in them',
+    async (reader, message, said) => {
+      await openRequest('tellSigner', toCall([message], READERS[reader]));
+      const script = section().getByText(
+        say(own.say, { practice: 'Invented Clinic', words: said }),
+      );
+      expect(script.textContent).not.toMatch(/Harbour|[A-Z0-9]{3}-[A-Z0-9]{3}/);
+      section().getByText(own.beforeTelling);
+      // Why it is a problem is never said, so whoever phones sees the status.
+      const status = section().queryByText(/^Only for you:/);
+      expect(status?.textContent).toBe(
+        message === 'PROBLEM' ? say(own.statusForYou, { status: 'Sent' }) : undefined,
+      );
+    },
+  );
+
+  it('says each news, the newest first, and only once who phones', async () => {
+    await openRequest('tellSigner', toCall(['SENT', 'ARRIVED', 'PROBLEM'], READERS.PATIENT));
+    const said = [
+      ...screen.getByRole('region', { name: own.todoTitle }).querySelectorAll('p.bg-sea'),
+    ].map((one) => one.textContent);
+    expect(said).toEqual([
+      say(own.say, { practice: 'Invented Clinic', words: own.tell.PROBLEM.PATIENT }),
+      say(own.sayMore, { words: own.tell.ARRIVED.PATIENT }),
+      say(own.sayMore, { words: own.tell.SENT.PATIENT }),
+    ]);
+  });
+
+  it('has words without the news when only a later server knows it', async () => {
+    await openRequest('tellSigner', toCall(['SENT', 'SOMETHING'], READERS.PATIENT));
+    section().getByText(say(own.sayPatient, { practice: 'Invented Clinic' }));
+    expect(main().textContent).not.toContain('SOMETHING');
+  });
+
+  it.each([
+    [{ signer: true, phone: undefined }, `${own.phoneSigner}. ${own.unknownSigner}`],
+    [
+      { phone: undefined, name: 'Quokka' },
+      say(own.phoneAt, { name: 'Quokka', phone: own.noNumber }),
+    ],
+    [{ stillToSign: true }, say(own.expectedSigner, { patient: 'Quokka Inventedson' })],
+    [{ stillToSign: true, phone: undefined }, own.expectedNoNumber],
+  ])('says whose number it is, or where to look: %o', async (more, text) => {
+    await openRequest('tellSigner', toCall(['PROBLEM'], more));
+    expect(screen.getByRole('region', { name: own.todoTitle }).textContent).toContain(text);
+  });
+
+  it('says without a name whose number it is while names are hidden', async () => {
+    localStorage.setItem('hide-names', 'yes');
+    await openRequest('tellSigner', toCall(['PROBLEM'], READERS.EXPECTED_SIGNER), '/map/one');
+    section().getByText(own.phoneExpected);
+    section().getByText(own.expectedHidden);
+    expect(document.documentElement.outerHTML).not.toMatch(WORDS_ABOUT_PATIENT);
+  });
+
   it('shows whom to phone on the Map only after somebody shows the names', async () => {
     localStorage.setItem('hide-names', 'yes');
     await openRequest('tellSigner', {}, '/map/one');
@@ -555,5 +660,60 @@ describe('what to do about a Request', () => {
     fireEvent.click(section().getByRole('button', { name: words.map.panel.details }));
     await pass();
     expect(document.activeElement?.textContent).toContain('Signa Tory: 0491 570 006');
+  });
+});
+
+describe('before somebody ends or confirms it', () => {
+  const told = words.personTold;
+  const reader = told.reader;
+  const stopOf = (onClosing?: object, onWithdrawal?: object) => ({
+    stop: { ...requestIn('sent').stop, onClosing, onWithdrawal },
+  });
+  const ANY = /We email|is no news|to phone the p|doesn't tell/;
+
+  it.each([
+    ['EMAIL', 'PATIENT', say(told.email.PROBLEM, { reader: reader.PATIENT })],
+    ['EMAIL', 'SIGNER', say(told.email.PROBLEM, { reader: reader.SIGNER })],
+    ['CALL', 'PATIENT', say(told.CALL, { reader: reader.PATIENT })],
+    ['CALL', 'EXPECTED_SIGNER', say(told.CALL, { reader: reader.EXPECTED_SIGNER })],
+    ['TOLD_BEFORE', 'PATIENT', say(told.before.PROBLEM, { reader: reader.PATIENT })],
+    ['NOBODY', 'SIGNER', say(told.NOBODY, { reader: reader.SIGNER })],
+  ])('says who hears that it was closed: %s %s', async (telling, who, text) => {
+    await openRequest('sent', stopOf({ telling, reader: who }));
+    expect(main().textContent).not.toMatch(ANY);
+    await press(words.stop.close);
+    expect(main().textContent).toContain(text);
+  });
+
+  it('says who hears that it was withdrawn, by its own answer', async () => {
+    await openRequest(
+      'sent',
+      stopOf({ telling: 'CALL', reader: 'PATIENT' }, { telling: 'EMAIL', reader: 'SIGNER' }),
+    );
+    await press(words.stop.withdraw);
+    expect(main().textContent).toContain(say(told.email.WITHDRAWN, { reader: reader.SIGNER }));
+    expect(main().textContent).not.toContain(say(told.CALL, { reader: reader.PATIENT }));
+  });
+
+  it.each([
+    ['EMAIL', say(told.email.ARRIVED, { reader: reader.PATIENT })],
+    ['TOLD_BEFORE', say(told.before.ARRIVED, { reader: reader.PATIENT })],
+  ])('says who hears that the records have arrived: %s', async (telling, text) => {
+    await openRequest('toConfirm', { arrival: { telling, reader: 'PATIENT' } });
+    expect(main().textContent).not.toMatch(ANY);
+    fireEvent.click(screen.getByRole('button', { name: /^Yes, all are/ }));
+    await pass();
+    expect(main().textContent).toContain(text);
+  });
+
+  it.each([
+    [undefined],
+    [{ telling: 'SOMETHING', reader: 'PATIENT' }],
+    [{ telling: 'EMAIL', reader: 'SOMEBODY' }],
+  ])('says nothing of what the server does not say, or only a later one: %o', async (onClosing) => {
+    await openRequest('sent', stopOf(onClosing));
+    await press(words.stop.close);
+    expect(main().textContent).not.toMatch(ANY);
+    expect(main().textContent).not.toMatch(/SOMETHING|SOMEBODY/);
   });
 });

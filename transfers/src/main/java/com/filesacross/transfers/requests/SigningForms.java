@@ -118,15 +118,16 @@ public class SigningForms {
       return Optional.of(new CodeResult.NotFound());
     }
     var pack = held.get();
-    return switch (pack.state()) {
-      case SIGNED -> Optional.of(new CodeResult.Signed());
-      case ENDED -> Optional.of(new CodeResult.Ended());
-      case WAITING_FOR_SIGNATURE ->
-          pack.rejected()
-              .<CodeResult>map(CodeResult.Rejected::new)
-              .or(() ->
-                  pack.twice().map(two -> new CodeResult.SameTwice(two.merged(), two.other())));
-    };
+    if (pack.state() == State.ENDED) {
+      return Optional.of(new CodeResult.Ended());
+    }
+    // Some of it can be signed on paper, and then the others still wait.
+    if (!pack.isWaiting()) {
+      return Optional.of(new CodeResult.Signed());
+    }
+    return pack.rejected()
+        .<CodeResult>map(CodeResult.Rejected::new)
+        .or(() -> pack.twice().map(two -> new CodeResult.SameTwice(two.merged(), two.other())));
   }
 
   /**
@@ -623,7 +624,8 @@ public class SigningForms {
             patient,
             practice.name(),
             practice.phone(),
-            pack.stillAsked().stream().map(NamedPractice::of).toList(),
+            // The ones that the signature is for, and none that was signed on paper.
+            pack.waiting().stream().map(NamedPractice::of).toList(),
             who,
             Age.isUnder18(patient.dateOfBirth(), today)));
   }
