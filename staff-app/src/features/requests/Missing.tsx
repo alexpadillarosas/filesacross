@@ -1,6 +1,7 @@
 import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { isInDirectory } from '../../api/directory';
 import type { MissingForSending } from '../../api/patientChecks';
 import type { OpenedRequest } from '../../api/requests';
 import type { NotSent } from '../../api/sendings';
@@ -21,6 +22,12 @@ export function Missing({ missing }: { missing: MissingForSending[] }) {
       textOf={(one) => t(`missing.why.${one}`)}
     />
   );
+}
+
+/** What somebody signed on the public page waits until the practice has looked at it. */
+export function CheckFirst() {
+  const { t } = useTranslation();
+  return <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t('requests.fromWebsite')}</p>;
 }
 
 /** Why one Request can't be sent, or wasn't. A few reasons name the Old Practice. */
@@ -57,7 +64,10 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
     }
   };
   const wasSent = request.status !== 'READY_TO_SEND';
-  const start: DirectoryStart = { entry: request.oldPractice, practice, email };
+  const entry = request.oldPractice;
+  const start: DirectoryStart | undefined = isInDirectory(entry)
+    ? { entry, practice, email }
+    : undefined;
   return (
     <>
       <Reasons start={t('missing.startOne')} reasons={reasons} textOf={textOf} />
@@ -79,7 +89,7 @@ export function MissingForOne({ practice, email, request, reasons }: MissingForO
           {t('missing.toBoth')}
         </Link>
       )}
-      {has('ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED', 'CHANGE_PROPOSED') && (
+      {start && has('ADDRESS', 'SECOND_PERSON', 'ADDRESS_STOPPED', 'CHANGE_PROPOSED') && (
         <Link to="/old-practices" state={start} className={LINK}>
           {t('missing.toOldPractice')}
         </Link>

@@ -149,6 +149,7 @@ describe('the people of a suspended practice', () => {
       ...['/', '/practice', '/practice/history', '/settings', '/old-practices', '/prepare'],
       ...[`/prepare/${STOP}`, '/requests', '/requests/finished', `/requests/${STOP}`],
       ...['/people', '/people/history', `/stops/${PRACTICE}`, '/practices', '/unknown'],
+      ...['/practice/poster', `/public-pages/${PRACTICE}`],
     ]) {
       await open(address);
       expect(heading(), address).toBe("Your practice's account is suspended");
@@ -216,7 +217,7 @@ describe('a practice without new Requests', () => {
           ...{ version: 0, address: 'records@harbour.example', urgent: false, missing, others: [] },
         },
         answers: [],
-        ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [] },
+        ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [], rounds: [], ended: [] },
         ...more,
       });
   /** What it was sent with, and what the Old Practice answered to it (Story 3.7). */

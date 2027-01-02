@@ -3,12 +3,15 @@ package com.filesacross.server.staff;
 import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.email.EmailState;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.SigningDevice;
+import com.filesacross.core.history.History;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.staff.DirectoryResource.AskedOldPracticeAnswer;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestNoteResource.NoteAnswer;
@@ -35,7 +38,9 @@ import com.filesacross.transfers.requests.HistoryPart;
 import com.filesacross.transfers.requests.LinkState;
 import com.filesacross.transfers.requests.ListedRequest;
 import com.filesacross.transfers.requests.MissingForSending;
+import com.filesacross.transfers.requests.NoExtension;
 import com.filesacross.transfers.requests.NoReminder;
+import com.filesacross.transfers.requests.NotReopened;
 import com.filesacross.transfers.requests.NotSent;
 import com.filesacross.transfers.requests.OpenMark;
 import com.filesacross.transfers.requests.OpenRequestsNow;
@@ -44,6 +49,8 @@ import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.Openings;
 import com.filesacross.transfers.requests.PackPart;
 import com.filesacross.transfers.requests.PatientCheckKind;
+import com.filesacross.transfers.requests.ReceiptKind;
+import com.filesacross.transfers.requests.RecordDownloads;
 import com.filesacross.transfers.requests.RequestEvent;
 import com.filesacross.transfers.requests.RequestHistoryEntry;
 import com.filesacross.transfers.requests.RequestPage;
@@ -135,10 +142,14 @@ public class RequestResource {
   @Schema(requiredProperties = {"list"})
   public record RequestListQuestion(OpenOrFinished list, PlaceInList after) {}
 
-  /** The Old Practice in a list, or as a form names it. */
+  /**
+   * The Old Practice in a list, or as a form names it.
+   *
+   * @param state left out when its Patient only wrote which one it is
+   */
   @Schema(
       name = "ListedOldPractice",
-      requiredProperties = {"name", "suburb", "state"})
+      requiredProperties = {"name", "suburb"})
   public record ListedOldPracticeAnswer(String name, String suburb, AustralianState state) {
 
     static ListedOldPracticeAnswer of(DirectoryEntry entry) {
@@ -170,6 +181,10 @@ public class RequestResource {
    *     aren't paused
    * @param askedOn the day on which the Old Practice wants to be reminded. Left out without one,
    *     and once that is done
+   * @param linkEndsOn the day on which the time of its link is over, by the calendar of the
+   *     practice. Left out as long as that is far away, and while it still moves
+   * @param linkOver whether that moment has come, so that it closes by itself soon. Left out
+   *     otherwise, also while the Old Practice still finishes
    */
   @Schema(
       name = "ListedRequest",
@@ -207,7 +222,9 @@ public class RequestResource {
       Boolean rejected,
       Boolean twice,
       LocalDate pausedUntil,
-      LocalDate askedOn) {
+      LocalDate askedOn,
+      LocalDate linkEndsOn,
+      Boolean linkOver) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -232,7 +249,9 @@ public class RequestResource {
           old.isRejected() ? true : null,
           one.isTwice() ? true : null,
           one.pausedUntil(),
-          one.askedOn());
+          one.askedOn(),
+          one.linkEndsOn(),
+          one.isLinkOver() ? true : null);
     }
   }
 
@@ -257,11 +276,22 @@ public class RequestResource {
    * The Old Practice of an open Request.
    *
    * @param id of its entry, because two can have the same name
+   * @param state left out when its Patient only wrote which one it is
+   * @param typedIn only then: the form on which they wrote it. The ID is only known there, so
+   *     another one on another form can have the same
    */
   @Schema(
       name = "OpenRequestPlace",
-      requiredProperties = {"id", "name", "suburb", "state"})
-  public record OpenPlaceAnswer(UUID id, String name, String suburb, AustralianState state) {}
+      requiredProperties = {"id", "name", "suburb"})
+  public record OpenPlaceAnswer(
+      UUID id, String name, String suburb, AustralianState state, UUID typedIn) {
+
+    static OpenPlaceAnswer of(ListedRequest one) {
+      var old = one.oldPractice();
+      return new OpenPlaceAnswer(
+          old.id(), old.name(), old.suburb(), old.state(), old.state() == null ? one.pack() : null);
+    }
+  }
 
   /**
    * One open Request, with only what the Map shows.
@@ -292,12 +322,11 @@ public class RequestResource {
       boolean onHold) {
 
     static OpenRequestAnswer of(ListedRequest one) {
-      var old = one.oldPractice();
       return new OpenRequestAnswer(
           one.id(),
           one.reference(),
           one.patient(),
-          new OpenPlaceAnswer(old.id(), old.name(), old.suburb(), old.state()),
+          OpenPlaceAnswer.of(one),
           one.status(),
           one.isAboutToLeave(),
           one.isLocked(),
@@ -533,6 +562,12 @@ public class RequestResource {
    * @param reminder which one with the same link it is about. As above
    * @param earlierSending whether it is about the email of a sending that wasn't the last one then
    * @param emailProblem what went wrong with the email with the form, or null
+   * @param leftOut how many files were left out of what the practice got, or null
+   * @param file the number of the one that was downloaded, or null. Never its name
+   * @param round with which time something was received it came, or null
+   * @param receipt which receipt never arrived, or null
+   * @param blocked how many files were deleted that nobody could confirm, because a virus was found
+   *     in them, or null
    */
   @Schema(
       name = "RequestHistoryEntry",
@@ -567,7 +602,12 @@ public class RequestResource {
       List<PackPart> changed,
       Integer reminder,
       boolean earlierSending,
-      FormEmailProblem emailProblem) {
+      FormEmailProblem emailProblem,
+      Integer leftOut,
+      Integer file,
+      Integer round,
+      ReceiptKind receipt,
+      Integer blocked) {
 
     /** Never a name, because this can get into a log. */
     @Override
@@ -606,7 +646,12 @@ public class RequestResource {
           entry.changed(),
           entry.reminder(),
           entry.isEarlierSending(),
-          entry.emailProblem());
+          entry.emailProblem(),
+          entry.leftOut(),
+          entry.file(),
+          entry.round(),
+          entry.receipt(),
+          entry.blocked());
     }
   }
 
@@ -618,16 +663,54 @@ public class RequestResource {
    * @param canWithdraw false when it can only be closed
    * @param telling what the Old Practice will hear: nothing, an email, or only what somebody says
    *     on the phone. It goes back with the button
+   * @param reopening whether it can be opened again when somebody closes it now
    */
   @Schema(
       name = "RequestStop",
-      requiredProperties = {"others", "keptDays", "canWithdraw", "telling"})
-  public record StopAnswer(int others, int keptDays, boolean canWithdraw, Telling telling) {
+      requiredProperties = {"others", "keptDays", "canWithdraw", "telling", "reopening"})
+  public record StopAnswer(
+      int others, int keptDays, boolean canWithdraw, Telling telling, ReopeningAnswer reopening) {
 
     static StopAnswer of(OpenedRequest.Stop stop) {
       return stop == null
           ? null
-          : new StopAnswer(stop.others(), stop.keptDays(), stop.canWithdraw(), stop.telling());
+          : new StopAnswer(
+              stop.others(),
+              stop.keptDays(),
+              stop.canWithdraw(),
+              stop.telling(),
+              ReopeningAnswer.of(stop.reopening()));
+    }
+  }
+
+  /**
+   * Whether a closed Request can be opened again. The days are by the calendar of the practice.
+   *
+   * @param to the step that it goes back to. Left out when it can't be opened
+   * @param day on which its signature is or was too old, or else on which it is deleted. Left out
+   *     when there is none, or none yet
+   * @param othersWait whether it can't be opened any more once the form is signed for the others
+   * @param why it can't be opened
+   * @param other the open one of the same signature that goes to the same Old Practice, when that
+   *     is why
+   * @param otherReference of that one
+   */
+  @Schema(
+      name = "Reopening",
+      requiredProperties = {"othersWait"})
+  public record ReopeningAnswer(
+      Status to,
+      LocalDate day,
+      boolean othersWait,
+      NotReopened why,
+      UUID other,
+      String otherReference) {
+
+    static ReopeningAnswer of(OpenedRequest.Reopen one) {
+      return one == null
+          ? null
+          : new ReopeningAnswer(
+              one.to(), one.day(), one.othersWait(), one.why(), one.other(), one.otherReference());
     }
   }
 
@@ -844,15 +927,162 @@ public class RequestResource {
     }
   }
 
-  @Schema(
-      name = "RefusedCount",
-      requiredProperties = {"why", "count"})
+  /**
+   * @param why left out when this version doesn't know it
+   */
+  @Schema(name = "RefusedCount", requiredProperties = "count")
   public record RefusedCountAnswer(RefusedWhy why, int count) {
 
     private static List<RefusedCountAnswer> of(Map<RefusedWhy, Integer> reasons) {
       return reasons.entrySet().stream()
           .map(one -> new RefusedCountAnswer(one.getKey(), one.getValue()))
           .toList();
+    }
+  }
+
+  /**
+   * The practice has what the Old Practice sent. The files themselves are in the rounds.
+   *
+   * @param leftOut how many the Old Practice left out, for each reason. Empty when nothing is
+   *     missing. Never the name of a file
+   */
+  @Schema(
+      name = "ReceivedFiles",
+      requiredProperties = {"at", "files", "leftOut"})
+  public record ReceivedAnswer(Instant at, int files, List<RefusedCountAnswer> leftOut) {
+
+    static ReceivedAnswer of(OpenedRequest.Received received) {
+      return received == null
+          ? null
+          : new ReceivedAnswer(
+              received.at(), received.files(), RefusedCountAnswer.of(received.leftOut()));
+    }
+  }
+
+  /**
+   * What came at one time, as far as the practice still has it.
+   *
+   * @param id to say which was the newest one when somebody confirms them
+   * @param senderName as somebody of the Old Practice typed it
+   * @param round which sending it was, as the History says it, too
+   * @param kind left out when this version doesn't know it
+   * @param leftOut how many the Old Practice left out of it, for each reason. Never the name of a
+   *     file
+   * @param deletedOn the day on which its files are deleted that nobody confirmed until then, by
+   *     the calendar of the practice. It is later after a suspension
+   */
+  @Schema(
+      name = "ReceivedRound",
+      requiredProperties = {
+        "id",
+        "round",
+        "receivedAt",
+        "senderName",
+        "leftOut",
+        "deletedOn",
+        "files"
+      })
+  public record RoundAnswer(
+      UUID id,
+      int round,
+      Instant receivedAt,
+      String senderName,
+      DeliveryKind kind,
+      List<RefusedCountAnswer> leftOut,
+      LocalDate deletedOn,
+      List<ReceivedFileAnswer> files) {
+
+    /** Never the name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "RoundAnswer " + receivedAt;
+    }
+
+    static RoundAnswer of(RecordDownloads.Round round) {
+      return new RoundAnswer(
+          round.id(),
+          round.round(),
+          round.at(),
+          round.senderName(),
+          round.kind(),
+          RefusedCountAnswer.of(round.leftOut()),
+          round.deletedOn(),
+          round.files().stream().map(ReceivedFileAnswer::of).toList());
+    }
+  }
+
+  /**
+   * One file.
+   *
+   * @param name as its sender wrote it. It can name the Patient
+   * @param number its place among those that came together. It stays when another one is deleted
+   * @param savedAs what it is called on the computer of whoever downloads it
+   * @param compared only a hint: whether the name and the date of birth of the Patient were found
+   *     in it. It names nobody else. Left out when this version doesn't know it
+   * @param blocked whether a virus was found in it after it was received. Then nobody can download
+   *     it
+   * @param firstDownloadedAt when somebody of the practice got it for the first time. Left out when
+   *     nobody did
+   */
+  @Schema(
+      name = "ReceivedFile",
+      requiredProperties = {"id", "name", "size", "number", "savedAs", "blocked"})
+  public record ReceivedFileAnswer(
+      UUID id,
+      String name,
+      long size,
+      int number,
+      String savedAs,
+      Compared compared,
+      boolean blocked,
+      Instant firstDownloadedAt) {
+
+    /** Never the name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "ReceivedFileAnswer " + id;
+    }
+
+    static ReceivedFileAnswer of(RecordDownloads.Shown file) {
+      return new ReceivedFileAnswer(
+          file.id(),
+          file.name(),
+          file.size(),
+          file.number(),
+          file.savedAs(),
+          file.compared(),
+          file.isBlocked(),
+          file.firstDownloadedAt());
+    }
+  }
+
+  /**
+   * Somebody confirmed that all files belong to the right Patient, and every copy is deleted.
+   *
+   * @param by the name of that person, also when they have left since. Left out without one
+   */
+  @Schema(name = "ConfirmedFiles", requiredProperties = "at")
+  public record ConfirmedAnswer(Instant at, String by) {
+
+    static ConfirmedAnswer of(OpenedRequest.Confirmed confirmed) {
+      return confirmed == null ? null : new ConfirmedAnswer(confirmed.at(), confirmed.by());
+    }
+  }
+
+  /**
+   * What came at one time and was deleted, because nobody had confirmed it when its time was over.
+   *
+   * @param round which sending it was
+   * @param blocked how many of the files nobody could download any more, because a virus was found
+   *     in them
+   */
+  @Schema(
+      name = "EndedRound",
+      requiredProperties = {"at", "round", "files", "blocked"})
+  public record EndedAnswer(Instant at, int round, int files, int blocked) {
+
+    static EndedAnswer of(History.EndedFiles ended) {
+      return new EndedAnswer(ended.at(), ended.round(), ended.files(), ended.blocked());
     }
   }
 
@@ -927,6 +1157,44 @@ public class RequestResource {
   }
 
   /**
+   * How long the link of the Old Practice works, and what more time it can get.
+   *
+   * @param until when its time is or was over. While it is on hold, that moves on
+   * @param untilDay the same by the calendar of the practice
+   * @param moves to send back with "extend", so that an older page changes nothing
+   * @param extendedTo the day until which it works when somebody extends it now, to send back too.
+   *     Left out when nobody can
+   * @param last whether nobody can extend it once more after that
+   * @param onHold whether nobody can use it at the moment
+   * @param why nobody can extend it. Left out when somebody can
+   */
+  @Schema(
+      name = "RequestLinkTime",
+      requiredProperties = {"until", "untilDay", "moves", "last", "onHold"})
+  public record LinkTimeAnswer(
+      Instant until,
+      LocalDate untilDay,
+      int moves,
+      LocalDate extendedTo,
+      boolean last,
+      boolean onHold,
+      NoExtension why) {
+
+    static LinkTimeAnswer of(OpenedRequest.LinkTime time) {
+      return time == null
+          ? null
+          : new LinkTimeAnswer(
+              time.until(),
+              time.untilDay(),
+              time.moves(),
+              time.extendedTo(),
+              time.isLast(),
+              time.isOnHold(),
+              time.why());
+    }
+  }
+
+  /**
    * Everything about one Request.
    *
    * @param pack what one signature is for, which can hold more Requests
@@ -935,6 +1203,7 @@ public class RequestResource {
    * @param status left out when this version doesn't know it
    * @param closedChoice what Staff chose as the reason when they closed it. Left out without one
    * @param closedNote their own words, only for "OTHER"
+   * @param reopening left out unless it is closed
    * @param stop left out when it can't be withdrawn or closed
    * @param told what the Old Practice learned about the end. Left out unless Staff withdrew or
    *     closed it after it was sent
@@ -944,6 +1213,11 @@ public class RequestResource {
    * @param sending left out when it can't be sent now
    * @param sent left out when it was never sent
    * @param checked left out unless files are being checked
+   * @param received left out unless the practice has files that nobody has done anything with
+   * @param rounds the files that the practice has, the newest time first. Empty when there are none
+   * @param confirmed who confirmed them, once the Request is Complete
+   * @param ended what was deleted because nobody confirmed it in time, the last first. Empty once
+   *     the Request is Complete
    * @param notAccepted left out unless none of the files was accepted that were sent last
    * @param deleted left out unless those that were sent last were deleted for another reason
    * @param takenBack why the Old Practice took back what it had sent last, while it can send again.
@@ -955,6 +1229,7 @@ public class RequestResource {
    *     birth in this Request may be wrong
    * @param answers what the Old Practice answered, the newest first
    * @param resume left out unless Staff can let the Old Practice go on
+   * @param linkTime left out unless it waits for the Old Practice, and while it is about to be sent
    * @param namedAs how the Signed Form names the Old Practice, when FilesAcross found that it is
    *     the same one under another name. Left out otherwise
    * @param staying the Old Practice that this Request is moving to, because FilesAcross found that
@@ -998,6 +1273,8 @@ public class RequestResource {
         "refusedToo",
         "perhapsWrong",
         "sentOthers",
+        "rounds",
+        "ended",
         "answers",
         "history",
         "moreHistory",
@@ -1013,6 +1290,7 @@ public class RequestResource {
       ClosedReason closedReason,
       CloseChoice closedChoice,
       String closedNote,
+      ReopeningAnswer reopening,
       StopAnswer stop,
       Told told,
       boolean filesDeleted,
@@ -1020,6 +1298,10 @@ public class RequestResource {
       SendingAnswer sending,
       SentAnswer sent,
       CheckedAnswer checked,
+      ReceivedAnswer received,
+      List<RoundAnswer> rounds,
+      ConfirmedAnswer confirmed,
+      List<EndedAnswer> ended,
       NotAcceptedAnswer notAccepted,
       DeletedAnswer deleted,
       ReturnedWhy takenBack,
@@ -1027,9 +1309,10 @@ public class RequestResource {
       List<RefusedCountAnswer> perhapsWrong,
       List<GivenAnswerAnswer> answers,
       ResumeAnswer resume,
+      LinkTimeAnswer linkTime,
       Instant since,
       long days,
-      OldPracticeAnswer oldPractice,
+      AskedOldPracticeAnswer oldPractice,
       ListedOldPracticeAnswer namedAs,
       OldPracticeAnswer staying,
       SigningPack.Twice twice,
@@ -1064,6 +1347,7 @@ public class RequestResource {
           request.reason(),
           closing == null ? null : closing.choice(),
           closing == null ? null : closing.note(),
+          ReopeningAnswer.of(opened.reopening()),
           StopAnswer.of(opened.stop()),
           opened.told(),
           opened.wasBeingChecked(),
@@ -1075,6 +1359,10 @@ public class RequestResource {
           SendingAnswer.of(opened.sending()),
           SentAnswer.of(opened.sent()),
           CheckedAnswer.of(opened.checked()),
+          ReceivedAnswer.of(opened.received()),
+          opened.rounds().stream().map(RoundAnswer::of).toList(),
+          ConfirmedAnswer.of(opened.confirmed()),
+          opened.ended().stream().map(EndedAnswer::of).toList(),
           NotAcceptedAnswer.of(opened.notAccepted()),
           DeletedAnswer.of(opened.deleted()),
           opened.takenBack(),
@@ -1082,9 +1370,10 @@ public class RequestResource {
           RefusedCountAnswer.of(opened.perhapsWrong()),
           opened.answers().stream().map(GivenAnswerAnswer::of).toList(),
           ResumeAnswer.of(opened.resume()),
+          LinkTimeAnswer.of(opened.linkTime()),
           opened.since(),
           opened.days(),
-          OldPracticeAnswer.of(request.oldPractice()),
+          AskedOldPracticeAnswer.of(request.oldPractice()),
           request.namedAs() == null ? null : ListedOldPracticeAnswer.of(request.namedAs()),
           request.staying() == null || request.isFinished()
               ? null

@@ -128,7 +128,18 @@ describe('the page', () => {
           last.address = `${place.page}/hangs`;
         });
 
+        const began = Date.now();
+        const say = (/** @type {string} */ what) => console.log('DIAG', Date.now() - began, what.replace(/\?.*/, ''));
+        page.on('console', (m) => say('console ' + m.text()));
+        page.on('pageerror', (e) => say('pageerror ' + e.message));
+        page.on('request', (r) => say('request ' + r.method() + ' ' + r.url()));
+        page.on('response', (r) => say('response ' + r.status() + ' ' + r.url()));
+        page.on('requestfailed', (r) => say('requestfailed ' + r.failure()?.errorText + ' ' + r.url()));
+        page.on('framenavigated', (f) => say('navigated ' + f.url()));
+        const look = setInterval(() => void page.evaluate(() => document.body.innerText + ' | ' + document.readyState + ' | hash ' + location.hash.length).then((x) => say('text ' + x.replace(/\s+/g, ' ')), (e) => say('text failed ' + e)), 5000);
+        look.unref();
         await page.goto(address);
+        say('goto done');
         const small = page.locator('section').filter({ hasText: '1 MB' }).first();
         const large = page.locator('section').filter({ hasText: '10 MB' });
         await press(small, 'Start the 1 MB file');

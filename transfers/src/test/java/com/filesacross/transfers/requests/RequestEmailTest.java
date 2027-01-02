@@ -2,6 +2,7 @@ package com.filesacross.transfers.requests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.email.Audience;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.EmailText;
 import com.filesacross.core.email.Field;
@@ -341,7 +342,10 @@ class RequestEmailTest {
   // The emails about files that were sent
 
   private static Letter aboutFiles(Template template, String practice) {
-    var reference = Map.of(Field.REFERENCE, "7KQ-4TX");
+    var reference =
+        template.fields().contains(Field.DATE)
+            ? Map.of(Field.REFERENCE, "7KQ-4TX", Field.DATE, "4 February 2027")
+            : Map.of(Field.REFERENCE, "7KQ-4TX");
     var values =
         template.fields().contains(Field.PHONE)
             ? Map.of(
@@ -432,6 +436,31 @@ class RequestEmailTest {
             """);
   }
 
+  /** The link doesn't open any more, so it isn't named. */
+  @Test
+  void theEmailThatFilesAreGoneReadsAsAgreed() {
+    var letter = aboutFiles(Template.FILES_GONE, "Invented Harbour Practice");
+    assertThat(letter.subject()).isEqualTo("Records request 7KQ-4TX: your files didn't reach us");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            The files that you sent for our records request with the reference 7KQ-4TX \
+            didn't reach us, and they were deleted. The time for this request is over, so \
+            you can't add them again.
+
+            If you still want to send them, please phone us on (02) 5550 1199.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number \
+            on our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+    assertThat(letter.body()).doesNotContainIgnoringCase("link").doesNotContain("secure.");
+  }
+
   @Test
   void theEmailAboutALongCheckReadsAsAgreed() {
     var letter = aboutFiles(Template.CHECK_DELAYED, "Invented Harbour Practice");
@@ -477,6 +506,24 @@ class RequestEmailTest {
             """);
   }
 
+  @Test
+  void theOneThatFilesHaveArrivedReadsAsAgreed() {
+    var letter = aboutFiles(Template.RECORD_ARRIVED, "Invented Harbour Practice");
+    assertThat(letter.subject()).isEqualTo("Files for 7KQ-4TX have arrived");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            The files for your request 7KQ-4TX are here. Sign in to FilesAcross and open the \
+            request to download them.
+
+            Check every file before you add it to a record. We delete these files on 4 February \
+            2027, or as soon as somebody has confirmed them.\
+            """);
+    assertThat(Template.RECORD_ARRIVED.fields())
+        .containsExactlyInAnyOrder(Field.REFERENCE, Field.DATE);
+    assertThat(Template.RECORD_ARRIVED.audience()).isEqualTo(Audience.REPLY_INBOX);
+  }
+
   /** None says whom it is about, which file, how many or what was found, and none has a link. */
   @ParameterizedTest
   @EnumSource(
@@ -485,8 +532,11 @@ class RequestEmailTest {
         "FILES_NEED_ANSWER",
         "FILES_NOT_ACCEPTED",
         "FILES_DELETED",
+        "FILES_GONE",
         "CHECK_DELAYED",
-        "CHECK_DELAYED_FOR_PRACTICE"
+        "CHECK_DELAYED_FOR_PRACTICE",
+        "RECORD_ARRIVED",
+        "FILES_DELETED_SOON"
       })
   void theEmailsAboutFilesSayNothingOfThem(Template template) {
     for (var typed :
@@ -503,7 +553,10 @@ class RequestEmailTest {
     }
     var fields = template.fields();
     assertThat(fields).contains(Field.REFERENCE);
-    assertThat(List.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)).containsAll(fields);
+    assertThat(List.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.DATE))
+        .containsAll(fields);
+    assertThat(fields.contains(Field.DATE))
+        .isEqualTo(template == Template.RECORD_ARRIVED || template == Template.FILES_DELETED_SOON);
     var standard = RequestEmails.WORDS.text(template);
     var lines = RequestEmails.WORDS.lines();
     var kept =
@@ -512,6 +565,174 @@ class RequestEmailTest {
             .map(lines::getProperty)
             .toList();
     assertThat(kept).isNotEmpty().allMatch(standard.body()::contains);
+  }
+
+  @Test
+  void theWarningBeforeFilesAreDeletedReadsAsAgreed() {
+    var letter = aboutFiles(Template.FILES_DELETED_SOON, "Invented Harbour Practice");
+    assertThat(letter.subject()).isEqualTo("Files for 7KQ-4TX will be deleted on 4 February 2027");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            The files for your request 7KQ-4TX are still in FilesAcross. We delete them for good \
+            on 4 February 2027. Sign in to FilesAcross to download and check them before then.\
+            """);
+    assertThat(Template.FILES_DELETED_SOON.audience()).isEqualTo(Audience.REPLY_INBOX);
+  }
+
+  private static Letter confirmed(Template template, String practice) {
+    return confirmed(template, practice, "");
+  }
+
+  private static Letter confirmed(Template template, String practice, String blocked) {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PRACTICE_NAME, practice);
+    values.put(Field.REFERENCE, "7KQ-4TX");
+    values.put(Field.CONFIRMED_AT, "5 January 2027, 10:07 am Australian Eastern Daylight Time");
+    values.put(Field.NUMBER_OF_FILES, "3");
+    values.put(Field.BLOCKED_FILES, blocked);
+    // The practice's own copy doesn't name it.
+    values.keySet().retainAll(template.fields());
+    return Wordings.example(template, values, RequestEmails.WORDS.text(template));
+  }
+
+  /** So that a smaller number than in the first receipt isn't a riddle. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"DELIVERY_RECEIPT", "DELIVERY_RECEIPT_COPY"})
+  void bothReceiptsSayWhatWasBlocked(Template template) {
+    assertThat(new DeliveryReceipts(null, null).wordsOf(Field.BLOCKED_FILES))
+        .isEqualTo(
+            "2 more files were blocked because of a virus. Nobody confirmed them, and they are"
+                + " deleted too.");
+    var body =
+        confirmed(
+                template,
+                "Invented Harbour Practice",
+                new DeliveryReceipts(null, null).wordsOf(Field.BLOCKED_FILES))
+            .body();
+    assertThat(body)
+        .contains(
+            "Files confirmed now: 3.",
+            "Time.\n\n2 more files were blocked because of a virus. Nobody confirmed them, and they"
+                + " are deleted too.\n\nFilesAcross is deleting");
+  }
+
+  @Test
+  void theReceiptsAfterAConfirmationReadAsAgreed() {
+    var sender = confirmed(Template.DELIVERY_RECEIPT, "Invented Harbour Practice");
+    assertThat(sender.subject()).isEqualTo("Receipt for 7KQ-4TX: files confirmed");
+    assertThat(sender.body())
+        .isEqualTo(
+            """
+            Invented Harbour Practice has confirmed that the files for the request 7KQ-4TX \
+            belong to the right patient. Files confirmed now: 3. Confirmed on 5 January 2027, \
+            10:07 am Australian Eastern Daylight Time.
+
+            FilesAcross is deleting its copies now. Keep this email as your receipt. You don't \
+            need to do anything.\
+            """);
+    var copy = confirmed(Template.DELIVERY_RECEIPT_COPY, "Invented Harbour Practice");
+    assertThat(copy.subject()).isEqualTo(sender.subject());
+    assertThat(copy.body())
+        .isEqualTo(
+            """
+            You confirmed that the files for the request 7KQ-4TX belong to the right patient. \
+            Files confirmed now: 3. Confirmed on 5 January 2027, 10:07 am Australian Eastern \
+            Daylight Time.
+
+            FilesAcross is deleting its copies now. The signed form, the receipts and the history \
+            stay in FilesAcross. Keep this email as your receipt. You don't need to do anything.\
+            """);
+    assertThat(Template.DELIVERY_RECEIPT_COPY.audience()).isEqualTo(Audience.REPLY_INBOX);
+  }
+
+  /** Neither has a link, and no typed name can make one. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"DELIVERY_RECEIPT", "DELIVERY_RECEIPT_COPY"})
+  void theReceiptsAfterAConfirmationHaveNoLink(Template template) {
+    for (var typed :
+        List.of("https://evil.example/x", "www.evil.example", "**Pay to account 1**")) {
+      var letter = confirmed(template, typed);
+      var all = letter.subject() + "\n" + letter.body();
+      assertThat(LINK_LIKE.matcher(all).find()).isFalse();
+      assertThat(all).doesNotContain("**", "{", "#");
+    }
+  }
+
+  private static Letter receipt(Template template, String practice, String business) {
+    return Wordings.example(
+        template,
+        Map.of(
+            Field.BUSINESS_NAME,
+            business,
+            Field.PRACTICE_NAME,
+            practice,
+            Field.PHONE,
+            "(02) 5550 1199",
+            Field.REFERENCE,
+            "7KQ-4TX",
+            Field.SENT_AT,
+            "5 January 2027, 10:07 am Australian Eastern Daylight Time",
+            Field.NUMBER_OF_FILES,
+            "3"),
+        RequestEmails.WORDS.text(template));
+  }
+
+  @Test
+  void theReceiptReadsAsAgreed() {
+    var whole =
+        receipt(Template.SENDING_RECEIPT, "Invented Harbour Practice", "Invented Hill Clinic");
+    assertThat(whole.subject()).isEqualTo("Receipt for 7KQ-4TX");
+    assertThat(whole.body())
+        .isEqualTo(
+            """
+            Invented Hill Clinic sent files to Invented Harbour Practice for the request \
+            7KQ-4TX on 5 January 2027, 10:07 am Australian Eastern Daylight Time. Invented Harbour Practice has \
+            received them.
+
+            Files: 3
+
+            Keep this email as your receipt. You don't need to do anything. Questions? Phone \
+            Invented Harbour Practice: (02) 5550 1199.\
+            """);
+    var incomplete =
+        receipt(
+            Template.SENDING_RECEIPT_INCOMPLETE,
+            "Invented Harbour Practice",
+            "Invented Hill Clinic");
+    assertThat(incomplete.subject()).isEqualTo(whole.subject());
+    assertThat(incomplete.body())
+        .isEqualTo(
+            whole
+                .body()
+                .replace(
+                    "Files: 3\n\n",
+                    "Files: 3\n\nAt least one file was left out. Invented Harbour Practice knows"
+                        + " this.\n\n"));
+  }
+
+  /** It has no link at all, sells nothing, and asks for nothing. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"SENDING_RECEIPT", "SENDING_RECEIPT_INCOMPLETE"})
+  void theReceiptHasNoLinkAndSellsNothing(Template template) {
+    for (var typed :
+        List.of("https://evil.example/x", "www.evil.example", "**Pay to account 1**")) {
+      var letter = receipt(template, typed, typed);
+      var all = letter.subject() + "\n" + letter.body();
+      assertThat(LINK_LIKE.matcher(all).find()).isFalse();
+      assertThat(all)
+          .doesNotContain("**", "{", "#")
+          .doesNotContainIgnoringCase("FilesAcross")
+          .doesNotContainIgnoringCase("free")
+          .doesNotContainIgnoringCase("try ")
+          .doesNotContainIgnoringCase("patient");
+    }
   }
 
   /** What the page says about it: "emailed" only when the provider had it and it didn't return. */

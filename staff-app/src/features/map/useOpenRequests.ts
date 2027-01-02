@@ -1,5 +1,5 @@
 import { useCallback, useState, type RefObject } from 'react';
-import type { OpenRequest } from '../../api/openRequests';
+import { keyOf, type OpenRequest } from '../../api/openRequests';
 import { useRepeatedly } from '../../shared/useRepeatedly';
 import { oldPracticesOf, placeIslands, type Slots } from './layout';
 import { lookAtMap, type Look } from './look';
@@ -57,10 +57,7 @@ export function useOpenRequests(props: OpenRequestsProps) {
       const look = lookAtMap();
       const isTooMany = !now.mark;
       if (!isTooMany) {
-        slotsRef.current = placeIslands(
-          slotsRef.current,
-          oldPracticesOf(requests).map(({ id }) => id),
-        );
+        slotsRef.current = placeIslands(slotsRef.current, oldPracticesOf(requests).map(keyOf));
       }
       const places = slotsRef.current;
       setShown((before) => ({

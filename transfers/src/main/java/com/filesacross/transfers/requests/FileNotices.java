@@ -87,8 +87,19 @@ public class FileNotices implements ModuleEmails {
         until());
   }
 
-  /** What was sent isn't sent any more, and only the Old Practice can do something about it. */
-  void tellReturn(Connection connection, UUID request, ReturnedWhy why) throws SQLException {
+  /**
+   * What was sent isn't sent any more, and only the Old Practice can do something about it.
+   *
+   * @param isTimeOver whether its link doesn't open any more, so that it can only phone. Nothing
+   *     else can arrive then, so this is the last email, and no number of earlier ones counts
+   */
+  void tellReturn(Connection connection, UUID request, ReturnedWhy why, boolean isTimeOver)
+      throws SQLException {
+    if (isTimeOver && isOfJob(why)) {
+      RequestEmails.addWithoutLink(
+          connection, outbox, Subject.goneFiles(request), Template.FILES_GONE, request, until());
+      return;
+    }
     switch (why) {
       case REPLACING, NOT_THEIRS, CANCELLED -> {
         // Whoever did it knows.
@@ -121,8 +132,17 @@ public class FileNotices implements ModuleEmails {
     return clock.instant().plus(IncomingFiles.LONGEST_KEPT);
   }
 
-  /** Whatever waits says something that isn't so any more. */
-  void removeWaiting(Connection connection, UUID request) throws SQLException {
+  /**
+   * Whatever waits says something that isn't so any more. Only that files are gone stays true when
+   * the time of the Request is over, and nothing else says it.
+   *
+   * @param closing why the Request is closed by this, or null
+   */
+  void removeWaiting(Connection connection, UUID request, ClosedReason closing)
+      throws SQLException {
+    if (closing != ClosedReason.EXPIRED) {
+      outbox.removeWaiting(connection, Subject.goneFiles(request));
+    }
     for (var subject :
         List.of(
             Subject.filesToAnswer(request),
@@ -145,6 +165,7 @@ public class FileNotices implements ModuleEmails {
       case FILES_NEED_ANSWER,
           FILES_NOT_ACCEPTED,
           FILES_DELETED,
+          FILES_GONE,
           CHECK_DELAYED,
           CHECK_DELAYED_FOR_PRACTICE ->
           true;
@@ -163,8 +184,9 @@ public class FileNotices implements ModuleEmails {
       // Also while the address of the Old Practice is on hold: the practice can always read it.
       return Validity.YES;
     }
-    if (LinkConditions.isOver(connection, gate, links, request, clock.instant())) {
-      // It says that the link of the Request is the way to go on.
+    if (email.template() != Template.FILES_GONE
+        && LinkConditions.isOver(connection, gate, links, request, clock.instant())) {
+      // The others say that the link of the Request is the way to go on.
       return Validity.NO;
     }
     var mark = RequestRows.markOf(connection, request);
@@ -187,6 +209,7 @@ public class FileNotices implements ModuleEmails {
           status == Status.OPENED
               && (isReturned(connection, request, ReturnedWhy.NO_ANSWER)
                   || isReturned(connection, request, ReturnedWhy.NOT_CHECKED));
+      case FILES_GONE -> isGone(connection, request, status);
       default -> {
         var sent = DeliveryRows.sent(connection, request);
         if (status != Status.BEING_CHECKED || sent.isEmpty()) {
@@ -201,6 +224,38 @@ public class FileNotices implements ModuleEmails {
         };
       }
     };
+  }
+
+  /**
+   * Until somebody sends it again or ends it in another way, which says something else and removes
+   * this one. Closing deletes the draft that came back, so then only the reason is left to ask.
+   */
+  private boolean isGone(Connection connection, UUID request, Status status) throws SQLException {
+    return switch (status) {
+      case OPENED ->
+          links.newest(connection, request).filter(UploadLinks.Link::isTimeOver).isPresent()
+              && DeliveryRows.returned(connection, request)
+                  .filter(returned -> isOfJob(returned.why()))
+                  .isPresent();
+      case CLOSED -> RequestRows.closedReasonOf(connection, request) == ClosedReason.EXPIRED;
+      case null, default -> false;
+    };
+  }
+
+  /** Not what the Old Practice did itself. Whoever did it knows. */
+  private static boolean isOfJob(ReturnedWhy why) {
+    return why != ReturnedWhy.REPLACING && !why.isBySender();
+  }
+
+  /**
+   * The same for files that were sent and came back.
+   *
+   * @param subject of the email while the link works. After its time, another one says it
+   */
+  static EndNotices.Told toldOfReturn(
+      Connection connection, UUID request, Subject subject, Instant since) throws SQLException {
+    var gone = Outbox.stateOf(connection, Subject.goneFiles(request), since);
+    return gone.isPresent() ? EndNotices.toldOf(gone.get()) : toldOf(connection, subject, since);
   }
 
   /**

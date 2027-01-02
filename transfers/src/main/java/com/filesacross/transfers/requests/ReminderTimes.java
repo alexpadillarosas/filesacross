@@ -121,7 +121,12 @@ record ReminderTimes(ZoneId zone, int hour) {
    * @param linkEnds when the time of its link is over
    */
   boolean fits(Instant linkEnds, LocalDate day) {
-    return !linkEnds.isBefore(tooLate(day).plus(LEAST_TIME));
+    return !linkEnds.isBefore(leastEnd(day));
+  }
+
+  /** The first end of a link that leaves enough time after a reminder of this day. */
+  Instant leastEnd(LocalDate day) {
+    return tooLate(day).plus(LEAST_TIME);
   }
 
   /** For what one mailbox gets on the day of this moment. */

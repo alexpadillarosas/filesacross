@@ -22,12 +22,40 @@
           }
         }
       },
+      "AddAddressRequest" : {
+        "required" : [ "address" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          }
+        }
+      },
       "AddedPasskey" : {
         "required" : [ "id" ],
         "type" : "object",
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "AddressLimitProblem" : {
+        "required" : [ "type", "status", "code", "nextAt" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -80,9 +108,45 @@
           }
         }
       },
+      "AskedOldPractice" : {
+        "required" : [ "id", "name", "suburb", "emailState" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "suburb" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/OldPracticeEmail"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "sameAs" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "rejected" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "Audience" : {
         "type" : "string",
-        "enum" : [ "PEOPLE_OF_A_PRACTICE", "ACCOUNT_HOLDER", "SUPER_ADMIN", "REPLY_INBOX", "OUTSIDER", "SIGNER" ]
+        "enum" : [ "PEOPLE_OF_A_PRACTICE", "ACCOUNT_HOLDER", "SUPER_ADMIN", "REPLY_INBOX", "OUTSIDER", "SIGNER", "PAGE_VISITOR" ]
       },
       "AustralianState" : {
         "type" : "string",
@@ -158,7 +222,7 @@
       },
       "ChangeKind" : {
         "type" : "string",
-        "enum" : [ "PRACTICE_DETAILS_CHANGED", "REPLY_INBOX_CHANGED", "REPLY_INBOX_WITHDRAWN", "REPLY_INBOX_CONFIRMED", "CODE_SENT_AGAIN", "PRACTICE_CHECKS_ENDED", "INVITATION_SENT", "INVITATION_SENT_AGAIN", "EMAIL_CHANGED", "INVITATION_CANCELLED", "INVITATION_ACCEPTED", "ROLE_CHANGED", "PERSON_REMOVED", "SIGN_IN_RESET", "RESET_LINK_SENT_AGAIN", "RESET_CALL_RECORDED" ]
+        "enum" : [ "PRACTICE_DETAILS_CHANGED", "REPLY_INBOX_CHANGED", "REPLY_INBOX_WITHDRAWN", "REPLY_INBOX_CONFIRMED", "CODE_SENT_AGAIN", "PRACTICE_CHECKS_ENDED", "PUBLIC_PAGE_SWITCHED_ON", "PUBLIC_PAGE_SWITCHED_OFF", "PUBLIC_PAGE_ADDRESS_ADDED", "INVITATION_SENT", "INVITATION_SENT_AGAIN", "EMAIL_CHANGED", "INVITATION_CANCELLED", "INVITATION_ACCEPTED", "ROLE_CHANGED", "PERSON_REMOVED", "SIGN_IN_RESET", "RESET_LINK_SENT_AGAIN", "RESET_CALL_RECORDED" ]
       },
       "ChangeOfPractice" : {
         "required" : [ "practice", "practiceName", "change", "requests", "practices", "sharedEmail" ],
@@ -413,11 +477,27 @@
         "type" : "string",
         "enum" : [ "WORKS", "TOO_OLD", "TOO_MANY_TRIES" ]
       },
+      "Compared" : {
+        "type" : "string",
+        "enum" : [ "MATCHED", "DIFFERENT", "NOT_FOUND", "NOT_READABLE" ]
+      },
       "ConfirmationRequest" : {
         "type" : "object",
         "properties" : {
           "passkey" : {
             "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "ConfirmedFiles" : {
+        "required" : [ "at" ],
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "by" : {
+            "type" : "string"
           }
         }
       },
@@ -469,6 +549,15 @@
           },
           "noPalette" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "DownloadFileRequest" : {
+        "required" : [ "openedBy" ],
+        "type" : "object",
+        "properties" : {
+          "openedBy" : {
+            "type" : "string"
           }
         }
       },
@@ -825,6 +914,27 @@
           }
         }
       },
+      "EndedRound" : {
+        "required" : [ "at", "round", "files", "blocked" ],
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "round" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "files" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "blocked" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "EntryDecision" : {
         "type" : "string",
         "enum" : [ "DIFFERENT", "SAME", "REJECTED" ]
@@ -944,7 +1054,7 @@
             "type" : "string"
           },
           "oldPractice" : {
-            "$ref" : "#/components/schemas/OldPractice"
+            "$ref" : "#/components/schemas/AskedOldPractice"
           },
           "preparedAt" : {
             "$ref" : "#/components/schemas/Instant"
@@ -953,7 +1063,19 @@
       },
       "Field" : {
         "type" : "string",
-        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "BUSINESS_NAME", "URGENT", "USB", "SO_FAR", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "LATE_FILES", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE", "FORM_LINK" ]
+        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "BUSINESS_NAME", "URGENT", "USB", "SO_FAR", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "LATE_FILES", "SENT_AT", "NUMBER_OF_FILES", "CONFIRMED_AT", "BLOCKED_FILES", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE", "FORM_LINK" ]
+      },
+      "FileDownload" : {
+        "required" : [ "address", "firstDownloadedAt" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "firstDownloadedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
       },
       "FinishNewAppRequest" : {
         "required" : [ "code" ],
@@ -1334,7 +1456,23 @@
       },
       "LinkState" : {
         "type" : "string",
-        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED" ]
+        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED", "EXPIRED", "FINISHING" ]
+      },
+      "LinkToExtend" : {
+        "required" : [ "pressedBy", "moves", "until" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "moves" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "until" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          }
+        }
       },
       "LinkToUnlock" : {
         "required" : [ "pressedBy", "lockedAt" ],
@@ -1350,7 +1488,7 @@
       },
       "ListedOldPractice" : {
         "type" : "object",
-        "required" : [ "name", "suburb", "state" ],
+        "required" : [ "name", "suburb" ],
         "properties" : {
           "name" : {
             "type" : "string"
@@ -1430,6 +1568,12 @@
           },
           "askedOn" : {
             "$ref" : "#/components/schemas/LocalDate"
+          },
+          "linkEndsOn" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "linkOver" : {
+            "type" : "boolean"
           }
         }
       },
@@ -1787,9 +1931,13 @@
           }
         }
       },
+      "NoExtension" : {
+        "type" : "string",
+        "enum" : [ "LONGEST", "FINISHING", "OVER", "NO_LINK" ]
+      },
       "NoReminder" : {
         "type" : "string",
-        "enum" : [ "LEAVING", "LAST_SENT", "RAN_OUT", "NONE_WANTED", "TIME_OVER", "LOCKED", "ON_HOLD", "SUSPENDED", "ADDRESS", "NOT_POSSIBLE" ]
+        "enum" : [ "LEAVING", "LAST_SENT", "RAN_OUT", "NONE_WANTED", "TIME_OVER", "LOCKED", "ON_HOLD", "SUSPENDED", "ADDRESS", "NOT_POSSIBLE", "LINK_OVER" ]
       },
       "NotAcceptedFiles" : {
         "required" : [ "reasons", "told" ],
@@ -1805,6 +1953,10 @@
             "$ref" : "#/components/schemas/Told"
           }
         }
+      },
+      "NotReopened" : {
+        "type" : "string",
+        "enum" : [ "WITHDRAWN", "NOT_SIGNED", "NOT_SENT_IN_TIME", "NOT_OUR_PATIENT", "UNKNOWN", "NOT_ON_FORM", "SIGNATURE_TOO_OLD", "NEWER_REQUEST" ]
       },
       "NotSent" : {
         "type" : "string",
@@ -1844,7 +1996,7 @@
       },
       "OfPractice" : {
         "type" : "string",
-        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE" ]
+        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE", "PUBLIC_PAGE_ADDRESS" ]
       },
       "OldPractice" : {
         "type" : "object",
@@ -2123,7 +2275,7 @@
         }
       },
       "OpenRequestPlace" : {
-        "required" : [ "id", "name", "suburb", "state" ],
+        "required" : [ "id", "name", "suburb" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -2137,6 +2289,9 @@
           },
           "state" : {
             "$ref" : "#/components/schemas/AustralianState"
+          },
+          "typedIn" : {
+            "$ref" : "#/components/schemas/UUID"
           }
         }
       },
@@ -2217,7 +2372,7 @@
         }
       },
       "OpenedRequest" : {
-        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "filesDeleted", "refusedToo", "perhapsWrong", "sentOthers", "answers", "history", "moreHistory", "notes", "moreNotes" ],
+        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "filesDeleted", "refusedToo", "perhapsWrong", "sentOthers", "rounds", "ended", "answers", "history", "moreHistory", "notes", "moreNotes" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -2245,6 +2400,9 @@
           "closedNote" : {
             "type" : "string"
           },
+          "reopening" : {
+            "$ref" : "#/components/schemas/Reopening"
+          },
           "stop" : {
             "$ref" : "#/components/schemas/RequestStop"
           },
@@ -2268,6 +2426,24 @@
           },
           "checked" : {
             "$ref" : "#/components/schemas/CheckedFiles"
+          },
+          "received" : {
+            "$ref" : "#/components/schemas/ReceivedFiles"
+          },
+          "rounds" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReceivedRound"
+            }
+          },
+          "confirmed" : {
+            "$ref" : "#/components/schemas/ConfirmedFiles"
+          },
+          "ended" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/EndedRound"
+            }
           },
           "notAccepted" : {
             "$ref" : "#/components/schemas/NotAcceptedFiles"
@@ -2299,6 +2475,9 @@
           "resume" : {
             "$ref" : "#/components/schemas/RequestResume"
           },
+          "linkTime" : {
+            "$ref" : "#/components/schemas/RequestLinkTime"
+          },
           "since" : {
             "$ref" : "#/components/schemas/Instant"
           },
@@ -2307,7 +2486,7 @@
             "format" : "int64"
           },
           "oldPractice" : {
-            "$ref" : "#/components/schemas/OldPractice"
+            "$ref" : "#/components/schemas/AskedOldPractice"
           },
           "namedAs" : {
             "$ref" : "#/components/schemas/ListedOldPractice"
@@ -3227,7 +3406,10 @@
             "$ref" : "#/components/schemas/ClosedReason"
           },
           "oldPractice" : {
-            "$ref" : "#/components/schemas/OldPractice"
+            "$ref" : "#/components/schemas/AskedOldPractice"
+          },
+          "closing" : {
+            "$ref" : "#/components/schemas/RequestToClose"
           }
         }
       },
@@ -3251,6 +3433,178 @@
         "type" : "string",
         "enum" : [ "TRANSFERS" ]
       },
+      "PublicPage" : {
+        "required" : [ "available", "on", "version", "addresses", "start", "missingChecks", "now" ],
+        "type" : "object",
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "on" : {
+            "type" : "boolean"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "addresses" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PublicPageAddress"
+            }
+          },
+          "start" : {
+            "type" : "string"
+          },
+          "stopped" : {
+            "$ref" : "#/components/schemas/StoppedPage"
+          },
+          "missingChecks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PracticeCheck"
+            }
+          },
+          "now" : {
+            "$ref" : "#/components/schemas/ShownPractice"
+          },
+          "checked" : {
+            "$ref" : "#/components/schemas/ShownPractice"
+          },
+          "proposal" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PublicPageAddress" : {
+        "required" : [ "address", "link", "addedAt", "byPractice" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "link" : {
+            "type" : "string"
+          },
+          "addedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "byPractice" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "PublicPageProblem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "proposal" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ReceiptKind" : {
+        "type" : "string",
+        "enum" : [ "SENDING", "DELIVERY", "DELIVERY_COPY" ]
+      },
+      "ReceivedFile" : {
+        "type" : "object",
+        "required" : [ "id", "name", "size", "number", "savedAs", "blocked" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "number" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "savedAs" : {
+            "type" : "string"
+          },
+          "compared" : {
+            "$ref" : "#/components/schemas/Compared"
+          },
+          "blocked" : {
+            "type" : "boolean"
+          },
+          "firstDownloadedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "ReceivedFiles" : {
+        "type" : "object",
+        "required" : [ "at", "files", "leftOut" ],
+        "properties" : {
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "files" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "leftOut" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RefusedCount"
+            }
+          }
+        }
+      },
+      "ReceivedRound" : {
+        "type" : "object",
+        "required" : [ "id", "round", "receivedAt", "senderName", "leftOut", "deletedOn", "files" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "round" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "receivedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "senderName" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/DeliveryKind"
+          },
+          "leftOut" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RefusedCount"
+            }
+          },
+          "deletedOn" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReceivedFile"
+            }
+          }
+        }
+      },
       "RecordedCheck" : {
         "type" : "object",
         "required" : [ "kind", "by", "at" ],
@@ -3268,7 +3622,7 @@
       },
       "RefusedCount" : {
         "type" : "object",
-        "required" : [ "why", "count" ],
+        "required" : [ "count" ],
         "properties" : {
           "why" : {
             "$ref" : "#/components/schemas/RefusedWhy"
@@ -3282,6 +3636,49 @@
       "RefusedWhy" : {
         "type" : "string",
         "enum" : [ "VIRUS", "PASSWORD", "NOT_SCANNABLE", "NOT_ACCEPTED", "WRONG_KIND", "DAMAGED", "TOO_MUCH", "OTHER_PERSON", "SEVERAL_PEOPLE", "NOT_THEIRS" ]
+      },
+      "Reopening" : {
+        "type" : "object",
+        "required" : [ "othersWait" ],
+        "properties" : {
+          "to" : {
+            "$ref" : "#/components/schemas/Status"
+          },
+          "day" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "othersWait" : {
+            "type" : "boolean"
+          },
+          "why" : {
+            "$ref" : "#/components/schemas/NotReopened"
+          },
+          "other" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "otherReference" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ReopeningProblem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "why" : {
+            "$ref" : "#/components/schemas/NotReopened"
+          }
+        }
       },
       "ReplyInbox" : {
         "type" : "object",
@@ -3308,11 +3705,14 @@
         }
       },
       "RequestClosing" : {
-        "required" : [ "status", "telling", "pressedBy" ],
+        "required" : [ "status", "since", "telling", "pressedBy" ],
         "type" : "object",
         "properties" : {
           "status" : {
             "$ref" : "#/components/schemas/Status"
+          },
+          "since" : {
+            "$ref" : "#/components/schemas/Instant"
           },
           "telling" : {
             "$ref" : "#/components/schemas/Telling"
@@ -3385,7 +3785,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "RECIPIENT_MERGED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED", "RECORDS_SENT", "UNSENT_FILES_DELETED", "REMINDER_MADE", "REMINDER_NEVER_LEFT", "REMINDER_UNCLEAR", "REMINDERS_RAN_OUT", "ANSWER_TIME_OVER", "FILES_REFUSED", "FILES_LEFT_OUT", "FILES_TAKEN_BACK", "FILES_RETURNED", "CHECK_DELAYED", "REMINDERS_PAUSED", "PAUSE_ENDED", "REMINDER_CHOSEN", "LINK_EXTENDED", "SIGNING_LINK_EMAILED", "SIGNING_LINK_RETURNED", "FILES_CONFIRMED", "FILE_NOT_THEIRS", "SENT_FILE_REMOVED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "RECIPIENT_MERGED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED", "RECORDS_SENT", "UNSENT_FILES_DELETED", "REMINDER_MADE", "REMINDER_NEVER_LEFT", "REMINDER_UNCLEAR", "REMINDERS_RAN_OUT", "ANSWER_TIME_OVER", "FILES_REFUSED", "FILES_LEFT_OUT", "FILES_TAKEN_BACK", "FILES_RETURNED", "CHECK_DELAYED", "REMINDERS_PAUSED", "PAUSE_ENDED", "REMINDER_CHOSEN", "LINK_EXTENDED", "SIGNING_LINK_EMAILED", "SIGNING_LINK_RETURNED", "FILES_CONFIRMED", "FILE_NOT_THEIRS", "SENT_FILE_REMOVED", "LINK_END_WARNED", "FILES_RECEIVED", "RECEIPT_NOT_DELIVERED", "FILE_DOWNLOADED", "ARRIVAL_EMAIL_NOT_DELIVERED", "RECEIVED_FILES_CONFIRMED", "UNCONFIRMED_FILES_DELETED", "DELETION_WARNING_NOT_DELIVERED" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -3486,6 +3886,25 @@
           },
           "emailProblem" : {
             "$ref" : "#/components/schemas/FormEmailProblem"
+          },
+          "leftOut" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "file" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "round" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "receipt" : {
+            "$ref" : "#/components/schemas/ReceiptKind"
+          },
+          "blocked" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -3505,6 +3924,34 @@
           },
           "nextAt" : {
             "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
+      "RequestLinkTime" : {
+        "required" : [ "until", "untilDay", "moves", "last", "onHold" ],
+        "type" : "object",
+        "properties" : {
+          "until" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "untilDay" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "moves" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "extendedTo" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
+          "onHold" : {
+            "type" : "boolean"
+          },
+          "why" : {
+            "$ref" : "#/components/schemas/NoExtension"
           }
         }
       },
@@ -3689,6 +4136,18 @@
           }
         }
       },
+      "RequestReopening" : {
+        "required" : [ "pressedBy", "since" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "since" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
       "RequestResume" : {
         "type" : "object",
         "required" : [ "link" ],
@@ -3766,7 +4225,7 @@
       },
       "RequestStop" : {
         "type" : "object",
-        "required" : [ "others", "keptDays", "canWithdraw", "telling" ],
+        "required" : [ "others", "keptDays", "canWithdraw", "telling", "reopening" ],
         "properties" : {
           "others" : {
             "type" : "integer",
@@ -3781,6 +4240,21 @@
           },
           "telling" : {
             "$ref" : "#/components/schemas/Telling"
+          },
+          "reopening" : {
+            "$ref" : "#/components/schemas/Reopening"
+          }
+        }
+      },
+      "RequestToClose" : {
+        "required" : [ "since", "reopening" ],
+        "type" : "object",
+        "properties" : {
+          "since" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "reopening" : {
+            "$ref" : "#/components/schemas/Reopening"
           }
         }
       },
@@ -3819,11 +4293,14 @@
         }
       },
       "RequestWithdrawal" : {
-        "required" : [ "status", "telling", "pressedBy" ],
+        "required" : [ "status", "since", "telling", "pressedBy" ],
         "type" : "object",
         "properties" : {
           "status" : {
             "$ref" : "#/components/schemas/Status"
+          },
+          "since" : {
+            "$ref" : "#/components/schemas/Instant"
           },
           "telling" : {
             "$ref" : "#/components/schemas/Telling"
@@ -3880,6 +4357,61 @@
       "ReturnedWhy" : {
         "type" : "string",
         "enum" : [ "REPLACING", "ALL_REFUSED", "NO_ANSWER", "NOT_CHECKED", "NOT_THEIRS", "CANCELLED" ]
+      },
+      "RightPatientProblem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          }
+        }
+      },
+      "RightPatientRequest" : {
+        "required" : [ "pressedBy", "newest", "files", "blocked", "confirmed" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "newest" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          },
+          "blocked" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          },
+          "confirmed" : {
+            "type" : "boolean"
+          }
+        }
       },
       "Role" : {
         "type" : "string",
@@ -4063,7 +4595,7 @@
       },
       "Setting" : {
         "type" : "string",
-        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS" ]
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK", "DOWNLOADS_PER_DAY", "PAGE_CODE", "PAGE_CODES_PER_BROWSER", "PAGE_CODES_PER_NETWORK", "PAGE_CODES_PER_WIDE_NETWORK", "PAGE_CODES_PER_PAGE", "PAGE_CODES_OF_ALL", "PAGE_CODES_PER_ADDRESS", "PAGE_CODES_PER_ADDRESS_PER_DAY", "WRONG_PAGE_CODES", "WRONG_PAGE_CODES_BY_NETWORK", "WRONG_PAGE_CODES_BY_WIDE_NETWORK", "PAGE_CODE_BLOCK", "UNCONFIRMED_RECORD", "UNCONFIRMED_WARNING", "UNCONFIRMED_LAST_WARNING" ]
       },
       "SettingChange" : {
         "required" : [ "id", "at", "support", "oldValue", "newValue", "openWork" ],
@@ -4133,7 +4665,7 @@
       },
       "SettingGroup" : {
         "type" : "string",
-        "enum" : [ "SIGNING_IN", "ACCOUNTS", "EMAILED_CODES", "SIGNING", "REQUESTS", "SENDING", "LINKS", "OLD_PRACTICES", "UPLOADS" ]
+        "enum" : [ "SIGNING_IN", "ACCOUNTS", "EMAILED_CODES", "SIGNING", "REQUESTS", "SENDING", "LINKS", "OLD_PRACTICES", "UPLOADS", "PUBLIC_PAGES" ]
       },
       "SettingHistory" : {
         "required" : [ "changes", "more" ],
@@ -4301,6 +4833,18 @@
           }
         }
       },
+      "ShownPractice" : {
+        "type" : "object",
+        "required" : [ "name" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          }
+        }
+      },
       "SignInRequest" : {
         "required" : [ "email", "password" ],
         "type" : "object",
@@ -4436,7 +4980,7 @@
       },
       "SigningDevice" : {
         "type" : "string",
-        "enum" : [ "TABLET", "PHONE", "EMAIL" ]
+        "enum" : [ "TABLET", "PHONE", "EMAIL", "PUBLIC_PAGE" ]
       },
       "SigningMethod" : {
         "type" : "string",
@@ -4571,6 +5115,10 @@
           }
         }
       },
+      "StoppedPage" : {
+        "type" : "string",
+        "enum" : [ "SUSPENDED", "NO_NEW_REQUESTS" ]
+      },
       "StoredMode" : {
         "required" : [ "mode", "version" ],
         "type" : "object",
@@ -4600,6 +5148,29 @@
           "version" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "SwitchOffRequest" : {
+        "required" : [ "version" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "SwitchOnRequest" : {
+        "required" : [ "version" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "address" : {
+            "type" : "string"
           }
         }
       },
@@ -4655,11 +5226,11 @@
       },
       "Telling" : {
         "type" : "string",
-        "enum" : [ "NOBODY", "EMAIL", "PHONE", "PHONE_UNSURE", "PHONE_EARLIER" ]
+        "enum" : [ "NOBODY", "EMAIL", "PHONE", "PHONE_UNSURE", "PHONE_EARLIER", "PHONE_NOT_TOLD" ]
       },
       "Template" : {
         "type" : "string",
-        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "SCANS_LATE", "REQUEST_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_REMINDER", "REQUEST_ENDED", "FILES_NEED_ANSWER", "FILES_NOT_ACCEPTED", "FILES_DELETED", "CHECK_DELAYED", "CHECK_DELAYED_FOR_PRACTICE", "UPLOAD_CODE", "CHANGE_WAITS", "CHANGE_WAITS_FOR_SUPER_ADMIN", "ADDRESS_REPLACED", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED", "FORM_TO_SIGN" ]
+        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "SCANS_LATE", "REQUEST_ENDS_SOON", "LINK_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_REMINDER", "REQUEST_ENDED", "FILES_NEED_ANSWER", "FILES_NOT_ACCEPTED", "FILES_DELETED", "FILES_GONE", "CHECK_DELAYED", "SENDING_RECEIPT", "SENDING_RECEIPT_INCOMPLETE", "CHECK_DELAYED_FOR_PRACTICE", "UPLOAD_CODE", "CHANGE_WAITS", "CHANGE_WAITS_FOR_SUPER_ADMIN", "ADDRESS_REPLACED", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED", "FORM_TO_SIGN", "RECORD_ARRIVED", "PAGE_CODE", "PAGE_FORM_SIGNED", "DELIVERY_RECEIPT", "DELIVERY_RECEIPT_COPY", "FILES_DELETED_SOON" ]
       },
       "ThisComputer" : {
         "required" : [ "remembered", "possible" ],
@@ -4767,7 +5338,7 @@
       },
       "What" : {
         "type" : "string",
-        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE", "ROLE", "NUMBER_CALLED", "EMAIL" ]
+        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE", "ROLE", "NUMBER_CALLED", "EMAIL", "PUBLIC_PAGE_ADDRESS" ]
       },
       "WithdrawRequest" : {
         "required" : [ "inbox" ],
@@ -10204,6 +10775,479 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/public-page" : {
+      "get" : {
+        "operationId" : "getPublicPage",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Whether it is on, and its addresses",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Public Page",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/public-page/addresses" : {
+      "get" : {
+        "operationId" : "seePublicPage",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Whether it is on, and its addresses",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "See Public Page",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      },
+      "post" : {
+        "operationId" : "addPublicPageAddress",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddAddressRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It leads to the page, also when it did before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "public-pages-closed, public-page-changed because the practice has chosen no address yet, or address-opens-page because one of its addresses looks the same. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "address-misshapen, or address-not-free without saying why",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPageProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "address-limit, after too many addresses that were refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Add Public Page Address",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/public-page/off" : {
+      "post" : {
+        "operationId" : "switchPublicPageOff",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SwitchOffRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is off, also when it was before. Its addresses stay with the practice",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "public-page-changed, because the page showed something else. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Switch Public Page Off",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/public-page/on" : {
+      "post" : {
+        "operationId" : "switchPublicPageOn",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SwitchOnRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is on, also when it was before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, practice-suspended, product-off, or practice-not-checked while a check is missing",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "public-pages-closed when there are none yet, or public-page-changed because the page showed something else. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "address-misshapen, or address-not-free without saying why",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPageProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "address-limit, after too many addresses that were refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Switch Public Page On",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/reply-inbox" : {
       "post" : {
         "operationId" : "saveReplyInbox",
@@ -11039,7 +12083,7 @@
             }
           },
           "409" : {
-            "description" : "request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed",
+            "description" : "request-changed, when what it is now means something else than what the page showed, or somebody opened it again since, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -11071,6 +12115,218 @@
         },
         "summary" : "Close Request",
         "tags" : [ "Request Stop Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/{request}/extend" : {
+      "post" : {
+        "operationId" : "extendLink",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LinkToExtend"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It works until that day, now or since before"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-changed when its end or the offered day is another one than the page showed, or the Request isn't waiting for an answer. request-ended when it ended. link-ended when nobody can use the link any more, also while the Old Practice still finishes. link-longest when it works as long as one link can. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Extend Link",
+        "tags" : [ "Request Link Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/{request}/files/{file}/download" : {
+      "post" : {
+        "operationId" : "downloadFile",
+        "parameters" : [ {
+          "name" : "file",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DownloadFileRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Each time is written into the History, also when the file never arrives",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FileDownload"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a file of another practice or Request, for one that was deleted or blocked, and when somebody else is signed in by now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-downloads, when the files of this Request were downloaded too often. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when the store doesn't answer or it takes too long. Nobody got the file",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Download File",
+        "tags" : [ "Request File Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }
@@ -11826,6 +13082,105 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/requests/{request}/reopen" : {
+      "post" : {
+        "operationId" : "reopenRequest",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RequestReopening"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It is open again, now or since a moment ago"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, practice-suspended, or product-off when the practice gets no new requests",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-changed when it isn't the end that the page showed, or it ended again since. cannot-reopen with the reason. Nothing was changed by this",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReopeningProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Reopen Request",
+        "tags" : [ "Request Stop Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/requests/{request}/resume" : {
       "post" : {
         "operationId" : "resumeRequest",
@@ -11921,6 +13276,105 @@
         },
         "summary" : "Resume Request",
         "tags" : [ "Request Answer Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/{request}/right-patient" : {
+      "post" : {
+        "operationId" : "confirmRightPatient",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RightPatientRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Nobody can start a new download, and every copy is deleted. Also when this was confirmed before"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a Request of another practice, and when somebody else is signed in by now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, or request-changed when there is nothing to confirm any more. Nothing was deleted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RightPatientProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when the receipt can't be stored or it takes too long. Nothing was confirmed or deleted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Confirm Right Patient",
+        "tags" : [ "Right Patient Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }
@@ -12506,7 +13960,7 @@
             }
           },
           "409" : {
-            "description" : "request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed",
+            "description" : "request-changed, when what it is now means something else than what the page showed, or somebody opened it again since, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

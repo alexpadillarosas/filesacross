@@ -8,6 +8,7 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.ResponseBuilder;
 import java.util.List;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
+import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.databind.exc.MismatchedInputException;
 
@@ -40,8 +41,15 @@ public class ErrorAnswers {
     return answer(Problem.of(ProblemCode.DATABASE_UNAVAILABLE)).build();
   }
 
-  /** A body that isn't the JSON we expect. The error itself can repeat what was in it. */
-  @ServerExceptionMapper({StreamReadException.class, MismatchedInputException.class})
+  /**
+   * A body that isn't the JSON we expect, or is nested too deep, or has a number that is too long.
+   * The error itself can repeat what was in it.
+   */
+  @ServerExceptionMapper({
+    StreamReadException.class,
+    StreamConstraintsException.class,
+    MismatchedInputException.class
+  })
   Response unreadable() {
     return answer(Problem.of(ProblemCode.BAD_REQUEST)).build();
   }

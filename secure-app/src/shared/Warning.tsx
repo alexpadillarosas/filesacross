@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { MainButton } from './Buttons';
 import { Notice } from './Notice';
 
@@ -15,9 +15,9 @@ interface WarningProps {
 export function Warning({ title, text, problem, button, onPress }: WarningProps) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const shown = dialog.current;
-    // Closing gives the focus back to where it was.
+    // Closing gives the focus back to where it was, but only while the dialog is still on the page.
     shown?.showModal();
     return () => {
       shown?.close();
