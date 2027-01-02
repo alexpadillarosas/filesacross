@@ -1,9 +1,10 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs, type Person } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
 import { expectHeading, inDatabase, inEmailTo, secret, STAFF, openAfresh } from './steps';
 import { emailLeft, enter, newSent, OPENED } from './uploads';
+import { test } from './test';
 
 const ON_HOLD = 'This request is on hold';
 const DEAD = "This link doesn't work any more";

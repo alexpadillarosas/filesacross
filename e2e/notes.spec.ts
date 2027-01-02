@@ -1,9 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { randomInt, randomUUID } from 'node:crypto';
 import { expectAccessible } from './apps';
 import { newOldPractice, newPerson, newPractice, signInAs, type Person } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import { inDatabase, secret, STAFF } from './steps';
+import { test } from './test';
 
 const WARNING = "Don't write medical details. The patient may have a right to ask for these notes.";
 const NOTES = /\/requests\/[^/]+\/notes$/;

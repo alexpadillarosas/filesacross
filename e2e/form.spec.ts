@@ -5,7 +5,6 @@
 import {
   devices,
   expect,
-  test,
   type Browser,
   type BrowserContext,
   type BrowserContextOptions,
@@ -29,6 +28,7 @@ import {
   tabTo,
   openAfresh,
 } from './steps';
+import { test } from './test';
 
 const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
 /** What anybody finds at that address, whether a form was open or not. */

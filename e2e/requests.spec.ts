@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
@@ -15,6 +15,7 @@ import {
   tabTo,
 } from './steps';
 import { enter, newSent } from './uploads';
+import { test } from './test';
 
 /** All browsers use the same Directory at the same time, so each has names of its own. */
 const INVENTED = {

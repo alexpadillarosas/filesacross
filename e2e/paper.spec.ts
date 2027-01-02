@@ -2,7 +2,7 @@
  * A form is printed, signed on paper, scanned and attached for one Old Practice, which then sees the
  * scan (Story 4.11). The stores run on this computer, and every check of the scan is a real one.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,6 +13,7 @@ import type { Person, Practice } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, fromDatabase, inDatabase, secret, STAFF } from './steps';
 import { enter, newReference, pdf, png, VISITOR, type Sent } from './uploads';
+import { test } from './test';
 
 const LOOK = 'Look at the scan first.';
 
