@@ -1361,13 +1361,13 @@ for (const mode of MODES) {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('This request has ended', {
         timeout: 30_000,
       });
-      await expectNowhere(page, sent.patient, sent.reference, 'aper', 'another way');
+      await expectNowhere(page, sent.patient, sent.reference, 'Paper', 'on paper', 'another way');
       await expectAccessibleOnPhone(page);
       await page.goto('about:blank');
       await page.goto(sent.link);
       await expectScreen(page, 'This request has ended', mode);
       await expect(page.getByRole('button')).toHaveCount(0);
-      await expectNowhere(page, sent.patient, sent.reference, 'aper', 'another way');
+      await expectNowhere(page, sent.patient, sent.reference, 'Paper', 'on paper', 'another way');
     });
 
     await test.step('the old practice gets one email with the reference only', async () => {

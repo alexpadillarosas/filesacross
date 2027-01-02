@@ -966,7 +966,7 @@ for (const mode of MODES) {
 
     await test.step('nobody records another way while files wait for somebody', async () => {
       inDatabase(
-        "UPDATE transfers.request SET status = 'OPENED', status_since = now()" +
+        "SET session_replication_role = replica; UPDATE transfers.request SET status = 'OPENED', status_since = now()" +
           ` WHERE id = '${sent.request}'`,
       );
       await page.reload();
@@ -982,7 +982,7 @@ for (const mode of MODES) {
     await test.step('only files with a virus are left, which is no record', async () => {
       findVirus(...files, ...more);
       inDatabase(
-        "UPDATE transfers.request SET status = 'COMPLETE', status_since = now()," +
+        "SET session_replication_role = replica; UPDATE transfers.request SET status = 'COMPLETE', status_since = now()," +
           ` arrived_at = now(), arrived_by = 'USB' WHERE id = '${sent.request}'`,
       );
       await page.reload();
