@@ -1556,7 +1556,6 @@ public class RequestLifecycle {
     change(connection, actor, request, Status.READY_TO_SEND, null);
     // A form that is open names it.
     PackRows.raiseVersion(connection, pack);
-    grants.endFor(connection, pack, Grants.EndReason.SIGNED_ON_PAPER, actor);
     outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
   }
 

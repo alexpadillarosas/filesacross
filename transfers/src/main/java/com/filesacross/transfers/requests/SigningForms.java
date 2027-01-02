@@ -625,7 +625,7 @@ public class SigningForms {
             practice.name(),
             practice.phone(),
             // The ones that the signature is for, and none that was signed on paper.
-            pack.stillAsked().stream().map(NamedPractice::of).toList(),
+            pack.waiting().stream().map(NamedPractice::of).toList(),
             who,
             Age.isUnder18(patient.dateOfBirth(), today)));
   }
