@@ -133,13 +133,13 @@ public class Arrivals {
    */
   private static boolean isAsShown(Connection connection, UUID request, Held now, Shown shown)
       throws SQLException {
-    if (!FilesAsked.newest(connection, request).equals(Optional.ofNullable(shown.asked())) && shown.since() == null) {
+    if (!FilesAsked.newest(connection, request).equals(Optional.ofNullable(shown.asked()))) {
       return false;
     }
     if (now.status() == Status.READY_TO_SEND
         || now.status() == Status.BEING_CHECKED
         || shown.status() == Status.REFUSED) {
-      return now.status() == shown.status() && now.since().equals(shown.since());
+      return now.status() == shown.status() && (now.status() == Status.BEING_CHECKED || now.since().equals(shown.since()));
     }
     return shown.status().isAfterSending()
         && History.turns(connection, request, Status.CLOSED, shown.since()).outOf() == 0;
