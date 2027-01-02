@@ -875,6 +875,8 @@ for (const mode of MODES) {
       const tab = await shown;
       // Each browser asks for the picture in its own way, and none sends anything anywhere.
       await expect.poll(() => tab.url()).toMatch(/^blob:/);
+      // The address can be there before the file is.
+      await tab.waitForLoadState();
       expect(await tab.evaluate(() => document.contentType)).toBe('image/png');
       await expect
         .poll(() => tab.evaluate(() => document.querySelector('img')?.naturalWidth))
@@ -1102,7 +1104,8 @@ test('what is opened is shown, and never runs', async ({ browser, browserName, p
     if (browserName === 'webkit' && process.platform === 'linux') {
       // This WebKit has no viewer for a PDF, and keeps it. Safari has one, as on a Mac.
       const kept: string[] = [];
-      context.on('page', (tab) => tab.on('download', (one) => kept.push(one.url())));
+      // The new tab never gets a page of its own, so this is said on the page that opened it.
+      page.on('download', (one) => kept.push(one.url()));
       const opening = link(page, 'Open the file: invented-scan.pdf');
       await expect(opening).toBeVisible({ timeout: 60_000 });
       await opening.press('Enter');
