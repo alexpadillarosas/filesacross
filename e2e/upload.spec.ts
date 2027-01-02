@@ -875,6 +875,8 @@ for (const mode of MODES) {
       const tab = await shown;
       // Each browser asks for the picture in its own way, and none sends anything anywhere.
       await expect.poll(() => tab.url()).toMatch(/^blob:/);
+      // The address can be there before the file is.
+      await tab.waitForLoadState();
       expect(await tab.evaluate(() => document.contentType)).toBe('image/png');
       await expect
         .poll(() => tab.evaluate(() => document.querySelector('img')?.naturalWidth))
@@ -1095,23 +1097,36 @@ test('what is opened is shown, and never runs', async ({ browser, browserName, p
       await opening.press('Enter');
       const tab = await shown;
       await expect.poll(() => tab.url()).toMatch(/^blob:/);
+      // The address can be there before the file is.
+      await tab.waitForLoadState();
       return tab;
     };
-    const letter = await show('invented-scan.pdf');
-    // Firefox draws it into the page, WebKit has it in an element, and Chromium in frames of its viewer.
-    await expect
-      .poll(async () =>
-        letter.frames().some((frame) => frame.url().startsWith('chrome-extension://'))
-          ? 'viewer'
-          : letter.evaluate(
-              () =>
-                document.querySelector('.textLayer')?.textContent ??
-                document.querySelector('embed')?.type ??
-                '',
-            ),
-      )
-      .toMatch(/^(Invented line of a letter|application\/pdf|viewer)$/);
-    await letter.close();
+    if (browserName === 'webkit' && process.platform === 'linux') {
+      // This WebKit has no viewer for a PDF, and keeps it. Safari has one, as on a Mac.
+      const kept: string[] = [];
+      // The new tab never gets a page of its own, so this is said on the page that opened it.
+      page.on('download', (one) => kept.push(one.url()));
+      const opening = link(page, 'Open the file: invented-scan.pdf');
+      await expect(opening).toBeVisible({ timeout: 60_000 });
+      await opening.press('Enter');
+      await expect.poll(() => kept).toEqual([expect.stringMatching(/^blob:/)]);
+    } else {
+      const letter = await show('invented-scan.pdf');
+      // Firefox draws it into the page, WebKit has it in an element, and Chromium in frames of its viewer.
+      await expect
+        .poll(async () =>
+          letter.frames().some((frame) => frame.url().startsWith('chrome-extension://'))
+            ? 'viewer'
+            : letter.evaluate(
+                () =>
+                  document.querySelector('.textLayer')?.textContent ??
+                  document.querySelector('embed')?.type ??
+                  '',
+              ),
+        )
+        .toMatch(/^(Invented line of a letter|application\/pdf|viewer)$/);
+      await letter.close();
+    }
     const picture = await show('invented-page.png');
     expect(await picture.evaluate(() => document.contentType)).toBe('image/png');
     await expect(picture.getByText('A page')).toHaveCount(0);

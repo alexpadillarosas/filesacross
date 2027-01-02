@@ -1322,7 +1322,11 @@ REFUSED NOT_SCANNABLE"
   too_much() {
     [ "$(remove_in_database "SELECT why FROM core.refused_file WHERE id = '$trap'")" = TOO_MUCH ]
   }
-  WAIT=90 check "it is refused, too" wait_until too_much
+  # As long as CHECK_TIME lets a check take, and a little more: on a slow disk 2 GB need more than a minute.
+  local since=$SECONDS
+  WAIT=330 check "it is refused, too" wait_until too_much
+  say "        after $((SECONDS - since)) seconds; left of it: $(remove_in_database "SELECT state || ', tries ' || check_tries ||
+    ', next ' || COALESCE(next_check::text, '-') || ', now ' || now() FROM core.incoming_file WHERE id = '$trap'")"
   check "the results are removed" test -z "$(box cat /run/invented/scans)"
   # The server dies between the fetch and the check, or anywhere else.
   box sh -c 'echo invented >/var/lib/filesacross-check/left'

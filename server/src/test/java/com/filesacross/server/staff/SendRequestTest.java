@@ -1078,7 +1078,8 @@ class SendRequestTest {
     emails.sendDue();
     // Every email that another business ever gets. A new one must be tried too, as the code for a
     // link is in LinkTest, the end of a Request in WithdrawSentRequestTest, and the address that
-    // was replaced in AddressChangeTest. Those about files are in DeliveryWorkTest.
+    // was replaced in AddressChangeTest. Those about files are in DeliveryWorkTest, and the receipt
+    // in ReleaseWorkTest.
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactly(
@@ -1090,6 +1091,8 @@ class SendRequestTest {
             Template.FILES_DELETED,
             Template.FILES_GONE,
             Template.CHECK_DELAYED,
+            Template.SENDING_RECEIPT,
+            Template.SENDING_RECEIPT_INCOMPLETE,
             Template.UPLOAD_CODE,
             Template.ADDRESS_REPLACED);
     var email = SentEmails.all().getFirst();
