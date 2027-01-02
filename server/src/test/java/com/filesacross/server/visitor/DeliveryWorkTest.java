@@ -1879,6 +1879,11 @@ class DeliveryWorkTest {
     assertThat(status()).isEqualTo(hasArrived ? "COMPLETE" : "CLOSED");
     assertThat(store.countFiles()).isZero();
     assertThat(count("core.refused_file")).isEqualTo("0");
+    // Once nothing can write such an object any more, its row goes too.
+    for (var hour = 0; hour < 3; hour++) {
+      clock.forward(Duration.ofHours(1));
+      removals.runDue();
+    }
     assertThat(count("core.incoming_file")).isEqualTo("0");
   }
 

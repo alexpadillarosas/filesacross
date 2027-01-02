@@ -9,7 +9,15 @@ import { join } from 'node:path';
 import { expectAccessible, setting } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
-import { expectHeading, expectOnlyRefusals, inDatabase, inEmailTo, secret, STAFF } from './steps';
+import {
+  expectHeading,
+  expectOnlyRefusals,
+  inDatabase,
+  inEmailTo,
+  secret,
+  STAFF,
+  tabTo,
+} from './steps';
 import {
   CODE,
   codeFor,
@@ -1284,6 +1292,102 @@ for (const mode of MODES) {
     });
 
     expect([...visitor.mistakes, ...clinic.mistakes]).toEqual([]);
+    await visitor.context.close();
+    await clinic.context.close();
+  });
+
+  /** Story 5.7. How the record arrived stays with the practice. */
+  test(`a record arrives another way in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Posted ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Edda ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Ivo ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, `Posted ${label}`);
+    emailLeft(practice.id, sent);
+    const old = `\u2068${sent.oldPractice}\u2069`;
+    const visitor = await open(browser, mode);
+    const clinic = await open(browser, mode);
+    const { page } = visitor;
+    const { page: desk } = clinic;
+    const title = desk.getByRole('heading', { level: 2, name: 'Arrived another way', exact: true });
+    const way = desk.getByRole('combobox', { name: 'How did the record arrive?' });
+    await enter(page, sent);
+
+    await test.step('Staff read what it does before anything ends', async () => {
+      await signInAs(clinic.context, staff);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      const first = button(desk, 'Arrived another way');
+      await tabTo(desk, first);
+      await desk.keyboard.press('Enter');
+      await expect(title).toBeFocused();
+      await expect(
+        desk.getByText(`We email ${old} that nothing more is needed.`, { exact: false }),
+      ).toBeVisible();
+      await desk.keyboard.press('Escape');
+      await button(desk, 'Go back').press('Enter');
+      await expect(first).toBeFocused();
+      await desk.keyboard.press('Enter');
+      await tabTo(desk, button(desk, 'Record it'));
+      await desk.keyboard.press('Enter');
+      await expect(desk.getByText('Choose how it arrived.')).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await way.selectOption('USB stick');
+      await expect(desk.getByText(/^Don't plug it into a practice computer\./)).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await way.selectOption('Paper');
+      await expect(desk.getByText(/^Don't plug it into/)).toHaveCount(0);
+      await expectHeading(page, OPENED);
+    });
+
+    await test.step('it is complete, and the page says who is told', async () => {
+      await tabTo(desk, button(desk, 'Record it'));
+      await desk.keyboard.press('Enter');
+      await expect(title).toBeVisible();
+      await expect(desk.getByText('Complete: the record arrived on paper.')).toBeVisible();
+      await expect(
+        desk.getByText('Arrived another way: Paper. The Request is complete.'),
+      ).toBeVisible();
+      await expect(way).toHaveCount(0);
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      // So nobody presses this twice, and more files can still be asked for.
+      await expect(button(desk, 'Arrived another way')).toHaveCount(0);
+      await expect(button(desk, 'Ask for more files')).toBeVisible();
+    });
+
+    await test.step('the open page and the link end, and say nothing of it', async () => {
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('This request has ended', {
+        timeout: 30_000,
+      });
+      await expectNowhere(page, sent.patient, sent.reference, 'aper', 'another way');
+      await expectAccessibleOnPhone(page);
+      await page.goto('about:blank');
+      await page.goto(sent.link);
+      await expectScreen(page, 'This request has ended', mode);
+      await expect(page.getByRole('button')).toHaveCount(0);
+      await expectNowhere(page, sent.patient, sent.reference, 'aper', 'another way');
+    });
+
+    await test.step('the old practice gets one email with the reference only', async () => {
+      const email = await inEmailTo(
+        sent.address,
+        new RegExp(`^([^]*\nSubject: [^\n]*${sent.reference}[^\n]*\n[^]*nothing[^]*)$`),
+      );
+      for (const about of [sent.patient, 'http', 'aper', 'another way', staff.name]) {
+        expect(email).not.toContain(about);
+      }
+      await expect(async () => {
+        await desk.reload();
+        await expect(
+          desk.getByText(`We have sent ${old} an email that nothing more is needed.`),
+        ).toBeVisible({ timeout: 5000 });
+      }).toPass({ timeout: 30_000 });
+      await expectScreen(desk, 'Request', mode);
+    });
+
+    expectOnlyRefusals([...visitor.mistakes, ...clinic.mistakes]);
     await visitor.context.close();
     await clinic.context.close();
   });

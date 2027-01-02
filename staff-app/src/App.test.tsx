@@ -6480,6 +6480,18 @@ describe('a Request', () => {
     expect(bodies(PREPARE)[0]).toMatchObject({ oldPractices: ['harbour'] });
   });
 
+  it('of which one is signed on paper says what to do instead of correcting it', async () => {
+    const requests = [requestTo(HARBOUR, 'WAITING_FOR_SIGNATURE')];
+    answers[FIND] = saved({ state: 'SIGNED', requests });
+    await open(`/prepare/${PACK}`);
+    expect(text()).toContain("The form is signed, so these details can't change any more.");
+    expect(text()).toContain('If something is wrong, prepare a new Request');
+    expect(screen.queryByLabelText('Full name')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Prepare a new Request with these details' }),
+    ).toBeTruthy();
+  });
+
   it('that is signed can still get another appointment', async () => {
     const SIGNED = { state: 'SIGNED', requests: [requestTo(HARBOUR, 'SENT')] };
     answers[FIND] = saved({ ...SIGNED, appointment: '2027-02-03' });

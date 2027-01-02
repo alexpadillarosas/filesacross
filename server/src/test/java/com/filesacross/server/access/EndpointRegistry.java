@@ -140,6 +140,7 @@ public final class EndpointRegistry {
           "subject",
           "suburb",
           "telling",
+          "route",
           "template",
           "text",
           "theirs",

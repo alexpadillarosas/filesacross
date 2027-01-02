@@ -942,8 +942,9 @@ for (const mode of MODES) {
       expect(kept).not.toMatch(/blood|Page 2/);
     });
 
+    let more: string[] = [];
     await test.step('the new files stand beside the first ones', async () => {
-      receive(practice.id, sent.request, [`invented-second-${label}.pdf`], 2);
+      more = receive(practice.id, sent.request, [`invented-second-${label}.pdf`], 2);
       await page.reload();
       for (const name of ['first', 'second']) {
         await expect(page.getByText(`invented-${name}-${label}.pdf`).first()).toBeVisible();
@@ -961,6 +962,38 @@ for (const mode of MODES) {
           `SELECT count(*) FROM core.incoming_file WHERE ${isIn(files)} AND state = 'PASSED'`,
         ),
       ).toBe('1');
+    });
+
+    await test.step('nobody records another way while files wait for somebody', async () => {
+      inDatabase(
+        "UPDATE transfers.request SET status = 'OPENED', status_since = now()" +
+          ` WHERE id = '${sent.request}'`,
+      );
+      await page.reload();
+      await expect(page.getByText(/^You can't record this yet\./)).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Arrived another way', exact: true }),
+      ).toBeVisible();
+      await expect(button(page, 'Arrived another way')).toHaveCount(0);
+      await expectScreen(page, 'Request', mode);
+      await expectRoom(page);
+    });
+
+    await test.step('only files with a virus are left, which is no record', async () => {
+      findVirus(...files, ...more);
+      inDatabase(
+        "UPDATE transfers.request SET status = 'COMPLETE', status_since = now()," +
+          ` arrived_at = now(), arrived_by = 'USB' WHERE id = '${sent.request}'`,
+      );
+      await page.reload();
+      await expect(
+        page.getByRole('heading', { name: '2 files with a virus are still here', exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Nobody can open them, and you don't need to do anything."),
+      ).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      await expectRoom(page);
     });
 
     expectOnlyRefusals(mistakes);

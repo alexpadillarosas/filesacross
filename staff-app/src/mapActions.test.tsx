@@ -646,6 +646,7 @@ describe('while names are hidden', () => {
   const AGAIN = 'button Call again on another day';
   const URGENT = 'input Mark it as urgent';
   const CORRECTED = 'a Prepare a corrected form /prepare/pack/corrected';
+  const ARRIVED = 'button Arrived another way';
   const DEVICES = ['button Practice tablet', 'button Personal phone'];
   const ENDS = [
     'button Withdraw it, because the patient changed their mind',
@@ -661,16 +662,23 @@ describe('while names are hidden', () => {
       ...[CORRECTED, ...ENDS],
     ],
     leaving: [TO_FORM, 'button Undo', CORRECTED, ...ENDS],
-    sent: [TO_FORM, 'button Arrived another way', ...ENDS],
-    pausable: [TO_FORM, 'button Pause reminders', ...ENDS],
-    paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
-    locked: [AGAIN, TO_FORM, 'button Unlock the link', ...ENDS],
-    extendable: [TO_FORM, 'button Extend until 22 March 2027', ...ENDS],
-    asksForHelp: [AGAIN, TO_FORM, SHOW, 'button Resume', ...ENDS],
-    refused: [AGAIN, TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
-    tellSigner: [SHOW, 'button Done, I told them', AGAIN, TO_FORM, ...ENDS],
-    toSendAgain: [AGAIN, TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
-    arriving: [TO_FORM, ...ENDS],
+    sent: [TO_FORM, ARRIVED, ...ENDS],
+    pausable: [TO_FORM, 'button Pause reminders', ARRIVED, ...ENDS],
+    paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ARRIVED, ...ENDS],
+    locked: [AGAIN, TO_FORM, 'button Unlock the link', ARRIVED, ...ENDS],
+    extendable: [TO_FORM, 'button Extend until 22 March 2027', ARRIVED, ...ENDS],
+    asksForHelp: [AGAIN, TO_FORM, SHOW, 'button Resume', ARRIVED, ...ENDS],
+    refused: [
+      AGAIN,
+      TO_FORM,
+      SHOW,
+      'a Ask another Old Practice /prepare/pack/another',
+      ARRIVED,
+      ...ENDS,
+    ],
+    tellSigner: [SHOW, 'button Done, I told them', AGAIN, TO_FORM, ARRIVED, ...ENDS],
+    toSendAgain: [AGAIN, TO_FORM, URGENT, 'button Send the Request again', ARRIVED, ...ENDS],
+    arriving: [TO_FORM, ARRIVED, ...ENDS],
     arrived: [TO_FORM],
     toConfirm: [TO_FORM],
     notCollected: [AGAIN, TO_FORM, ...ENDS],
@@ -686,8 +694,8 @@ describe('while names are hidden', () => {
     complete: [TO_FORM],
     rejected: ['a Correct the details /prepare/pack', TO_FORM, ...DEVICES, ...ENDS],
     merged: [TO_FORM, ...DEVICES, ...ENDS],
-    onHold: [TO_FORM, SHOW, 'button Resume', ...ENDS],
-    linkEnded: [TO_FORM, SHOW, 'a Prepare a new Request /prepare/pack/another', ...ENDS],
+    onHold: [TO_FORM, SHOW, 'button Resume', ARRIVED, ...ENDS],
+    linkEnded: [TO_FORM, SHOW, 'a Prepare a new Request /prepare/pack/another', ARRIVED, ...ENDS],
     child: [TO_FORM, ...DEVICES, ...ENDS],
     signedOnPaper: [TO_FORM, URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     withOthers: [TO_FORM, ...DEVICES, ...ENDS],

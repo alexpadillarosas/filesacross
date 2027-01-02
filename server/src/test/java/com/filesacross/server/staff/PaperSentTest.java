@@ -388,7 +388,8 @@ class PaperSentTest extends PaperCase {
         .asString()
         .contains("1")
         .doesNotContain("2");
-    assertThat(seen.ids(practice)).isEmpty();
+    // The examples of the practice have tasks of their own.
+    assertThat(seen.of(practice).getList("tasks.request")).doesNotContain(by.request());
   }
 
   /** Nobody signs again for more files, and the new link shows the same scan. */

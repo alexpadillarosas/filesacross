@@ -93,6 +93,31 @@ class ArrivalNumbersTest {
     assertThat(see(both.other().id()).jsonPath().getList("")).isEqualTo(rows(0, 0, 3, 0));
   }
 
+  /** A later release can know more routes, and the sum stays right when this one runs again. */
+  @Test
+  void aRouteThatOnlyALaterReleaseKnowsCountsAsAnother() {
+    arrived(both.one(), Route.USB, 1, "COMPLETE");
+    arrived(both.one(), Route.PAPER, 2, "COMPLETE");
+    arrived(both.one(), Route.OTHER, 1, "COMPLETE");
+    var check = "ALTER TABLE transfers.request %s CONSTRAINT request_arrived_by_check %s";
+    var rule =
+        helper
+            .asAdministrator(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+                    + " WHERE conname = 'request_arrived_by_check'")
+            .getFirst();
+    helper.asAdministrator(check.formatted("DROP", ""));
+    try {
+      helper.asAdministrator(
+          "UPDATE transfers.request SET arrived_by = 'INVENTED' WHERE arrived_by = 'PAPER'");
+      assertThat(see(both.one().id()).jsonPath().getList("")).isEqualTo(rows(1, 0, 0, 3));
+    } finally {
+      helper.asAdministrator(
+          "UPDATE transfers.request SET arrived_by = 'OTHER' WHERE arrived_by = 'INVENTED'");
+      helper.asAdministrator(check.formatted("ADD", rule));
+    }
+  }
+
   @Test
   void nobodyElseSeesThem() {
     for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {

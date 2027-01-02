@@ -156,11 +156,11 @@ export const SITUATIONS = {
   },
   sent: { status: 'SENT', patientCheck, sent, arriving: { telling: 'EMAIL' } },
   pausable: {
-    ...{ status: 'SENT', patientCheck },
+    ...{ status: 'SENT', patientCheck, arriving: { telling: 'EMAIL' } },
     sent: { ...sent, reminders: { ...reminders, nextOn: '2026-12-29' } },
   },
   paused: {
-    ...{ status: 'OPENED', patientCheck },
+    ...{ status: 'OPENED', patientCheck, arriving: { telling: 'EMAIL' } },
     sent: {
       ...sent,
       reminders: {
@@ -170,34 +170,45 @@ export const SITUATIONS = {
     },
   },
   locked: {
-    ...{ status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+    ...{
+      status: 'OPENED',
+      patientCheck,
+      sent: { ...sent, lockedAt: AT },
+      arriving: { telling: 'EMAIL' },
+    },
     waiting: toPhone('LOCKED'),
   },
   extendable: {
-    ...{ status: 'OPENED', patientCheck, sent, linkTime },
+    ...{ status: 'OPENED', patientCheck, sent, linkTime, arriving: { telling: 'EMAIL' } },
     waiting: {
       ...{ ...waiting, needsAction: true },
       reasons: [{ reason: 'LINK_ENDS', day: '2026-12-27' }],
     },
   },
   asksForHelp: {
-    ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
+    ...{
+      status: 'CANNOT_UPLOAD',
+      patientCheck,
+      sent,
+      answers: [answer],
+      arriving: { telling: 'EMAIL' },
+    },
     waiting: toPhone('CANNOT_UPLOAD'),
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
   },
   refused: {
-    ...{ status: 'REFUSED', patientCheck, sent },
+    ...{ status: 'REFUSED', patientCheck, sent, arriving: { telling: 'EMAIL' } },
     waiting: toPhone('REFUSED'),
     answers: [{ ...answer, kind: 'NOT_A_PATIENT' }],
   },
   toSendAgain: {
-    ...{ status: 'SENT', patientCheck, sending },
+    ...{ status: 'SENT', patientCheck, sending, arriving: { telling: 'PHONE' } },
     sent: { ...sent, addressNews: 'REPLACED' },
     waiting: toPhone('ADDRESS_REPLACED'),
   },
   /** Somebody must phone whoever signed, and can't email them. */
   tellSigner: {
-    ...{ status: 'SENT', patientCheck, sent },
+    ...{ status: 'SENT', patientCheck, sent, arriving: { telling: 'EMAIL' } },
     waiting: {
       ...waiting,
       needsAction: true,
@@ -210,7 +221,7 @@ export const SITUATIONS = {
       ],
     },
   },
-  arriving: { status: 'BEING_CHECKED', patientCheck, sent },
+  arriving: { status: 'BEING_CHECKED', patientCheck, sent, arriving: { telling: 'EMAIL' } },
   arrived: {
     ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
     received: { at: AT, files: 2, leftOut: [] },
@@ -260,11 +271,23 @@ export const SITUATIONS = {
     staying: { ...HARBOUR, id: 'bay', name: 'Bay Clinic' },
   },
   onHold: {
-    ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
+    ...{
+      status: 'CANNOT_UPLOAD',
+      patientCheck,
+      sent,
+      answers: [answer],
+      arriving: { telling: 'EMAIL' },
+    },
     resume: { until: '2027-01-20T13:30:00Z', link: 'ON_HOLD' },
   },
   linkEnded: {
-    ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
+    ...{
+      status: 'CANNOT_UPLOAD',
+      patientCheck,
+      sent,
+      answers: [answer],
+      arriving: { telling: 'EMAIL' },
+    },
     resume: { link: 'ENDED' },
   },
   child: {

@@ -86,6 +86,15 @@ class ArrivedAnotherWayTest {
   @BeforeEach
   void anOpenedRequest() {
     all.begin();
+    // That leaves no trace of how it was sent. In real life, the email with the link stays.
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email (id, practice_id, template, about_id, grant_id, state, message_id,
+          valid_until, due_at)
+        VALUES ('%3$s', '%1$s', 'REQUEST', '%2$s', '%3$s', 'SENT', 'invented-%3$s', '%4$s', '%4$s')\
+        """
+            .formatted(
+                all.practice().id(), all.opened().request(), all.opened().link(), clock.instant()));
   }
 
   @AfterEach
@@ -646,6 +655,20 @@ class ArrivedAnotherWayTest {
     assertThat(all.page().getString("told")).isEqualTo("NOT_TOLD");
   }
 
+  /** The ID of an email says its millisecond, so this is as near as the two can come. */
+  @Test
+  void anOldNewsIsNoneForALinkOfTheNextMillisecond() {
+    assertDone(arrive("PAPER"));
+    emails.sendDue();
+    clock.forward(Duration.ofMillis(1));
+    assertDone(postIn(all.session(), path("more-files"), askingForMore()));
+    requests.openNewest(all.opened());
+    assertThat(all.page().getString("arriving.telling")).isEqualTo("EMAIL");
+    assertDone(arrive("USB"));
+    assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
+    assertThat(all.page().getString("told")).isEqualTo("EMAILED");
+  }
+
   private void isTakenByAWorker() {
     helper.asAdministrator(
         "UPDATE core.email SET tries = 1, due_at = '%s' WHERE template = 'REQUEST_ARRIVED'"
@@ -724,10 +747,10 @@ class ArrivedAnotherWayTest {
     assertThat(ReceivedFiles.sent()).noneMatch(email -> email.subject().contains("arrived"));
   }
 
-  /** They were taken back, and others were sent. Somebody has read only about the first ones. */
+  /** They were taken back and sent again. Somebody has read only about the first time. */
   @Test
   void theWarningIsAboutTheseFilesAndNotAboutEarlierOnes() {
-    send(all.opened());
+    var file = send(all.opened());
     var old = form(all.page(), "USB");
     clock.forward(Duration.ofMinutes(1));
     all.opened()
@@ -736,7 +759,8 @@ class ArrivedAnotherWayTest {
         .then()
         .statusCode(200);
     clock.forward(Duration.ofMinutes(1));
-    send(all.opened());
+    TestSender.send(all.opened(), file).then().statusCode(200);
+    assertThat(all.status()).isEqualTo("BEING_CHECKED");
     assertChangesNothing(old, 409, "request-changed");
     assertDone(arrive("USB"));
   }
@@ -808,6 +832,23 @@ class ArrivedAnotherWayTest {
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
     return requests.openNewest(all.opened());
+  }
+
+  /** The Patient changed their mind, and an answer of the Old Practice doesn't undo that. */
+  @ParameterizedTest
+  @ValueSource(strings = {"withdraw", "close"})
+  void aPageFromBeforeARefusalStillEndsIt(String what) throws Exception {
+    all.setStatus("SENT");
+    assertThat(all.page().getString("status")).isEqualTo("SENT");
+    var old = toStop(what);
+    clock.forward(Duration.ofMinutes(1));
+    all.opened()
+        .post("/answer", Map.of("kind", "CANNOT_SEND", "press", UUID.randomUUID()))
+        .then()
+        .statusCode(200);
+    assertThat(all.status()).isEqualTo("REFUSED");
+    assertDone(old.call());
+    assertThat(all.status()).startsWith("CLOSED");
   }
 
   /** That page said that the link has stopped already, and nothing of what this would delete. */
@@ -896,6 +937,7 @@ class ArrivedAnotherWayTest {
   void whileTheFirstFilesWaitForAnAnswerNothingIsRecorded(boolean areMoreBeingChecked) {
     var files = all.receive(2);
     clock.forward(Duration.ofDays(1));
+    all.signInAgain();
     var again = askAndOpen();
     if (areMoreBeingChecked) {
       send(again);
@@ -948,8 +990,10 @@ class ArrivedAnotherWayTest {
   void oneFileThatSomebodyCanConfirmIsEnough(boolean isFirstBlocked) {
     var first = all.receive(1).getFirst();
     clock.forward(Duration.ofDays(1));
+    all.signInAgain();
     var second = all.receive(askAndOpen(), 1).getFirst();
     clock.forward(Duration.ofDays(1));
+    all.signInAgain();
     askAndOpen();
     all.findVirus(isFirstBlocked ? first : second);
     var page = all.page();
@@ -986,7 +1030,7 @@ class ArrivedAnotherWayTest {
     assertThat(numbers.of(all.practice().id())).containsEntry(Route.PAPER, 1L);
   }
 
-  /** What somebody confirmed stays as it was: the files, their time, and who may download them. */
+  /** The copies of what somebody confirmed go anyway. What says that they came stays. */
   @Test
   void whatThePracticeHasStaysUntouched() {
     var files = all.downloaded(2);
@@ -1000,7 +1044,7 @@ class ArrivedAnotherWayTest {
     var before = helper.asAdministrator(rows);
     var downloads = all.download(files.getFirst()).statusCode();
     assertDone(arrive("PAPER"));
-    assertThat(helper.asAdministrator(rows)).hasSize(3).isEqualTo(before);
+    assertThat(helper.asAdministrator(rows)).hasSize(1).isEqualTo(before);
     assertThat(all.download(files.getFirst()).statusCode()).isEqualTo(downloads);
   }
 
@@ -1045,7 +1089,7 @@ class ArrivedAnotherWayTest {
     assertThat(page.getMap("otherArrival")).isNull();
     assertThat(page.getString("confirmed.by")).isNotBlank();
     assertThat(page.getString("told")).isNull();
-    assertThat(page.getString("history.find { it.status == 'COMPLETE' }.route")).isNull();
+    assertThat(page.getString("history.find { it.to == 'COMPLETE' }.route")).isNull();
     assertThat(page.getList("history.route").stream().filter(route -> route != null))
         .isEqualTo(List.of("USB", "PAPER"));
     assertOpensNothing(third, "ENDED");
@@ -1199,7 +1243,7 @@ class ArrivedAnotherWayTest {
     clock.forward(Duration.ofDays(60));
     all.signInAgain();
     var arrives = toArrive("PAPER");
-    var end = clock.instant();
+    var end = clock.instant().plus(Duration.ofMinutes(1));
     Callable<Response> expires =
         () -> {
           deadlines.run(PracticeScope.of(all.practice().id()), end);
@@ -1223,6 +1267,9 @@ class ArrivedAnotherWayTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void aSuspensionAtTheSameMomentHasOneResult(boolean isSuspendedFirst) throws Exception {
+    // The database refuses a stop from before its own time, which no test can stop.
+    clock.forward(Duration.ofDays(3650));
+    all.signInAgain();
     var superAdmin = helper.signedIn(helper.account());
     var arrives = toArrive("PAPER");
     Callable<Response> suspends =
@@ -1312,15 +1359,14 @@ class ArrivedAnotherWayTest {
             """
                 .formatted(request),
             "SELECT id FROM transfers.request WHERE id = '%s' FOR UPDATE".formatted(request),
-            "SELECT id FROM transfers.delivery WHERE request_id = '%s' FOR UPDATE"
-                .formatted(request),
+            "SELECT id FROM core.access_grant WHERE id = '%s' FOR UPDATE"
+                .formatted(all.opened().link()),
+            // Not what was sent itself: whoever changes that holds the Request first.
             """
             SELECT id FROM core.incoming_file WHERE subject_id = (SELECT id FROM transfers.delivery
               WHERE request_id = '%s') FOR UPDATE\
             """
-                .formatted(request),
-            "SELECT id FROM core.access_grant WHERE id = '%s' FOR UPDATE"
-                .formatted(all.opened().link()));
+                .formatted(request));
     // It gets as far as the last one each time, and then it can begin again.
     all.fail("core.outside_entry", "INSERT", "true");
     for (var place = 0; place < locks.size(); place++) {
