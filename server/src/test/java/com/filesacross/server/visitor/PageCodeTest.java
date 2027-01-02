@@ -913,9 +913,10 @@ class PageCodeTest {
         """
         SET session_replication_role = replica;
         INSERT INTO core.email (id, template, about_id, recipient, subject, body, state,
-          valid_until, due_at, practice_id)
+          valid_until, due_at, practice_id, sender_name, reply_to)
         SELECT gen_random_uuid(), 'PAGE_FORM_SIGNED', gen_random_uuid(), recipient, subject, body,
-          'WAITING', valid_until, due_at - interval '1 minute', practice_id
+          'WAITING', valid_until, due_at - interval '1 minute', practice_id,
+          'Invented Clinic', 'replies@clinic.example'
         FROM core.email WHERE template = 'PAGE_CODE';
         SET session_replication_role = DEFAULT\
         """);
