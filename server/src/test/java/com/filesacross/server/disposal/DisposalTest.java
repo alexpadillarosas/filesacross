@@ -9,6 +9,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.filesacross.core.database.DatabaseException;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.EmailReports;
+import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
@@ -20,6 +22,7 @@ import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.SignedPapers;
 import com.filesacross.server.testing.StoredFiles;
+import com.filesacross.server.testing.TaskWays;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
@@ -74,6 +77,8 @@ class DisposalTest {
   @Inject CleanUp cleanUp;
   @Inject SignedPapers papers;
   @Inject EntryMoves moves;
+  @Inject EmailWorker emails;
+  @Inject TaskWays ways;
 
   private Both both;
   private String pack;
@@ -588,6 +593,35 @@ class DisposalTest {
                       .formatted(table, both.one().id())))
           .isEmpty();
     }
+  }
+
+  /** DELETE: an email told the Patient of its end, came back, and became a call (Story 5.9). */
+  @Test
+  void aRequestWithMessagesToThePatientGoesToo() {
+    closeWithWords();
+    emails.sendDue();
+    ways.report(
+        helper
+            .asAdministrator(
+                "SELECT message_id FROM core.email WHERE template = 'PERSON_PROBLEM' AND about_id = '%s'"
+                    .formatted(request))
+            .getFirst(),
+        EmailReports.Kind.RETURNED);
+    var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
+    var messages =
+        """
+        SELECT about FROM transfers.patient_call WHERE request_id = '%1$s' AND about = 'PROBLEM'
+        UNION ALL SELECT template FROM core.email WHERE about_id = '%1$s'\
+        """
+            .formatted(request);
+    assertThat(helper.asAdministrator(entries)).contains("PERSON_EMAILED", "PERSON_NOT_EMAILED");
+    assertThat(helper.asAdministrator(messages)).contains("PROBLEM", "PERSON_PROBLEM");
+    after(30);
+    assertThat(dispose()).isTrue();
+
+    assertThat(left()).isEmpty();
+    assertThat(helper.asAdministrator(entries)).isEmpty();
+    assertThat(helper.asAdministrator(messages)).isEmpty();
   }
 
   /** DELETE: a Practice Admin deleted a note of it before, which the History says. */
