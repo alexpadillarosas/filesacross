@@ -793,12 +793,17 @@ class PracticeTablesTest {
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_outside_entries(uuid[]) -> TABLE(found_id uuid, found_practice_id uuid,"
                 + " found_count bigint, found_oldest timestamp with time zone)",
+            "core.find_page_visit(uuid,bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_person(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_practice_help(bytea,uuid,timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid,"
                 + " found_ends_at timestamp with time zone)",
             "core.find_practices(uuid,text) -> TABLE(found_practice_id uuid, same_form boolean)",
             "core.find_practice(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
+            // Also for a page that is off, and for an address that looks the same. Whoever asks
+            // says the
+            // same for every reason.
+            "core.find_public_page(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_remembered_computer(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_sent_email(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -823,6 +828,8 @@ class PracticeTablesTest {
             "core.note_scan_alert(text,uuid,timestamp with time zone) -> boolean",
             // Not a way across practices: its role sees only the practice of the transaction.
             "core.number_outside_entry() -> trigger",
+            // Which addresses nobody can take any more, and not whose they are.
+            "core.taken_addresses(text[]) -> TABLE(found_address text)",
             // A number without any name. The program tells nobody.
             "transfers.count_reminders(text,timestamp with time zone) -> bigint",
             "transfers.entries_on_hold(timestamp with time zone) -> TABLE(found_entry_id uuid)",
@@ -894,9 +901,11 @@ class PracticeTablesTest {
             helper.asAdministrator(
                 FUNCTIONS.formatted("p.oid::regprocedure::text", "NOT prosecdef")))
         .containsExactly(
+            "core.address_likeness(text)",
             "core.check_incoming_file()",
             "core.check_incoming_file_steps()",
             "core.check_practice_stop()",
+            "core.check_public_page_address()",
             "core.check_stop()",
             "core.count_identity_change()",
             "core.count_reply_inbox_change()",
@@ -976,6 +985,7 @@ class PracticeTablesTest {
             "core.job SELECT due_at practice_id type",
             "core.outside_counter SELECT line_id",
             "core.outside_entry SELECT happened_at id line_id number practice_id",
+            "core.page_visit SELECT page_id practice_id token_hash",
             "core.person SELECT email id practice_id removed_at",
             "core.practice SELECT abn colour created_at form_id id identity_version name phone software"
                 + " state time_zone",
@@ -985,6 +995,7 @@ class PracticeTablesTest {
             "core.practice_product SELECT practice_id product switched_on",
             "core.practice_stop SELECT ended_at ended_by id kind practice_id reason started_at"
                 + " started_by",
+            "core.public_page_address SELECT likeness page_id practice_id",
             "core.refused_file SELECT left_out_at noted refused_at replaced_by subject_id",
             "core.remembered_computer SELECT id practice_id",
             "core.reply_inbox SELECT address practice_id state",
@@ -1180,6 +1191,9 @@ class PracticeTablesTest {
             "DELETE FROM core.history WHERE practice_id",
             "DELETE FROM core.outside_entry WHERE practice_id",
             "DELETE FROM transfers.form_spam_report WHERE practice_id",
+            // Nobody else may ever get its address, so a practice with one can't be deleted before.
+            "DELETE FROM core.public_page_address WHERE practice_id",
+            "DELETE FROM core.public_page WHERE practice_id",
             "DELETE FROM core.practice WHERE id")) {
       helper.asAdministrator("%s = '%s'".formatted(statement, id));
     }

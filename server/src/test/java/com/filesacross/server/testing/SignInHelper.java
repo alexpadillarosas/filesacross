@@ -40,6 +40,9 @@ public class SignInHelper {
   public static final String COMPUTER = "__Host-computer";
   public static final String VISITOR = "__Host-visitor";
 
+  /** Before the ID of the public page. */
+  public static final String PAGE_VISIT = "__Host-page-visit-";
+
   /** Before the ID of the link. */
   public static final String LINK_VISIT = "__Host-link-visit-";
 
@@ -77,6 +80,7 @@ public class SignInHelper {
             + " core.passkey, core.passkey_challenge, core.stored_file, core.outside_entry,"
             + " core.incoming_file, core.incoming_part, core.upload_start,"
             + " core.refused_file, core.scan_alert,"
+            + " core.public_page, core.public_page_address, core.page_visit,"
             + " transfers.directory_entry, transfers.directory_addition,"
             + " transfers.directory_address, transfers.directory_call,"
             + " transfers.address_change, transfers.past_hold, transfers.stopped_mailbox,"

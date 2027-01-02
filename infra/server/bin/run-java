@@ -57,6 +57,9 @@ export FILESACROSS_FILES=aws-s3
 # Practices can send files only when this is "aws-s3": see UPLOADS in infra/README.md. They go to the
 # store of incoming files: see filesacross-uploads.socket.
 export FILESACROSS_UPLOADS="${UPLOADS:-}"
+# No practice has a public page yet. The server doesn't start with anything else here: see "Public pages"
+# in infra/README.md.
+export FILESACROSS_PUBLIC_PAGES=
 
 # A folder without settings files. The limits together stay below MemoryMax of the unit.
 cd "$release/server"

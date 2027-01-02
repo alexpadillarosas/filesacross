@@ -739,7 +739,11 @@ class RequestListTest {
             HistoryEvent.PRACTICE_SUSPENDED,
             HistoryEvent.PRACTICE_SUSPENSION_ENDED,
             HistoryEvent.NEW_REQUESTS_STOPPED,
-            HistoryEvent.NEW_REQUESTS_ALLOWED);
+            HistoryEvent.NEW_REQUESTS_ALLOWED,
+            HistoryEvent.PUBLIC_PAGE_SWITCHED_ON,
+            HistoryEvent.PUBLIC_PAGE_SWITCHED_OFF,
+            HistoryEvent.PUBLIC_PAGE_ADDRESS_ADDED,
+            HistoryEvent.PUBLIC_PAGE_ADDRESS_REFUSED);
     assertThat(
             Stream.concat(
                 notAboutRequests.map(Enum::name), Stream.of(RequestEvent.values()).map(Enum::name)))

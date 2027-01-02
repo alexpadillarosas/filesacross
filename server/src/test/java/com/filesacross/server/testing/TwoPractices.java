@@ -3,6 +3,7 @@ package com.filesacross.server.testing;
 import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 
+import com.filesacross.core.signin.SecretToken;
 import com.filesacross.transfers.requests.FormWords;
 import com.filesacross.transfers.requests.References;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -68,6 +69,8 @@ public class TwoPractices {
    * @param notePress the one that saved it
    * @param delivery what an Old Practice began to send for that Request, as if it had been sent
    * @param upload a file of it, whose first part was signed. Its press has the same ID
+   * @param publicPage which is off. It is at the address {@link #pageAddressOf}: see {@link
+   *     #openPage}
    */
   public record Practice(
       UUID id,
@@ -98,7 +101,8 @@ public class TwoPractices {
       UUID note,
       UUID notePress,
       UUID delivery,
-      UUID upload) {
+      UUID upload,
+      UUID publicPage) {
 
     /** The same practice with another pack, for which no form was open yet. */
     public Practice withPack(UUID pack) {
@@ -131,7 +135,8 @@ public class TwoPractices {
           note,
           notePress,
           delivery,
-          upload);
+          upload,
+          publicPage);
     }
   }
 
@@ -162,6 +167,7 @@ public class TwoPractices {
         new Practice(
             UUID.randomUUID(),
             name,
+            UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -515,6 +521,7 @@ public class TwoPractices {
         clock.instant().minus(Duration.ofDays(1)));
     addReminder(practice);
     addEmailedForm(practice);
+    addPublicPage(practice);
     return practice;
   }
 
@@ -598,6 +605,63 @@ public class TwoPractices {
         then.toLocalDate(),
         then,
         practice.id());
+  }
+
+  /** Off, as if it had been on, and a browser had it open then. */
+  private void addPublicPage(Practice practice) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        "INSERT INTO core.public_page (id, is_on, switched_at, practice_id) VALUES (?, false, ?, ?)",
+        practice.publicPage(),
+        now,
+        practice.id());
+    run(
+        """
+        INSERT INTO core.public_page_address (address, page_id, added_at, practice_id)
+        VALUES (?, ?, ?, ?)\
+        """,
+        pageAddressOf(practice),
+        practice.publicPage(),
+        now,
+        practice.id());
+    addPageVisit(practice, "invented page of " + practice.id());
+  }
+
+  private void addPageVisit(Practice practice, String token) {
+    var now = clock.instant().atOffset(ZoneOffset.UTC);
+    run(
+        """
+        INSERT INTO core.page_visit (id, page_id, token_hash, started_at, ends_at, practice_id)
+        VALUES (?, ?, sha256(?::text::bytea), ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.publicPage(),
+        token,
+        now,
+        now.plusDays(1),
+        practice.id());
+  }
+
+  /** What the practice chose for its public page. */
+  public static String pageAddressOf(Practice practice) {
+    return remember("invented-" + practice.publicPage());
+  }
+
+  /**
+   * The public page is on, and open in a browser.
+   *
+   * @return the cookie of that browser, with its name
+   */
+  public String openPage(Practice practice) {
+    run("UPDATE core.public_page SET is_on = true WHERE id = ?", practice.publicPage());
+    var token = remember(SecretToken.next());
+    addPageVisit(practice, token);
+    return SignInHelper.PAGE_VISIT + practice.publicPage() + "=1." + token;
+  }
+
+  /** As if it had never been switched on, so it has no address either. */
+  public void forgetPublicPages() {
+    helper.asAdministrator("TRUNCATE core.public_page, core.public_page_address, core.page_visit");
   }
 
   /** One whose link has ended, so that no test finds a way to sign with it. */

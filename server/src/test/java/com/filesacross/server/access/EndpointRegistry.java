@@ -175,6 +175,7 @@ public final class EndpointRegistry {
           "GET /api/staff/practices/{practice}/details",
           "POST /api/staff/practices/{practice}/details",
           "GET /api/staff/practices/{practice}/details/history",
+          "GET /api/staff/practices/{practice}/public-page",
           "GET /api/staff/practices/{practice}/settings",
           "POST /api/staff/practices/{practice}/settings",
           "POST /api/staff/practices/{practice}/settings/history",
@@ -247,6 +248,28 @@ public final class EndpointRegistry {
           stopOfPractice("POST", "suspend/end", new Id("stop", Practice::stop)),
           stopOfPractice("POST", "stop-new-requests", new Id("seen", Practice::stop)),
           stopOfPractice("POST", "stop-new-requests/end", new Id("stop", Practice::stop)),
+          // As above, in PublicPageOfPracticeTest.
+          stopOfPractice("GET", "public-page/addresses"),
+          stopOfPractice("POST", "public-page/addresses"),
+          changeOfPractice("GET", "public-page"),
+          // All checks must count at this moment.
+          new Entry(
+              "POST",
+              "/api/staff/practices/{practice}/public-page/on",
+              SignIn.PRACTICE_ADMIN,
+              List.of(),
+              Work.SENDING,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          onlyForItsPracticeAdmin("POST", "public-page/off"),
+          // An address is no ID, and that nobody hears whose it is, is in PublicPageTest.
+          entry("POST", "/api/visitor/public-pages/open", SignIn.NONE, NOTHING),
+          new Entry(
+              "POST",
+              "/api/visitor/public-pages/{page}/continue",
+              SignIn.PAGE_VISITOR,
+              List.of(),
+              Work.NEW_FROM_VISITORS,
+              new Names(List.of(new Id("page", Practice::publicPage)), 404)),
           checkOfPractice("abn"),
           checkOfPractice("listing"),
           checkOfPractice("call", new Id("practiceAdmin", Practice::practiceAdmin)),

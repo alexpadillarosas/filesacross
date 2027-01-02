@@ -285,6 +285,28 @@ public enum ProblemCode {
   LINK_TOO_SHORT(409, "link-too-short"),
   /** Days for the reminders of this Request were changed too often. The answer says when again. */
   DATE_LIMIT(429, "date-limit"),
+  /**
+   * No public page can be used at this address, or it isn't open in this browser. The same for
+   * every reason and for an address that nobody has, so nobody learns more.
+   */
+  PAGE_NOT_AVAILABLE(404, "page-not-available"),
+  /** This server has no public pages yet, so none can be switched on. */
+  PUBLIC_PAGES_CLOSED(409, "public-pages-closed"),
+  /** The page showed something else about the public page. Nothing was changed. */
+  PUBLIC_PAGE_CHANGED(409, "public-page-changed"),
+  /**
+   * It has characters that no address can have, or the wrong length. The answer proposes another.
+   */
+  ADDRESS_MISSHAPEN(422, "address-misshapen"),
+  /**
+   * It is taken, looks like a taken one, or is reserved. The answer doesn't say which, and proposes
+   * another.
+   */
+  ADDRESS_NOT_FREE(422, "address-not-free"),
+  /** One that the page has already looks the same, so it leads there. Nothing was changed. */
+  ADDRESS_OPENS_PAGE(409, "address-opens-page"),
+  /** Too many addresses were refused for this practice. The answer says when again. */
+  ADDRESS_LIMIT(429, "address-limit"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

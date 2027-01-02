@@ -463,6 +463,44 @@
           }
         }
       },
+      "OpenPage" : {
+        "required" : [ "page", "name", "phone", "secondsLeft", "secondsUntilWarning", "canStay" ],
+        "type" : "object",
+        "properties" : {
+          "page" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "colour" : {
+            "type" : "string"
+          },
+          "secondsLeft" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "secondsUntilWarning" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "canStay" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "OpenPageRequest" : {
+        "required" : [ "address" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          }
+        }
+      },
       "OpenedForm" : {
         "required" : [ "form", "device", "secondsLeft", "secondsUntilWarning", "canStay" ],
         "type" : "object",
@@ -4193,6 +4231,136 @@
         "summary" : "Download Signed Form",
         "tags" : [ "Sent Request Resource" ],
         "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/public-pages/open" : {
+      "post" : {
+        "operationId" : "openPublicPage",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OpenPageRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The page is open in this browser",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "page-not-available, the same for every reason and for an address that nobody has",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Open Public Page",
+        "tags" : [ "Public Page Visit Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/public-pages/{page}/continue" : {
+      "post" : {
+        "operationId" : "continueOnPublicPage",
+        "parameters" : [ {
+          "name" : "page",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The page is still open, with what it shows now",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenPage"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "page-not-available, as above, and when it isn't open in this browser",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Continue On Public Page",
+        "tags" : [ "Public Page Visit Resource" ],
+        "x-sign-in" : "PAGE_VISITOR",
         "x-roles" : [ ]
       }
     },

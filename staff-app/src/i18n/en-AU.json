@@ -215,7 +215,8 @@
     "people": "People of {{name}}",
     "stops": "Suspend or stop {{name}}",
     "suspendedSince": "Suspended since {{moment}}",
-    "stoppedSince": "New requests stopped since {{moment}}"
+    "stoppedSince": "New requests stopped since {{moment}}",
+    "publicPage": "Public page of {{name}}"
   },
   "stops": {
     "title": "Suspend or stop a practice",
@@ -386,7 +387,8 @@
       "PALETTE": "Colours of your team's screens",
       "ROLE": "Role",
       "NUMBER_CALLED": "Number that was called",
-      "EMAIL": "Email address"
+      "EMAIL": "Email address",
+      "PUBLIC_PAGE_ADDRESS": "Address of the public page"
     },
     "called": "Number that was called: {{phone}}",
     "asRole": "Role: {{role}}",
@@ -407,8 +409,12 @@
       "PERSON_REMOVED": "Somebody was removed from the practice.",
       "SIGN_IN_RESET": "The sign-in was reset.",
       "RESET_LINK_SENT_AGAIN": "Another link to set up the sign-in was sent.",
-      "RESET_CALL_RECORDED": "A call to the practice before a reset was recorded."
-    }
+      "RESET_CALL_RECORDED": "A call to the practice before a reset was recorded.",
+      "PUBLIC_PAGE_SWITCHED_ON": "The public page was switched on.",
+      "PUBLIC_PAGE_SWITCHED_OFF": "The public page was switched off.",
+      "PUBLIC_PAGE_ADDRESS_ADDED": "Another address for the public page was added. The earlier ones still work."
+    },
+    "publicPage": "Address: {{address}}"
   },
   "newPractice": {
     "title": "Add a practice",
@@ -447,7 +453,8 @@
       "COLOUR": "colour",
       "STATE": "state or territory",
       "TIME_ZONE": "time zone",
-      "PALETTE": "the colours of its screens"
+      "PALETTE": "the colours of its screens",
+      "PUBLIC_PAGE_ADDRESS": "address of the public page"
     },
     "details": "What you check",
     "part": {
@@ -744,7 +751,8 @@
       "STATE": "State or territory",
       "TIME_ZONE": "Time zone",
       "COLOUR": "Colour",
-      "REPLY_INBOX": "Reply Inbox"
+      "REPLY_INBOX": "Reply Inbox",
+      "PUBLIC_PAGE": "Public page (optional)"
     },
     "partMissing": "Missing",
     "partDone": "Done",
@@ -869,7 +877,9 @@
       "COMPLAINT": "The email was marked as spam. No other code can be sent to this address, so use another one.",
       "FAILED": "The email couldn't be sent. Send another code.",
       "NOT_TRIED": "The email service didn't try to deliver this email. Check the address. If it is right, send another code, or use another address."
-    }
+    },
+    "partOptional": "Optional",
+    "partOn": "On"
   },
   "limits": {
     "title": "Times and limits",
@@ -3007,5 +3017,86 @@
       "form-email-changed": "No second email was sent, because this form was emailed since you opened this page. Look at what it says here now.",
       "form-email-refused": "No email was sent, because somebody marked an email of your practice as spam at this address. Phone them, or use another address."
     }
+  },
+  "publicPage": {
+    "heading": "Public page",
+    "loading": "Loading the public page",
+    "loadFailed": "The public page can't be shown, because the server didn't answer.",
+    "about": "Your patients can start here. They open the page with a link on your website or a QR code on a poster. It shows your practice's name and phone number.",
+    "closed": "Public pages aren't available yet.",
+    "afterCheck": "You can switch it on after FilesAcross has checked your practice.",
+    "missingChecks": "Still to be checked: {{list}}",
+    "onlyPractice": "Only a Practice Admin can switch it on.",
+    "address": "Address of the page",
+    "addressHelp": "It comes after {{start}} and has 3 to 60 small letters, digits and hyphens.",
+    "forGood": "You can't change this address later. It will be on your posters and website.",
+    "switchOn": "Switch on",
+    "busy": "One moment…",
+    "isOn": "The public page is on.",
+    "isOff": "The public page is off.",
+    "on": "The page is on.",
+    "off": "The page is off.",
+    "offMeans": "Posters and links lead to a page that isn't available.",
+    "link": "The link for your website:",
+    "copy": "Copy the link",
+    "copied": "The link is copied.",
+    "copyFailed": "The link couldn't be copied. Please select it and copy it yourself.",
+    "toPoster": "Print a poster",
+    "addresses_one": "Its address",
+    "addresses_other": "Its addresses",
+    "chosen": "Chosen by the practice, {{moment}}",
+    "added": "Added by FilesAcross, {{moment}}",
+    "toChange": "To change the address, ask FilesAcross. The old one keeps working.",
+    "lastChecked": "Patients see the name and phone number that were checked last.",
+    "theySee": "They see: {{name}}, {{phone}}",
+    "youSaved": "You saved: {{name}}, {{phone}}",
+    "stopped": {
+      "SUSPENDED": "Patients can't open the page at the moment, because the practice is suspended.",
+      "NO_NEW_REQUESTS": "Patients can't open the page at the moment, because the practice can't start new requests."
+    },
+    "switchOff": "Switch off",
+    "offQuestion": "Switch off the public page?",
+    "offEffect": "People who are filling in the form can't finish it.",
+    "offYes": "Yes, switch it off",
+    "offNo": "No, keep it on",
+    "wrong": {
+      "address-misshapen": "An address has 3 to 60 small letters without accents, digits, and single hyphens between them.",
+      "address-not-free": "This address can't be used."
+    },
+    "couldTake": "You could take {{proposal}}.",
+    "takeQuestion": "Take this address for good?",
+    "takeEffect": "It can never be changed or given back.",
+    "takeYes": "Yes, take it and switch on",
+    "addYes": "Yes, add it",
+    "takeNo": "No, choose another one",
+    "limit": "Nothing was changed, because too many addresses were refused within 24 hours. You can try the next one at {{time}} on {{date}}.",
+    "notLoaded": "The server didn't answer, so what you see here can be out of date.",
+    "take": "Take {{proposal}}",
+    "refused": {
+      "public-pages-closed": "Nothing was changed, because public pages aren't available yet.",
+      "public-page-changed": "Nothing was changed, because the page was changed in another window or by somebody else. Please look at it again.",
+      "practice-not-checked": "The page can't be switched on, because a check of your practice is missing.",
+      "product-off": "The page can't be switched on, because the practice can't start new requests at the moment.",
+      "practice-suspended": "Nothing was changed, because the practice is suspended.",
+      "address-opens-page": "Nothing was added. This address opens the page already, because it looks like one that the page has."
+    },
+    "posterTitle": "Poster for the public page",
+    "toSettings": "Back to the practice settings",
+    "noPoster": "There is no poster, because the public page isn't on.",
+    "posterHelp": "It fits on one A4 page. Before you hang it up, try the code with a phone.",
+    "print": "Print the poster",
+    "poster": "The poster",
+    "posterAsk": "Ask for your medical record from your old practice",
+    "posterCode": "QR code for the public page",
+    "posterScan": "Scan the code with your phone, or type this address:",
+    "posterPhone": "Can't use the page? Phone us on {{phone}}.",
+    "ofTitle": "Public page of a practice",
+    "never": "The practice has never switched its page on.",
+    "afterChoice": "You can add an address after the practice has chosen its own.",
+    "add": "Add an address",
+    "addHelp": "The old address keeps working. Nobody can change or remove the new one later.",
+    "adding": "Adding…",
+    "addNow": "Add the address",
+    "addDone": "{{address}} leads to the page now."
   }
 }

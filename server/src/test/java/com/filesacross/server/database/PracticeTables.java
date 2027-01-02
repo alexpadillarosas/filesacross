@@ -80,6 +80,8 @@ final class PracticeTables {
           Map.entry("core.practice_identity", List.of("SELECT")),
           Map.entry("core.practice_check", List.of("SELECT")),
           Map.entry("core.reply_inbox", List.of("INSERT", "SELECT", "UPDATE")),
+          Map.entry("core.public_page", List.of("SELECT")),
+          Map.entry("core.public_page_address", List.of("SELECT")),
           Map.entry("core.practice_setting", List.of("ALL")),
           Map.entry("core.practice_setting_for_open_work", List.of("SELECT")),
           // Only whether a wish about open Requests is done.
@@ -122,7 +124,9 @@ final class PracticeTables {
                   "SELECT CODE_REFUSED CODE_SENT_AGAIN EMAIL_CHANGED INVITATION_ACCEPTED"
                       + " INVITATION_CANCELLED INVITATION_REFUSED INVITATION_SENT"
                       + " INVITATION_SENT_AGAIN PERSON_REMOVED PRACTICE_CHECKS_ENDED"
-                      + " PRACTICE_DETAILS_CHANGED REPLY_INBOX_CHANGED REPLY_INBOX_CONFIRMED"
+                      + " PRACTICE_DETAILS_CHANGED PUBLIC_PAGE_ADDRESS_ADDED"
+                      + " PUBLIC_PAGE_SWITCHED_OFF PUBLIC_PAGE_SWITCHED_ON"
+                      + " REPLY_INBOX_CHANGED REPLY_INBOX_CONFIRMED"
                       + " REPLY_INBOX_WITHDRAWN RESET_CALL_RECORDED RESET_LINK_SENT_AGAIN"
                       + " ROLE_CHANGED SETTING_CHANGED SIGN_IN_RESET")));
 
@@ -181,6 +185,7 @@ final class PracticeTables {
    *       of their files
    *   <li>refused_file: as those, with the names and why each wasn't accepted
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
+   *   <li>page_visit: who has the public page open at this moment
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
    *   <li>practice_stop: helping a practice never ends what stopped it
    *   <li>outside_entry: which Requests ended
@@ -192,6 +197,7 @@ final class PracticeTables {
           "core.link_visit",
           "core.remembered_browser",
           "core.link_try",
+          "core.page_visit",
           "core.passkey",
           "core.passkey_challenge",
           "core.practice_help",
@@ -238,8 +244,8 @@ final class PracticeTables {
    * <ul>
    *   <li>history: an entry stays when what it is about is deleted
    *   <li>practice_check.checked_by, reset_call.called_by, directory_call.decided_by_platform,
-   *       email_wording.made_by, practice_stop.started_by, practice_stop.ended_by: the Super Admin
-   *       belongs to no practice
+   *       email_wording.made_by, practice_stop.started_by, practice_stop.ended_by,
+   *       public_page_address.added_by: the Super Admin belongs to no practice
    *   <li>practice_help.helped_practice_id: the row belongs to the platform, and only names the
    *       practice, which a lookup found
    *   <li>practice_help.session_id: the row stays when the session goes, so that its end is written
@@ -304,6 +310,7 @@ final class PracticeTables {
           "core.practice_help.session_id",
           "core.practice_stop.started_by",
           "core.practice_stop.ended_by",
+          "core.public_page_address.added_by",
           "core.link_visit.basis",
           "core.remembered_browser.basis",
           "core.reset_call.called_by",

@@ -320,7 +320,24 @@ public enum Action implements Gate.Rule {
    */
   OPEN_EMAILED_FORM(Who.ANYONE),
   /** What was sent is something open. While the practice is suspended, the email waits. */
-  EMAIL_FORM_TO_SIGN(Who.WORKER, Work.OPEN);
+  EMAIL_FORM_TO_SIGN(Who.WORKER, Work.OPEN),
+  /**
+   * With its address. Whether the practice allows it is asked with {@link #USE_PUBLIC_PAGE}, as
+   * soon as the address says which practice it is.
+   */
+  OPEN_PUBLIC_PAGE(Who.ANYONE),
+  /**
+   * Everything on the page. Whether the page is on, and whether this server has pages at all, isn't
+   * asked here but in {@code PublicPages}.
+   */
+  USE_PUBLIC_PAGE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  SEE_OWN_PUBLIC_PAGE(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
+  /** All checks must count now, as for everything that leaves the practice. */
+  SWITCH_PUBLIC_PAGE_ON(Who.PRACTICE_ADMIN, Work.SENDING),
+  SWITCH_PUBLIC_PAGE_OFF(Who.PRACTICE_ADMIN, Work.OPEN),
+  SEE_PUBLIC_PAGE_OF_PRACTICE(Who.SUPER_ADMIN),
+  /** Beside the one that the practice chose, which goes on. */
+  ADD_PUBLIC_PAGE_ADDRESS(Who.SUPER_ADMIN);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */
@@ -354,6 +371,8 @@ public enum Action implements Gate.Rule {
     LINK_HOLDER,
     /** That one, after the right code. */
     CONFIRMED_LINK_HOLDER,
+    /** A visitor with the public page of a practice open, and nothing else. */
+    PAGE_VISITOR,
     SERVER_COMMAND,
     /** What the server does by itself for a practice. */
     WORKER

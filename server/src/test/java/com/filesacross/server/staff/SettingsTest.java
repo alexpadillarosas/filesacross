@@ -587,6 +587,8 @@ class SettingsTest {
         "TABLET_IDLE | 2 | core.visitor_session | ends_at | true | 120",
         "SIGNING_LONGEST | 30 | core.visitor_session | ends_at | true | 1200",
         "LINK_IDLE | 15 | core.link_visit | ends_at | true | 900",
+        "SIGNING_LONGEST | 30 | core.page_visit | ends_at | true | 1200",
+        "PHONE_IDLE | 10 | core.page_visit | ends_at | true | 600",
         "HELP_IDLE | 5 | core.practice_help | ends_at | true | 300",
         "REMEMBERED_BROWSER | 1 | core.remembered_browser | ends_at | true | 85800",
         "REMEMBERED_BROWSER | 0 | core.remembered_browser | ends_at | true | -"
@@ -596,11 +598,14 @@ class SettingsTest {
     everythingRuns();
     var before = rows(table, where);
     assertThat(before).isNotEmpty();
-    // An invitation and its link end together.
+    // An invitation and its link end together, and a visit lasts no longer than a form.
     var changed =
-        setting == Setting.INVITATION
-            ? Map.of("core.set_up_link", "invitation_id IS NOT NULL", "core.invitation", "true")
-            : Map.of(table, where);
+        switch (setting) {
+          case INVITATION ->
+              Map.of("core.set_up_link", "invitation_id IS NOT NULL", "core.invitation", "true");
+          case SIGNING_LONGEST -> Map.of("core.visitor_session", "true", "core.page_visit", "true");
+          default -> Map.of(table, where);
+        };
     var others = everythingExcept(changed);
 
     change(setting, value).then().statusCode(200).body("everywhere", equalTo(true));
@@ -650,6 +655,7 @@ class SettingsTest {
             "core.access_grant",
             "core.visitor_session",
             "core.link_visit",
+            "core.page_visit",
             "core.practice_help",
             "core.remembered_browser")
         .stream()
@@ -733,6 +739,7 @@ class SettingsTest {
             FROM core.person WHERE role = 'PRACTICE_ADMIN'\
             """,
             "UPDATE core.link_visit SET started_at = NOW - AGO, ends_at = NOW + interval '110 min'",
+            "UPDATE core.page_visit SET started_at = NOW - AGO, ends_at = NOW + interval '50 min'",
             """
             INSERT INTO core.practice_help (id, session_id, helped_practice_id, started_at, ends_at)
             SELECT gen_random_uuid(), s.id, p.id, NOW - AGO, NOW + interval '50 min'
@@ -888,6 +895,26 @@ class SettingsTest {
     assertThat(leftOf("core.invitation", "expires_at", "true")).isEqualTo("2591400,85800");
     cleanUpNow();
     assertThat(leftOf("core.invitation", "expires_at", "true")).isEqualTo("85800");
+  }
+
+  /** A visitor uses the page at this moment, and gets the next end with the new value anyway. */
+  @Test
+  void noPracticeWaitsForAVisitorOfItsPage() throws Exception {
+    everythingRuns();
+    for (var setting : List.of(Setting.PHONE_IDLE, Setting.SIGNING_LONGEST)) {
+      helper.whileHeld(
+          "SELECT id FROM core.page_visit WHERE practice_id = '%s' FOR UPDATE"
+              .formatted(both.one().id()),
+          () ->
+              change(setting, setting == Setting.PHONE_IDLE ? 20 : 25)
+                  .then()
+                  .statusCode(200)
+                  .body("everywhere", equalTo(true)));
+      assertThat(leftOf("core.page_visit", "ends_at", "true"))
+          .isEqualTo(setting == Setting.PHONE_IDLE ? "1200,3000" : "3000,900");
+    }
+    cleanUpNow();
+    assertThat(leftOf("core.page_visit", "ends_at", "true")).isEqualTo("900");
   }
 
   /** The one of a practice shortens only what is its own. */

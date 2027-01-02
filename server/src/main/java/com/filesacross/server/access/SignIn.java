@@ -37,7 +37,12 @@ public enum SignIn {
    * Nobody signs in: an Upload Link that the path names as {@link AccessFilter#LINK}, and that is
    * open in the browser with the cookie {@link TokenCookie#LINK_VISIT}.
    */
-  LINK_VISITOR;
+  LINK_VISITOR,
+  /**
+   * Nobody signs in: a public page that the path names as {@link AccessFilter#PAGE}, and that is
+   * open in the browser with its own cookie, see {@link PageCookies}.
+   */
+  PAGE_VISITOR;
 
   /** Whether {@link TokenCookie#VISITOR} counts, and not the session of a person. */
   boolean isOfVisitors() {

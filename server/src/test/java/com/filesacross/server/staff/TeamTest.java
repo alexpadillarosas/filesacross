@@ -814,7 +814,9 @@ class TeamTest {
     END_PAUSE,
     ADD_NOTE,
     EMAIL_FORM,
-    // Staff may not do this one.
+    // Staff may not do these.
+    SWITCH_PUBLIC_PAGE_ON,
+    SWITCH_PUBLIC_PAGE_OFF,
     DELETE_NOTE
   }
 
@@ -957,6 +959,12 @@ class TeamTest {
           "UPDATE core.access_grant SET locked_at = '%s' WHERE id = '%s'"
               .formatted(clock.instant(), both.one().link()));
     }
+    if (what == Waiting.SWITCH_PUBLIC_PAGE_ON) {
+      practices.checkCompletely(both.one(), "0255501199");
+    }
+    if (what == Waiting.SWITCH_PUBLIC_PAGE_OFF) {
+      practices.openPage(both.one());
+    }
     return () ->
         switch (what) {
           case INVITE -> invite(session, form(NAME, GUEST, STAFF));
@@ -1093,6 +1101,10 @@ class TeamTest {
                   session,
                   own + "/signing-packs/%s/form/code".formatted(both.one().signingPack()),
                   Map.of("typedBy", admin.email(), "device", "PHONE"));
+          case SWITCH_PUBLIC_PAGE_ON ->
+              postIn(session, own + "/public-page/on", Map.of("version", 1));
+          case SWITCH_PUBLIC_PAGE_OFF ->
+              postIn(session, own + "/public-page/off", Map.of("version", 1));
           case EMAIL_FORM ->
               postIn(
                   session,
@@ -1374,7 +1386,9 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.signer_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.patient_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_grant t)
-              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)\
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.public_page t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY address) FROM core.public_page_address t)\
             """)
         .getFirst();
   }

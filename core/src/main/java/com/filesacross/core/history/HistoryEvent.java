@@ -394,5 +394,16 @@ public enum HistoryEvent {
    */
   SIGNING_LINK_EMAILED,
   /** What the provider reported about that email is the reason. Once for each thing it says. */
-  SIGNING_LINK_RETURNED
+  SIGNING_LINK_RETURNED,
+  /**
+   * By a Practice Admin, with the address, which is public. The first time, it was chosen with it.
+   * Its subject is the practice, as in the two below.
+   */
+  PUBLIC_PAGE_SWITCHED_ON,
+  /** What visitors had open stops at its next use. The address stays with the practice. */
+  PUBLIC_PAGE_SWITCHED_OFF,
+  /** By the Super Admin, from outside the practice. The earlier ones go on. */
+  PUBLIC_PAGE_ADDRESS_ADDED,
+  /** Nothing was changed. Only counted, so it doesn't say which one. */
+  PUBLIC_PAGE_ADDRESS_REFUSED
 }

@@ -578,6 +578,14 @@ A server that was prepared before this was built also needs the new programs: ru
 - **Every hour, the same ID:** its request stays at "Being checked", and nobody is asked or told. Look at the kind of the problem first: a missing right, a full disk or a timeout concerns more than this one. When only this one fails, it is a fault of ours: put a release without it on the server. The next run then does what is due, and nothing needs to be corrected by hand.
 - **Don't wait longer than its time.** One day after its time is over, its files are deleted anyway, also when the rest still fails. The request then goes back to "Opened" as soon as it can be looked at.
 
+### Public pages
+
+A public page is where the patients of a practice start by themselves, at `/p/` on the address for visitors. It is built, and **closed on every server**: no practice can switch one on, and every address answers as if it didn't exist. Nobody can change that on a screen.
+
+- **What closes it:** the line `export FILESACROSS_PUBLIC_PAGES=` in [`server/bin/run-java`](server/bin/run-java). With anything else there, the server doesn't start and says why in `/var/log/filesacross/server.log`. Don't try to open it there.
+- **When it opens:** in a later release, after its whole form and the privacy notice for it are finished.
+- **Addresses stay taken.** An address that a practice ever used is on posters and websites, so no other practice gets it, and none that differs only in its hyphens or in letters and digits that look alike. The database refuses to change or remove one. After you [restore the database](#restore-the-database) to an earlier time, it doesn't know the addresses that were chosen later: ask those practices before others can choose.
+
 ### Security updates
 
 Security updates are installed on Sunday at 3:30 in Sydney. The server restarts when something was updated, which takes a minute or two. Caddy isn't part of that: a new version of it comes as a pull request, and needs `infra/server/packages.sh` and a rebuild. pgBackRest isn't either, and nothing reports a new version of it: look at its release page now and then.

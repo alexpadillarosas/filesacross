@@ -40,6 +40,11 @@ const remembered = (answer: boolean) => () => Response.json({ remembered: answer
 const signedOut = problem(401, 'not-signed-in');
 /** What the people of a practice see of its checks. */
 const NOT_CHECKED = { version: 1, checked: false, stopped: false, changed: [] };
+/** Of a practice that has no public page yet, in front of a server where they are closed. */
+const NO_PUBLIC_PAGE = {
+  ...{ version: 0, available: false, on: false, addresses: [], missingChecks: [] },
+  ...{ start: 'secure.localhost/p/', now: { name: 'Invented Clinic' } },
+};
 const never = () => new Promise<Response>(() => undefined);
 const unreachable = () => Promise.reject(new TypeError('failed'));
 
@@ -2372,10 +2377,10 @@ describe('practices', () => {
 
     const [first, second] = screen.getAllByRole('listitem').map((item) => item.textContent);
     expect(first).toBe(
-      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First ClinicSuspend or stop First ClinicAct in this clinic: First Clinic`,
+      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First ClinicSuspend or stop First ClinicPublic page of First ClinicAct in this clinic: First Clinic`,
     );
     expect(second).toBe(
-      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second ClinicSuspend or stop Second ClinicAct in this clinic: Second Clinic`,
+      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second ClinicSuspend or stop Second ClinicPublic page of Second ClinicAct in this clinic: Second Clinic`,
     );
   });
 
@@ -3046,6 +3051,7 @@ describe('the checks of a practice', () => {
       });
     answers['GET practices/1'] = own(stopped);
     answers['GET practices/1/details'] = details(stopped);
+    answers['GET practices/1/public-page'] = () => Response.json(NO_PUBLIC_PAGE);
     const home = await open('/');
     expect(text()).toContain("Your practice can't send at the moment.");
     expect(text()).toContain('the name and the listed phone number changed since');
@@ -3170,6 +3176,7 @@ describe('the settings of a practice', () => {
     answers['GET practices/1'] = () =>
       Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
     answers[SEE] = details(EMPTY);
+    answers['GET practices/1/public-page'] = () => Response.json(NO_PUBLIC_PAGE);
   });
 
   it('are one step from Home for the Practice Admin only', async () => {
@@ -3205,6 +3212,8 @@ describe('the settings of a practice', () => {
       'Time zoneMissing',
       'ColourMissing',
       'Reply InboxMissing',
+      // Nobody needs it, so it is never missing.
+      'Public page (optional)Optional',
     ]);
     expect(screen.getByText(/^6 things are still missing/)).toBeTruthy();
     type('Listed phone number', '02 55501234');
@@ -3528,7 +3537,7 @@ describe('the settings of a practice', () => {
     expect(screen.getByText(/^Not in use yet, waiting for its code/)).toBeTruthy();
     // In the time zone of the practice.
     expect(screen.getByText(/The newest code works until 1:05\spm\./)).toBeTruthy();
-    expect(checklist().at(-1)).toBe('Reply InboxMissing');
+    expect(checklist().at(-2)).toBe('Reply InboxMissing');
 
     type('Code from the email', '123 456');
     answers[CONFIRM] = details(CONFIRMED);
@@ -3539,7 +3548,7 @@ describe('the settings of a practice', () => {
     );
     expect(screen.getByText('In use: replies@clinic.example')).toBeTruthy();
     expect(screen.queryByLabelText('Code from the email')).toBeNull();
-    expect(checklist().at(-1)).toBe('Reply InboxDone');
+    expect(checklist().at(-2)).toBe('Reply InboxDone');
     expect(screen.getByText('Everything is filled in.')).toBeTruthy();
   });
 
@@ -5798,6 +5807,7 @@ describe('the palette', () => {
     answers['GET session'] = () =>
       Response.json({ ...admin(), endsInSeconds: 28_800, warnInSeconds: 28_200 });
     answers['GET practices/1/details'] = () => Response.json(settings(1));
+    answers['GET practices/1/public-page'] = () => Response.json(NO_PUBLIC_PAGE);
     await open('/practice');
     expect(shown()).toBe('lavender');
     type("Colours of your team's screens", 'sea');

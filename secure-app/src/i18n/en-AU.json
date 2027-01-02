@@ -693,5 +693,35 @@
         "text": "We can't say here whether it is signed. Please phone the practice. They can see it. The number is in the email."
       }
     }
+  },
+  "page": {
+    "opening": {
+      "title": "Opening the page",
+      "waiting": "Please wait a moment.",
+      "again": "Try again"
+    },
+    "none": {
+      "title": "This page isn't available",
+      "text": "Please phone the practice."
+    },
+    "how": {
+      "title": "Ask for your medical record from your old practice",
+      "who": "Say who you are, and which practice you went to before.",
+      "sign": "Read the form, and sign it on your screen.",
+      "ask": "Your old practice is then asked to send your records to {{name}}."
+    },
+    "phone": "Can't use this page?",
+    "call": "Phone {{phone}}",
+    "warning": {
+      "title": "Are you still there?",
+      "text_one": "Nobody has used this page for a while. It will start again from the beginning in less than {{count}} minute.",
+      "text_other": "Nobody has used this page for a while. It will start again from the beginning in less than {{count}} minutes.",
+      "stay": "Yes, I'm still here",
+      "lastTitle": "This page will start again soon",
+      "last_one": "No page stays open for long, to keep the details private. This one will start again from the beginning in less than {{count}} minute.",
+      "last_other": "No page stays open for long, to keep the details private. This one will start again from the beginning in less than {{count}} minutes.",
+      "goOn": "Go on",
+      "notSent": "The system doesn't answer, so the page can still start again. Please try again."
+    }
   }
 }

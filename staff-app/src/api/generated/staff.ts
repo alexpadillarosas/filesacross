@@ -957,6 +957,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/public-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Public Page */
+        get: operations["getPublicPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/public-page/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See Public Page */
+        get: operations["seePublicPage"];
+        put?: never;
+        /** Add Public Page Address */
+        post: operations["addPublicPageAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/public-page/off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Switch Public Page Off */
+        post: operations["switchPublicPageOff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/staff/practices/{practice}/public-page/on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Switch Public Page On */
+        post: operations["switchPublicPageOn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/reply-inbox": {
         parameters: {
             query?: never;
@@ -2113,8 +2182,18 @@ export interface components {
             registerName: string;
             confirmed: boolean;
         };
+        AddAddressRequest: {
+            address: string;
+        };
         AddedPasskey: {
             id: components["schemas"]["UUID"];
+        };
+        AddressLimitProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            nextAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
         AddressNews: "PROPOSED" | "REPLACED" | "CONFIRMED_AGAIN" | "STOPPED";
@@ -2165,7 +2244,7 @@ export interface components {
             more: boolean;
         };
         /** @enum {string} */
-        ChangeKind: "PRACTICE_DETAILS_CHANGED" | "REPLY_INBOX_CHANGED" | "REPLY_INBOX_WITHDRAWN" | "REPLY_INBOX_CONFIRMED" | "CODE_SENT_AGAIN" | "PRACTICE_CHECKS_ENDED" | "INVITATION_SENT" | "INVITATION_SENT_AGAIN" | "EMAIL_CHANGED" | "INVITATION_CANCELLED" | "INVITATION_ACCEPTED" | "ROLE_CHANGED" | "PERSON_REMOVED" | "SIGN_IN_RESET" | "RESET_LINK_SENT_AGAIN" | "RESET_CALL_RECORDED";
+        ChangeKind: "PRACTICE_DETAILS_CHANGED" | "REPLY_INBOX_CHANGED" | "REPLY_INBOX_WITHDRAWN" | "REPLY_INBOX_CONFIRMED" | "CODE_SENT_AGAIN" | "PRACTICE_CHECKS_ENDED" | "PUBLIC_PAGE_SWITCHED_ON" | "PUBLIC_PAGE_SWITCHED_OFF" | "PUBLIC_PAGE_ADDRESS_ADDED" | "INVITATION_SENT" | "INVITATION_SENT_AGAIN" | "EMAIL_CHANGED" | "INVITATION_CANCELLED" | "INVITATION_ACCEPTED" | "ROLE_CHANGED" | "PERSON_REMOVED" | "SIGN_IN_RESET" | "RESET_LINK_SENT_AGAIN" | "RESET_CALL_RECORDED";
         ChangeOfPractice: {
             practice: components["schemas"]["UUID"];
             practiceName: string;
@@ -2739,7 +2818,7 @@ export interface components {
             pressedBy: string;
         };
         /** @enum {string} */
-        OfPractice: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE";
+        OfPractice: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE" | "PUBLIC_PAGE_ADDRESS";
         OldPractice: {
             id: components["schemas"]["UUID"];
             name: string;
@@ -3207,6 +3286,32 @@ export interface components {
         };
         /** @enum {string} */
         Product: "TRANSFERS";
+        PublicPage: {
+            available: boolean;
+            on: boolean;
+            /** Format: int32 */
+            version: number;
+            addresses: components["schemas"]["PublicPageAddress"][];
+            start: string;
+            stopped?: components["schemas"]["StoppedPage"];
+            missingChecks: components["schemas"]["PracticeCheck"][];
+            now: components["schemas"]["ShownPractice"];
+            checked?: components["schemas"]["ShownPractice"];
+            proposal?: string;
+        };
+        PublicPageAddress: {
+            address: string;
+            link: string;
+            addedAt: components["schemas"]["Instant"];
+            byPractice: boolean;
+        };
+        PublicPageProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            proposal?: string;
+        };
         RecordedCheck: {
             kind: components["schemas"]["PracticeCheck"];
             by: string;
@@ -3578,6 +3683,10 @@ export interface components {
         Settings: {
             settings: components["schemas"]["SettingNow"][];
         };
+        ShownPractice: {
+            name: string;
+            phone?: string;
+        };
         SignInRequest: {
             email: string;
             password: string;
@@ -3672,6 +3781,8 @@ export interface components {
             reason: string;
             seen?: components["schemas"]["UUID"];
         };
+        /** @enum {string} */
+        StoppedPage: "SUSPENDED" | "NO_NEW_REQUESTS";
         StoredMode: {
             mode: components["schemas"]["Mode"];
             /** Format: int32 */
@@ -3683,6 +3794,15 @@ export interface components {
             startPalette: components["schemas"]["Palette"];
             /** Format: int32 */
             version: number;
+        };
+        SwitchOffRequest: {
+            /** Format: int32 */
+            version: number;
+        };
+        SwitchOnRequest: {
+            /** Format: int32 */
+            version: number;
+            address?: string;
         };
         /** @enum {string} */
         SystemState: "running";
@@ -3740,7 +3860,7 @@ export interface components {
             tooManyWords: boolean;
         };
         /** @enum {string} */
-        What: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE" | "ROLE" | "NUMBER_CALLED" | "EMAIL";
+        What: "NAME" | "PHONE" | "REPLY_INBOX" | "SOFTWARE" | "COLOUR" | "STATE" | "TIME_ZONE" | "PALETTE" | "ROLE" | "NUMBER_CALLED" | "EMAIL" | "PUBLIC_PAGE_ADDRESS";
         WithdrawRequest: {
             inbox: components["schemas"]["UUID"];
         };
@@ -8134,6 +8254,398 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["WrongCallProblem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPublicPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether it is on, and its addresses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPage"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    seePublicPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether it is on, and its addresses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPage"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, also while acting in a practice */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addPublicPageAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddAddressRequest"];
+            };
+        };
+        responses: {
+            /** @description It leads to the page, also when it did before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPage"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, also while acting in a practice */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description public-pages-closed, public-page-changed because the practice has chosen no address yet, or address-opens-page because one of its addresses looks the same. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description address-misshapen, or address-not-free without saying why */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PublicPageProblem"];
+                };
+            };
+            /** @description address-limit, after too many addresses that were refused */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AddressLimitProblem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    switchPublicPageOff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchOffRequest"];
+            };
+        };
+        responses: {
+            /** @description It is off, also when it was before. Its addresses stay with the practice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPage"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, or practice-suspended */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description public-page-changed, because the page showed something else. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    switchPublicPageOn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchOnRequest"];
+            };
+        };
+        responses: {
+            /** @description It is on, also when it was before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPage"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, practice-suspended, product-off, or practice-not-checked while a check is missing */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for a practice of others */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description public-pages-closed when there are none yet, or public-page-changed because the page showed something else. Nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description address-misshapen, or address-not-free without saying why */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PublicPageProblem"];
+                };
+            };
+            /** @description address-limit, after too many addresses that were refused */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AddressLimitProblem"];
                 };
             };
             /** @description database-unavailable */

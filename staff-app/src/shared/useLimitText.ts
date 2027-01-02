@@ -19,7 +19,8 @@ export function useLimitText(
     | 'patientCheck.limit'
     | 'sending.limit'
     | 'note.limit'
-    | 'pause.limit',
+    | 'pause.limit'
+    | 'publicPage.limit',
 ) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);

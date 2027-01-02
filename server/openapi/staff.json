@@ -22,12 +22,40 @@
           }
         }
       },
+      "AddAddressRequest" : {
+        "required" : [ "address" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          }
+        }
+      },
       "AddedPasskey" : {
         "required" : [ "id" ],
         "type" : "object",
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
+          }
+        }
+      },
+      "AddressLimitProblem" : {
+        "required" : [ "type", "status", "code", "nextAt" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -158,7 +186,7 @@
       },
       "ChangeKind" : {
         "type" : "string",
-        "enum" : [ "PRACTICE_DETAILS_CHANGED", "REPLY_INBOX_CHANGED", "REPLY_INBOX_WITHDRAWN", "REPLY_INBOX_CONFIRMED", "CODE_SENT_AGAIN", "PRACTICE_CHECKS_ENDED", "INVITATION_SENT", "INVITATION_SENT_AGAIN", "EMAIL_CHANGED", "INVITATION_CANCELLED", "INVITATION_ACCEPTED", "ROLE_CHANGED", "PERSON_REMOVED", "SIGN_IN_RESET", "RESET_LINK_SENT_AGAIN", "RESET_CALL_RECORDED" ]
+        "enum" : [ "PRACTICE_DETAILS_CHANGED", "REPLY_INBOX_CHANGED", "REPLY_INBOX_WITHDRAWN", "REPLY_INBOX_CONFIRMED", "CODE_SENT_AGAIN", "PRACTICE_CHECKS_ENDED", "PUBLIC_PAGE_SWITCHED_ON", "PUBLIC_PAGE_SWITCHED_OFF", "PUBLIC_PAGE_ADDRESS_ADDED", "INVITATION_SENT", "INVITATION_SENT_AGAIN", "EMAIL_CHANGED", "INVITATION_CANCELLED", "INVITATION_ACCEPTED", "ROLE_CHANGED", "PERSON_REMOVED", "SIGN_IN_RESET", "RESET_LINK_SENT_AGAIN", "RESET_CALL_RECORDED" ]
       },
       "ChangeOfPractice" : {
         "required" : [ "practice", "practiceName", "change", "requests", "practices", "sharedEmail" ],
@@ -1844,7 +1872,7 @@
       },
       "OfPractice" : {
         "type" : "string",
-        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE" ]
+        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE", "PUBLIC_PAGE_ADDRESS" ]
       },
       "OldPractice" : {
         "type" : "object",
@@ -3251,6 +3279,86 @@
         "type" : "string",
         "enum" : [ "TRANSFERS" ]
       },
+      "PublicPage" : {
+        "required" : [ "available", "on", "version", "addresses", "start", "missingChecks", "now" ],
+        "type" : "object",
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "on" : {
+            "type" : "boolean"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "addresses" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PublicPageAddress"
+            }
+          },
+          "start" : {
+            "type" : "string"
+          },
+          "stopped" : {
+            "$ref" : "#/components/schemas/StoppedPage"
+          },
+          "missingChecks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PracticeCheck"
+            }
+          },
+          "now" : {
+            "$ref" : "#/components/schemas/ShownPractice"
+          },
+          "checked" : {
+            "$ref" : "#/components/schemas/ShownPractice"
+          },
+          "proposal" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PublicPageAddress" : {
+        "required" : [ "address", "link", "addedAt", "byPractice" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "link" : {
+            "type" : "string"
+          },
+          "addedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "byPractice" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "PublicPageProblem" : {
+        "required" : [ "type", "status", "code" ],
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "proposal" : {
+            "type" : "string"
+          }
+        }
+      },
       "RecordedCheck" : {
         "type" : "object",
         "required" : [ "kind", "by", "at" ],
@@ -4301,6 +4409,18 @@
           }
         }
       },
+      "ShownPractice" : {
+        "type" : "object",
+        "required" : [ "name" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          }
+        }
+      },
       "SignInRequest" : {
         "required" : [ "email", "password" ],
         "type" : "object",
@@ -4571,6 +4691,10 @@
           }
         }
       },
+      "StoppedPage" : {
+        "type" : "string",
+        "enum" : [ "SUSPENDED", "NO_NEW_REQUESTS" ]
+      },
       "StoredMode" : {
         "required" : [ "mode", "version" ],
         "type" : "object",
@@ -4600,6 +4724,29 @@
           "version" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "SwitchOffRequest" : {
+        "required" : [ "version" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "SwitchOnRequest" : {
+        "required" : [ "version" ],
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "address" : {
+            "type" : "string"
           }
         }
       },
@@ -4767,7 +4914,7 @@
       },
       "What" : {
         "type" : "string",
-        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE", "ROLE", "NUMBER_CALLED", "EMAIL" ]
+        "enum" : [ "NAME", "PHONE", "REPLY_INBOX", "SOFTWARE", "COLOUR", "STATE", "TIME_ZONE", "PALETTE", "ROLE", "NUMBER_CALLED", "EMAIL", "PUBLIC_PAGE_ADDRESS" ]
       },
       "WithdrawRequest" : {
         "required" : [ "inbox" ],
@@ -10201,6 +10348,479 @@
         "summary" : "Record Reset Call",
         "tags" : [ "Practice Admin Reset Resource" ],
         "x-sign-in" : "SUPER_ADMIN_OR_SUPPORT",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/public-page" : {
+      "get" : {
+        "operationId" : "getPublicPage",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Whether it is on, and its addresses",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get Public Page",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN_OR_SUPPORT",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/public-page/addresses" : {
+      "get" : {
+        "operationId" : "seePublicPage",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Whether it is on, and its addresses",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "See Public Page",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      },
+      "post" : {
+        "operationId" : "addPublicPageAddress",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddAddressRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It leads to the page, also when it did before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, also while acting in a practice",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "public-pages-closed, public-page-changed because the practice has chosen no address yet, or address-opens-page because one of its addresses looks the same. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "address-misshapen, or address-not-free without saying why",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPageProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "address-limit, after too many addresses that were refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Add Public Page Address",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "SUPER_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/public-page/off" : {
+      "post" : {
+        "operationId" : "switchPublicPageOff",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SwitchOffRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is off, also when it was before. Its addresses stay with the practice",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "public-page-changed, because the page showed something else. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Switch Public Page Off",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/public-page/on" : {
+      "post" : {
+        "operationId" : "switchPublicPageOn",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SwitchOnRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "It is on, also when it was before",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, practice-suspended, product-off, or practice-not-checked while a check is missing",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a practice of others",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "public-pages-closed when there are none yet, or public-page-changed because the page showed something else. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "address-misshapen, or address-not-free without saying why",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicPageProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "address-limit, after too many addresses that were refused",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Switch Public Page On",
+        "tags" : [ "Public Page Resource" ],
+        "x-sign-in" : "PRACTICE_ADMIN",
         "x-roles" : [ ]
       }
     },

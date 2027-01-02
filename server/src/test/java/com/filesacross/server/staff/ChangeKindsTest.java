@@ -26,7 +26,7 @@ class ChangeKindsTest {
           "each setting shows its own changes",
           List.of("SETTING_CHANGED"),
           "nothing was changed, only tried",
-          List.of("CODE_REFUSED", "INVITATION_REFUSED"),
+          List.of("CODE_REFUSED", "INVITATION_REFUSED", "PUBLIC_PAGE_ADDRESS_REFUSED"),
           "it follows a change of a setting, which is shown",
           List.of("SETTING_APPLIED"),
           "only FilesAcross checks practices and creates them",

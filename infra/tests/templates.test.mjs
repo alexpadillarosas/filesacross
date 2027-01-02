@@ -672,6 +672,13 @@ describe('the store of incoming files', () => {
     );
   });
 
+  it('opens no public page, whatever the settings of the server say', () => {
+    const lines = read('infra/server/bin/run-java').split('\n');
+    expect(lines.filter((line) => line.includes('PUBLIC_PAGES'))).toEqual([
+      'export FILESACROSS_PUBLIC_PAGES=',
+    ]);
+  });
+
   it('needs an address with encryption before practices can send files', () => {
     const start = (/** @type {Record<string, string>} */ settings, what = 'server') =>
       spawnSync('/bin/bash', ['infra/server/bin/run-java', what], {
