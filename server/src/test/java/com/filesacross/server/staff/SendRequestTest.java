@@ -1459,7 +1459,11 @@ class SendRequestTest {
     } else {
       clock.forward(Duration.ofMinutes(5));
       emails.sendDue();
-      assertThat(SentEmails.all()).isEmpty();
+      // Only the Patient hears something: that the records have arrived.
+      assertThat(SentEmails.all())
+          .singleElement()
+          .satisfies(email -> assertThat(email.text()).contains("have arrived"));
+      assertThat(people.left()).hasSize(1);
       // Nobody knows whether it left. That stays, and nothing of what it said (Story 3.8).
       assertThat(
               one(

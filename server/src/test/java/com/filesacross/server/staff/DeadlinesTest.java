@@ -253,7 +253,13 @@ class DeadlinesTest {
     runAt(end);
     assertThat(state()).isEqualTo("CLOSED NOT_SENT_IN_TIME");
     // The Patient, who signed it, still waits for records.
-    assertThat(waitingEmails()).containsExactly("PERSON_PROBLEM WAITING " + request);
+    // Nobody has checked this practice, so somebody phones.
+    assertThat(waitingEmails()).isEmpty();
+    assertThat(
+            helper.asAdministrator(
+                "SELECT about FROM transfers.patient_call WHERE request_id = '%s'"
+                    .formatted(request)))
+        .containsExactly("PROBLEM");
     // What was signed is kept. How long is for a later story.
     assertThat(momentOf("delete_at")).isEqualTo("none");
     assertThat(entries())

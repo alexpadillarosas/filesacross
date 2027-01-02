@@ -322,6 +322,24 @@ class CallAgainTest {
         .containsExactly("TELL_PATIENT", "TELL_PATIENT");
   }
 
+  /** It is the same call, so the day that somebody chose for it stays. */
+  @Test
+  void anotherProblemBringsBackNoCallThatWasPutOff() {
+    helper.asAdministrator(
+        "SET LOCAL session_replication_role = replica; UPDATE transfers.signing_pack SET patient_email = NULL WHERE id = '%s'"
+            .formatted(all.one().signingPack()));
+    var which = all.opened();
+    all.move(which, Status.REFUSED);
+    clock.forward(SECOND);
+    putOff(which, "PATIENT", "2026-12-28", version(which, "PATIENT")).then().statusCode(204);
+    clock.forward(SECOND);
+    all.close(which);
+    assertThat(seen.ids(all.one())).isEmpty();
+    clock.stopAt(moment("2026-12-28T00:00:00"));
+    assertThat(seen.reasons(all.one(), "patient-" + which.request()))
+        .containsExactly("TELL_PATIENT");
+  }
+
   // LATER_WRONG
 
   @ParameterizedTest

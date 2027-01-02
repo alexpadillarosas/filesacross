@@ -24,6 +24,7 @@ import com.filesacross.server.testing.TaskWays;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.FormWords;
 import com.filesacross.transfers.requests.PatientMessage;
 import com.filesacross.transfers.requests.Sendings;
 import com.filesacross.transfers.requests.Status;
@@ -111,14 +112,18 @@ class PatientMessagesTest {
                 all.one().id()));
     behindTheDatabase(
         """
+        INSERT INTO transfers.signed_form (pack_id, file_id, method, words, signed_at, practice_id)
+        SELECT id, gen_random_uuid(), 'TYPED', '%5$s', signed_at, practice_id
+          FROM transfers.signing_pack WHERE id = '%1$s';
         INSERT INTO transfers.signer_check (pack_id, seen, checked_by, checked_at, practice_id)
-        VALUES ('%s', 'An invented licence', '%s', '%s', '%s')\
+        VALUES ('%1$s', 'An invented licence', '%2$s', '%3$s', '%4$s')\
         """
             .formatted(
                 all.one().signingPack(),
                 all.one().practiceAdmin(),
                 clock.instant(),
-                all.one().id()));
+                all.one().id(),
+                FormWords.VERSION));
   }
 
   /** It is complete, but something is missing. No button does this yet. */
@@ -512,7 +517,8 @@ class PatientMessagesTest {
     assertThat(rows(which)).containsExactly("SENT SENT");
     assertThat(calls(which)).containsExactly("PROBLEM");
     assertThat(shown(which)).containsExactly("PROBLEM");
-    assertThat(all.page(which).getString("waiting.calls[0].phone")).isNull();
+    assertThat(all.page(which).getString("waiting.calls.find { it.about == 'PATIENT' }.phone"))
+        .isNull();
   }
 
   /** Nobody has signed. Whoever was going to isn't known, and it may not be for the Patient. */
@@ -579,7 +585,7 @@ class PatientMessagesTest {
         "SELECT count(*) FROM transfers.request WHERE id = '%s'".formatted(which.request());
     // The database trusts only its own clock for how long ago it was closed.
     behindTheDatabase(
-        "UPDATE transfers.request SET closed_at = now() - interval '7 days' WHERE id = '%s'"
+        "UPDATE transfers.request SET closed_at = now() - interval '7 days', only_waited = true WHERE id = '%s'"
             .formatted(which.request()));
     clock.forward(Duration.ofDays(29));
     all.cleanUp();
@@ -1028,10 +1034,13 @@ class PatientMessagesTest {
       assertThat(rows(which)).isEqualTo(hasEmail ? List.of("SENT WAITING " + PATIENT) : List.of());
       assertThat(calls(which)).isEqualTo(hasEmail ? List.of() : List.of("SENT"));
 
-      var address = why == NotThere.REMOVED ? "third@middle.example" : which.address();
-      if (why != NotThere.REMOVED) {
-        // Without this, nobody can send it there again.
+      // Nobody can send it again to an address that is as it was.
+      var isConfirmedAgain = why == NotThere.RETURNED || why == NotThere.NO_MAILBOX;
+      var address = isConfirmedAgain ? which.address() : "third@middle.example";
+      if (isConfirmedAgain) {
         ways.confirm(all.two(), which.entry(), address);
+      } else if (why != NotThere.REMOVED) {
+        practices.replaceAddress(all.two(), which.entry(), address);
       }
       which = all.sendAgain(ways.sentTo(which, address));
       assertThat(leave()).hasSize(hasEmail ? 1 : 0);

@@ -74,6 +74,8 @@ class StopRequestTest {
     helper.startEmpty();
     both = practices.add();
     practices.nothingIsSigned();
+    // Nobody must phone yet.
+    helper.asAdministrator("TRUNCATE transfers.patient_call");
     practices.check(both.one(), "0255501199");
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
@@ -344,7 +346,7 @@ class StopRequestTest {
     assertThat(placesOf(NOTE)).containsExactly("transfers.request.closed_note");
     var page = open(first);
     assertThat(page.getString("closedNote")).isEqualTo(NOTE);
-    assertThat(page.getString("history[0].choice")).isEqualTo("OTHER");
+    assertThat(page.getString("history.find { it.choice != null }.choice")).isEqualTo("OTHER");
     assertThat(page.prettify().split(NOTE, -1)).hasSize(2);
     var history =
         postIn(
@@ -812,7 +814,10 @@ class StopRequestTest {
         .containsExactly("NOT_POSSIBLE");
     assertThat(helper.asAdministrator("SELECT count(*) FROM transfers.signed_form"))
         .containsExactly("0");
-    assertThat(entries().getLast()).startsWith("SIGNING_ENDED PERSON " + staff.id());
+    // The last two: the form is over, and the Patient hears of the third one.
+    assertThat(entries().get(entries().size() - 2))
+        .startsWith("SIGNING_ENDED PERSON " + staff.id());
+    assertThat(entries().getLast()).isEqualTo(emailed(third, "WITHDRAWN"));
   }
 
   /** LAST_ONE: a code that nobody scanned yet opens nothing either. */

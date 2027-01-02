@@ -533,19 +533,23 @@ class WebsiteRequestTest {
   }
 
   /**
-   * Staff never sent it, so nobody hears of a problem with it, and the page says so before the
-   * press. That somebody withdrew it is told like any other.
+   * Somebody put it in order, and Staff never sent it. So nobody hears of a problem with it, and
+   * the page says so before the press. That somebody withdrew it is told like any other.
    */
-  @Test
-  void whoeverSignedOnThePageHearsOnlyOfAWithdrawal() {
-    var before = open(typed);
+  @ParameterizedTest
+  @ValueSource(strings = {"close", "withdraw"})
+  void whoeverSignedOnThePageHearsOnlyOfAWithdrawal(String how) {
+    move(listed, Status.READY_TO_SEND);
+    var before = open(listed);
     assertThat(before.getString("stop.onClosing.telling")).isEqualTo("NOBODY");
     assertThat(before.getString("stop.onWithdrawal.telling")).isEqualTo("EMAIL");
-    end(typed, "close");
-    assertThat(newsAbout(typed)).isEmpty();
-    end(listed, "withdraw");
-    assertThat(newsAbout(listed))
-        .containsExactlyInAnyOrder("PERSON_WITHDRAWN " + PageVisitor.ADDRESS, "PERSON_EMAILED");
+    end(listed, how);
+    if (how.equals("close")) {
+      assertThat(newsAbout(listed)).isEmpty();
+    } else {
+      assertThat(newsAbout(listed))
+          .containsExactlyInAnyOrder("PERSON_WITHDRAWN " + PageVisitor.ADDRESS, "PERSON_EMAILED");
+    }
   }
 
   /** Also when its time is over after somebody put it in order. */

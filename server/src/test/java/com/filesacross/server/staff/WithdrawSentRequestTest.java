@@ -391,8 +391,10 @@ class WithdrawSentRequestTest {
     // Of everything that waited, only the news of the end leaves.
     emails.sendDue();
     assertBothHearOfTheEnd();
-    // The end, and that the Patient is emailed.
-    assertThat(history(opened)).hasSize(2);
+    // The end, and that the Patient is emailed. After a refusal they know of the problem already,
+    // or that email isn't needed any more.
+    assertThat(history(opened))
+        .hasSize(!status.equals("REFUSED") ? 2 : kind.equals("withdraw") ? 3 : 1);
     assertThat(outside())
         .containsExactly(
             "1 %s %s"
@@ -844,7 +846,8 @@ class WithdrawSentRequestTest {
         });
     down.sendDue();
     assertThat(page(opened).getString("told")).isEqualTo("WAITING");
-    for (var hour = 0; hour < 12; hour++) {
+    // Each time it ends after the first one that fails, and there are two.
+    for (var hour = 0; hour < 24; hour++) {
       clock.forward(Duration.ofHours(1));
       down.sendDue();
     }

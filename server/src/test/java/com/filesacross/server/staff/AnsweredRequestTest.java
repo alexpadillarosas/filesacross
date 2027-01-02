@@ -406,16 +406,12 @@ class AnsweredRequestTest {
           assertThat(email.to()).isEqualTo(address);
           assertThat(SentEmails.tokenIn(email)).isNotEqualTo(old.token());
         });
-    assertThat(history().subList(history().size() - 3, history().size()))
+    assertThat(history().subList(history().size() - 2, history().size()))
         .satisfies(entries -> {
           assertThat(entries.get(0)).startsWith("SENDING_STARTED PERSON");
           assertThat(entries.get(1))
               .startsWith("REQUEST_STATUS_CHANGED JOB")
               .contains("\"SENT\"", "\"REFUSED\"");
-          // The email to the Patient about the problem hadn't left.
-          assertThat(entries.get(2))
-              .startsWith("PERSON_NOT_EMAILED JOB")
-              .contains("\"PROBLEM\"", "\"OVERTAKEN\"");
         });
   }
 
