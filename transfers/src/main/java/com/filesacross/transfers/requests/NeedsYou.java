@@ -100,7 +100,6 @@ public class NeedsYou {
         .thenComparing(
             task -> isComing(task, today) ? task.appointment() : null,
             Comparator.nullsLast(Comparator.naturalOrder()))
-        .thenComparing(Task::since)
         .thenComparing(Task::id);
   }
 

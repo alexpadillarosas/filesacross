@@ -846,7 +846,7 @@ public class RequestResource {
           : new SentAnswer(
               sent.address(),
               sent.isUrgent(),
-              sent.email(),
+              EmailState.RETURNED,
               sent.remindedOn(),
               sent.lockedAt(),
               sent.news(),

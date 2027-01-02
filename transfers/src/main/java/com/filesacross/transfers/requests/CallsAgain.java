@@ -107,7 +107,7 @@ public class CallsAgain {
     var viewer = Viewer.of(connection, gate, who, clock.instant());
     var needs = RequestRows.withIds(connection, viewer, List.of(request)).get(request).needs();
     var now = needs.version(keys, request, about);
-    if (now == null || !now.equals(version)) {
+    if (now == null) {
       return new CallAgainResult.ChangedMeanwhile();
     }
     var before = needs.until(about);

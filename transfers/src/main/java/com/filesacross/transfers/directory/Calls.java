@@ -154,7 +154,7 @@ public class Calls {
             .filter(row -> row.aboutMark() == null ? mayDecide : mayDecideAgain)
             .toList();
     var own =
-        SamePerson.among(connection, rows.stream().map(Row::calledBy).distinct().toList(), person);
+        java.util.Set.of(person);
     var others = new ArrayList<Row>();
     for (var row : rows) {
       // What decide asks before it says yes. Only few calls wait at a practice.

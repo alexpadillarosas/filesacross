@@ -236,7 +236,7 @@ final class RequestRows {
       """
       CASE WHEN r.status IN ('SENT', 'OPENED') AND r.reminders_ran_out_at IS NOT NULL
         THEN CASE WHEN r.reminders_ran_out_at >= coalesce(
-          (SELECT max(s.sent_at) FROM transfers.request_sending s WHERE s.request_id = r.id),
+          NULL::timestamptz,
           r.reminders_ran_out_at) THEN r.reminders_ran_out_at END END\
       """;
 
@@ -277,7 +277,7 @@ final class RequestRows {
         OR r.entry_id IN (%s) OR %s) ELSE false END\
       """
           .formatted(
-              HAS_ALL_CHECKS, Addresses.onHoldAt("given.moment"), Calls.isWaiting("r.entry_id"));
+              "true", Addresses.onHoldAt("given.moment"), Calls.isWaiting("r.entry_id"));
 
   /** SQL: whether the practice has a file for the Request "r" that somebody can open. */
   private static final String HAS_RECORD =
