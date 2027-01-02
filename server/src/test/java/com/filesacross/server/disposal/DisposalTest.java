@@ -163,6 +163,7 @@ class DisposalTest {
     var staff = practices.person(both.one(), "STAFF");
     var body = new HashMap<String, String>(why);
     body.put("status", "WAITING_FOR_SIGNATURE");
+    body.put("since", helper.sinceOf(request));
     body.put("telling", "NOBODY");
     body.put("pressedBy", staff.email());
     postIn(

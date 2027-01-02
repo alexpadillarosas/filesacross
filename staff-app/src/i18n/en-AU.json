@@ -1086,7 +1086,8 @@
       "REQUEST_TO_SIGN": "Time to sign a Request",
       "REQUEST_TO_SEND": "Time to send a signed Request",
       "TIME_TO_UNDO": "Time to undo sending",
-      "SENDINGS_PER_DAY": "How often one Request can be sent within 24 hours",
+      "SENDINGS_PER_DAY": "How often somebody can press \"Send\" for one Request within 24 hours",
+      "SENT_PER_DAY": "How often one Request can be sent within 24 hours",
       "UPLOAD_LINK": "How long the link for an Old Practice works",
       "UPLOAD_LINK_EXTENSION": "How much time a press of \"Extend\" gives a link",
       "UPLOAD_LINK_WARNING": "Warning before the link for an Old Practice ends",
@@ -1182,6 +1183,7 @@
       "REQUEST_TO_SEND": "It starts with the signature. A signed Request that nobody has sent by then is closed.",
       "TIME_TO_UNDO": "After somebody presses \"Send\", the email waits this long, and they can still stop it.",
       "SENDINGS_PER_DAY": "Each press of \"Send\" counts, also when it is undone. Far more than anybody needs.",
+      "SENT_PER_DAY": "Every request email with a link counts: the first one, one to another address, and one after the Request was opened again. One that surely never left doesn't count, and neither do reminders.",
       "UPLOAD_LINK_EXTENSION": "The link for an Old Practice can be extended as often as somebody wants, up to the longest time that one link can work.",
       "UPLOAD_LINK_WARNING": "An email goes to the Reply Inbox of the practice so long before the end, and the list shows the day from then on. It is the address that FilesAcross checked last, also when the practice has a newer one. When this is longer than half of the time of a link, the email goes halfway.",
       "UPLOAD_LINK": "It starts when the email with the link leaves. Until then, the Old Practice can upload the record. FilesAcross can set a shorter limit for all practices. A new link then works only until that limit.",
@@ -1929,6 +1931,7 @@
       "NOT_SENT_IN_TIME": "Closed: not sent in time",
       "CLOSED_BY_STAFF": "Closed by your practice"
     },
+    "anotherSameHelp": "This form begins with the details of the patient and with the same Old Practice. Check them, because something may have changed. It needs a new signature and a new check of the patient.",
     "anotherHelp": "This form begins with the details of the patient. Choose the Old Practice that you want to ask now. It needs a new signature and a new check of the patient.",
     "entry": {
       "rejected": "FilesAcross couldn't accept this clinic's entry. Choose another one.",
@@ -2200,6 +2203,13 @@
     "withdrawHelp": "Withdraw it only if the patient changed their mind and doesn't give permission any more. If your practice has another reason, close the Request instead.",
     "noUndo": "You can't undo this. If the Request is needed after all, prepare a new one.",
     "noUndoSigned": "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.",
+    "undoUnsigned": "You can open it again until it is deleted.",
+    "undoUnsignedOthers": "You can open it again until it is deleted, but not once the form is signed for the others.",
+    "undoSigned": "You can open it again before {{day}}, without a new signature.",
+    "undoSent": "You can open it again before {{day}}, without a new signature. The Old Practice then needs a new link.",
+    "undoTooOld": "You can't open it again, because its signature is too old. If the Request is needed after all, prepare a new one, which needs a new signature.",
+    "undoNewer": "You can't open it again while {{reference}}, which goes to the same Old Practice, isn't closed.",
+    "undoNotBelieved": "If somebody opens it again, the patient must be checked again before anything is sent.",
     "closeTitle": "Close this Request?",
     "closeHelp": "Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.",
     "deleted_one": "Nobody has signed this Request. {{count}} day after it ends, it is deleted for good, with its History. The patient's details are deleted too, once no other Request of the same signature needs them. All that stays is a note that one Request was deleted, without any details.",
@@ -2218,6 +2228,7 @@
       "EMAIL": "We tell {{name}} by email that the Request has ended, and ask them not to send anything. The email doesn't say why.",
       "PHONE": "We can't tell {{name}} by email, because the address that got the Request isn't used any more. Please phone them: {{phone}}.",
       "PHONE_UNSURE": "We don't know whether the email with the link has left. {{name}} may have it, and we don't send them another email. Please phone them: {{phone}}.",
+      "PHONE_NOT_TOLD": "{{name}} had this Request before. Our email saying that it had ended never arrived, and we don't send another one. Please phone them: {{phone}}.",
       "PHONE_EARLIER": "The newest email with the link hasn't left, so we don't send an email about the end. But {{name}} may have got an earlier one. Please phone them: {{phone}}."
     },
     "told": {
@@ -2263,6 +2274,10 @@
     "doneSent": {
       "withdraw": "The Request is withdrawn. Its link doesn't work any more.",
       "close": "The Request is closed. Its link doesn't work any more."
+    },
+    "endedInstead": {
+      "withdraw": "If the patient has changed their mind, open this Request again and then withdraw it. Until then, somebody else can still open it and send it.",
+      "notBelieved": "If you don't believe that this person is the patient, open this Request again and then close it with that reason. Until then, the earlier check of the patient still counts."
     },
     "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
     "again": "Try again",
@@ -2439,6 +2454,7 @@
       }
     },
     "statusTo": "The status is now: {{to}}.",
+    "reopened": "The Request was opened again. Its status is now: {{to}}.",
     "statusFromTo": "The status changed from \"{{from}}\" to \"{{to}}\".",
     "closed": "The Request ended. {{reason}}.",
     "closedFor": "The Request ended. {{reason}}: {{choice}}.",
@@ -2616,6 +2632,51 @@
       "not-found": "This Request wasn't found in your practice."
     }
   },
+  "reopen": {
+    "title": "Open this Request again",
+    "cannotTitle": "This Request can't be opened again",
+    "toSend": "You can open it again before {{day}}, because its signature still counts until then. It is ready to send then, and nobody has to sign again.",
+    "toCheck": "You can open it again before {{day}}, because its signature still counts until then. Somebody must check it first then, as every new Request from your website.",
+    "oldLink": "Opening it sends nothing. The old link stays closed. The Old Practice gets a new one when somebody presses \"Send\".",
+    "nothingSent": "Opening it sends nothing. The Old Practice hears nothing until somebody presses \"Send\".",
+    "withdraw": "If the patient has changed their mind, open this Request again and then withdraw it. Then nobody can send it.",
+    "toSign": "Nobody has signed it, so it is deleted on {{day}} or soon after. Until then, you can open it again. It waits for the signature then, with the full time.",
+    "toSignNoDay": "Nobody has signed it. You can open it again. It waits for the signature then, with the full time.",
+    "othersWait": "The same form is still waiting for a signature for other Old Practices. Once it is signed without this one, you can't open this one any more.",
+    "notBelieved": "Somebody closed it because they didn't believe that this person is the patient. Nothing is sent before somebody checks the patient again.",
+    "wrongDetails": "Somebody closed it because something in it is wrong. Opening it again corrects nothing. Look at the details before anybody signs or sends it.",
+    "open": "Open it again",
+    "busy": "Please wait",
+    "done": "This Request is open again. Nothing was sent.",
+    "doneSent": "This Request was opened again, and somebody has sent it since. Its status says how it stands now.",
+    "deleted": "It is deleted on {{day}} or soon after.",
+    "other": "Open the Request {{reference}}",
+    "new": "Prepare a new Request",
+    "newHelp": "It begins with the details of the patient and with the same Old Practice. It needs a new signature and a new check of the patient.",
+    "newHelpRejected": "It begins with the details of the patient. Choose an Old Practice there, because FilesAcross couldn't accept the one of this Request. It needs a new signature and a new check of the patient.",
+    "why": {
+      "WITHDRAWN": "The patient changed their mind. To ask again, you need a new signature.",
+      "NOT_SIGNED": "Nobody signed it in time.",
+      "NOT_SENT_IN_TIME": "It was signed, but nobody sent it in time. Its signature is too old now.",
+      "NOT_OUR_PATIENT": "This person isn't a patient of your practice.",
+      "NOT_ON_FORM": "It was closed before the form was signed. So the signature isn't for this Old Practice.",
+      "SIGNATURE_TOO_OLD": "Its signature is too old. It counted only before {{day}}.",
+      "NEWER_REQUEST": "The same form has another Request to this Old Practice, which isn't closed.",
+      "UNKNOWN": "It was closed for a reason that this page doesn't know yet."
+    },
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again",
+    "refused": {
+      "failed": "We can't say whether the Request is open again, because the server didn't answer. Please try again: it is never opened twice.",
+      "session-changed": "Nothing was changed, because you were signed out or your account changed meanwhile. Please try again.",
+      "request-changed": "Something else happened to this Request meanwhile. This is how it stands now.",
+      "cannot-reopen": "Nothing was changed, because this Request can't be opened any more. You can read why here.",
+      "product-off": "Nothing was changed, because FilesAcross has stopped new requests for your practice.",
+      "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
+      "practice-suspended": "Nothing was changed, because your practice is suspended.",
+      "not-found": "This Request wasn't found in your practice. Perhaps it was deleted."
+    }
+  },
   "linkTime": {
     "title": "How long the link works",
     "until": "The link of the Old Practice works until {{moment}}.",
@@ -2651,7 +2712,7 @@
     "sentTo": "Sent to",
     "address": "Confirmed email address",
     "confirmedOn": "Confirmed by phone on",
-    "notLeft": "It didn't leave before the Request was sent again",
+    "notLeft": "It never left",
     "help": "The Old Practice gets an email with the name and phone number of your practice, the reference and a link. It says nothing about the patient.",
     "urgent": "Mark it as urgent",
     "urgentHelp": "The email then starts with \"Urgent\". It doesn't say why.",
@@ -2692,7 +2753,7 @@
       "FAILED": "The email never reached the Old Practice, and nothing tries it again. Phone the Old Practice: {{phone}}.",
       "NOT_TRIED": "The email service didn't try to deliver this email, and this Request can't be sent again to the same address. Phone the Old Practice: {{phone}}. Or withdraw this Request and prepare a new one."
     },
-    "limit": "Nothing was sent, because \"Send\" was pressed too many times for this Request within 24 hours. You can send it at {{time}} on {{date}}.",
+    "limit": "Nothing was sent, because this Request was sent too many times within 24 hours, or \"Send\" was pressed too many times. You can send it at {{time}} on {{date}}.",
     "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
     "again": "Try again",
     "refused": {
@@ -2860,7 +2921,7 @@
     "oldHelp": "The corrected form takes the place of these signed Requests, but none of them is closed by itself. Close each one that isn't needed any more.",
     "old": "{{reference}}, {{name}} (opens in a new tab)",
     "close": "Close {{reference}}, {{name}}",
-    "question": "Close {{reference}}, {{name}}? You can't undo this. It stays in your finished Requests, with the signed form and the reason \"Something in the Request is wrong\".",
+    "question": "Close {{reference}}, {{name}}? {{undo}} It stays in your finished Requests, with the signed form and the reason \"Something in the Request is wrong\".",
     "closeNow": "Close this old Request",
     "keep": "Keep it open",
     "sent": "This one was sent or changed meanwhile, so it can be ended only on its own page.",

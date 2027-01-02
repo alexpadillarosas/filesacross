@@ -62,6 +62,7 @@ class SettingTest {
     assertRange(Setting.UNSIGNED_REQUEST_KEPT, 30, 7, 90);
     assertRange(Setting.TIME_TO_UNDO, 10, 5, 60);
     assertRange(Setting.SENDINGS_PER_DAY, 20, 5, 100);
+    assertRange(Setting.SENT_PER_DAY, 3, 1, 10);
     assertRange(Setting.UPLOAD_LINK, 60, 14, 180);
     assertRange(Setting.OPEN_LIST_REFRESH, 15, 5, 60);
     assertRange(Setting.NOTES_PER_DAY, 50, 5, 500);

@@ -165,6 +165,9 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
+  'POST requests/{request}/reopen': {
+    ...{ ...SHORT, in: 'reopenable', press: () => press(words.reopen.open) },
+  },
   'POST signing-packs/{pack}/patient-check': {
     ...LONG,
     in: 'toSign',
@@ -524,6 +527,8 @@ describe('while names are hidden', () => {
       ...[URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     ],
     finished: [TO_FORM],
+    reopenable: ['button Open it again', TO_FORM],
+    signatureTooOld: ['a Prepare a new Request /prepare/pack/another', TO_FORM],
     complete: [TO_FORM],
     rejected: ['a Correct the details /prepare/pack', TO_FORM, ...DEVICES, ...ENDS],
     merged: [TO_FORM, ...DEVICES, ...ENDS],

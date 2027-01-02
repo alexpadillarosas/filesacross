@@ -145,6 +145,35 @@ public class History {
     }
   }
 
+  /**
+   * @param into how often it got the status
+   * @param outOf how often it had it no more afterwards
+   */
+  public record Turns(int into, int outOf) {}
+
+  /** What happened with one status of this from a moment on. */
+  public static Turns turns(Connection connection, UUID subject, Enum<?> status, Instant from)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*) FILTER (WHERE details #>> '{STATUS,NEW}' = ?),
+              count(*) FILTER (WHERE details #>> '{STATUS,OLD}' = ?)
+            FROM core.history
+            WHERE subject_id = ? AND happened_at >= ?
+              AND details #>> '{STATUS,OLD}' IS DISTINCT FROM details #>> '{STATUS,NEW}'\
+            """)) {
+      question.setString(1, status.name());
+      question.setString(2, status.name());
+      question.setObject(3, subject);
+      question.setObject(4, from.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return new Turns(answer.getInt(1), answer.getInt(2));
+      }
+    }
+  }
+
   /** When the last entry about this was written, not after a moment. */
   public static Optional<Instant> lastUntil(Connection connection, UUID subject, Instant moment)
       throws SQLException {

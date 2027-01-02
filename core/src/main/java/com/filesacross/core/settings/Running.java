@@ -69,6 +69,7 @@ public enum Running {
           SUSPENSION_REMINDER,
           TIME_TO_UNDO,
           SENDINGS_PER_DAY,
+          SENT_PER_DAY,
           SHARED_ENTRIES_PER_DAY,
           SHARED_ENTRY_CALLS_PER_DAY,
           UNFINISHED_FILES,

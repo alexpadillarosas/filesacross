@@ -805,6 +805,7 @@ class TeamTest {
     WITHDRAW_PATIENT_CHECK,
     WITHDRAW_REQUEST,
     CLOSE_REQUEST,
+    REOPEN_REQUEST,
     SEND_REQUEST,
     UNDO_SENDING,
     UNLOCK_LINK,
@@ -956,6 +957,14 @@ class TeamTest {
     }
     if (what == Waiting.EXTEND_LINK) {
       practices.openLink(both.one());
+    }
+    if (what == Waiting.REOPEN_REQUEST) {
+      helper.asAdministrator(
+          """
+          UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF',
+            closed_choice = 'NOT_NEEDED', sign_by = NULL WHERE id = '%s'\
+          """
+              .formatted(both.one().request()));
     }
     if (what == Waiting.UNLOCK_LINK) {
       practices.openLink(both.one());
@@ -1150,8 +1159,15 @@ class TeamTest {
                       admin.email(),
                       "status",
                       "WAITING_FOR_SIGNATURE",
+                      "since",
+                      helper.sinceOf(both.one().request()),
                       "telling",
                       "NOBODY"));
+          case REOPEN_REQUEST ->
+              postIn(
+                  session,
+                  own + "/requests/%s/reopen".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "since", clock.instant().toString()));
           case CLOSE_REQUEST ->
               postIn(
                   session,
@@ -1161,6 +1177,8 @@ class TeamTest {
                       admin.email(),
                       "status",
                       "WAITING_FOR_SIGNATURE",
+                      "since",
+                      helper.sinceOf(both.one().request()),
                       "telling",
                       "NOBODY",
                       "choice",
@@ -1317,6 +1335,7 @@ class TeamTest {
         "SHOW_FORM_CODE",
         "WITHDRAW_REQUEST",
         "CLOSE_REQUEST",
+        "REOPEN_REQUEST",
         "SEND_REQUEST",
         "UNDO_SENDING",
         "UNLOCK_LINK",

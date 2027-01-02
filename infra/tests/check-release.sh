@@ -1368,6 +1368,8 @@ REFUSED NOT_SCANNABLE"
     "$(echo "add 1 $line 14 $one ADDRESS_CONFIRMED_AGAIN $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   check "and a request whose time was over" test \
     "$(echo "add 1 $line 15 $one REQUEST_EXPIRED $about" | log_one)" = ok
+  check "and a request that was opened again" test \
+    "$(echo "add 1 $line 16 $one REQUEST_REOPENED $about" | log_one)" = ok
   while IFS= read -r question; do
     check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
   done <<END
@@ -1392,6 +1394,7 @@ add 1 $line 10 $one ADDRESS_REPLACED $about
 add 1 $line 10 $one ADDRESS_CONFIRMED_AGAIN $about
 add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_EXPIRED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one REQUEST_REOPENED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $about Invented note
 add 1 $line 10 $one REQUEST_WITHDRAWN $about Invented Patient
@@ -1399,7 +1402,7 @@ add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
 add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
 END
-  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 7
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 8
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
   check "a store that refuses is a failure" test \
     "$(echo "add 1 $line 13 $one REQUEST_WITHDRAWN $about" | log_one)" = failed

@@ -62,7 +62,12 @@ public record OutsideEntry(
      * A Request that closed by itself, because the time of its link was over. As with one that was
      * closed, the practice can open it again later, but its Old Practice reads another reason.
      */
-    REQUEST_EXPIRED
+    REQUEST_EXPIRED,
+    /**
+     * A Request. The practice opened it again, to the step before it was sent. So whatever had been
+     * sent for it stays dead. It can end again later, so its entries count in their order.
+     */
+    REQUEST_REOPENED
   }
 
   /** Of the text below. Whoever reads the log refuses one that it doesn't know. */

@@ -309,6 +309,11 @@ public enum Setting {
   SENDINGS_PER_DAY(
       "request.sendings-per-day", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
+   * Of one request, whatever the reason for each was. One whose email surely never left doesn't
+   * count. So nobody fills the mailbox of another business.
+   */
+  SENT_PER_DAY("request.sent-per-day", Type.COUNT, 3, 1, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
    * For the link with which somebody sends files to the practice. The clock starts when it is sent.
    */
   UPLOAD_LINK(

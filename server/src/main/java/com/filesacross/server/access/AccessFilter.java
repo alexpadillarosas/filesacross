@@ -36,6 +36,7 @@ public class AccessFilter {
           Action.CHANGE_REQUEST,
           Action.WITHDRAW_REQUEST,
           Action.CLOSE_REQUEST,
+          Action.REOPEN_REQUEST,
           Action.CHECK_PRIVATE_PERSON,
           Action.CHECK_SIGNER,
           Action.SEE_WHO_OPENED_REQUEST,
