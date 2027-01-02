@@ -224,7 +224,7 @@ public class PatientMessages implements ModuleEmails {
     var telling =
         facts == null ? PersonTelling.NOBODY : tellingOf(connection, facts, message).telling();
     var isNews = telling == PersonTelling.EMAIL || telling == PersonTelling.CALL;
-    endWaiting(connection, request, other -> !PatientNews.canBeTrue(other, to, reason));
+    endWaiting(connection, request, other -> isNews || !PatientNews.canBeTrue(other, to, reason));
     if (telling == PersonTelling.CALL) {
       calls.add(connection, request, message);
     } else if (telling == PersonTelling.EMAIL) {
@@ -268,7 +268,7 @@ public class PatientMessages implements ModuleEmails {
   private Told tellingOf(Connection connection, Facts facts, PatientMessage message)
       throws SQLException {
     var reader = facts.reader();
-    if (message == PatientMessage.PROBLEM && facts.isOnlyOnPage()) {
+    if (message == null) {
       // However it ends. Staff haven't sent it, so the story of these forms (7.5) tells of every
       // end but a withdrawal, in words of its own.
       return new Told(PersonTelling.NOBODY, reader);
