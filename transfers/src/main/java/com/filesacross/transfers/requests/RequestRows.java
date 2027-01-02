@@ -839,7 +839,7 @@ final class RequestRows {
    * have asked for more files since and confirmed those, and then it isn't so any more.
    */
   static final String IS_ARRIVED =
-      "coalesce(r.status = 'COMPLETE' AND r.arrived_at IS NOT NULL, false)";
+      "coalesce(r.status = 'COMPLETE' AND r.arrived_at = r.status_since, false)";
 
   /** As {@link #IS_ARRIVED}. */
   static boolean isArrived(Connection connection, UUID request) throws SQLException {

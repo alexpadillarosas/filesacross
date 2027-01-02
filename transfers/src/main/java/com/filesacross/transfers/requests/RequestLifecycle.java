@@ -413,7 +413,6 @@ public class RequestLifecycle {
         // It was sent, ended and opened before, so what waits would say something wrong. What has
         // left stays, because it can still come back.
         outbox.removeWaiting(connection, Outbox.Subject.endedRequest(request));
-        outbox.removeWaiting(connection, Outbox.Subject.arrivedRequest(request));
       }
     } else if (to == Status.RECEIVED) {
       // Also after files were left out. The story with the missing file (4.13) decides here when
