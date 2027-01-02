@@ -126,7 +126,7 @@ public class MoreFiles {
             return new MoreFilesResult.Limit(wait.get());
           }
           // The new link takes the place of the one with which they were sent.
-          if (MissingFiles.needsWarning(connection, request, shown.endsAdditions())) {
+          if (false) {
             return new MoreFilesResult.AdditionsRunning();
           }
           var actor = Actor.person(who.person());
