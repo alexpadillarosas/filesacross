@@ -247,6 +247,48 @@ class EndpointTest {
     }
   }
 
+  /**
+   * How a file is uploaded stands only with the scan of a form on paper. Otherwise a later endpoint
+   * could give Staff the address of a file that an Old Practice sent.
+   */
+  @Test
+  void onlyAPaperFormTellsStaffHowToUpload() throws IOException {
+    var document = document("staff");
+    var found = new ArrayList<String>();
+    for (var path : document.path("paths").properties()) {
+      for (var operation : path.getValue().properties()) {
+        for (var schema : schemasOf(document, operation.getValue())) {
+          if (Set.of("PartAddress", "ContinuedFile", "PaperScanFile", "UploadLimits")
+              .contains(schema)) {
+            found.add(operation.getKey() + " " + path.getKey() + " " + schema);
+          }
+        }
+      }
+    }
+    var paper = "/api/staff/practices/{practice}/requests/{request}/paper-form";
+    assertThat(found)
+        .containsExactlyInAnyOrder(
+            "get " + paper + " PaperScanFile",
+            "get " + paper + " UploadLimits",
+            "post " + paper + "/files/{file}/part PartAddress",
+            "post " + paper + "/files/{file}/continue ContinuedFile");
+  }
+
+  /** The names of all schemas to which this leads, also through other schemas. */
+  private static Set<String> schemasOf(JsonNode document, JsonNode from) {
+    var names = new HashSet<String>();
+    var next = new ArrayList<>(List.of(from));
+    while (!next.isEmpty()) {
+      for (var target : next.removeLast().findValuesAsString("$ref")) {
+        var name = target.substring(target.lastIndexOf('/') + 1);
+        if (names.add(name)) {
+          next.add(document.at("/components/schemas").path(name));
+        }
+      }
+    }
+    return names;
+  }
+
   /** The build writes the documents before the tests run. */
   private static JsonNode document(String name) throws IOException {
     return new ObjectMapper().readTree(Files.readString(OwnFolder.openApi(name)));
