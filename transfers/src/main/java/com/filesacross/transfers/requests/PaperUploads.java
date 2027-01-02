@@ -120,7 +120,7 @@ public class PaperUploads {
           // Whoever changes a Request holds its pack.
           PackRows.hold(connection, pack.get());
           var found = PackRows.read(connection, pack.get()).orElseThrow();
-          return true
+          return found.canBeSigned() && found.request(by.request()).isWaiting()
               ? work.run(connection)
               : new UploadResult.Closed();
         });
