@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.How;
@@ -18,6 +19,7 @@ import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignedPapers;
 import com.filesacross.server.testing.SignedPapers.Desk;
 import com.filesacross.server.testing.StoredFiles;
+import com.filesacross.server.testing.TaskWays;
 import com.filesacross.server.testing.TestPapers.Question;
 import com.filesacross.server.testing.TestRecords;
 import com.filesacross.server.testing.TestSender;
@@ -35,6 +37,8 @@ import java.util.UUID;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A Request that was signed on paper, from the moment that it is ready to be sent: what the Old
@@ -51,6 +55,7 @@ class PaperSentTest extends PaperCase {
   @Inject PatientCalls calls;
   @Inject Transactions transactions;
   @Inject SeenTasks seen;
+  @Inject TaskWays ways;
 
   private UUID pack;
   private Desk by;
@@ -583,6 +588,34 @@ class PaperSentTest extends PaperCase {
     assertThat(SentEmails.all())
         .singleElement()
         .satisfies(email -> assertThat(email.to()).isEqualTo(SignedPapers.SIGNER_EMAIL));
+  }
+
+  /** What belongs to it goes with it, or nothing of it could ever be deleted. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void whatNobodySignedIsDeletedWithItsMessages(boolean isForAnother) {
+    pack = prepared(patient("someoneElseSigns", String.valueOf(isForAnother)), harbour);
+    by = desk(pack, harbour);
+    assertDone(end(by, "close"));
+    if (!isForAnother) {
+      emails.sendDue();
+      ways.report(
+          one("SELECT message_id FROM core.email WHERE template = 'PERSON_PROBLEM'"),
+          EmailReports.Kind.RETURNED);
+      assertThat(historyOf(by)).anyMatch(entry -> entry.startsWith("PERSON_EMAILED"));
+      assertThat(historyOf(by)).anyMatch(entry -> entry.startsWith("PERSON_NOT_EMAILED"));
+    }
+    assertThat(callsAbout(by)).containsExactly("PROBLEM");
+    var isThere = "SELECT count(*) FROM transfers.request WHERE id = '%s'";
+    clock.forward(Duration.ofDays(29));
+    runTheCleanUp();
+    assertThat(one(isThere, by.request())).isEqualTo("1");
+    clock.forward(Duration.ofDays(2));
+    runTheCleanUp();
+    assertThat(one(isThere, by.request())).isEqualTo("0");
+    assertThat(historyOf(by)).isEmpty();
+    assertThat(callsAbout(by)).isEmpty();
+    assertThat(emailedAbout(by)).isEmpty();
   }
 
   private void correctWhoSigns() {

@@ -570,38 +570,6 @@ class PatientMessagesTest {
     return new Sent(all.one(), null, request.toString(), null, null);
   }
 
-  /** What belongs to it goes with it, or nothing of it could ever be deleted. */
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void whatNobodySignedIsDeletedWithItsMessages(boolean isForAnother) {
-    practices.nothingIsSigned();
-    var which = unsigned();
-    changeForm("someone_else_signs = " + isForAnother);
-    closeByStaff(which);
-    leave();
-    if (!isForAnother) {
-      report(which, PatientMessage.PROBLEM, EmailReports.Kind.RETURNED);
-      assertThat(history(which))
-          .containsExactly("EMAILED PROBLEM PATIENT", "NOT_EMAILED PROBLEM CAME_BACK PATIENT");
-    }
-    assertThat(calls(which)).containsExactly("PROBLEM");
-    var isThere =
-        "SELECT count(*) FROM transfers.request WHERE id = '%s'".formatted(which.request());
-    // A week earlier, because the database also asks its own clock, which no test moves.
-    behindTheDatabase(
-        "UPDATE transfers.request SET closed_at = closed_at - interval '7 days', only_waited = true WHERE id = '%s'"
-            .formatted(which.request()));
-    clock.forward(Duration.ofDays(29));
-    all.cleanUp();
-    assertThat(all.ask(isThere)).isEqualTo("1");
-    clock.forward(Duration.ofDays(2));
-    all.cleanUp();
-    assertThat(all.ask(isThere)).isEqualTo("0");
-    assertThat(history(which)).isEmpty();
-    assertThat(calls(which)).isEmpty();
-    assertThat(rows(which)).isEmpty();
-  }
-
   // NO_EMAIL, RETURNED_LATE and SPAM
 
   @Test
