@@ -174,9 +174,7 @@ for (const mode of MODES) {
     const scan = newFile(label, `invented-signed-scan.${kind}`, content);
     const { context, page, mistakes } = await open(browser, mode);
     await signInAs(context, staff);
-    const form = page.locator('main section').filter({
-      has: page.getByRole('heading', { level: 2, name: 'Sign on paper' }),
-    });
+    const form = page.getByRole('heading', { level: 2, name: 'Sign on paper' });
     /** As the pages write a name within a sentence. */
     const named = `\u2068${one.oldPractice}\u2069`;
     let version = '';
