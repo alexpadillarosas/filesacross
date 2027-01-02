@@ -28,6 +28,8 @@ public enum NoReminder {
   SUSPENDED,
   /** It isn't the confirmed one any more, or emails to it came back. */
   ADDRESS,
-  /** The time of the link is over, or the server can't make it again. */
-  NOT_POSSIBLE
+  /** The server can't make the link again. */
+  NOT_POSSIBLE,
+  /** The time of the link is over, also while the Old Practice still finishes. */
+  LINK_OVER
 }

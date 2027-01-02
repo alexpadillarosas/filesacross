@@ -39,6 +39,15 @@ public sealed interface Caller {
       implements Caller {}
 
   /**
+   * Somebody who isn't signed in and has the public page of one practice open. It is no grant, and
+   * says nothing about the person.
+   *
+   * @param page or null for an address that nobody has
+   * @param practice as it is at this moment, or null as above
+   */
+  record PageVisitor(UUID page, PracticeState practice) implements Caller {}
+
+  /**
    * The Super Admin, who acts in one practice to help with its settings and accounts. This is no
    * {@link Person}, so whatever doesn't name it refuses it.
    *

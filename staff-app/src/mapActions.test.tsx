@@ -158,8 +158,16 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/{request}/unlock': {
     ...{ ...SHORT, in: 'locked', press: () => press(words.linkLock.unlock) },
   },
+  'POST requests/{request}/extend': {
+    ...SHORT,
+    in: 'extendable',
+    press: () => press(words.linkTime.extend.replace('{{day}}', longDate('2027-03-22', 'en-AU'))),
+  },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
+  'POST requests/{request}/reopen': {
+    ...{ ...SHORT, in: 'reopenable', press: () => press(words.reopen.open) },
+  },
   'POST signing-packs/{pack}/patient-check': {
     ...LONG,
     in: 'toSign',
@@ -506,6 +514,7 @@ describe('while names are hidden', () => {
     pausable: [TO_FORM, 'button Pause reminders', ...ENDS],
     paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
     locked: [TO_FORM, 'button Unlock the link', ...ENDS],
+    extendable: [TO_FORM, 'button Extend until 22 March 2027', ...ENDS],
     asksForHelp: [TO_FORM, SHOW, 'button Resume', ...ENDS],
     refused: [TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
     toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
@@ -518,6 +527,8 @@ describe('while names are hidden', () => {
       ...[URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     ],
     finished: [TO_FORM],
+    reopenable: ['button Open it again', TO_FORM],
+    signatureTooOld: ['a Prepare a new Request /prepare/pack/another', TO_FORM],
     complete: [TO_FORM],
     rejected: ['a Correct the details /prepare/pack', TO_FORM, ...DEVICES, ...ENDS],
     merged: [TO_FORM, ...DEVICES, ...ENDS],

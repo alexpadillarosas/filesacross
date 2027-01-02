@@ -72,10 +72,22 @@ class EndpointTest {
   @ParameterizedTest
   @MethodSource("endpoints")
   void isNotFoundOnTheOtherAddress(Endpoints.Endpoint endpoint) {
-    on(hostOf(endpoint.path()))
-        .request(endpoint.method(), endpoint.anyPath())
-        .then()
-        .statusCode(not(equalTo(404)));
+    var own = hostOf(endpoint.path());
+    if (endpoint.access().orElseThrow().signIn() == SignIn.PAGE_VISITOR) {
+      // Whatever is the matter with a public page, this is its one answer.
+      // What needs a body looks at it first. This one is right for none of them.
+      var request = on(own).header("Origin", "http://" + own);
+      if (!endpoint.path().endsWith("/continue")) {
+        request.contentType("application/json").body("{}");
+      }
+      request
+          .request(endpoint.method(), endpoint.anyPath())
+          .then()
+          .statusCode(404)
+          .body("code", equalTo("page-not-available"));
+    } else {
+      on(own).request(endpoint.method(), endpoint.anyPath()).then().statusCode(not(equalTo(404)));
+    }
 
     for (var host : List.of(otherHost(endpoint.path()), "localhost", "elsewhere.example")) {
       on(host)

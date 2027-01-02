@@ -119,10 +119,10 @@ export const formAgain = (pack: SigningPack): RequestForm => ({
     ),
 });
 
-/** For another Old Practice, which nobody has chosen yet. */
-export const formForAnother = (pack: SigningPack): RequestForm => ({
+/** For another Old Practice, which nobody has chosen yet, or once more for the same one. */
+export const formForAnother = (pack: SigningPack, chosen: OldPractice[]): RequestForm => ({
   ...formOf(pack),
-  oldPractices: [],
+  oldPractices: chosen.filter(({ rejected }) => !rejected),
 });
 
 /** What the server would make of it: a number, date or name can be written in several ways. */

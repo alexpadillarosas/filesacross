@@ -20,6 +20,8 @@ import { PeopleList } from './features/people/PeopleList';
 import { PracticeAdminReset } from './features/people/PracticeAdminReset';
 import { ResetForm, useResetDone } from './features/people/ResetForm';
 import { PersonForm, RemoveForm, StaffForm } from './features/people/PersonForm';
+import { Poster } from './features/public-page/Poster';
+import { PublicPagePart } from './features/public-page/PublicPagePart';
 import { PracticeChecks } from './features/practice-checks/PracticeChecks';
 import { EmailList } from './features/email-words/EmailList';
 import { PracticeSettings } from './features/practice-settings/PracticeSettings';
@@ -50,6 +52,7 @@ import { OldPracticeSteps } from './OldPracticeSteps';
 import { PasskeySecurity } from './PasskeySecurity';
 import { Prepare } from './Prepare';
 import { RequestMapPage } from './RequestMapPage';
+import { PublicPageOfPractice } from './PublicPageOfPractice';
 import { AllRequests, OneRequest } from './Requests';
 import { Stops } from './Stops';
 import { LINK } from './shared/link';
@@ -69,6 +72,7 @@ export function App() {
       <Route path="/security" element={<Start screen="security" />} />
       <Route path="/appearance" element={<Start screen="appearance" />} />
       <Route path="/practice" element={<Start screen="practice" />} />
+      <Route path="/practice/poster" element={<Start screen="poster" />} />
       <Route path="/practice/history" element={<Start screen="practice-history" />} />
       <Route path="/settings" element={<Start screen="settings" />} />
       <Route path="/email-words" element={<Start screen="email-words" />} />
@@ -93,6 +97,7 @@ export function App() {
       <Route path="/people/:practice" element={<Start screen="people" />} />
       <Route path="/checks/:practice" element={<Start screen="checks" />} />
       <Route path="/stops/:practice" element={<Start screen="stops" />} />
+      <Route path="/public-pages/:practice" element={<Start screen="public-page" />} />
       <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
       <Route path="/join" element={<SetUp key="join" address="/join" origin="invitation" />} />
       <Route path="/reset" element={<SetUp key="reset" address="/reset" origin="reset" />} />
@@ -107,6 +112,7 @@ type ScreenName =
   | 'appearance'
   | 'practice'
   | 'practice-history'
+  | 'poster'
   | 'settings'
   | 'email-words'
   | 'practices'
@@ -116,6 +122,7 @@ type ScreenName =
   | 'visits'
   | 'checks'
   | 'stops'
+  | 'public-page'
   | 'directory'
   | 'calls'
   | 'duplicates'
@@ -207,6 +214,7 @@ function Start({ screen }: { screen: ScreenName }) {
           <HelpBar
             name={shown.name}
             isOver={shown.state === 'kept'}
+            isPrinted={screen !== 'poster'}
             leaving={found.help.leaving}
             onLeave={leaveNow}
             onLeft={goOn}
@@ -245,6 +253,8 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
   const navigate = useNavigate();
   // Kept here, because the page of the passkeys is gone once its session has ended.
   const [unsure, setUnsure] = useState(false);
+  /** What the checklist says about it. The section below it finds out. */
+  const [publicPage, setPublicPage] = useState<{ practice: string; isOn: boolean }>();
   /** Somebody wanted this computer remembered, and the settings don't allow it for them. */
   const [isForgotten, setForgotten] = useState(false);
   // It has been read once somebody goes on to another page.
@@ -360,6 +370,16 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
         return (
           <Page key="practice" title={t('settings.title')} {...status}>
             <PracticeSettings
+              isPublicPageOn={publicPage?.practice === managed ? publicPage.isOn : undefined}
+              publicPage={(round) => (
+                <PublicPagePart
+                  practice={managed}
+                  isHelping={help !== undefined}
+                  round={round}
+                  onKnown={setPublicPage}
+                  onSessionChanged={checkAgain}
+                />
+              )}
               // Nothing that was typed for one practice stays for the next.
               key={help?.entry ?? managed}
               practice={managed}
@@ -373,6 +393,16 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
             </Link>
             <Link to="/" className={LINK}>
               {t('security.toHome')}
+            </Link>
+          </Page>
+        );
+      }
+      if (screen === 'poster' && managed) {
+        return (
+          <Page key="poster" isPoster title={t('publicPage.posterTitle')} {...status}>
+            <Poster key={managed} practice={managed} onSessionChanged={checkAgain} />
+            <Link to="/practice" className={`${LINK} print:hidden`}>
+              {t('publicPage.toSettings')}
             </Link>
           </Page>
         );
@@ -537,6 +567,9 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
       }
       if (screen === 'stops' && isSuperAdmin) {
         return <Stops status={status} onSessionChanged={checkAgain} />;
+      }
+      if (screen === 'public-page' && isSuperAdmin) {
+        return <PublicPageOfPractice status={status} onSessionChanged={checkAgain} />;
       }
       if (screen === 'calls' && isSuperAdmin && found.email) {
         return (

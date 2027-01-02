@@ -8,6 +8,7 @@ import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.files.ReleasedFiles;
 import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Gate;
@@ -31,6 +32,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -74,6 +76,7 @@ public class Requests {
   private final RequestAnswers answers;
   private final EndNotices notices;
   private final ReminderPlans reminders;
+  private final LinkExtensions extensions;
   private final UploadSwitch uploads;
   private final Gate gate;
   private final Clock clock;
@@ -83,11 +86,13 @@ public class Requests {
       RequestAnswers answers,
       EndNotices notices,
       ReminderPlans reminders,
+      LinkExtensions extensions,
       UploadSwitch uploads,
       Gate gate,
       Clock clock) {
     this.notices = notices;
     this.reminders = reminders;
+    this.extensions = extensions;
     this.uploads = uploads;
     this.answers = answers;
     this.transactions = transactions;
@@ -242,7 +247,10 @@ public class Requests {
               found.since(),
               RequestRows.days(found.since(), zone, LocalDate.ofInstant(clock.instant(), zone)),
               found.why(),
-              stop(connection, pack, one),
+              Reopening.of(connection, request, clock.instant())
+                  .map(rule -> OpenedRequest.Reopen.of(rule, pack, one.id(), zone))
+                  .orElse(null),
+              stop(connection, pack, one, zone),
               isStopped(one) ? notices.toldOf(connection, request) : null,
               isStopped(one)
                   && History.statusBefore(connection, request)
@@ -254,6 +262,7 @@ public class Requests {
                   : null,
               sent(connection, request),
               one.status() == Status.BEING_CHECKED ? checked(connection, request) : null,
+              one.status() == Status.RECEIVED ? received(connection, request) : null,
               notAccepted(connection, request, returned),
               deleted(connection, request, returned),
               returned != null && returned.why().isBySender() ? returned.why() : null,
@@ -263,6 +272,7 @@ public class Requests {
               perhapsWrong(connection, request, one.status()),
               AnswerRows.of(connection, request),
               answers.resumeOf(connection, request, one.status()),
+              extensions.timeOf(connection, request, one.status()).orElse(null),
               one.status() == Status.WAITING_FOR_SIGNATURE
                   ? FormEmailRows.address(connection, pack.id())
                   : null,
@@ -345,6 +355,18 @@ public class Requests {
             : null);
   }
 
+  /** Without the files themselves: this page opens none yet. */
+  private static OpenedRequest.Received received(Connection connection, UUID request)
+      throws SQLException {
+    var released = ReleaseRows.released(connection, request);
+    return released.isEmpty()
+        ? null
+        : new OpenedRequest.Received(
+            released.get().at(),
+            ReleasedFiles.of(connection, released.get().delivery()).size(),
+            countOf(released.get().leftOut()));
+  }
+
   /** Until others are sent. What is in the draft now isn't said, and changes nothing here. */
   private static OpenedRequest.NotAccepted notAccepted(
       Connection connection, UUID request, DeliveryRows.Returned returned) throws SQLException {
@@ -353,7 +375,8 @@ public class Requests {
     }
     return new OpenedRequest.NotAccepted(
         countOf(returned.refused()),
-        FileNotices.toldOf(connection, Outbox.Subject.refusedFiles(request), returned.at()));
+        FileNotices.toldOfReturn(
+            connection, request, Outbox.Subject.refusedFiles(request), returned.at()));
   }
 
   private static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
@@ -370,7 +393,8 @@ public class Requests {
                 || returned.why() == ReturnedWhy.NOT_CHECKED)
         ? new OpenedRequest.Deleted(
             returned.why(),
-            FileNotices.toldOf(connection, Outbox.Subject.deletedFiles(request), returned.at()))
+            FileNotices.toldOfReturn(
+                connection, request, Outbox.Subject.deletedFiles(request), returned.at()))
         : null;
   }
 
@@ -423,8 +447,9 @@ public class Requests {
   }
 
   /**
-   * Every sending but that of the present link, which is the last one that was made. The newest is
-   * first. Without an email, that one was removed before it could leave.
+   * Every sending but that of the present link, which is the last one that was made. One that was
+   * opened again has no present link, so there the last one belongs to them. The newest is first.
+   * Without an email, that one was removed before it could leave.
    */
   private static List<OpenedRequest.EarlierSending> earlier(Connection connection, UUID request)
       throws SQLException {
@@ -433,9 +458,10 @@ public class Requests {
             """
             SELECT s.address, s.sent_at, %s FROM transfers.request_sending s
               LEFT JOIN core.email e ON e.grant_id = s.grant_id AND e.template = 'REQUEST'
-            WHERE s.request_id = ? AND s.grant_id <> (
+              JOIN transfers.request r ON r.id = s.request_id
+            WHERE s.request_id = ? AND (r.status = 'READY_TO_SEND' OR s.grant_id <> (
               SELECT g.id FROM core.access_grant g WHERE g.subject_id = s.request_id AND g.purpose = 'UPLOAD'
-              ORDER BY g.made_at DESC, g.id DESC LIMIT 1)
+              ORDER BY g.made_at DESC, g.id DESC LIMIT 1))
             ORDER BY s.sent_at DESC, s.grant_id DESC LIMIT ?\
             """
                 .formatted(EmailState.SQL))) {
@@ -455,7 +481,8 @@ public class Requests {
     }
   }
 
-  private OpenedRequest.Stop stop(Connection connection, SigningPack pack, SigningPack.Request one)
+  private OpenedRequest.Stop stop(
+      Connection connection, SigningPack pack, SigningPack.Request one, ZoneId zone)
       throws SQLException {
     if (!RequestStops.canBeStopped(one.status(), ClosedReason.CLOSED_BY_STAFF)) {
       return null;
@@ -464,7 +491,10 @@ public class Requests {
         pack.stillAsked().size() - 1,
         SettingValues.period(connection, Setting.UNSIGNED_REQUEST_KEPT).getDays(),
         RequestStops.canBeStopped(one.status(), ClosedReason.WITHDRAWN),
-        notices.tellingOf(connection, one.id()));
+        notices.tellingOf(connection, one.id()),
+        Reopening.afterClosing(connection, one.id(), clock.instant())
+            .map(rule -> OpenedRequest.Reopen.of(rule, pack, one.id(), zone))
+            .orElse(null));
   }
 
   private static List<SigningPack.Request> sentOthers(SigningPack pack, SigningPack.Request one) {
@@ -593,7 +623,9 @@ public class Requests {
           var wait = OpeningRows.record(connection, clock, who, requests, page);
           return wait.isPresent()
               ? new OpenResult.Limit<>(wait.get())
-              : new OpenResult.Opened<>(PackRows.read(connection, pack).orElseThrow());
+              : new OpenResult.Opened<>(
+                  PackRows.withClosings(
+                      connection, PackRows.read(connection, pack).orElseThrow(), clock.instant()));
         });
   }
 

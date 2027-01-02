@@ -471,7 +471,11 @@ for (const mode of MODES) {
     await test.step('the old one is only closed when Staff say so', async () => {
       const close = page.getByRole('button', { name: new RegExp(`^Close .{3}-.{3}, Quoll`) });
       await close.press('Enter');
-      await expect(page.getByText(/You can't undo this\. It stays in your finished/)).toBeFocused();
+      await expect(
+        page.getByText(
+          /You can open it again before \d+ \w+ \d{4}, without a new signature\. It stays/,
+        ),
+      ).toBeFocused();
       await expectReadableOnPhone(page, []);
       await button(page, 'Keep it open').press('Enter');
       await expect(close).toBeFocused();
@@ -492,6 +496,11 @@ for (const mode of MODES) {
       await expectAccessible(page);
       await button(page, 'Close this Request').press('Enter');
       await expect(page.getByText(`Closed by your practice: ${words}`).first()).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      // It can be a mistake, so it can be opened again, with a warning.
+      await expect(page.getByText(/^Somebody closed it because they didn't believe/)).toBeVisible();
+      await button(page, 'Open it again').press('Enter');
+      await expect(page.getByText('This Request is open again. Nothing was sent.')).toBeFocused();
       await expectScreen(page, 'Request', mode);
     });
 

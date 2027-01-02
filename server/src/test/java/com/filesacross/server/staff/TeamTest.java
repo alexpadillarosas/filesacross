@@ -805,16 +805,20 @@ class TeamTest {
     WITHDRAW_PATIENT_CHECK,
     WITHDRAW_REQUEST,
     CLOSE_REQUEST,
+    REOPEN_REQUEST,
     SEND_REQUEST,
     UNDO_SENDING,
     UNLOCK_LINK,
+    EXTEND_LINK,
     SEND_REQUEST_AGAIN,
     RESUME_REQUEST,
     PAUSE_REMINDERS,
     END_PAUSE,
     ADD_NOTE,
     EMAIL_FORM,
-    // Staff may not do this one.
+    // Staff may not do these.
+    SWITCH_PUBLIC_PAGE_ON,
+    SWITCH_PUBLIC_PAGE_OFF,
     DELETE_NOTE
   }
 
@@ -951,11 +955,28 @@ class TeamTest {
     if (what == Waiting.SEND_REQUEST || what == Waiting.SEND_REQUEST_AGAIN) {
       practices.checkCompletely(both.one(), "0255501199");
     }
+    if (what == Waiting.EXTEND_LINK) {
+      practices.openLink(both.one());
+    }
+    if (what == Waiting.REOPEN_REQUEST) {
+      helper.asAdministrator(
+          """
+          UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF',
+            closed_choice = 'NOT_NEEDED', sign_by = NULL WHERE id = '%s'\
+          """
+              .formatted(both.one().request()));
+    }
     if (what == Waiting.UNLOCK_LINK) {
       practices.openLink(both.one());
       helper.asAdministrator(
           "UPDATE core.access_grant SET locked_at = '%s' WHERE id = '%s'"
               .formatted(clock.instant(), both.one().link()));
+    }
+    if (what == Waiting.SWITCH_PUBLIC_PAGE_ON) {
+      practices.checkCompletely(both.one(), "0255501199");
+    }
+    if (what == Waiting.SWITCH_PUBLIC_PAGE_OFF) {
+      practices.openPage(both.one());
     }
     return () ->
         switch (what) {
@@ -1093,6 +1114,10 @@ class TeamTest {
                   session,
                   own + "/signing-packs/%s/form/code".formatted(both.one().signingPack()),
                   Map.of("typedBy", admin.email(), "device", "PHONE"));
+          case SWITCH_PUBLIC_PAGE_ON ->
+              postIn(session, own + "/public-page/on", Map.of("version", 1));
+          case SWITCH_PUBLIC_PAGE_OFF ->
+              postIn(session, own + "/public-page/off", Map.of("version", 1));
           case EMAIL_FORM ->
               postIn(
                   session,
@@ -1134,8 +1159,15 @@ class TeamTest {
                       admin.email(),
                       "status",
                       "WAITING_FOR_SIGNATURE",
+                      "since",
+                      helper.sinceOf(both.one().request()),
                       "telling",
                       "NOBODY"));
+          case REOPEN_REQUEST ->
+              postIn(
+                  session,
+                  own + "/requests/%s/reopen".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "since", clock.instant().toString()));
           case CLOSE_REQUEST ->
               postIn(
                   session,
@@ -1145,6 +1177,8 @@ class TeamTest {
                       admin.email(),
                       "status",
                       "WAITING_FOR_SIGNATURE",
+                      "since",
+                      helper.sinceOf(both.one().request()),
                       "telling",
                       "NOBODY",
                       "choice",
@@ -1172,6 +1206,11 @@ class TeamTest {
                   session,
                   own + "/requests/%s/unlock".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "lockedAt", clock.instant().toString()));
+          case EXTEND_LINK ->
+              postIn(
+                  session,
+                  own + "/requests/%s/extend".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "moves", 0, "until", "2027-03-24"));
           case SEND_REQUEST_AGAIN ->
               postIn(
                   session,
@@ -1296,9 +1335,11 @@ class TeamTest {
         "SHOW_FORM_CODE",
         "WITHDRAW_REQUEST",
         "CLOSE_REQUEST",
+        "REOPEN_REQUEST",
         "SEND_REQUEST",
         "UNDO_SENDING",
         "UNLOCK_LINK",
+        "EXTEND_LINK",
         "SEND_REQUEST_AGAIN",
         "RESUME_REQUEST",
         "PAUSE_REMINDERS",
@@ -1374,7 +1415,9 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.signer_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.patient_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_grant t)
-              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)\
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.public_page t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY address) FROM core.public_page_address t)\
             """)
         .getFirst();
   }

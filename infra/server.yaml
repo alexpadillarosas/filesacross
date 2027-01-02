@@ -401,6 +401,7 @@ Resources:
               CHANGES_BUCKET=${ChangesBucket}
               UPLOADS=${UploadStore}
               INCOMING_ADDRESS=${IncomingAddress}
+              RECORDS_ADDRESS=${RecordsAddress}
               SCAN_RESULTS=${ScanResults}
               AWS_REGION=${AWS::Region}
               DATA_VOLUME_ID=${DataDiskId}
@@ -422,6 +423,8 @@ Resources:
               UploadStore: !If [UploadsOpen, aws-s3, '']
               # The web proxy lets the page of a practice send files there, and nowhere else.
               IncomingAddress: !If [HasIncomingStore, !ImportValue filesacross-records-address, '']
+              RecordsAddress:
+                !If [HasIncomingStore, !ImportValue filesacross-records-received-address, '']
               ScanResults: !If [HasIncomingStore, !ImportValue filesacross-records-scan-results, '']
   DataDiskConnection:
     Type: AWS::EC2::VolumeAttachment
