@@ -301,7 +301,7 @@ public class Requests {
     var contact =
         listed.needs().keys(CallAbout.PATIENT).isEmpty()
             ? null
-            : PatientContact.ofAll(connection, List.of(pack.id())).get(pack.id());
+            : PatientContact.ofAll(connection, List.of(request)).get(request);
     var versions = new EnumMap<CallAbout, String>(CallAbout.class);
     for (var about : CallAbout.values()) {
       var version = listed.needs().version(keys, request, about);

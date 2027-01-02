@@ -132,6 +132,7 @@ printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
   EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev \
   UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming \
+  EVIDENCE_ADDRESS=http://127.0.0.1:4566/invented-evidence \
   RECORDS_ADDRESS=http://127.0.0.1:4566/invented-records SCAN_RESULTS=invented-scans >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
@@ -177,6 +178,7 @@ part_1() {
     /etc/systemd/system/filesacross-uploads.socket /etc/systemd/system/filesacross-uploads@1.service \
     /etc/systemd/system/filesacross-records.socket /etc/systemd/system/filesacross-records@1.service \
     /etc/systemd/system/filesacross-downloads.socket /etc/systemd/system/filesacross-downloads@1.service \
+    /etc/systemd/system/filesacross-papers.socket /etc/systemd/system/filesacross-papers@1.service \
     /etc/systemd/system/filesacross-scans.socket /etc/systemd/system/filesacross-scans@1.service \
     /etc/systemd/system/filesacross-fetch.socket /etc/systemd/system/filesacross-fetch@1.service \
     /etc/systemd/system/filesacross-check.socket /etc/systemd/system/filesacross-check@1.service \
@@ -1083,6 +1085,53 @@ END
   check "nor does the helper of the evidence read one" \
     test "$(echo "read evidence $received 9" | files_one)" = missing
   box rm "/run/invented/records/$received"
+
+  say "" "The scan of a form on paper"
+  check "only the server can ask for it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-papers.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-papers/' /tmp/ask-files.py >"$work/ask-papers.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-papers.py' <"$work/ask-papers.py"
+  paper_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-papers.py; }
+  local scan=0190c1a0-0000-7000-8000-0000000000f8 kept=0190c1a0-0000-7000-8000-0000000000f9 long sum
+  # The longest one that is ever read, because its program has little memory.
+  long=$((30 * 1024 * 1024))
+  head -c "$long" /dev/urandom >"$work/scan"
+  docker exec -i "$BOX" sh -c "cat >/run/invented/incoming/$scan" <"$work/scan"
+  sum=$(shasum -a 256 "$work/scan" | cut -d ' ' -f 1)
+  came_back() {
+    head -n 1 "$work/paper" | grep -aqx "ok $long" &&
+      tail -c +$((${#long} + 5)) "$work/paper" | cmp - "$work/scan"
+  }
+  check "a scan of 30 MB is summed up, with the keys of the server's own role" \
+    test "$(echo "sum $scan invented" | paper_one)" = "ok $long $sum"
+  check "another one than the checked one is missing" \
+    test "$(echo "sum $scan another" | paper_one)" = missing
+  echo "give incoming $scan invented $long" | paper_one >"$work/paper"
+  check "it is given exactly as it is" came_back
+  check "it isn't kept with another sum" \
+    test "$(echo "keep $scan invented $kept $long ${sum//[0-9]/a}" | paper_one)" = failed
+  check_not "and nothing is there then" box test -e "/run/invented/files/$kept"
+  check "it is kept where the signed forms are" \
+    test "$(echo "keep $scan invented $kept $long $sum" | paper_one)" = ok
+  check "never in the place of another one" \
+    test "$(echo "keep $scan invented $kept $long $sum" | paper_one)" = failed
+  echo "give evidence $kept $sum $long" | paper_one >"$work/paper"
+  check "a kept one is given exactly as it is" came_back
+  check "and can be locked as a signed form" test "$(echo "lock evidence $kept" | files_one)" = ok
+  box sh -c "printf x | dd of=/run/invented/files/$kept bs=1 seek=9 conv=notrunc status=none"
+  check "one that was changed in its store is given to nobody" \
+    test "$(echo "give evidence $kept $sum $long" | paper_one)" = changed
+  check "it can't remove one" test "$(echo "remove evidence $kept" | paper_one)" = failed
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never a changed file" \
+    test "$(echo "give evidence $kept $sum $long" | paper_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t paper-one | grep -q "Amazon S3 refused: 403"'
+  box rm /run/invented/files-problem
+  check_not "no name, address, sum or file is in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t paper-one |
+      grep -E 'invented-|X-Amz|$scan|$kept|$sum'"
+  box rm "/run/invented/files/$kept" "/run/invented/incoming/$scan"
   box rm -f "/run/invented/incoming/$sent" "/run/invented/records/$sent"
 
   say "" "The check of files"
@@ -1102,7 +1151,7 @@ END
   is_running() { box systemctl is-active --quiet "$1@*.service"; }
   local good=0190c1a0-0000-7000-8000-0000000000f3 bad=0190c1a0-0000-7000-8000-0000000000f4 record
   # Without anybody to compare a file with, and with an invented person.
-  local most="PDF,PNG,JPG,TIFF,XML,ZIP 2147483648 5000 3 60 20000 50000" person
+  local most="PDF,PNG,JPG,TIFF,XML,ZIP 2147483648 5000 3 60 20000 50000 1000000000" person
   person=$(printf 'Zebedee Quillfeather' | base64)
   local limits="$most - - -" comparing="$most $person - 1984-03-09"
   record='<?xml version="1.0"?><record>Invented</record>'

@@ -112,14 +112,14 @@ public class MoreFiles {
           var moment = clock.instant();
           var pack = PackRows.read(connection, now.pack()).orElseThrow();
           var conditions = SendingConditions.of(connection, pack, request, moment);
-          if (!pack.isSigned() || !conditions.missing().isEmpty()) {
+          if (!pack.isSigned(pack.request(request)) || !conditions.missing().isEmpty()) {
             return new MoreFilesResult.NotReady();
           }
           if (!conditions.address().equals(shown.address())) {
             return new MoreFilesResult.AddressChanged();
           }
           var wait = sendings.waitUntil(connection, request);
-          if (false && wait.isPresent()) {
+          if (wait.isPresent()) {
             return new MoreFilesResult.Limit(wait.get());
           }
           var actor = Actor.person(who.person());

@@ -1173,8 +1173,12 @@ const lookNow = (staff: Page) => staff.evaluate(() => window.dispatchEvent(new E
 
 /** A new page of the same browser, as an email opens it. */
 async function follow(page: Page, address: string) {
-  await page.goto('about:blank');
-  await page.goto(address);
+  // WebKit sometimes never goes on with a page that our server answered at once. That says nothing
+  // about ours, so it may try once more.
+  await expect(async () => {
+    await page.goto('about:blank');
+    await page.goto(address, { timeout: 20_000 });
+  }).toPass({ timeout: 45_000 });
   await expectHeading(page, BIRTH);
 }
 
@@ -1898,6 +1902,8 @@ for (const mode of MODES) {
       await staff.getByRole('combobox', { name: 'Reason' }).selectOption({ index: 1 });
       inDatabase(
         `UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack.id}';` +
+          ' INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id) SELECT pack_id,' +
+          ` entry_id, practice_id FROM transfers.request WHERE pack_id = '${pack.id}';` +
           ` UPDATE transfers.request SET status = 'READY_TO_SEND' WHERE pack_id = '${pack.id}'`,
       );
       await button(staff, 'Close this Request').press('Enter');

@@ -11,7 +11,9 @@
 		timeouts {
 			read_header 10s
 			read_body 30s
-			write 60s
+			# Only for the scans of forms on paper: (site) gives everything else a minute.
+			write 7m
+			write_idle 1m
 			idle 2m
 		}
 	}
@@ -51,34 +53,51 @@
 	}
 }
 
+# {args[0]}: which questions. {args[1]}: how long their answer can take to begin
+(server) {
+	reverse_proxy {args[0]} 127.0.0.1:18080 {
+		# The visitor's address comes only from the connection (Q-47): Caddy itself replaces
+		# X-Forwarded-For, because no "trusted_proxies" are set. The others are removed.
+		header_up -Forwarded
+		header_up -X-Real-IP
+		header_up -X-Client-IP
+		header_up -True-Client-IP
+		header_up -CF-Connecting-IP
+		header_down -Via
+		# Only for the release command, on the server itself.
+		header_down -FilesAcross-Version
+		transport http {
+			dial_timeout 2s
+			response_header_timeout {args[1]}
+		}
+	}
+}
+
 # {args[0]}: the folder of the app. {args[1]} to {args[3]}: as in page_headers
 (site) {
 	log
 
-	# Files never come this way: browsers send them straight to S3.
+	# Files are never sent this way: browsers send them straight to S3.
 	request_body {
 		max_size 2MB
 	}
 
+	# The scan of a form on paper is the only file that comes through here. Each takes as long as somebody with a slow
+	# line needs for it, up to the six minutes that the server allows (S3ScanStore), but never stops for a minute.
+	@scans path /api/staff/practices/*/requests/*/paper-form/look /api/staff/practices/*/requests/*/paper-form/confirm /api/visitor/links/*/paper-form
+	@others not path /api/staff/practices/*/requests/*/paper-form/look /api/staff/practices/*/requests/*/paper-form/confirm /api/visitor/links/*/paper-form
+	# A minute for the whole answer: with a second number, the bytes that each second more must bring, Caddy counts
+	# from the beginning and not from the last byte.
+	timeouts @others {
+		write_timeout 60s 1000000000
+	}
+
 	# Never compressed, because the size of an answer could then betray a secret in it.
 	handle /api/* {
-		reverse_proxy 127.0.0.1:18080 {
-			# The visitor's address comes only from the connection (Q-47): Caddy itself replaces
-			# X-Forwarded-For, because no "trusted_proxies" are set. The others are removed.
-			header_up -Forwarded
-			header_up -X-Real-IP
-			header_up -X-Client-IP
-			header_up -True-Client-IP
-			header_up -CF-Connecting-IP
-			header_down -Via
-			# Only for the release command, on the server itself.
-			header_down -FilesAcross-Version
-			transport http {
-				dial_timeout 2s
-				# Longer than the server itself waits for the database.
-				response_header_timeout 35s
-			}
-		}
+		# Whoever confirms a scan waits until it is copied.
+		import server @scans 170s
+		# Longer than the server itself waits for the database.
+		import server * 35s
 	}
 
 	handle /assets/* {
@@ -107,8 +126,9 @@
 }
 
 {$STAFF_HOST} {
-	# The store of received files, or nothing. Each download begins in a frame that nobody sees.
-	import site staff-app "(self)" "" "frame-src {$RECORDS_ADDRESS};"
+	# The store of incoming files for scans of paper forms, or nothing. Then the store of received files, or nothing:
+	# each download begins in a frame that nobody sees.
+	import site staff-app "(self)" "{$INCOMING_ADDRESS}" "frame-src {$RECORDS_ADDRESS};"
 }
 
 {$VISITOR_HOST} {

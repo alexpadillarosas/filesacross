@@ -248,9 +248,9 @@ class ScanResultTest {
     assertThat(alerts()).hasSize(1);
     assertThat(alerts().getFirst())
         .contains(
-            "2 files that Old Practices uploaded wait for the virus scanner, which gives no result."
-                + " Until they are checked, nobody can open them. FilesAcross asks again by itself,"
-                + " but not without an end.")
+            "2 uploaded files wait for the virus scanner, which gives no result. Until they are"
+                + " checked, nobody can open them. FilesAcross asks again by itself, but not without"
+                + " an end.")
         .doesNotContain("Invented record");
     files.add(practice.id(), "SCANNING");
     clock.forward(Duration.ofHours(24).minusSeconds(1));
@@ -258,7 +258,7 @@ class ScanResultTest {
     assertThat(alerts()).hasSize(1);
     clock.forward(Duration.ofSeconds(1));
     scans.runDue();
-    assertThat(alerts()).hasSize(2).last().asString().contains("3 files");
+    assertThat(alerts()).hasSize(2).last().asString().contains("3 uploaded files");
   }
 
   /** The whole way, up to the mailbox. Nobody else would learn of it. */
@@ -275,7 +275,7 @@ class ScanResultTest {
         .satisfies(email -> {
           assertThat(email.to()).isEqualTo(SignInHelper.EMAIL);
           assertThat(email.subject()).isEqualTo("Files wait too long in FilesAcross");
-          assertThat(email.text()).contains("1 file that an Old Practice uploaded waits");
+          assertThat(email.text()).contains("1 uploaded file waits");
         });
     assertThat(helper.asAdministrator("SELECT state FROM core.email WHERE template = 'SCANS_LATE'"))
         .containsExactly("SENT");
@@ -296,11 +296,7 @@ class ScanResultTest {
     assertThat(alerts()).isEmpty();
     clock.forward(Duration.ofSeconds(1));
     scans.runDue();
-    assertThat(alerts())
-        .hasSize(1)
-        .first()
-        .asString()
-        .contains("1 file that an Old Practice uploaded " + words);
+    assertThat(alerts()).hasSize(1).first().asString().contains("1 uploaded file " + words);
   }
 
   @Test

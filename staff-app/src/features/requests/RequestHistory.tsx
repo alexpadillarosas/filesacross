@@ -280,6 +280,10 @@ function useSentence(opened: OpenedRequest) {
     if (event === 'RECEIPT_NOT_DELIVERED' && i18n.exists(receipt)) {
       return t(receipt as 'history.receiptNotDelivered.DELIVERY');
     }
+    const printed = `history.ofVersion.${event ?? ''}`;
+    if (entry.version && i18n.exists(printed)) {
+      return t(printed as 'history.ofVersion.FORM_PRINTED', { version: entry.version });
+    }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {
       return t(signed as 'history.signed.PATIENT.DRAWN', { device });

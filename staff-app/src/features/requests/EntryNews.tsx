@@ -10,7 +10,7 @@ import { LINK } from '../../shared/link';
  */
 export function EntryNews({ request }: { request: OpenedRequest }) {
   const { t } = useTranslation();
-  const { oldPractice, staying, twice, status, pack } = request;
+  const { oldPractice, staying, twice, status, pack, frozen } = request;
   const link = (to: 'signing.correct' | 'missing.toBoth') => (
     <Link to={`/prepare/${pack}`} className={LINK}>
       {t(to)}
@@ -38,15 +38,16 @@ export function EntryNews({ request }: { request: OpenedRequest }) {
     <>
       <News>
         {oldPractice.rejected
-          ? t('request.entry.rejected')
+          ? t(frozen ? 'request.entry.rejectedSigned' : 'request.entry.rejected')
           : twice
             ? staying
               ? t('missing.why.TWICE_IN_FORM', { old: oldPractice.name, staying: staying.name })
-              : t('request.entry.twiceHere')
+              : t(frozen ? 'request.entry.twiceSigned' : 'request.entry.twiceHere')
             : t('missing.why.MERGED', { staying: staying?.name })}
       </News>
       {oldPractice.rejected && <p>{t('missing.askSupport')}</p>}
-      {(oldPractice.rejected ?? twice) && link('signing.correct')}
+      {!frozen && (oldPractice.rejected ?? twice) && link('signing.correct')}
+      {frozen && !oldPractice.rejected && twice === 'OPEN' && link('missing.toBoth')}
     </>
   );
 }

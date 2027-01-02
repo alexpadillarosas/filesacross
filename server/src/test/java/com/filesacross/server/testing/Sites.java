@@ -15,7 +15,7 @@ public final class Sites {
   private Sites() {}
 
   public static RequestSpecification on(String host) {
-    return given().header("Host", host).urlEncodingEnabled(false);
+    return given().filter(new NoNulls()).header("Host", host).urlEncodingEnabled(false);
   }
 
   /** The host that serves a path, and the one that must not. */

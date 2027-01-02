@@ -371,7 +371,7 @@ for (const mode of MODES) {
         const shown = (await answer.json()) as object;
         await route.fulfill({
           response: answer,
-          json: { ...shown, form: null, formState: 'NOT_NOW' },
+          json: { ...shown, form: undefined, formState: 'NOT_NOW' },
         });
       });
       await button(page, 'Try again').press('Enter');

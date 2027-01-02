@@ -8,6 +8,8 @@ interface ButtonProps {
   onClick?: () => void;
   /** It stays reachable while something is being sent, so the keyboard keeps its place. */
   busy?: boolean;
+  /** Only for one that stays pressed until it is pressed again. */
+  isPressed?: boolean;
 }
 
 function Plain({
@@ -15,12 +17,14 @@ function Plain({
   about,
   onClick,
   busy = false,
+  isPressed,
   look,
 }: ButtonProps & { look: string }): ReactNode {
   return (
     <button
       type={onClick ? 'button' : 'submit'}
       aria-disabled={busy}
+      aria-pressed={isPressed}
       aria-label={about === undefined ? undefined : `${label}: ${about}`}
       onClick={busy ? undefined : onClick}
       className={`cursor-pointer aria-disabled:cursor-progress ${look}`}

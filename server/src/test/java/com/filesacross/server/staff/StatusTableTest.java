@@ -178,12 +178,14 @@ class StatusTableTest {
 
   /** Any status, without the way there. Signed, unless it is about to wait for the signature. */
   private void startAt(Status status, ClosedReason reason, Status next) {
-    helper.asAdministrator("ALTER TABLE transfers.signing_pack DISABLE TRIGGER keep_signed");
+    // All at once, so that the trigger is never left off for the tests after this one.
     helper.asAdministrator(
-        "UPDATE transfers.signing_pack SET signed_at = "
-            + (next == Status.WAITING_FOR_SIGNATURE ? "NULL" : "now()"));
-    helper.asAdministrator("ALTER TABLE transfers.signing_pack ENABLE TRIGGER keep_signed");
-    helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
+        """
+        ALTER TABLE transfers.signing_pack DISABLE TRIGGER keep_signed;
+        UPDATE transfers.signing_pack SET (signed_at, frozen_at) = (%1$s, %1$s);
+        ALTER TABLE transfers.signing_pack ENABLE TRIGGER keep_signed\
+        """
+            .formatted(next == Status.WAITING_FOR_SIGNATURE ? "NULL" : "now()"));
     // Only a closed one has a day on which it is deleted. The form names it, until a row needs that
     // it doesn't.
     helper.asAdministrator(
@@ -195,8 +197,12 @@ class StatusTableTest {
           ON CONFLICT DO NOTHING\
         """
             .formatted(practice.request()));
-    write(status, reason);
-    helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
+    try {
+      write(status, reason);
+    } finally {
+      helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    }
     if (status == Status.CLOSED
         && (next == Status.READY_TO_SEND || next == Status.NEW_FROM_WEBSITE)) {
       wasSignedBefore(next == Status.READY_TO_SEND);

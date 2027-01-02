@@ -97,11 +97,9 @@ class ChosenReminderTest {
   void theOthersWaitAndOneComesOnThatDay() {
     var which = all.opened();
     assertThat(seen(which).getMap("reminder"))
-        .containsOnlyKeys("first", "last", "chosen", "comesOn")
+        .containsOnlyKeys("first", "last")
         .containsEntry("first", "2026-12-25")
-        .containsEntry("last", "2027-01-23")
-        .containsEntry("chosen", null)
-        .containsEntry("comesOn", null);
+        .containsEntry("last", "2027-01-23");
     var answer = chosen(which, "16/1/2027");
     // A Saturday, so it comes on the Monday after it.
     assertThat(answer.getMap(""))

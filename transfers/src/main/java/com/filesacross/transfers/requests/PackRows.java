@@ -71,7 +71,7 @@ final class PackRows {
                 + DETAILS
                 + """
                 , p.version, prepared_at, p.signed_at IS NOT NULL, f.signed_at, f.method,
-                  f.device, f.helper_name
+                  f.device, f.helper_name, p.frozen_at IS NOT NULL
                 FROM transfers.signing_pack p LEFT JOIN transfers.signed_form f ON f.pack_id = p.id
                 WHERE p.id = ?\
                 """)) {
@@ -88,8 +88,8 @@ final class PackRows {
                 answer.getString(4),
                 answer.getString(5),
                 answer.getBoolean(6));
-        var requests = requestsOf(connection, pack);
-        var isSigned = answer.getBoolean(10);
+        var isFrozen = answer.getBoolean(15);
+        var requests = requestsOf(connection, pack, isFrozen ? patient : null);
         return Optional.of(
             new SigningPack(
                 pack,
@@ -97,10 +97,11 @@ final class PackRows {
                 patient,
                 answer.getObject(7, LocalDate.class),
                 answer.getObject(9, OffsetDateTime.class).toInstant(),
-                isSigned,
+                answer.getBoolean(10),
+                isFrozen,
                 PatientCheckRows.of(connection, pack).orElse(null),
-                isSigned && wasSent(connection, requests),
-                signedForm(connection, pack, patient, answer),
+                isFrozen && wasSent(connection, requests),
+                signedForm(connection, pack, patient, requests, answer),
                 requests));
       }
     }
@@ -127,7 +128,11 @@ final class PackRows {
   }
 
   private static SignedForm signedForm(
-      Connection connection, UUID pack, PatientDetails patient, ResultSet answer)
+      Connection connection,
+      UUID pack,
+      PatientDetails patient,
+      List<Request> requests,
+      ResultSet answer)
       throws SQLException {
     var at = answer.getObject(11, OffsetDateTime.class);
     if (at == null) {
@@ -141,7 +146,8 @@ final class PackRows {
         patient.someoneElseSigns() ? signer : new WhoSigns.Patient(answer.getString(14)),
         SignerRows.check(connection, pack).orElse(null),
         signer != null && isSameName(connection, signer.name(), patient.name()),
-        FormEmailRows.signed(connection, pack));
+        FormEmailRows.signed(connection, pack),
+        wasSent(connection, requests.stream().filter(one -> one.paper() == null).toList()));
   }
 
   private static boolean wasSent(Connection connection, List<Request> requests)
@@ -196,7 +202,15 @@ final class PackRows {
     }
   }
 
-  private static List<Request> requestsOf(Connection connection, UUID pack) throws SQLException {
+  /**
+   * @param patient null while nobody has signed anything of it
+   */
+  private static List<Request> requestsOf(Connection connection, UUID pack, PatientDetails patient)
+      throws SQLException {
+    var papers =
+        patient == null
+            ? Map.<UUID, PaperForm>of()
+            : PaperFormRows.ofPack(connection, pack, patient);
     try (var question =
         connection.prepareStatement(
             """
@@ -221,6 +235,7 @@ final class PackRows {
                 entry,
                 entries.get(row.namedAs()),
                 entries.get(entry.sameAs()),
+                papers.get(row.id()),
                 null);
           },
           Comparator.comparing((Request request) -> request.oldPractice().name())

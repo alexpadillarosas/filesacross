@@ -1028,6 +1028,19 @@ public class TwoPractices {
             .stream()
             .findFirst()
             .orElseGet(() -> confirmAddress(practice, practice.directoryEntry()));
+    // Nothing is sent without a signature, also when the test took the one away that was there.
+    helper.asAdministrator(
+        """
+        UPDATE transfers.signing_pack SET signed_at = '%2$s' WHERE signed_at IS NULL
+          AND id = (SELECT pack_id FROM transfers.request
+            WHERE id = '%1$s' AND status = 'WAITING_FOR_SIGNATURE');
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+          SELECT pack_id, entry_id, practice_id FROM transfers.request r
+          WHERE id = '%1$s' AND status = 'WAITING_FOR_SIGNATURE' AND NOT EXISTS (
+            SELECT FROM transfers.signed_recipient n
+            WHERE (n.pack_id, n.entry_id) = (r.pack_id, r.entry_id))\
+        """
+            .formatted(practice.request(), now));
     // It can be open already, and the database allows no other steps.
     for (var change :
         List.of(
@@ -1350,6 +1363,39 @@ public class TwoPractices {
         practice.request(),
         practice.delivery(),
         practice.signingPack());
+  }
+
+  /**
+   * As above: a form on paper that nobody printed or scanned, beside the one that was signed on a
+   * screen. Only a test can have both.
+   */
+  public void addPaperForm(Practice practice) {
+    helper.asAdministrator(
+        """
+        ALTER TABLE transfers.paper_form DISABLE TRIGGER check_paper_form;
+        INSERT INTO core.stored_file (id, practice_id, purpose, subject_id, stored_name, hash, size,
+            state, made_at)
+          SELECT gen_random_uuid(), practice_id, 'PAPER_FORM', '%2$s', gen_random_uuid(), hash, size,
+            state, made_at FROM core.stored_file
+          WHERE practice_id = '%1$s' AND purpose = 'SIGNED_FORM' LIMIT 1;
+        INSERT INTO transfers.paper_print (id, practice_id, request_id, number, entry_id, fingerprint,
+            words, first_printed_at, printed_by)
+          VALUES (gen_random_uuid(), '%1$s', '%2$s', 1, '%3$s', 'invented', 1, now(), '%4$s');
+        INSERT INTO transfers.paper_form (request_id, practice_id, print_id, file_id, kind, signed_on,
+            signer_name, signer_email, authority, confirmed_by, confirmed_at)
+          SELECT n.request_id, n.practice_id, n.id, f.id, 'PDF', '2026-12-01', 'Invented Paper %2$s',
+            '%2$s@paper.example', 'PARENT', '%4$s', now()
+          FROM transfers.paper_print n JOIN core.stored_file f ON f.subject_id = n.request_id
+          WHERE n.request_id = '%2$s' AND f.purpose = 'PAPER_FORM';
+        INSERT INTO transfers.paper_signer_check (request_id, practice_id, seen, checked_by, checked_at)
+          VALUES ('%2$s', '%1$s', 'Invented licence on paper', '%4$s', now());
+        ALTER TABLE transfers.paper_form ENABLE TRIGGER check_paper_form\
+        """
+            .formatted(
+                practice.id(),
+                practice.request(),
+                practice.directoryEntry(),
+                practice.practiceAdmin()));
   }
 
   /** Only what the gate reads, so no time gets longer. The button does more: see SuspensionTest. */

@@ -11,5 +11,6 @@ import java.util.Set;
  * @param levels of ZIPs in ZIPs, the outer one included, and as many again of files that are
  *     attached to attached ones
  * @param accepted the kinds that can be inside
+ * @param dots of a picture, because whoever draws it needs memory for each of them
  */
-record Limits(long bytes, int files, int levels, Set<Kind> accepted) {}
+record Limits(long bytes, int files, int levels, Set<Kind> accepted, long dots) {}

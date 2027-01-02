@@ -88,6 +88,7 @@ class RequestListTest {
             + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
             + " transfers.form_email,"
             + " transfers.patient_check");
   }
@@ -290,44 +291,22 @@ class RequestListTest {
             "patient",
             "oldPractice",
             "status",
-            "closedReason",
             "since",
             "days",
             "appointment",
             "aboutToLeave",
-            "emailState",
             "locked",
             "onHold",
             "hasNotes",
-            "addressNews",
             "toSendAgain",
-            "namedAs",
-            "rejected",
-            "twice",
-            "pausedUntil",
-            "askedOn",
-            "linkEndsOn",
-            "linkOver",
-            "callAgainOn",
             "needsAction")
-        .containsEntry("callAgainOn", null)
         .containsEntry("needsAction", false)
-        .containsEntry("linkEndsOn", null)
-        .containsEntry("linkOver", null)
-        .containsEntry("askedOn", null)
-        .containsEntry("pausedUntil", null)
-        .containsEntry("twice", null)
-        .containsEntry("namedAs", null)
-        .containsEntry("rejected", null)
         .containsEntry("toSendAgain", false)
-        .containsEntry("addressNews", null)
         .containsEntry("hasNotes", false)
         .containsEntry("onHold", false)
         .containsEntry("locked", false)
         .containsEntry("aboutToLeave", false)
-        .containsEntry("emailState", null)
         .containsEntry("id", id)
-        .containsEntry("closedReason", null)
         .containsEntry("patient", PATIENT)
         .containsEntry("status", "WAITING_FOR_SIGNATURE")
         .containsEntry("days", 4)
@@ -1257,6 +1236,7 @@ class RequestListTest {
               + " transfers.request_note, transfers.request_note_deletion,"
               + " transfers.call_again, transfers.patient_call,"
               + " transfers.files_asked,"
+              + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
               + " transfers.request_sending, transfers.request_reminder, transfers.request");
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER USER");
       dropped.forEach(helper::asAdministrator);

@@ -64,10 +64,12 @@ sealed interface Reopening {
             """
             SELECT r.pack_id,
               CASE WHEN r.status = 'CLOSED' THEN r.closed_reason ELSE 'CLOSED_BY_STAFF' END,
-              r.only_waited, p.signed_at IS NOT NULL, r.send_by, r.delete_at,
+              r.only_waited, p.signed_at IS NOT NULL OR f.request_id IS NOT NULL, r.send_by, r.delete_at,
               EXISTS (SELECT FROM transfers.signed_recipient n
                 WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id)))
+                OR f.request_id IS NOT NULL
             FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+              LEFT JOIN transfers.paper_form f ON f.request_id = r.id
             WHERE r.id = ? AND (r.status <> 'CLOSED') = ?\
             """)) {
       question.setObject(1, request);
@@ -93,10 +95,7 @@ sealed interface Reopening {
     var until = deleted;
     if (isSigned) {
       var stored = moment(row, 5);
-      until =
-          stored == null
-              ? RequestLifecycle.sendBy(connection, row.getObject(1, UUID.class)).toInstant()
-              : stored;
+      until = stored == null ? RequestLifecycle.sendBy(connection, request).toInstant() : stored;
       // The same moment as for sending it.
       if (!now.isBefore(until)) {
         return new Refused(NotReopened.SIGNATURE_TOO_OLD, until, null);

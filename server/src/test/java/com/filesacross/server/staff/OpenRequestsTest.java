@@ -69,6 +69,7 @@ class OpenRequestsTest {
             + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
             + " transfers.form_email,"
             + " transfers.patient_check");
     number = 0;
@@ -309,7 +310,7 @@ class OpenRequestsTest {
             "onHold",
             "needsAction");
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
-        .containsOnlyKeys("id", "name", "suburb", "state", "typedIn");
+        .containsOnlyKeys("id", "name", "suburb", "state");
     assertThat(answer.asString()).doesNotContain("1970", "patient.example", ADDRESS);
     var question = getIn(session, path(both.one(), "open/mark"));
     assertThat(question.jsonPath().getMap("")).containsOnlyKeys("mark", "askAgainSeconds");
