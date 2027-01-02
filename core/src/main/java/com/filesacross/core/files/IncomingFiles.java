@@ -898,7 +898,7 @@ public class IncomingFiles {
             """
             UPDATE core.incoming_file SET state = 'REMOVING', removing_since = ?, next_try = ?,
               asked_at = NULL
-            WHERE id = ANY (?) AND state NOT IN ('REMOVING', 'PASSED')\
+            WHERE id = ANY (?) AND state NOT IN ('REMOVING')\
             """)) {
       change.setObject(1, now);
       change.setObject(2, now);
