@@ -110,6 +110,7 @@ class RequestSearchTest {
 
   @BeforeEach
   void twoPractices() {
+    helper.makeTablesNew();
     helper.startEmpty();
     both = practices.add();
     staff = practices.person(both.one(), "STAFF");

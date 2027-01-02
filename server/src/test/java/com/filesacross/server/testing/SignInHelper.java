@@ -26,6 +26,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.postgresql.ds.PGSimpleDataSource;
 
@@ -54,6 +55,85 @@ public class SignInHelper {
   /** The start of a time step of authenticator codes. */
   public static final Instant START = Instant.parse("2026-12-24T01:00:00Z");
 
+  /**
+   * Everything that a test can leave behind. The database refuses this list when one is missing.
+   */
+  private static final List<String> TABLES =
+      List.of(
+          "core.person",
+          "core.set_up_link",
+          "core.session",
+          "core.sign_in_try",
+          "core.setting",
+          "core.recovery_code",
+          "core.remembered_computer",
+          "core.practice",
+          "core.practice_product",
+          "core.invitation",
+          "core.email",
+          "core.job",
+          "core.reply_inbox",
+          "core.access_code",
+          "core.practice_identity",
+          "core.practice_check",
+          "core.practice_stop",
+          "core.reset_call",
+          "core.setting_for_open_work",
+          "core.email_wording",
+          "core.practice_help",
+          "core.practice_setting",
+          "core.practice_setting_for_open_work",
+          "core.access_grant",
+          "core.visitor_session",
+          "core.link_visit",
+          "core.remembered_browser",
+          "core.link_try",
+          "core.network_try",
+          "core.reference_try",
+          "core.passkey",
+          "core.passkey_challenge",
+          "core.stored_file",
+          "core.outside_entry",
+          "core.incoming_file",
+          "core.incoming_part",
+          "core.upload_start",
+          "core.refused_file",
+          "core.scan_alert",
+          "core.public_page",
+          "core.public_page_address",
+          "core.page_visit",
+          "transfers.directory_entry",
+          "transfers.directory_addition",
+          "transfers.directory_address",
+          "transfers.directory_call",
+          "transfers.address_change",
+          "transfers.past_hold",
+          "transfers.stopped_mailbox",
+          "transfers.signing_pack",
+          "transfers.request",
+          "transfers.request_opening",
+          "transfers.request_answer",
+          "transfers.request_sending",
+          "transfers.renewed_mark",
+          "transfers.delivery",
+          "transfers.file_confirmation",
+          "transfers.request_note",
+          "transfers.request_note_deletion",
+          "transfers.request_reminder",
+          "transfers.signed_form",
+          "transfers.signer",
+          "transfers.signer_check",
+          "transfers.patient_check",
+          "transfers.signed_recipient",
+          "transfers.form_email",
+          "transfers.form_spam_report");
+
+  /**
+   * After so many tests, the tables are made new. In between only their rows go, because most are
+   * empty, and making sixty new ones takes longer than most tests.
+   */
+  private static final int TESTS_WITH_THE_SAME_TABLES = 50;
+
   private final AtomicInteger addresses = new AtomicInteger();
 
   @ConfigProperty(name = "filesacross.db.url")
@@ -61,6 +141,7 @@ public class SignInHelper {
 
   private final TestClock clock;
   private Connection administrator;
+  private int timesEmptied;
 
   SignInHelper(TestClock clock) {
     this.clock = clock;
@@ -68,30 +149,7 @@ public class SignInHelper {
 
   /** An empty system at a fixed time. */
   public void startEmpty() {
-    asAdministrator(
-        "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
-            + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
-            + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
-            + " core.practice_identity, core.practice_check, core.practice_stop, core.reset_call,"
-            + " core.setting_for_open_work, core.email_wording, core.practice_help,"
-            + " core.practice_setting, core.practice_setting_for_open_work, core.access_grant,"
-            + " core.visitor_session, core.link_visit, core.remembered_browser, core.link_try,"
-            + " core.network_try, core.reference_try,"
-            + " core.passkey, core.passkey_challenge, core.stored_file, core.outside_entry,"
-            + " core.incoming_file, core.incoming_part, core.upload_start,"
-            + " core.refused_file, core.scan_alert,"
-            + " core.public_page, core.public_page_address, core.page_visit,"
-            + " transfers.directory_entry, transfers.directory_addition,"
-            + " transfers.directory_address, transfers.directory_call,"
-            + " transfers.address_change, transfers.past_hold, transfers.stopped_mailbox,"
-            + " transfers.signing_pack, transfers.request, transfers.request_opening,"
-            + " transfers.request_answer, transfers.request_sending, transfers.renewed_mark,"
-            + " transfers.delivery, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request_reminder,"
-            + " transfers.signed_form, transfers.signer, transfers.signer_check,"
-            + " transfers.patient_check, transfers.signed_recipient, transfers.form_email,"
-            + " transfers.form_spam_report");
-    asAdministrator("TRUNCATE core.history");
+    emptyTables();
     asAdministrator("UPDATE core.outside_counter SET last_number = 0");
     SentEmails.clear();
     StoredFiles.clear();
@@ -106,6 +164,44 @@ public class SignInHelper {
   public void startEmptyLater() {
     startEmpty();
     clock.stopAt(START.atOffset(ZoneOffset.UTC).plusYears(10).toInstant());
+  }
+
+  /**
+   * For a test that measures time: the next start makes all tables new, so that nothing of the
+   * tests before it can make the database slower or faster.
+   */
+  public synchronized void makeTablesNew() {
+    timesEmptied = 0;
+  }
+
+  private synchronized void emptyTables() {
+    var isMadeNew = timesEmptied++ % TESTS_WITH_THE_SAME_TABLES == 0;
+    empty(TABLES, isMadeNew);
+    // By itself, because work that has written there can still need one of the others.
+    empty(List.of("core.history"), isMadeNew);
+  }
+
+  /** Both ways wait for whatever still works with one of them, and let nothing begin meanwhile. */
+  private void empty(List<String> tables, boolean isMadeNew) {
+    var all = String.join(", ", tables);
+    if (isMadeNew) {
+      asAdministrator("TRUNCATE " + all);
+      return;
+    }
+    // The rules of the product let nobody delete most of these rows, and TRUNCATE doesn't ask them.
+    asAdministrator(
+        """
+        DO $$ BEGIN
+          SET LOCAL session_replication_role = replica;
+          LOCK TABLE %s IN ACCESS EXCLUSIVE MODE;
+          %s
+        END $$\
+        """
+            .formatted(
+                all,
+                tables.stream()
+                    .map(table -> "DELETE FROM " + table + ";")
+                    .collect(Collectors.joining("\n  "))));
   }
 
   /** With the role that owns the tables. */

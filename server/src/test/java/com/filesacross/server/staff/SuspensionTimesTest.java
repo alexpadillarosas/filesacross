@@ -85,6 +85,7 @@ class SuspensionTimesTest {
   /** Both practices have one Request that waits for its signature, prepared now. */
   @BeforeEach
   void twoPractices() {
+    helper.makeTablesNew();
     helper.startEmptyLater();
     app = helper.account();
     both = practices.add();

@@ -913,6 +913,57 @@ class DeliveryWorkTest {
     assertThat(delivery()).isEqualTo("DRAFT NO_ANSWER");
   }
 
+  /** Nobody looks at it every few seconds as long as only a person can go on with it. */
+  @Test
+  void aQuestionThatWaitsIsNotDue() {
+    var files = sent("a.pdf", NAME);
+    pass(files.get(0));
+    ask(files.get(1));
+    clock.forward(TO_EMAIL);
+    assertThat(due()).isEqualTo("1");
+    deliveries.runDue();
+    clock.forward(Duration.ofHours(50));
+    assertThat(due()).isEqualTo("0");
+    clock.forward(TO_ANSWER.minus(Duration.ofHours(50)));
+    assertThat(due()).isEqualTo("1");
+  }
+
+  /** An answer about one file gives the other one its whole time again. */
+  @Test
+  void anAnswerMovesWhenTheOtherQuestionIsDue() {
+    var files = sent("a.pdf", NAME);
+    ask(files.get(0));
+    ask(files.get(1));
+    clock.forward(TO_EMAIL);
+    deliveries.runDue();
+    emails.sendDue();
+    clock.forward(Duration.ofHours(60));
+    requests.enter(opened);
+    opened
+        .post("/files/" + files.get(1) + "/confirm", Map.of("theirs", true, "name", "Rita"))
+        .then()
+        .statusCode(200);
+    clock.forward(Duration.ofHours(12));
+    // This look also moves when its files go.
+    deliveries.runDue();
+    assertThat(due()).isEqualTo("0");
+    clock.forward(Duration.ofHours(60));
+    assertThat(due()).isEqualTo("1");
+  }
+
+  /** How many the job finds. A check takes long after 4 hours, and ends after 2 days. */
+  private String due() {
+    return helper
+        .asAdministrator(
+            """
+            SELECT count(*) FROM transfers.find_due_deliveries('%1$s', '%1$s'::timestamptz - interval '2 days',
+              '%1$s'::timestamptz - interval '4 hours', '%1$s'::timestamptz - interval '5 minutes',
+              '%1$s'::timestamptz - interval '72 hours', NULL)\
+            """
+                .formatted(clock.instant()))
+        .getFirst();
+  }
+
   /** One email asks about both, and everything must be answered. */
   @Test
   void aQuestionAndARefusalAreAskedAboutTogether() {
