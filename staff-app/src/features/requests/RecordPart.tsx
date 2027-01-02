@@ -10,6 +10,7 @@ import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { Incomplete } from './Incomplete';
+import { RECORD } from './places';
 import { useDownloads } from './useDownloads';
 
 interface RecordPartProps {
@@ -63,7 +64,7 @@ export function RecordPart(props: RecordPartProps) {
       className="grid grid-cols-1 justify-items-start gap-3 wrap-anywhere"
       onFocus={keepsFocus}
     >
-      <h2 ref={title} tabIndex={-1} className="text-lg font-bold">
+      <h2 id={RECORD} ref={title} tabIndex={-1} className="text-lg font-bold">
         {t('record.title', { patient })}
       </h2>
       <p>

@@ -124,6 +124,10 @@
         "type" : "string",
         "enum" : [ "PERSON", "SUPPORT", "FILESACROSS" ]
       },
+      "CallAbout" : {
+        "type" : "string",
+        "enum" : [ "OLD_PRACTICE", "PATIENT" ]
+      },
       "CallOfPractice" : {
         "required" : [ "practice", "practiceName", "call" ],
         "type" : "object",
@@ -168,6 +172,41 @@
       "CallState" : {
         "type" : "string",
         "enum" : [ "WAITING", "CONFIRMED", "NOT_LISTED", "OVERTAKEN" ]
+      },
+      "CallToPutOff" : {
+        "required" : [ "pressedBy", "about", "day", "version" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "about" : {
+            "$ref" : "#/components/schemas/CallAbout"
+          },
+          "day" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CallsMade" : {
+        "required" : [ "pressedBy", "calls" ],
+        "type" : "object",
+        "properties" : {
+          "pressedBy" : {
+            "type" : "string"
+          },
+          "calls" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          }
+        }
       },
       "CallsOfPractices" : {
         "required" : [ "calls", "more" ],
@@ -1434,7 +1473,7 @@
       },
       "ListedRequest" : {
         "type" : "object",
-        "required" : [ "id", "reference", "patient", "oldPractice", "since", "days", "aboutToLeave", "locked", "onHold", "hasNotes", "toSendAgain" ],
+        "required" : [ "id", "reference", "patient", "oldPractice", "since", "days", "aboutToLeave", "locked", "onHold", "hasNotes", "toSendAgain", "needsAction" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
@@ -1505,6 +1544,12 @@
           },
           "linkOver" : {
             "type" : "boolean"
+          },
+          "needsAction" : {
+            "type" : "boolean"
+          },
+          "callAgainOn" : {
+            "$ref" : "#/components/schemas/LocalDate"
           }
         }
       },
@@ -1617,6 +1662,42 @@
           },
           "name" : {
             "type" : "string"
+          }
+        }
+      },
+      "Need" : {
+        "required" : [ "reason" ],
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "$ref" : "#/components/schemas/TaskReason"
+          },
+          "about" : {
+            "$ref" : "#/components/schemas/CallAbout"
+          },
+          "day" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "message" : {
+            "$ref" : "#/components/schemas/PatientMessage"
+          }
+        }
+      },
+      "NeedsYou" : {
+        "required" : [ "tasks", "today", "now" ],
+        "type" : "object",
+        "properties" : {
+          "tasks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Task"
+            }
+          },
+          "today" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "now" : {
+            "$ref" : "#/components/schemas/OpenRequestsMark"
           }
         }
       },
@@ -2239,8 +2320,8 @@
         }
       },
       "OpenRequestsMark" : {
-        "required" : [ "askAgainSeconds" ],
         "type" : "object",
+        "required" : [ "askAgainSeconds" ],
         "properties" : {
           "mark" : {
             "type" : "string"
@@ -2300,7 +2381,7 @@
         }
       },
       "OpenedRequest" : {
-        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "filesDeleted", "refusedToo", "perhapsWrong", "sentOthers", "rounds", "answers", "history", "moreHistory", "notes", "moreNotes" ],
+        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "filesDeleted", "refusedToo", "perhapsWrong", "sentOthers", "rounds", "answers", "history", "moreHistory", "notes", "moreNotes", "waiting" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -2476,6 +2557,9 @@
           },
           "moreNotes" : {
             "type" : "boolean"
+          },
+          "waiting" : {
+            "$ref" : "#/components/schemas/WaitingWork"
           }
         }
       },
@@ -2797,6 +2881,10 @@
             "type" : "string"
           }
         }
+      },
+      "PatientMessage" : {
+        "type" : "string",
+        "enum" : [ "SENT", "ARRIVED", "PROBLEM", "WITHDRAWN" ]
       },
       "PauseDayProblem" : {
         "required" : [ "type", "status", "code" ],
@@ -3694,7 +3782,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "RECIPIENT_MERGED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED", "RECORDS_SENT", "UNSENT_FILES_DELETED", "REMINDER_MADE", "REMINDER_NEVER_LEFT", "REMINDER_UNCLEAR", "REMINDERS_RAN_OUT", "ANSWER_TIME_OVER", "FILES_REFUSED", "FILES_LEFT_OUT", "FILES_TAKEN_BACK", "FILES_RETURNED", "CHECK_DELAYED", "REMINDERS_PAUSED", "PAUSE_ENDED", "REMINDER_CHOSEN", "LINK_EXTENDED", "SIGNING_LINK_EMAILED", "SIGNING_LINK_RETURNED", "FILES_CONFIRMED", "FILE_NOT_THEIRS", "SENT_FILE_REMOVED", "LINK_END_WARNED", "FILES_RECEIVED", "RECEIPT_NOT_DELIVERED", "FILE_DOWNLOADED", "ARRIVAL_EMAIL_NOT_DELIVERED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "RECIPIENT_MERGED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED", "RECORDS_SENT", "UNSENT_FILES_DELETED", "REMINDER_MADE", "REMINDER_NEVER_LEFT", "REMINDER_UNCLEAR", "REMINDERS_RAN_OUT", "ANSWER_TIME_OVER", "FILES_REFUSED", "FILES_LEFT_OUT", "FILES_TAKEN_BACK", "FILES_RETURNED", "CHECK_DELAYED", "REMINDERS_PAUSED", "PAUSE_ENDED", "REMINDER_CHOSEN", "LINK_EXTENDED", "SIGNING_LINK_EMAILED", "SIGNING_LINK_RETURNED", "FILES_CONFIRMED", "FILE_NOT_THEIRS", "SENT_FILE_REMOVED", "LINK_END_WARNED", "FILES_RECEIVED", "RECEIPT_NOT_DELIVERED", "FILE_DOWNLOADED", "ARRIVAL_EMAIL_NOT_DELIVERED", "CALL_AGAIN_CHOSEN", "PATIENT_TOLD" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -3807,6 +3895,12 @@
           "round" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "callTo" : {
+            "$ref" : "#/components/schemas/CallAbout"
+          },
+          "told" : {
+            "$ref" : "#/components/schemas/PatientMessage"
           }
         }
       },
@@ -3917,7 +4011,7 @@
         }
       },
       "RequestOnMap" : {
-        "required" : [ "id", "reference", "patient", "oldPractice", "aboutToLeave", "locked", "onHold" ],
+        "required" : [ "id", "reference", "patient", "oldPractice", "aboutToLeave", "locked", "onHold", "needsAction" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -3942,6 +4036,9 @@
             "type" : "boolean"
           },
           "onHold" : {
+            "type" : "boolean"
+          },
+          "needsAction" : {
             "type" : "boolean"
           }
         }
@@ -4442,7 +4539,7 @@
       },
       "Setting" : {
         "type" : "string",
-        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK", "DOWNLOADS_PER_DAY" ]
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK", "DOWNLOADS_PER_DAY", "NOT_OPENED_CALL", "LATEST_CALL_AGAIN" ]
       },
       "SettingChange" : {
         "required" : [ "id", "at", "support", "oldValue", "newValue", "openWork" ],
@@ -5034,6 +5131,68 @@
           }
         }
       },
+      "Task" : {
+        "type" : "object",
+        "required" : [ "id", "step", "call", "reasons", "urgent" ],
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "step" : {
+            "$ref" : "#/components/schemas/TaskStep"
+          },
+          "call" : {
+            "type" : "boolean"
+          },
+          "request" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "pack" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "patient" : {
+            "type" : "string"
+          },
+          "oldPractice" : {
+            "$ref" : "#/components/schemas/ListedOldPractice"
+          },
+          "entry" : {
+            "$ref" : "#/components/schemas/OldPractice"
+          },
+          "callName" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "type" : "boolean"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "reasons" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Need"
+            }
+          },
+          "urgent" : {
+            "type" : "boolean"
+          },
+          "appointment" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          }
+        }
+      },
+      "TaskReason" : {
+        "type" : "string",
+        "enum" : [ "REFUSED", "CANNOT_UPLOAD", "LOCKED", "CHANGE_PROPOSED", "ADDRESS_REPLACED", "CONFIRMED_AGAIN", "EMAIL_RETURNED", "RAN_OUT", "NOT_OPENED", "TELL_PATIENT", "FORM_RETURNED", "FORM_ADDRESS", "FORM_LOCKED", "FORM_UNSIGNED", "TO_SEND", "FILE_OF_ANOTHER", "FILE_OF_SEVERAL", "RECORD_ARRIVED", "LINK_ENDS", "SECOND_CALL", "DECIDE_CHANGE" ]
+      },
+      "TaskStep" : {
+        "type" : "string",
+        "enum" : [ "PHONE_OLD_PRACTICE", "PHONE_PATIENT", "CORRECT_FORM", "SEND_FORM_AGAIN", "CHECK_AND_SEND", "COMPARE_DETAILS", "OPEN_RECORD", "EXTEND_LINK", "CHECK_ADDRESS", "DECIDE_CHANGE" ]
+      },
       "Team" : {
         "required" : [ "you", "people" ],
         "type" : "object",
@@ -5108,6 +5267,38 @@
         "type" : "string",
         "enum" : [ "PRACTICE_HELP_STARTED", "PRACTICE_HELP_LEFT", "PRACTICE_HELP_ENDED", "PRACTICE_PAGE_SEEN" ]
       },
+      "WaitingCall" : {
+        "required" : [ "about", "version", "ids" ],
+        "type" : "object",
+        "properties" : {
+          "about" : {
+            "$ref" : "#/components/schemas/CallAbout"
+          },
+          "version" : {
+            "type" : "string"
+          },
+          "putOffUntil" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "signer" : {
+            "type" : "boolean"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "ids" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          }
+        }
+      },
       "WaitingCalls" : {
         "required" : [ "calls", "more", "onlyFilesAcross" ],
         "type" : "object",
@@ -5180,6 +5371,36 @@
           },
           "tooManyWords" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "WaitingWork" : {
+        "type" : "object",
+        "required" : [ "needsAction", "reasons", "calls", "firstDay", "lastDay", "practiceName" ],
+        "properties" : {
+          "needsAction" : {
+            "type" : "boolean"
+          },
+          "reasons" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Need"
+            }
+          },
+          "calls" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WaitingCall"
+            }
+          },
+          "firstDay" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "lastDay" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "practiceName" : {
+            "type" : "string"
           }
         }
       },
@@ -10247,6 +10468,144 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/needs-you" : {
+      "get" : {
+        "operationId" : "needsYou",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "What this person can do now, each thing once. Urgent ones first, then the nearest coming appointment, then the oldest",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/NeedsYou"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Needs You",
+        "tags" : [ "Needs You Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/needs-you/mark" : {
+      "get" : {
+        "operationId" : "needsYouMark",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "What stands for all tasks of this person now",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenRequestsMark"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Needs You Mark",
+        "tags" : [ "Needs You Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/people" : {
       "get" : {
         "operationId" : "listPeople",
@@ -11857,6 +12216,125 @@
         "x-roles" : [ ]
       }
     },
+    "/api/staff/practices/{practice}/requests/{request}/call-again" : {
+      "post" : {
+        "operationId" : "callAgain",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CallToPutOff"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It is put off until then, now or since before"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "request-changed, when other calls wait than the page showed, or none. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "day-wrong. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PauseDayProblem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "date-limit. Nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Call Again",
+        "tags" : [ "Needs You Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
     "/api/staff/practices/{practice}/requests/{request}/close" : {
       "post" : {
         "operationId" : "closeRequest",
@@ -13341,6 +13819,95 @@
         },
         "summary" : "Send Request Again",
         "tags" : [ "Request Sending Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/{request}/told" : {
+      "post" : {
+        "operationId" : "told",
+        "parameters" : [ {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CallsMade"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "These calls are made, now or since before. Who was first stays"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for something of another practice or a call about another Request, and for the Super Admin",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Told",
+        "tags" : [ "Needs You Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

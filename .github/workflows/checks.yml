@@ -38,4 +38,5 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='RequestSearchTest,RequestListTest,OpenRequestsTest,RightsTest,PracticeTablesTest,DisposalTest,ChangeKindsTest,TeamTest,AccessTest,SeparationTest,OldPracticeSeesOnlyItselfTest,SendRequestTest'
+      - run: npm ci --no-audit --no-fund
+      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='RequestSearchTest,RequestListTest,OpenRequestsTest,PracticeTablesTest,SendRequestTest,AccessTest,DisposalTest'

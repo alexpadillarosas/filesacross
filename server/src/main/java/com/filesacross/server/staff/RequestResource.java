@@ -1351,6 +1351,7 @@ public class RequestResource {
   /**
    * What waits for whoever asks, with what they need to do it.
    *
+   * @param needsAction as in the lists: whether any of it isn't put off
    * @param reasons all of them, also of calls that somebody put off. Empty when nothing waits
    * @param calls one for each side that somebody must phone, also when it is put off
    * @param firstDay that somebody can choose to put off a call, by the calendar of the practice
@@ -1358,8 +1359,16 @@ public class RequestResource {
    */
   @Schema(
       name = "WaitingWork",
-      requiredProperties = {"reasons", "calls", "firstDay", "lastDay", "practiceName"})
+      requiredProperties = {
+        "needsAction",
+        "reasons",
+        "calls",
+        "firstDay",
+        "lastDay",
+        "practiceName"
+      })
   public record WaitingAnswer(
+      boolean needsAction,
       List<NeedAnswer> reasons,
       List<CallAnswer> calls,
       LocalDate firstDay,
@@ -1387,6 +1396,7 @@ public class RequestResource {
         }
       }
       return new WaitingAnswer(
+          waiting.needs().isAction(),
           waiting.needs().all().stream().map(NeedAnswer::of).toList(),
           calls,
           waiting.firstDay(),

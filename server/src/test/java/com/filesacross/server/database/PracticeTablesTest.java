@@ -943,6 +943,7 @@ class PracticeTablesTest {
             "transfers.check_moved_request()",
             "transfers.check_note()",
             "transfers.check_note_deletion()",
+            "transfers.check_patient_call()",
             "transfers.check_signed_recipient()",
             "transfers.check_status()",
             "transfers.check_whole_release()",

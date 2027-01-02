@@ -11,6 +11,7 @@ const request = (more: Partial<OpenRequest> = {}): OpenRequest => {
   return {
     ...{ id: `id-${String(number)}`, reference: `REF-${String(number)}`, patient: 'Zoë Invented' },
     ...{ oldPractice: HARBOUR, status: 'SENT', aboutToLeave: false, locked: false, onHold: false },
+    needsAction: false,
     ...more,
   };
 };

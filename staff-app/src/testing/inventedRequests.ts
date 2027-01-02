@@ -73,7 +73,20 @@ const emailed = {
 };
 const lastEmail = { form: 'link', address: 'signer@patient.example', isOffered: true };
 const answer = { id: 'answer', kind: 'NEEDS_HELP', reason: 'Asked twice for Quokka', at: AT };
+/** Nothing waits for anybody. */
+const waiting = {
+  ...{ needsAction: false, reasons: [], calls: [] },
+  ...{ firstDay: '2026-12-25', lastDay: '2027-01-07', practiceName: 'Invented Clinic' },
+};
+/** The Old Practice must be phoned. */
+const toPhone = (reason: string) => ({
+  ...waiting,
+  needsAction: true,
+  reasons: [{ reason, about: 'OLD_PRACTICE' }],
+  calls: [{ about: 'OLD_PRACTICE', version: 'v1', phone: HARBOUR.phone, ids: [] }],
+});
 const base = {
+  waiting,
   ...{ id: 'one', pack: 'pack', packVersion: 1, reference: REFERENCE, since: AT, days: 4 },
   ...{ patient: PATIENT, dateOfBirth: '1961-04-03', previousName: 'Earlier Quill' },
   ...{ email: 'quokka@patient.example', phone: '0491570006', someoneElseSigns: true },
@@ -145,15 +158,32 @@ export const SITUATIONS = {
   extendable: { status: 'OPENED', patientCheck, sent, linkTime },
   asksForHelp: {
     ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
+    waiting: toPhone('CANNOT_UPLOAD'),
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
   },
   refused: {
     ...{ status: 'REFUSED', patientCheck, sent },
+    waiting: toPhone('REFUSED'),
     answers: [{ ...answer, kind: 'NOT_A_PATIENT' }],
   },
   toSendAgain: {
     ...{ status: 'SENT', patientCheck, sending },
     sent: { ...sent, addressNews: 'REPLACED' },
+  },
+  /** Somebody must phone whoever signed, and can't email them. */
+  tellSigner: {
+    ...{ status: 'SENT', patientCheck, sent },
+    waiting: {
+      ...waiting,
+      needsAction: true,
+      reasons: [{ reason: 'TELL_PATIENT', about: 'PATIENT', message: 'SENT' }],
+      calls: [
+        {
+          ...{ about: 'PATIENT', version: 'v2', ids: ['call-1'] },
+          ...{ name: 'Signa Tory', signer: true, phone: '0491570006' },
+        },
+      ],
+    },
   },
   arriving: { status: 'BEING_CHECKED', patientCheck, sent },
   arrived: {
@@ -239,6 +269,7 @@ export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
   return {
     ...{ id, reference, patient, status },
     aboutToLeave: Boolean(now && 'pending' in now),
+    needsAction: shown.waiting.needsAction,
     locked: Boolean(gone && 'lockedAt' in gone),
     onHold: resume?.link === 'ON_HOLD',
     oldPractice: {

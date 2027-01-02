@@ -53,6 +53,7 @@ public class NeedsYouResource {
   /**
    * One reason, as a fixed word. It never holds a name or a number of anybody.
    *
+   * @param about whom to phone because of it. Left out when it is no call
    * @param day left out when the words of the reason need none
    * @param message what somebody must tell the Patient. Left out for every other reason, and when
    *     this version doesn't know it
@@ -60,10 +61,11 @@ public class NeedsYouResource {
   @Schema(
       name = "Need",
       requiredProperties = {"reason"})
-  public record NeedAnswer(TaskReason reason, LocalDate day, PatientMessage message) {
+  public record NeedAnswer(
+      TaskReason reason, CallAbout about, LocalDate day, PatientMessage message) {
 
     static NeedAnswer of(Need need) {
-      return new NeedAnswer(need.reason(), need.day(), need.message());
+      return new NeedAnswer(need.reason(), need.reason().call(), need.day(), need.message());
     }
   }
 
@@ -130,16 +132,19 @@ public class NeedsYouResource {
 
   /**
    * @param tasks in the order in which to do them
+   * @param today by the calendar of the practice
    * @param now always with a mark, however many there are
    */
   @Schema(
       name = "NeedsYou",
-      requiredProperties = {"tasks", "now"})
-  public record NeedsYouAnswer(List<TaskAnswer> tasks, OpenMarkAnswer now) {
+      requiredProperties = {"tasks", "today", "now"})
+  public record NeedsYouAnswer(List<TaskAnswer> tasks, LocalDate today, OpenMarkAnswer now) {
 
     static NeedsYouAnswer of(TasksNow found) {
       return new NeedsYouAnswer(
-          found.tasks().stream().map(TaskAnswer::of).toList(), OpenMarkAnswer.of(found.mark()));
+          found.tasks().stream().map(TaskAnswer::of).toList(),
+          found.today(),
+          OpenMarkAnswer.of(found.mark()));
     }
   }
 

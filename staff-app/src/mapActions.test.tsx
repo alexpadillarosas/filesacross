@@ -118,6 +118,8 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/search': { how: 'list' },
   'GET requests/open': { how: 'list' },
   'GET requests/open/mark': { how: 'list' },
+  'GET needs-you': { how: 'list' },
+  'GET needs-you/mark': { how: 'list' },
   'POST signing-packs': { how: 'list' },
   'POST signing-packs/{pack}': FORM,
   'POST signing-packs/{pack}/open': FORM,
@@ -162,6 +164,18 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
     ...SHORT,
     in: 'extendable',
     press: () => press(words.linkTime.extend.replace('{{day}}', longDate('2027-03-22', 'en-AU'))),
+  },
+  'POST requests/{request}/call-again': {
+    ...SHORT,
+    in: 'refused',
+    press: async () => {
+      await press(words.needsYou.callAgain);
+      await fill(words.needsYou.day, '5/1/2027');
+      await press(words.needsYou.save);
+    },
+  },
+  'POST requests/{request}/told': {
+    ...{ ...SHORT, in: 'tellSigner', press: () => press(words.needsYou.told) },
   },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },

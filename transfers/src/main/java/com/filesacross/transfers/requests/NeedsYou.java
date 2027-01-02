@@ -91,7 +91,9 @@ public class NeedsYou {
     tasks.sort(order(viewer.today()));
     return new TasksNow(
         List.copyOf(tasks),
-        OpenMark.ofTasks(tasks, SettingValues.time(connection, Setting.OPEN_LIST_REFRESH)));
+        viewer.today(),
+        OpenMark.ofTasks(
+            tasks, viewer.today(), SettingValues.time(connection, Setting.OPEN_LIST_REFRESH)));
   }
 
   /** Urgent ones first, then the nearest coming appointment, then the oldest. */

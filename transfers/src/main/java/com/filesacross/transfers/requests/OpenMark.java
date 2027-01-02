@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -74,8 +75,9 @@ public record OpenMark(String value, Duration askAgain) {
    * Over everything that the rows show, and nothing else. So midnight, a third weekday and another
    * role change it by themselves, and no key of a call is in it.
    */
-  static OpenMark ofTasks(List<Task> tasks, Duration askAgain) {
+  static OpenMark ofTasks(List<Task> tasks, LocalDate today, Duration askAgain) {
     var hash = newHash();
+    hash.update(today.toString().getBytes(StandardCharsets.UTF_8));
     for (var one : tasks) {
       var old = one.oldPractice();
       var shown =

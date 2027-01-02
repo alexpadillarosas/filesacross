@@ -685,7 +685,9 @@ final class RequestRows {
                 .of(
                     entries.get(row.entry()),
                     entries.get(row.namedAs()),
-                    forms.getOrDefault(row.unsigned(), FormNews.NONE)))
+                    row.unsigned() == null
+                        ? FormNews.NONE
+                        : forms.getOrDefault(row.unsigned(), FormNews.NONE)))
         .toList();
   }
 

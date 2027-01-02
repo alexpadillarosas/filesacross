@@ -27,6 +27,7 @@ export function isAsOnMap(
     row.aboutToLeave === Boolean(sending?.pending) &&
     row.locked === Boolean(sent?.lockedAt) &&
     row.onHold === isOnHold &&
+    row.needsAction === shown.waiting.needsAction &&
     row.patient === patient &&
     id === oldPractice.id &&
     name === oldPractice.name &&
