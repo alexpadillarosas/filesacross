@@ -200,10 +200,8 @@ function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps)
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const here = useRef<HTMLDivElement>(null);
+  // Before the title gets the focus, because somebody can press Escape at once.
   useLayoutEffect(() => {
-    title.current?.focus();
-  }, []);
-  useEffect(() => {
     const part = here.current;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented) {
@@ -219,6 +217,9 @@ function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps)
       part?.removeEventListener('keydown', onKey);
     };
   }, [busy, onNo]);
+  useLayoutEffect(() => {
+    title.current?.focus();
+  }, []);
   return (
     <div
       ref={here}

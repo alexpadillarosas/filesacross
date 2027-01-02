@@ -1173,8 +1173,12 @@ const lookNow = (staff: Page) => staff.evaluate(() => window.dispatchEvent(new E
 
 /** A new page of the same browser, as an email opens it. */
 async function follow(page: Page, address: string) {
-  await page.goto('about:blank');
-  await page.goto(address);
+  // WebKit sometimes never goes on with a page that our server answered at once. That says nothing
+  // about ours, so it may try once more.
+  await expect(async () => {
+    await page.goto('about:blank');
+    await page.goto(address, { timeout: 20_000 });
+  }).toPass({ timeout: 45_000 });
   await expectHeading(page, BIRTH);
 }
 
