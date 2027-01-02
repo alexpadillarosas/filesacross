@@ -3566,7 +3566,7 @@
       "RECORD_BLOCKED": "Phone the Old Practice, tell them about the virus, and ask for the files again.",
       "NOT_COLLECTED": "If you still need the files, phone and ask whether they can be sent again. If you don't need them, close the Request below.",
       "TELL_PATIENT": "First make sure that you are talking to the right person. Then choose \"Done, I told them\".",
-      "FORM_RETURNED": "Open the form of this Request below, and correct it.",
+      "FORM_RETURNED": "Open the form of this Request below, and correct it. If it can't be corrected any more, the form says what to do instead.",
       "FORM_ADDRESS": "Check the email address below. Then send the form again, or let them sign at your practice.",
       "FORM_LOCKED": "Check the date of birth below. Then send the form again.",
       "FORM_UNSIGNED": "Send the form again below, or let them sign at your practice.",

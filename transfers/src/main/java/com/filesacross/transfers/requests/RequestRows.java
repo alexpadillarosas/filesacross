@@ -293,7 +293,7 @@ final class RequestRows {
 
   /**
    * SQL: how many files the practice has for the Request "r" that nobody gets any more, and that
-   * nobody has asked for again since.
+   * nobody has asked for again since. Whoever asks for more has seen the virus on the same page.
    */
   private static final String BLOCKED =
       """

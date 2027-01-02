@@ -815,7 +815,7 @@ class RightPatientTest {
     assertThat(alerts())
         .singleElement()
         .asString()
-        .contains("2 files", "should have been deleted")
+        .contains("2 uploaded files", "should have been deleted")
         .doesNotContain("7KQ-4TX", CLINIC.name(), files.get(0), files.get(1));
     all.signInAgain();
     assertRefused(all.download(files.getFirst()), 404, "not-found");
