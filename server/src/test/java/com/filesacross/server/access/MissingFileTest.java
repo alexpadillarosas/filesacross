@@ -18,6 +18,7 @@ import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
+import com.filesacross.core.files.IncomingFiles.NewUpload;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.gate.Action;
 import com.filesacross.server.testing.OpenedRequests;
@@ -37,6 +38,7 @@ import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.AnswerResult;
 import com.filesacross.transfers.requests.ChangeWork;
 import com.filesacross.transfers.requests.ChosenDayResult;
+import com.filesacross.transfers.requests.Deliveries;
 import com.filesacross.transfers.requests.DeliveryWork;
 import com.filesacross.transfers.requests.LinkDeadlines;
 import com.filesacross.transfers.requests.ReferenceWork;
@@ -47,6 +49,7 @@ import com.filesacross.transfers.requests.RequestLinks;
 import com.filesacross.transfers.requests.SentCopy;
 import com.filesacross.transfers.requests.SentRequests;
 import com.filesacross.transfers.requests.UnconfirmedRecords;
+import com.filesacross.transfers.requests.UploadResult;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Cookie;
@@ -110,6 +113,7 @@ class MissingFileTest {
   @Inject LinkDeadlines deadlines;
   @Inject UnconfirmedRecords unconfirmed;
   @Inject TestUploads store;
+  @Inject Deliveries service;
 
   private Opened opened;
 
@@ -1249,10 +1253,10 @@ class MissingFileTest {
     assertThat(grant("ended_at IS NOT NULL")).isEqualTo("t");
   }
 
-  /** What counts is the moment at which the call gets its turn, whatever it waits for. */
+  /** What counts is the moment at which the call gets its turn. */
   @ParameterizedTest
-  @CsvSource({"SEND, false", "SEND, true", "ADD, false", "ADD, true"})
-  void whatWaitsWhileTheTimeEndsIsNotTaken(String what, boolean isForLink) throws Exception {
+  @ValueSource(strings = {"SEND", "ADD"})
+  void whatWaitsWhileTheTimeEndsIsNotTaken(String what) throws Exception {
     incomplete();
     clock.stopAt(until().minus(Duration.ofMinutes(5)));
     come();
@@ -1274,13 +1278,46 @@ class MissingFileTest {
     var end = until();
     var answer =
         helper.whileOneWaits(
-            isForLink
-                ? "SELECT FROM core.access_grant WHERE id = '%s' FOR UPDATE"
-                    .formatted(opened.link())
-                : practiceRow(),
+            practiceRow(),
             () -> opened.post(what.equals("ADD") ? "/files/add" : "/send", body),
             () -> clock.stopAt(end));
     answer.then().statusCode(401);
+    assertThat(
+            all.count(
+                "core.incoming_file WHERE subject_id IN (SELECT id FROM transfers.delivery WHERE state = 'DRAFT')"))
+        .isEqualTo("1");
+  }
+
+  /**
+   * The same in the service alone, when it waits for the link itself. The filter asks for that
+   * before, so with a whole call it would be the filter that refuses.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"SEND", "ADD"})
+  void theServiceAloneTakesNothingAfterAWaitForTheLink(String what) throws Exception {
+    incomplete();
+    clock.stopAt(until().minus(Duration.ofMinutes(5)));
+    come();
+    var file = UUID.fromString(sender.upload(opened, "1 " + ReceivedFiles.NAME));
+    var confirmed = TestSender.confirmed(opened).stream().map(UUID::fromString).toList();
+    var end = until();
+    clock.stopAt(end.minus(SECOND));
+    var action = what.equals("ADD") ? Action.UPLOAD_FILE : Action.SEND_RECORDS;
+    var visiting = visiting();
+    var visit = links.find(UUID.fromString(opened.link()), visiting, action).orElseThrow();
+    var by = new Deliveries.Visitor(visit, visiting);
+    var before = released(file.toString());
+    var answer =
+        helper.whileOneWaits(
+            "SELECT FROM core.access_grant WHERE id = '%s' FOR UPDATE".formatted(opened.link()),
+            () ->
+                what.equals("ADD")
+                    ? service.add(by, new NewUpload(UUID.randomUUID(), "another.pdf", 9, 1), null)
+                    : service.send(
+                        by, UUID.randomUUID(), List.of(file), confirmed, TestSender.NAME, null),
+            () -> clock.stopAt(end));
+    assertThat(answer).isInstanceOf(UploadResult.NotOpen.class);
+    assertThat(released(file.toString())).isEqualTo(before);
     assertThat(
             all.count(
                 "core.incoming_file WHERE subject_id IN (SELECT id FROM transfers.delivery WHERE state = 'DRAFT')"))
