@@ -32,6 +32,7 @@ import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TestSender;
 import com.filesacross.server.testing.TestUploads;
 import com.filesacross.server.testing.TwoPractices;
+import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.DeliveryWork;
@@ -333,7 +334,7 @@ class ConfirmationTest {
     // The Request of these files isn't waiting for a form, so nothing is attached to it at all.
     var here = papers.desk(practice, opened.request(), staff);
     // Another one of the practice is, and a scan of its own can be sent there.
-    var waiting = papers.desk(practice, practice.request(), staff);
+    var waiting = papers.desk(practice, waitingAtTheSamePractice(staff), staff);
     var added = waiting.post("/files/add", SignedPapers.file("scan.pdf", 5));
     added.then().statusCode(200);
     var scan = added.jsonPath().getString("file");
@@ -356,6 +357,39 @@ class ConfirmationTest {
       waiting.press("/files/" + UUID.randomUUID() + "/remove").then().statusCode(204);
     }
     assertThat(everythingAboutFiles()).isEqualTo(before);
+  }
+
+  /** For another Patient, and nobody has signed it. */
+  private String waitingAtTheSamePractice(Person staff) {
+    var form =
+        Map.of(
+            "form",
+            UUID.randomUUID(),
+            "typedBy",
+            staff.email(),
+            "details",
+            Map.of(
+                "name",
+                remember("Peregrine Waitingson"),
+                "dateOfBirth",
+                "23/4/1971",
+                "email",
+                remember("peregrine@waiting.example"),
+                "someoneElseSigns",
+                false),
+            "oldPractices",
+            List.of(CLINIC.entry()),
+            "shown",
+            List.of());
+    var prepared =
+        postIn(
+            practices.sessionOf(staff),
+            "/api/staff/practices/" + practice.id() + "/signing-packs",
+            form);
+    prepared.then().statusCode(200);
+    return one(
+        "SELECT id FROM transfers.request WHERE pack_id = '%s'"
+            .formatted(prepared.jsonPath().getString("id")));
   }
 
   /** What is known of every file, what was written about any, and what the store was asked for. */
