@@ -174,8 +174,6 @@ def give_evidence(name, checksum, size):
         for piece in form.pieces():
             found.update(piece)
         tag = form.tag
-    if found.hexdigest() != checksum:
-        return "changed"
     # Only exactly the one that was compared.
     with Reading(store, name, tag) as form:
         if not form.is_there or form.size != int(size):
