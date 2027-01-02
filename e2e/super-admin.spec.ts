@@ -1,4 +1,4 @@
-import { expect, test, type Browser } from '@playwright/test';
+import { expect, type Browser } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { decideAddresses } from './changing';
 import { decideEntries } from './deciding';
@@ -26,6 +26,7 @@ import {
 } from './screens';
 import { expectHeading, secret, STAFF, SUPER_ADMIN } from './steps';
 import { stopPractices } from './stopping';
+import { test } from './test';
 
 /** Right by their check digits, but of nobody. */
 const ABNS = {

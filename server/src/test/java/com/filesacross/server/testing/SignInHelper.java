@@ -137,7 +137,8 @@ public class SignInHelper {
           "transfers.form_email",
           "transfers.form_spam_report",
           "transfers.call_again",
-          "transfers.patient_call");
+          "transfers.patient_call",
+          "transfers.files_asked");
 
   /**
    * After so many tests, the tables are made new. In between only their rows go, because most are

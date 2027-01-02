@@ -158,7 +158,8 @@ class ChangeKindsTest {
               "UNCONFIRMED_FILES_DELETED",
               "DELETION_WARNING_NOT_DELIVERED",
               "CALL_AGAIN_CHOSEN",
-              "PERSON_TOLD"));
+              "PERSON_TOLD",
+              "MORE_FILES_ASKED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

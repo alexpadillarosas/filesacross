@@ -153,12 +153,11 @@ public class RightPatient {
     }
     PackRows.hold(connection, pack.get());
     var status = RequestLifecycle.hold(connection, request).status();
-    if (status == Status.COMPLETE) {
-      // Again, because the answer was lost, or a colleague did the same.
-      return Asked.no(
-          DeliveryReceipts.newest(connection, request).filter(shown.newest()::equals).isPresent()
-              ? new RightPatientResult.Done()
-              : new RightPatientResult.RequestChanged());
+    // Again, because the answer was lost, or a colleague did the same. This comes before the
+    // status, because somebody can have asked for more files since. Only a confirmation makes a
+    // receipt of this kind. It names the newest round of that time, so no later one is meant.
+    if (DeliveryReceipts.newest(connection, request).filter(shown.newest()::equals).isPresent()) {
+      return Asked.no(new RightPatientResult.Done());
     }
     if (status != Status.RECEIVED) {
       return Asked.no(new RightPatientResult.RequestChanged());

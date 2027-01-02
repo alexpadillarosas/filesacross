@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { askedFilesOf } from '../../api/moreFiles';
 import {
   earlierHistory,
   type HistoryEntry,
@@ -89,10 +90,13 @@ const daysOf = ({ dayBefore, dayAfter }: HistoryEntry) =>
   !dayAfter ? 'ended' : !dayBefore ? 'first' : dayBefore === dayAfter ? 'same' : 'changed';
 
 /** Never a code, also when the server knows something that this page doesn't know yet. */
-function useSentence({ patient, oldPractice }: OpenedRequest) {
+function useSentence(opened: OpenedRequest) {
+  const { patient, oldPractice } = opened;
   const { t, i18n } = useTranslation();
   const deviceText = useDeviceText();
   const refusedText = useRefusedText();
+  /** When more files were asked for first. What was sent since then is called all or a part of that. */
+  const askedAt = askedFilesOf(opened).at(-1)?.at;
   return (entry: HistoryEntry): string => {
     const { event, from, to, closedReason, changed, problem, formEnded, signedBy } = entry;
     const device = deviceText(entry.device);
@@ -216,7 +220,8 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     if (entry.earlierSending && i18n.exists(earlier)) {
       return t(earlier as 'history.earlierSending.SENT_EMAIL_CAME_BACK');
     }
-    const sent = `history.recordsSent.${entry.sentAs ?? ''}`;
+    const isForMore = askedAt !== undefined && Date.parse(entry.at) >= Date.parse(askedAt);
+    const sent = `history.${isForMore ? 'moreSent' : 'recordsSent'}.${entry.sentAs ?? ''}`;
     if (event === 'RECORDS_SENT' && entry.files && i18n.exists(sent, { count: entry.files })) {
       return t(sent as 'history.recordsSent.FULL', { count: entry.files });
     }

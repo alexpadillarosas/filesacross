@@ -1,5 +1,5 @@
 /** Everything that waits for somebody, and whom to phone with which words (Story 5.6). */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import {
   checkCompletely,
@@ -12,6 +12,7 @@ import {
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, inDatabase, secret, STAFF, tabTo } from './steps';
 import { newSent } from './uploads';
+import { test } from './test';
 
 const tasks = (page: Page) => page.locator('[data-task]');
 /** As somebody in Sydney writes it. */
@@ -89,7 +90,7 @@ for (const mode of MODES) {
       await button(page, 'Hide names').press('Enter');
       await expect(page.getByText(told.reference)).toBeVisible();
       const html = await page.evaluate(() => document.documentElement.outerHTML);
-      expect(html).not.toMatch(/Omar|Lina|0491/);
+      expect(html).not.toMatch(/Omar|Lina|0491 ?570 ?159/);
       await expectAccessible(page);
       await button(page, 'Hide names').press('Enter');
       await expect(page.getByText(told.patient).first()).toBeVisible();

@@ -84,6 +84,18 @@
           }
         }
       },
+      "AskedFiles" : {
+        "required" : [ "message", "at" ],
+        "type" : "object",
+        "properties" : {
+          "message" : {
+            "type" : "string"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
       "AskingPractice" : {
         "required" : [ "name", "phone" ],
         "type" : "object",
@@ -470,6 +482,9 @@
           },
           "form" : {
             "$ref" : "#/components/schemas/SentForm"
+          },
+          "asked" : {
+            "$ref" : "#/components/schemas/AskedFiles"
           },
           "uploads" : {
             "type" : "boolean"

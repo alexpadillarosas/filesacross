@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { APPS, expectAccessible, LAVENDER, PROBLEM } from './apps';
+import { test } from './test';
 
 /** Written out, and not read from config/, so that a change there is noticed here. */
 const pageHeaders = (name: string) => ({

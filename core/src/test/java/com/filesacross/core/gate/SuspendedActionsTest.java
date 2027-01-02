@@ -42,6 +42,7 @@ class SuspendedActionsTest {
           PREPARE_REQUEST,
           REOPEN_REQUEST,
           SEND_REQUEST,
+          ASK_FOR_FILES_AFTER_COMPLETE,
           USE_PUBLIC_PAGE,
           SWITCH_PUBLIC_PAGE_ON,
           SEARCH_FROM_PUBLIC_PAGE,

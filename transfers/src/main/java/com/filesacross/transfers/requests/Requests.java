@@ -271,6 +271,10 @@ public class Requests {
               one.status() == Status.COMPLETE
                   ? List.of()
                   : History.endedFiles(connection, request, HistoryEvent.UNCONFIRMED_FILES_DELETED),
+              MoreFiles.canAskAt(one.status())
+                  ? askingForMore(connection, who, pack, one, now)
+                  : null,
+              FilesAsked.all(connection, request),
               notAccepted(connection, request, returned),
               deleted(connection, request, returned),
               returned != null && returned.why().isBySender() ? returned.why() : null,
@@ -339,16 +343,8 @@ public class Requests {
     if (conditions.isDone(one.status(), RequestRows.markOf(connection, one.id()))) {
       return null;
     }
-    var missing = new ArrayList<>(conditions.missing().stream().map(NotSent::of).toList());
-    // What the gate says is about the practice, and comes last, because it can take days.
-    var refused =
-        NotSent.of(
-            gate.decide(Sessions.callerNow(connection, who, now), Sendings.actionAt(one.status())));
-    if (refused != null) {
-      missing.add(refused);
-    }
-    var others =
-        PackRows.existing(connection, pack.patient(), List.of(one.oldPractice().id()), pack.id());
+    var missing = missing(connection, who, conditions, Sendings.actionAt(one.status()), now);
+    var others = others(connection, pack, one);
     try (var question =
         connection.prepareStatement(
             """
@@ -371,6 +367,47 @@ public class Requests {
             uploads.isOn());
       }
     }
+  }
+
+  /** Other open Requests for the same Patient to the same Old Practice. */
+  private static List<ExistingRequest> others(
+      Connection connection, SigningPack pack, SigningPack.Request one) throws SQLException {
+    return PackRows.existing(
+        connection, pack.patient(), List.of(one.oldPractice().id()), pack.id());
+  }
+
+  /**
+   * @param action that it is for the gate
+   */
+  private List<NotSent> missing(
+      Connection connection, SignedIn who, SendingConditions conditions, Action action, Instant now)
+      throws SQLException {
+    var missing = new ArrayList<>(conditions.missing().stream().map(NotSent::of).toList());
+    // What the gate says is about the practice, and comes last, because it can take days.
+    var refused = NotSent.of(gate.decide(Sessions.callerNow(connection, who, now), action));
+    if (refused != null) {
+      missing.add(refused);
+    }
+    return missing;
+  }
+
+  private OpenedRequest.AskingForMore askingForMore(
+      Connection connection, SignedIn who, SigningPack pack, SigningPack.Request one, Instant now)
+      throws SQLException {
+    var conditions = SendingConditions.of(connection, pack, one.id(), now);
+    var isLastTime =
+        Reopening.afterClosing(connection, one.id(), Sendings.endOfLink(connection, now))
+            .filter(Reopening.Refused.class::isInstance)
+            .map(Reopening.Refused.class::cast)
+            .filter(refused -> refused.why() == NotReopened.SIGNATURE_TOO_OLD)
+            .isPresent();
+    return new OpenedRequest.AskingForMore(
+        ReleaseRows.released(connection, one.id()).map(ReleaseRows.Released::delivery).orElse(null),
+        conditions.address(),
+        conditions.confirmedOn(),
+        missing(connection, who, conditions, MoreFiles.actionAt(one.status()), now),
+        others(connection, pack, one),
+        isLastTime);
   }
 
   private OpenedRequest.Checked checked(Connection connection, UUID request, Instant now)

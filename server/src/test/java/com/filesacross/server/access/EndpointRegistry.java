@@ -87,6 +87,7 @@ public final class EndpointRegistry {
           "listed",
           "listing",
           "lockedAt",
+          "message",
           "method",
           "mode",
           "modified",
@@ -551,6 +552,14 @@ public final class EndpointRegistry {
               new Id("newest", Practice::delivery),
               new Id("files", practice -> List.of(practice.upload())),
               new Id("blocked", practice -> List.of(practice.upload()))),
+          // And in MoreFilesTest, as above. From a complete one it is work of another kind.
+          workOfPractice(
+              "POST",
+              "requests/{request}/more-files",
+              Work.SENDING_AGAIN,
+              new Id("request", Practice::request),
+              new Id("press", practice -> UUID.randomUUID()),
+              new Id("newest", Practice::delivery)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           // As above, in RequestSearchTest.

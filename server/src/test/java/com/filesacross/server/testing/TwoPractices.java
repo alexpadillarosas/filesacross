@@ -437,6 +437,7 @@ public class TwoPractices {
         id);
     addNotes(practice);
     addCalls(practice);
+    addFilesAsked(practice);
     addUpload(practice);
     run(
         """
@@ -794,6 +795,22 @@ public class TwoPractices {
         practice.id());
   }
 
+  private void addFilesAsked(Practice practice) {
+    run(
+        """
+        INSERT INTO transfers.files_asked (id, request_id, after_round, message, asked_by, press,
+          asked_at, practice_id)
+        VALUES (?, ?, 0, ?, ?, ?, ?, ?)\
+        """,
+        UUID.randomUUID(),
+        practice.request(),
+        remember("Invented message " + practice.request()),
+        practice.practiceAdmin(),
+        UUID.randomUUID(),
+        clock.instant().atOffset(ZoneOffset.UTC),
+        practice.id());
+  }
+
   /** The database takes only one that nobody has decided, for an address that is there. */
   private void addChange(Practice practice) {
     var then = clock.instant().minus(Duration.ofDays(400)).toString();
@@ -1108,6 +1125,7 @@ public class TwoPractices {
     helper.asAdministrator(
         "TRUNCATE core.incoming_file, core.incoming_part, core.upload_start, core.refused_file");
     helper.asAdministrator("DELETE FROM transfers.delivery");
+    helper.asAdministrator("DELETE FROM transfers.files_asked");
     helper.asAdministrator("DELETE FROM core.access_grant WHERE purpose = 'UPLOAD'");
     StoredFiles.clear();
   }

@@ -16,6 +16,7 @@ import {
   HARBOUR,
   json,
   LIST,
+  MORE_FILES,
   OPEN_ONE,
   PRACTICE,
   problem,
@@ -414,6 +415,29 @@ describe('what to do about a Request', () => {
     expect(script.textContent).toContain('7KQ-4TX');
     expect(script.textContent).not.toMatch(WORDS_ABOUT_PATIENT);
   });
+
+  it.each(['NOT_COLLECTED', 'RECORD_BLOCKED', 'FILE_BLOCKED'] as const)(
+    'names the button for more files only where it works: %s',
+    async (reason) => {
+      const more = {
+        waiting: { ...requestIn('notCollected').waiting, reasons: [need(reason)], calls: [] },
+      };
+      const ways: [object, string][] = [
+        [{ moreFiles: MORE_FILES }, own.helpAsking[reason]],
+        [{ moreFiles: { ...MORE_FILES, missing: ['ADDRESS'] } }, own.help[reason]],
+        [{ moreFiles: undefined }, own.help[reason]],
+      ];
+      for (const [files, text] of ways) {
+        await openRequest('notCollected', { ...more, ...files });
+        section().getByText(text);
+        cleanup();
+      }
+      localStorage.setItem('hide-names', 'yes');
+      await openRequest('notCollected', { ...more, moreFiles: MORE_FILES }, '/map/one');
+      section().getByText(own.help[reason]);
+      expect(screen.queryByText(words.more.button)).toBeNull();
+    },
+  );
 
   it('isn’t there when nothing waits', async () => {
     await openRequest('sent');

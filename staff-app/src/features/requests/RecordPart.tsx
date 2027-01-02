@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -17,6 +18,7 @@ import { Problem } from '../../shared/Problem';
 import { RECORD } from '../../shared/places';
 import { sizeOf } from '../../shared/size';
 import { TextButton } from '../../shared/TextButton';
+import { dateOf, TimeZone } from '../../shared/times';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { Incomplete } from './Incomplete';
@@ -35,6 +37,8 @@ interface RecordPartProps {
   reload: Reload;
   /** All are the Patient's, so every copy is being deleted. */
   onConfirmed: () => void;
+  /** Left out when nobody can ask for more files now. */
+  onAskForMore: (() => void) | undefined;
   onSessionChanged: () => void;
 }
 
@@ -48,9 +52,10 @@ const NEED = 'rounded-xl bg-needbg px-4 py-3 text-need';
  */
 export function RecordPart(props: RecordPartProps) {
   const { practice, email, request, onStarted, onChanged, reload } = props;
-  const { onConfirmed, onSessionChanged } = props;
+  const { onConfirmed, onAskForMore, onSessionChanged } = props;
   const { t, i18n } = useTranslation();
   const sentText = useSentText(request);
+  const dayText = useDayText(request);
   const endedText = useEndedText();
   const downloads = useDownloads({
     ...{ practice, request: request.id, email, onStarted, onSessionChanged },
@@ -151,9 +156,17 @@ export function RecordPart(props: RecordPartProps) {
             </p>
           ) : (
             <Fragment key={place}>
-              {!isOnce && <p>{sentText(round)}</p>}
+              {!isOnce && (
+                <>
+                  <h3 className="font-bold">{t('record.filesOf', { day: dayText(round) })}</h3>
+                  <p>{sentText(round)}</p>
+                </>
+              )}
               <p>{endText(round)}</p>
               <Incomplete leftOut={round.leftOut} />
+              {onAskForMore && round === newest && round.leftOut.length > 0 && (
+                <TextButton label={t('more.button')} onClick={onAskForMore} />
+              )}
               <ul className="grid w-full gap-3">
                 {round.files.map((file) => (
                   <li
@@ -202,18 +215,33 @@ function useKeptFocus(title: RefObject<HTMLElement | null>) {
 const isPending = (state: ReturnType<Downloads['stateOf']>) =>
   state?.is === 'waiting' || state?.is === 'asking';
 
+/** The day on which some files came, or the moment when others came on the same day. */
+function useDayText({ rounds }: OpenedRequest) {
+  const { i18n } = useTranslation();
+  const timeZone = useContext(TimeZone);
+  const momentText = useMomentText();
+  const dayOf = ({ receivedAt }: ReceivedRound) => dateOf(receivedAt, i18n.language, timeZone);
+  return (round: ReceivedRound) =>
+    rounds.filter((other) => dayOf(other) === dayOf(round)).length > 1
+      ? momentText(round.receivedAt)
+      : dayOf(round);
+}
+
 /** Who sent it and when. Nothing about a kind that this page doesn't know yet. */
 function useSentText({ oldPractice }: OpenedRequest) {
   const { t, i18n } = useTranslation();
   const momentText = useMomentText();
-  return ({ senderName, receivedAt, kind }: ReceivedRound) => {
+  return ({ senderName, receivedAt, kind, forMore }: ReceivedRound) => {
     const sent = t('record.sent', {
       sender: isolated(senderName),
       practice: isolated(oldPractice.name),
       moment: momentText(receivedAt),
     });
-    const called = `record.kind.${kind ?? ''}`;
-    return i18n.exists(called) ? `${sent} ${t(called as 'record.kind.FULL')}` : sent;
+    // After a question for more files, its sender said whether it is all of that.
+    const called = `record.${forMore ? 'kindForMore' : 'kind'}.${kind ?? ''}`;
+    return i18n.exists(called)
+      ? `${sent} ${t(called as 'record.kindForMore.FULL', { practice: isolated(oldPractice.name) })}`
+      : sent;
   };
 }
 

@@ -228,6 +228,15 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
       await press(words.right.now);
     },
   },
+  'POST requests/{request}/more-files': {
+    ...LONG,
+    in: 'toAskForMore',
+    press: async () => {
+      await press(words.more.button);
+      await fill(words.more.field, 'Page 2');
+      await press(words.more.send);
+    },
+  },
   'POST requests/{request}/notes': {
     ...LONG,
     in: 'sent',
@@ -567,6 +576,7 @@ describe('while names are hidden', () => {
     arrived: [TO_FORM],
     toConfirm: [TO_FORM],
     notCollected: [AGAIN, TO_FORM, ...ENDS],
+    toAskForMore: [TO_FORM],
     twice: [
       ...['a See both Requests /prepare/pack', TO_FORM],
       'input I have seen both names. Send it to Harbour Medical, Nowra.',

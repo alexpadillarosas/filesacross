@@ -21,7 +21,7 @@ public enum Field {
   URGENT(Audience.OUTSIDER),
   /** That the practice takes no USB sticks, in words of ours, or empty when it does. */
   USB(Audience.OUTSIDER),
-  /** How it stands with the request that the email reminds of, in words of ours. Never empty. */
+  /** How it stands with the request that the email is about, in words of ours. Never empty. */
   SO_FAR(Audience.OUTSIDER),
   /** Who reset a sign-in, in words of ours. */
   RESET_BY(Audience.PEOPLE_OF_A_PRACTICE),

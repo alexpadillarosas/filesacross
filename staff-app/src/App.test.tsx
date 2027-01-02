@@ -6508,11 +6508,16 @@ describe('a Request', () => {
 
   it('that has ended can only be prepared again', async () => {
     const closed = { ...requestTo(HILL, 'CLOSED', '222-222'), closedReason: 'EXPIRED' };
-    answers[FIND] = saved({ state: 'ENDED', requests: [requestTo(HARBOUR, 'COMPLETE'), closed] });
+    answers[FIND] = saved({
+      ...{ state: 'ENDED', canCheckPatient: true, patientCheck: undefined },
+      requests: [requestTo(HARBOUR, 'COMPLETE'), closed],
+    });
     await open(`/prepare/${PACK}`);
     expect(text()).toContain('Closed: the link for the Old Practice expired');
     expect(text()).toContain('This Request has ended');
     expect(screen.queryByLabelText(WHEN)).toBeNull();
+    // Only the page of the Request says what a check is for now.
+    expect(text()).not.toContain(words.patientCheck.field);
     await press('Prepare a new Request with these details');
     expect(valueOf('Full name')).toBe('Zoë Invented');
     expect(screen.getAllByRole('listitem').map((one) => one.textContent)).toEqual([
@@ -6945,6 +6950,7 @@ describe('the Requests', () => {
     sentOthers: [],
     filesDeleted: false,
     perhapsWrong: [],
+    askedFiles: [],
     rounds: [],
     ended: [],
     refusedToo: [],

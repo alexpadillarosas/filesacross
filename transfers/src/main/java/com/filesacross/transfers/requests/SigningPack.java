@@ -159,10 +159,23 @@ public record SigningPack(
   /**
    * Whether Staff can record now that they checked the Patient, change that, or withdraw it. Once
    * something was sent, one that counts stays. When none counts, another one is needed before
-   * anything is sent again. What came from the website must be accepted first.
+   * anything is sent again. What came from the website must be accepted first. Once every Request
+   * has ended, only to ask for more files.
    */
   public boolean canCheckPatient() {
-    return state() != State.ENDED && !isNewFromWebsite() && !(wasSent && isPatientChecked());
+    return state() == State.ENDED
+        ? isOnlyForMoreFiles() && !isPatientChecked()
+        : !isNewFromWebsite() && !(wasSent && isPatientChecked());
+  }
+
+  /**
+   * Whether somebody can only ask for more files here (FR-26): nothing of it is open any more, but
+   * a Record that came is from a signature that still counts. Then a check of the Patient that is
+   * missing can be recorded, or nobody could ever ask. Nothing else of it can change. The check of
+   * whoever signed is never missing then, because nobody can take it away.
+   */
+  private boolean isOnlyForMoreFiles() {
+    return isSigned && requests.stream().anyMatch(request -> request.status() == Status.COMPLETE);
   }
 
   /** Whether Staff must still look at what somebody signed on the public page. */

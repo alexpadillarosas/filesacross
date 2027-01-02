@@ -102,7 +102,8 @@ export function SignedRequests(props: SignedRequestsProps) {
         isNotBelieved={pack.notBelieved}
         email={email}
         check={pack.patientCheck}
-        canCheck={pack.canCheckPatient}
+        // Once it has ended, only the page of the Request offers it, because that says what it is for.
+        canCheck={!isEnded && pack.canCheckPatient}
         isSigned
         signed={pack.signedForm}
         onChecked={(now) => {

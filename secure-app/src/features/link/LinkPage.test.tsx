@@ -813,6 +813,28 @@ describe('what was sent', () => {
     );
   });
 
+  it('says what is still missing, as text and never anywhere else', async () => {
+    const message = 'Page 2 for <b>Zoë</b>\nand the blood test';
+    answers[REQUEST] = () => request({ asked: { message, at: '2026-12-26T01:00:00Z' } });
+    await opened();
+    expect(screen.getByRole('heading', { level: 2, name: 'Red Gum Clinic needs more files' }));
+    const shown = screen.getByText((_, element) => element?.textContent === message, {
+      selector: 'bdi',
+    });
+    expect(shown.children).toHaveLength(0);
+    expect(text()).toContain('Asked on 26 December 2026.Please send only what is asked for here.');
+    // The practice can be without what came before, and the page doesn't say that anything did.
+    expect(text()).not.toContain('sent before');
+    expect(document.title).not.toContain('Page 2');
+    expect(
+      JSON.stringify([here(), window.history.state, localStorage, sessionStorage]),
+    ).not.toContain('blood');
+    cleanup();
+    answers[REQUEST] = () => request();
+    await opened();
+    expect(text()).not.toContain('more files');
+  });
+
   it('says less when less is known', async () => {
     answers[REQUEST] = () =>
       request({

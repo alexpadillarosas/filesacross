@@ -291,6 +291,9 @@ class RightsTest {
         "UPDATE transfers.patient_call SET request_id = gen_random_uuid()",
         "DELETE FROM transfers.patient_call",
         "ALTER TABLE transfers.patient_call DISABLE TRIGGER check_patient_call",
+        "UPDATE transfers.files_asked SET message = 'A'",
+        "UPDATE transfers.files_asked SET after_round = 9",
+        "DELETE FROM transfers.files_asked",
         "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
@@ -457,6 +460,7 @@ class RightsTest {
             "transfers.directory_call INSERT SELECT",
             "transfers.directory_entry INSERT SELECT",
             "transfers.file_confirmation INSERT SELECT",
+            "transfers.files_asked INSERT SELECT",
             "transfers.form_email INSERT SELECT",
             "transfers.form_spam_report INSERT SELECT",
             "transfers.patient_call INSERT SELECT",

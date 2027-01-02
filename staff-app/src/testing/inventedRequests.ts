@@ -97,6 +97,7 @@ const base = {
     filesDeleted: false,
     perhapsWrong: [],
     rounds: [],
+    askedFiles: [],
     ended: [],
     refusedToo: [],
     oldPractice: HARBOUR,
@@ -108,11 +109,18 @@ const base = {
   ...{ moreHistory: true, moreNotes: true },
 };
 
+/** What the page needs to ask for more files. */
+export const MORE_FILES = {
+  ...{ newest: 'round-1', address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
+  ...{ others: [], lastTime: false },
+};
+
 const file = { id: 'file-1', size: 1_258_291, number: 1, compared: 'MATCHED', blocked: false };
 /** Two files. The name of each says whose it is. */
 export const ROUND = {
   ...{ id: 'round-1', deletedOn: '2027-01-20' },
   ...{ round: 1, receivedAt: AT, senderName: 'Rita Receptionist', kind: 'FULL', leftOut: [] },
+  forMore: false,
   files: [
     { ...file, name: 'Inventedson record.pdf', savedAs: '7KQ-4TX-1.pdf' },
     {
@@ -215,6 +223,11 @@ export const SITUATIONS = {
   notCollected: {
     ...{ status: 'NOT_COLLECTED', patientCheck, sent },
     waiting: toPhone('NOT_COLLECTED'),
+  },
+  /** Something is missing in what came. */
+  toAskForMore: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
+    ...{ received: { at: AT, files: 2, leftOut: [] }, moreFiles: MORE_FILES },
   },
   twice: {
     ...{ status: 'READY_TO_SEND', patientCheck, twice: 'OPEN' },

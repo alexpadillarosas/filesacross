@@ -1,10 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import {
   expectHeading,
+  expectOnlyRefusals,
   fromDatabase,
   inDatabase,
   inEmailTo,
@@ -13,7 +14,8 @@ import {
   STAFF,
   tabTo,
 } from './steps';
-import { newSent } from './uploads';
+import { enter, newSent } from './uploads';
+import { test } from './test';
 
 /** All browsers use the same Directory at the same time, so each has names of its own. */
 const INVENTED = {
@@ -645,7 +647,7 @@ for (const mode of MODES) {
  * As if the Old Practice had sent these and the practice had received them. They are in no store, so
  * nobody can download them: upload.spec.ts does that with real ones. Gives the IDs.
  */
-function receive(practice: string, request: string, names: readonly string[]): string[] {
+function receive(practice: string, request: string, names: readonly string[], round = 1): string[] {
   const delivery = randomUUID();
   const files = names.map((name) => ({ id: randomUUID(), name: secret(name) }));
   inDatabase(
@@ -653,7 +655,7 @@ function receive(practice: string, request: string, names: readonly string[]): s
       ` status_since = now() WHERE id = '${request}';` +
       ' INSERT INTO transfers.delivery (id, practice_id, request_id, round, state, made_at, kind,' +
       " sender_name, press, sent_at, released_at, left_out) VALUES ('" +
-      `${delivery}', '${practice}', '${request}', 1, 'SENT', now(), 'FULL',` +
+      `${delivery}', '${practice}', '${request}', ${String(round)}, 'SENT', now(), 'FULL',` +
       ` '${secret(`Petra ${delivery}`)}', '${randomUUID()}', now(), now(), '{}');` +
       files
         .map(
@@ -825,6 +827,142 @@ for (const mode of MODES) {
     });
 
     expect(mistakes).toEqual([]);
+    await context.close();
+  });
+}
+
+/** ASK, EMPTY, CHECK_MISSING, TWICE, OLD_FILES and NEW_FILES, on both sides. */
+for (const mode of MODES) {
+  test(`more files are asked for and come in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `Missing ${project.name} ${mode}`;
+    const practice = newPractice(`${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Nils ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Ute ${label}`, 'STAFF');
+    const { context, page, mistakes } = await open(browser, mode);
+    const visitor = await open(browser, mode);
+    const sent = await newSent(browser, practice.id, staff, label);
+    const files = receive(practice.id, sent.request, [`invented-first-${label}.pdf`]);
+    const old = `\u2068${sent.oldPractice}\u2069`;
+    const message = secret(`Page 2 for ${sent.patient}\n<b>and the blood test</b>`);
+    const title = page.getByRole('heading', { name: `Ask ${old} for more files`, exact: true });
+    const needs = `${practice.name} needs more files`;
+
+    await test.step('not before the patient was checked', async () => {
+      await signInAs(context, staff);
+      await page.goto(`${STAFF}/requests/${sent.request}`);
+      await tabTo(page, button(page, 'Ask for more files'));
+      await page.keyboard.press('Enter');
+      await expect(title).toBeFocused();
+      await expect(field(page, 'What is missing?')).toHaveCount(0);
+      await expectScreen(page, 'Request', mode);
+      await button(page, 'Go back').press('Enter');
+      await expect(button(page, 'Ask for more files')).toBeFocused();
+      inDatabase(
+        'INSERT INTO transfers.patient_check (pack_id, practice_id, state, kind, checked_by, checked_at)' +
+          ` SELECT '${sent.pack}', '${practice.id}', 'RECORDED', 'PHOTO_ID_IN_PERSON', id, now()` +
+          ` FROM core.person WHERE email = '${staff.email}'`,
+      );
+      await page.reload();
+    });
+
+    await test.step('Staff write what is missing, and it is sent once', async () => {
+      const other = await openTab(context, `${STAFF}/requests/${sent.request}`);
+      await button(other, 'Ask for more files').press('Enter');
+      await field(other, 'What is missing?').fill('Something else');
+
+      await button(page, 'Ask for more files').press('Enter');
+      await expect(title).toBeFocused();
+      await expect(
+        page.getByText(`We email a new link to ${sent.address} now. The old link stops working.`),
+      ).toBeVisible();
+      await tabTo(page, button(page, 'Send'));
+      await page.keyboard.press('Enter');
+      await expect(page.getByText('Write what is missing.')).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      await expectRoom(page);
+      await field(page, 'What is missing?').fill(message);
+      await tabTo(page, button(page, 'Send'));
+      await page.keyboard.press('Enter');
+      await expect(
+        page.getByText(`${old} was asked for more files.`, { exact: false }),
+      ).toBeVisible();
+      await expectHeading(page, 'Request');
+      await expect(page.getByText('Sent', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText('<b>and the blood test</b>', { exact: false })).toBeVisible();
+      await expect(title).toHaveCount(0);
+      await expectScreen(page, 'Request', mode);
+      await expectRoom(page);
+
+      // Whoever was later sees that, and loses nothing.
+      await button(other, 'Send').press('Enter');
+      await expect(other.getByText('<b>and the blood test</b>', { exact: false })).toBeVisible();
+      await expect(field(other, 'What is missing?')).toHaveValue('Something else');
+      await expect(button(other, 'Send')).toHaveCount(0);
+      await expectScreen(other, 'Request', mode);
+      await other.close();
+      expect(
+        fromDatabase(
+          `SELECT count(*) FROM transfers.files_asked WHERE request_id = '${sent.request}'`,
+        ),
+      ).toBe('1');
+    });
+
+    await test.step('the old practice reads it only behind the new link', async () => {
+      await visitor.page.goto(sent.link);
+      await expect(visitor.page.getByText(needs)).toHaveCount(0);
+      await expect(button(visitor.page, 'Send me a code')).toHaveCount(0);
+      const link = await inEmailTo(sent.address, /^(http\S+\/upload#\S+)$/m);
+      secret(link.split('#')[1] ?? '');
+      await inEmailTo(sent.address, /(We need more files for our signed request)/);
+      await enter(visitor.page, { ...sent, link });
+      await expect(
+        visitor.page.getByRole('heading', { level: 2, name: needs, exact: true }),
+      ).toBeVisible();
+      await expect(
+        visitor.page.getByText('<b>and the blood test</b>', { exact: false }),
+      ).toBeVisible();
+      await expect(visitor.page.getByText(`invented-first-${label}.pdf`)).toHaveCount(0);
+      // It is asked for these, and not for the whole record again.
+      await expect(
+        visitor.page.getByRole('radio', { name: 'Everything that is asked for here' }),
+      ).toBeVisible();
+      await expect(visitor.page.getByRole('radio', { name: 'Full record' })).toHaveCount(0);
+      await expectScreen(visitor.page, `The records of ${sent.patient}`, mode);
+      await expectRoom(visitor.page);
+      const kept = await visitor.page.evaluate(() =>
+        JSON.stringify({
+          ...{ address: window.location.href, title: document.title },
+          ...{ state: window.history.state as unknown, localStorage, sessionStorage },
+        }),
+      );
+      expect(kept).not.toMatch(/blood|Page 2/);
+    });
+
+    await test.step('the new files stand beside the first ones', async () => {
+      receive(practice.id, sent.request, [`invented-second-${label}.pdf`], 2);
+      await page.reload();
+      for (const name of ['first', 'second']) {
+        await expect(page.getByText(`invented-${name}-${label}.pdf`).first()).toBeVisible();
+      }
+      await expect(page.getByRole('heading', { level: 3, name: /^Files of / })).toHaveCount(2);
+      await expect(
+        page.getByText('Everything that was asked for, as', { exact: false }),
+      ).toHaveCount(1);
+      await page.getByText('1 earlier message', { exact: true }).click();
+      await expect(page.getByText('<b>and the blood test</b>', { exact: false })).toBeVisible();
+      await expectScreen(page, 'Request', mode);
+      await expectRoom(page);
+      expect(
+        fromDatabase(
+          `SELECT count(*) FROM core.incoming_file WHERE ${isIn(files)} AND state = 'PASSED'`,
+        ),
+      ).toBe('1');
+    });
+
+    expectOnlyRefusals(mistakes);
+    expectOnlyRefusals(visitor.mistakes);
+    await visitor.context.close();
     await context.close();
   });
 }

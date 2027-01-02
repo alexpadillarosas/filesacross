@@ -36,8 +36,14 @@ interface FilesProps {
   people: People;
 }
 
+interface AllFilesProps extends FilesProps {
+  /** Something was missing, so it isn't asked for the whole record now. */
+  isForMore?: boolean;
+  others: OtherAnswers;
+}
+
 /** Where an Old Practice adds its files and sends them, or what it sent. */
-export function Files({ store, people, others }: FilesProps & { others: OtherAnswers }) {
+export function Files({ store, people, isForMore = false, others }: AllFilesProps) {
   const { t } = useTranslation();
   const { practice } = people;
   const view = useSyncExternalStore(store.subscribe, store.now);
@@ -96,6 +102,7 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
           view={view}
           store={store}
           people={people}
+          isForMore={isForMore}
         />
       </div>
     );
@@ -137,7 +144,7 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
         time={view.leftOut}
         isTimeOver={known.timeOver}
       />
-      {!isNoneLeft && <SendForm view={view} store={store} people={people} />}
+      {!isNoneLeft && <SendForm {...{ view, store, people, isForMore }} />}
     </div>
   );
 }

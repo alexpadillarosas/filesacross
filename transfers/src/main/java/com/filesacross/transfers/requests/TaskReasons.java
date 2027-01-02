@@ -42,7 +42,8 @@ final class TaskReasons {
    * @param form about the newest link to it that was emailed
    * @param aboutAnother the reasons of the files that seemed to be about somebody else
    * @param hasRecord whether the practice has a file of it that somebody can open
-   * @param blocked how many of its files nobody gets, because a virus was found in them
+   * @param blocked how many of its files nobody gets, because a virus was found in them, without
+   *     those that somebody has asked for again
    * @param calls to the Patient that nobody has made
    */
   record Facts(

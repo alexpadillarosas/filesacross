@@ -1363,7 +1363,7 @@
       "UPLOAD_LINK": "The link for the Old Practice. It stands once in the text, on a line of its own",
       "CODE": "The code. It stands once in the text",
       "USB": "\"Please don't post a USB stick. For security reasons we can't use them.\" when the practice has that setting on, otherwise nothing",
-      "SO_FAR": "How it stands: the Request hasn't been opened yet, or it has. It stands once in the text",
+      "SO_FAR": "How it stands: the first email or one about more files, and whether the Request has been opened. It stands once in the text",
       "FORM_LINK": "The link to the form. It stands once in the text, on a line of its own"
     },
     "sentences": "Sentences that must stay",
@@ -2410,6 +2410,10 @@
       "FULL": "Full record.",
       "SUMMARY": "Summary."
     },
+    "kindForMore": {
+      "FULL": "Everything that was asked for, as {{practice}} says.",
+      "SUMMARY": "Only a part of what was asked for."
+    },
     "warning": "You need to check every file yourself. Our hints are only a help, and they can be wrong. A match doesn't prove that every page is {{patient}}'s. You're responsible for opening each file and checking the name and date of birth before adding it to their record.",
     "hint": {
       "MATCHED": "{{patient}}'s name and date of birth match.",
@@ -2421,6 +2425,7 @@
     "blockedLate": "Somebody had downloaded it before that, so there can be a copy. Don't open it, and delete every copy.",
     "number": "File {{number}}",
     "laterNumber": "File {{number}} of round {{round}}",
+    "filesOf": "Files of {{day}}",
     "notYet": "Not downloaded yet",
     "downloaded": "First downloaded on {{moment}}",
     "savedAs": "Saves as {{name}}",
@@ -2447,6 +2452,29 @@
       "not-found": "This file isn't here any more, so it wasn't downloaded.",
       "practice-suspended": "This isn't possible, because your practice is suspended."
     }
+  },
+  "more": {
+    "button": "Ask for more files",
+    "title": "Ask {{practice}} for more files",
+    "field": "What is missing?",
+    "help": "{{practice}} sees this only after entering a code. It isn't in the email.",
+    "before": "We email a new link to {{address}} now. The old link stops working.",
+    "held": "You can go on downloading the files that are here. You can confirm that they're {{patient}}'s only after new files arrive.",
+    "deleted": "They're deleted on {{day}} if nobody has confirmed them by then.",
+    "deletedEach": "Each file is deleted on the day shown for it if nobody has confirmed it by then.",
+    "send": "Send",
+    "busy": "Please wait",
+    "back": "Go back",
+    "missing": "Write what is missing.",
+    "tooLong": "Please use at most {{most}} characters. You have {{count}}.",
+    "filesChanged": "Nothing was sent, because new files have arrived. Look at them first. What you wrote is still here.",
+    "filesChangedOnly": "Nothing was sent, because new files have arrived. Look at them first.",
+    "lastTime": "If nothing arrives, this Request is closed in the end, and nobody can open it again, because its signature will be too old by then.",
+    "done": "{{practice}} was asked for more files. The Request waits for them now.",
+    "asked": "{{person}} asked for more files on {{moment}}:",
+    "askedByNobody": "More files were asked for on {{moment}}:",
+    "earlier_one": "{{count}} earlier message",
+    "earlier_other": "{{count}} earlier messages"
   },
   "right": {
     "title_one": "Does this file belong to {{patient}}?",
@@ -2554,6 +2582,7 @@
       "ARRIVAL_EMAIL_NOT_DELIVERED": "The email that files have arrived couldn't be delivered to your practice. The files are here all the same.",
       "RECEIVED_FILES_CONFIRMED": "Somebody in your practice confirmed that the files are the right patient's. Every copy in FilesAcross is deleted.",
       "UNCONFIRMED_FILES_DELETED": "Files were deleted, because nobody confirmed them in time.",
+      "MORE_FILES_ASKED": "The Old Practice was asked for more files.",
       "DELETION_WARNING_NOT_DELIVERED": "An email that files will be deleted couldn't be delivered to your practice. They are deleted all the same when their time is over.",
       "RECEIPT_NOT_DELIVERED": "The email with the receipt couldn't be delivered to the Old Practice. Your practice has the files all the same.",
       "UNSENT_FILES_DELETED": "Files that the Old Practice had uploaded were deleted. Your practice never got them.",
@@ -2638,6 +2667,12 @@
       "FULL_other": "The Old Practice sent {{count}} files and called them the full record.",
       "SUMMARY_one": "The Old Practice sent {{count}} file and called it a summary.",
       "SUMMARY_other": "The Old Practice sent {{count}} files and called them a summary."
+    },
+    "moreSent": {
+      "FULL_one": "The Old Practice sent {{count}} file and said that it is everything that was asked for.",
+      "FULL_other": "The Old Practice sent {{count}} files and said that they are everything that was asked for.",
+      "SUMMARY_one": "The Old Practice sent {{count}} file and said that it is only a part of what was asked for.",
+      "SUMMARY_other": "The Old Practice sent {{count}} files and said that they are only a part of what was asked for."
     },
     "earlierSending": {
       "SENT_EMAIL_CAME_BACK": "An earlier email to the Old Practice came back. The Request was sent again since then.",
@@ -3517,6 +3552,11 @@
       "RECORD_ARRIVED": "Open each file on this page, check that it is about the right patient, and then confirm them.",
       "FILE_BLOCKED": "The list of files below says which ones. Phone the Old Practice, tell them about the virus, and ask for those files again.",
       "LINK_ENDS": "Extend the link below if you still want the records."
+    },
+    "helpAsking": {
+      "RECORD_BLOCKED": "Phone the Old Practice and tell them about the virus. Then choose \"Ask for more files\" on this page, because they need a new link to send the files again.",
+      "NOT_COLLECTED": "If you still need the files, phone and ask whether they can be sent again. Then choose \"Ask for more files\" below, because the Old Practice needs a new link for that. If you don't need them, close the Request below.",
+      "FILE_BLOCKED": "The list of files below says which ones. Phone the Old Practice and tell them about the virus. Then choose \"Ask for more files\" on this page, because they need a new link to send those files again."
     },
     "say": "\"Hi, it's [your name] from {{practice}}. {{words}}\"",
     "script": {
