@@ -6,6 +6,19 @@ type Schemas = components['schemas'];
 
 /** One open Request, with only what the Map shows. */
 export type OpenRequest = Schemas['RequestOnMap'];
+
+/** Between the form on which a patient wrote an Old Practice and its ID there. */
+const ON_FORM = '_';
+
+/**
+ * What stands for one Old Practice on the Map and in its address: its entry, or the form and the ID
+ * on it, because the browser of a patient made that ID, so two forms can have the same.
+ */
+export const keyOf = ({ id, typedIn }: Pick<OpenRequest['oldPractice'], 'id' | 'typedIn'>) =>
+  typedIn ? `${typedIn}${ON_FORM}${id}` : id;
+
+/** Whether it is only on a form, so that the Directory knows nothing of it. */
+export const isOnForm = (key: string) => key.includes(ON_FORM);
 /**
  * Stands for all open Requests, and is another one as soon as anything changed. Without a mark there
  * are too many of them.

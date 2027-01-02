@@ -106,6 +106,11 @@ beforeEach(() => {
     'DELETE practice-help': nothing,
     'POST practice-help/active': nothing,
     [`GET ${P}/details`]: () => Response.json(DETAILS),
+    [`GET ${P}/public-page`]: () =>
+      Response.json({
+        ...{ version: 0, available: false, on: false, addresses: [], missingChecks: [] },
+        ...{ start: 'secure.localhost/p/', now: { name: NAME } },
+      }),
   };
   server.mockImplementation(async (request) => {
     const what = `${request.method} ${request.url.replace(/^.*\/api\/staff\//, '')}`;
@@ -164,6 +169,7 @@ describe('acting in a practice', () => {
   it.each([
     '/',
     '/practice',
+    '/practice/poster',
     '/practice/history',
     '/settings',
     '/people',
@@ -196,6 +202,7 @@ describe('acting in a practice', () => {
     '/practices',
     `/people/${PRACTICE}`,
     `/checks/${PRACTICE}`,
+    `/public-pages/${PRACTICE}`,
     '/email-words',
     '/practice-help',
     '/old-practices',

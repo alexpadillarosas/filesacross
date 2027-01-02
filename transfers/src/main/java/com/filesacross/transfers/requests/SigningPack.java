@@ -70,6 +70,8 @@ public record SigningPack(
    *     Practice afterwards, or null
    * @param staying the entry that this one is going to, when its own was merged and it hasn't moved
    *     yet, or null
+   * @param closing what to know before somebody closes it for a corrected form, or null when it
+   *     isn't ready to send, or nobody asked
    */
   public record Request(
       UUID id,
@@ -79,11 +81,36 @@ public record SigningPack(
       CloseChoice choice,
       DirectoryEntry oldPractice,
       DirectoryEntry namedAs,
-      DirectoryEntry staying) {
+      DirectoryEntry staying,
+      Closing closing) {
 
     public boolean isFinished() {
       return status != null && status.isFinished();
     }
+
+    Request with(Closing now) {
+      return new Request(id, reference, status, reason, choice, oldPractice, namedAs, staying, now);
+    }
+  }
+
+  /**
+   * @param since when it got its status, which goes back with the button
+   * @param reopening whether it can be opened again afterwards
+   */
+  public record Closing(Instant since, OpenedRequest.Reopen reopening) {}
+
+  SigningPack with(List<Request> now) {
+    return new SigningPack(
+        id,
+        version,
+        patient,
+        appointment,
+        preparedAt,
+        isSigned,
+        patientCheck,
+        wasSent,
+        signedForm,
+        now);
   }
 
   /** What can still be changed. */
@@ -132,10 +159,15 @@ public record SigningPack(
   /**
    * Whether Staff can record now that they checked the Patient, change that, or withdraw it. Once
    * something was sent, one that counts stays. When none counts, another one is needed before
-   * anything is sent again.
+   * anything is sent again. What came from the website must be accepted first.
    */
   public boolean canCheckPatient() {
-    return state() != State.ENDED && !(wasSent && isPatientChecked());
+    return state() != State.ENDED && !isNewFromWebsite() && !(wasSent && isPatientChecked());
+  }
+
+  /** Whether Staff must still look at what somebody signed on the public page. */
+  private boolean isNewFromWebsite() {
+    return requests.stream().anyMatch(request -> request.status() == Status.NEW_FROM_WEBSITE);
   }
 
   /** Whether Staff closed one because they don't believe that this person is the Patient. */
@@ -145,7 +177,7 @@ public record SigningPack(
 
   /** Whether Staff can record now whom they checked, or correct it. */
   public boolean canCheckSigner() {
-    return signer() != null && state() != State.ENDED && !wasSent;
+    return signer() != null && state() != State.ENDED && !isNewFromWebsite() && !wasSent;
   }
 
   /** The Old Practices that the form names. A Request that has ended isn't on it. */

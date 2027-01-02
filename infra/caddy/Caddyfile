@@ -38,9 +38,10 @@
 # The same as in config/page-headers.ts. infra/tests/proxy.check.mjs compares them.
 # {args[0]}: where passkeys can be made and used: (self) or ()
 # {args[1]}: where the pages may send files to, beside our own server. Can be empty
+# {args[2]}: one more rule for the browser, with its semicolon. Can be empty
 (page_headers) {
 	header {
-		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' {args[1]}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' {args[1]}; {args[2]} base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		Cross-Origin-Opener-Policy same-origin
 		Permissions-Policy "publickey-credentials-create={args[0]}, publickey-credentials-get={args[0]}"
 		Referrer-Policy no-referrer
@@ -50,7 +51,7 @@
 	}
 }
 
-# {args[0]}: the folder of the app. {args[1]} and {args[2]}: as in page_headers
+# {args[0]}: the folder of the app. {args[1]} to {args[3]}: as in page_headers
 (site) {
 	log
 
@@ -81,7 +82,7 @@
 	}
 
 	handle /assets/* {
-		import page_headers {args[1]} {args[2]}
+		import page_headers {args[1]} {args[2]} {args[3]}
 		# The names change with the content.
 		header Cache-Control "public, max-age=31536000, immutable"
 		encode zstd gzip
@@ -90,7 +91,7 @@
 	}
 
 	handle {
-		import page_headers {args[1]} {args[2]}
+		import page_headers {args[1]} {args[2]} {args[3]}
 		header Cache-Control no-store
 		encode zstd gzip
 		root /opt/filesacross/current/{args[0]}
@@ -99,19 +100,20 @@
 	}
 
 	handle_errors {
-		import page_headers {args[1]} {args[2]}
+		import page_headers {args[1]} {args[2]} {args[3]}
 		header Cache-Control no-store
 		respond {err.status_code}
 	}
 }
 
 {$STAFF_HOST} {
-	import site staff-app "(self)" ""
+	# The store of received files, or nothing. Each download begins in a frame that nobody sees.
+	import site staff-app "(self)" "" "frame-src {$RECORDS_ADDRESS};"
 }
 
 {$VISITOR_HOST} {
 	# The store of incoming files, or nothing: see Uploads in infra/server.yaml.
-	import site secure-app "()" "{$INCOMING_ADDRESS}"
+	import site secure-app "()" "{$INCOMING_ADDRESS}" ""
 }
 
 # Any other name.

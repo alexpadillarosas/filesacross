@@ -26,6 +26,11 @@ public enum Work {
    * checked last. So somebody must have checked it once.
    */
   SHOWN_TO_VISITORS(Decision.PRACTICE_SUSPENDED, Decision.ALLOWED),
+  /**
+   * Something new that a visitor begins. It shows the practice as above, so somebody must have
+   * checked it once, and it stops with everything else that is new.
+   */
+  NEW_FROM_VISITORS(Decision.PRACTICE_SUSPENDED, Decision.PRODUCT_OFF),
   CLEAN_UP(Decision.ALLOWED, Decision.ALLOWED);
 
   private final Decision whenSuspended;
@@ -52,7 +57,7 @@ public enum Work {
     }
     var isCheckMissing =
         (this == SENDING || this == SENDING_AGAIN) && !practice.missingChecks().isEmpty()
-            || this == SHOWN_TO_VISITORS && !practice.wasChecked();
+            || (this == SHOWN_TO_VISITORS || this == NEW_FROM_VISITORS) && !practice.wasChecked();
     return isCheckMissing ? Decision.PRACTICE_NOT_CHECKED : Decision.ALLOWED;
   }
 }

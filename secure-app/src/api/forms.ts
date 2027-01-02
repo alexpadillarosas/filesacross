@@ -30,7 +30,9 @@ export type Signature =
   | { method: 'DRAWN'; strokes: number[][] }
   | { method: 'TYPED'; typedName: string; ticked: boolean };
 /** The practice's tablet or the own phone, as Staff chose it with the code, or an email. */
-export type SigningDevice = Schemas['SigningDevice'];
+export type SigningDevice = Exclude<Schemas['SigningDevice'], 'PUBLIC_PAGE'>;
+/** A form from the public page is never opened again, so none of these has that one. */
+const deviceOf = (device: Schemas['SigningDevice']) => device as SigningDevice;
 /** What the Patient can say is wrong. */
 export type FormProblem = Schemas['ReturnedFormRequest']['problem'];
 
@@ -107,7 +109,7 @@ export async function openForm(
   });
   if (data?.form) {
     const { form, device, ...now } = data;
-    return { result: 'opened', form, device, now: open(now) };
+    return { result: 'opened', form, device: deviceOf(device), now: open(now) };
   }
   if (error?.code === 'link-refused' || error?.code === 'bad-request') {
     return { result: 'refused' };
@@ -131,7 +133,12 @@ export async function openEmailedForm(
     signal: AbortSignal.timeout(SEND),
   });
   if (data?.form) {
-    return { result: 'opened', form: data.form, device: data.device, now: open(data.now) };
+    return {
+      result: 'opened',
+      form: data.form,
+      device: deviceOf(data.device),
+      now: open(data.now),
+    };
   }
   switch (error?.code) {
     case 'link-refused':

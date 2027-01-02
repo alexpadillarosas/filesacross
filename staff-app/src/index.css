@@ -1,3 +1,9 @@
 @import "tailwindcss";
 @import "@filesacross/ui-tokens/theme.css";
 @import "@filesacross/ui-tokens/palettes.css";
+
+/* The poster of a public page. */
+@page poster {
+  size: A4 portrait;
+  margin: 15mm;
+}
