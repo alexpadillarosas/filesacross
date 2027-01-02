@@ -28,6 +28,6 @@ public enum IncomingState {
    * the practice has it.
    */
   boolean endsWithItsSubject() {
-    return this != REMOVING;
+    return this != REMOVING && this != PASSED;
   }
 }
