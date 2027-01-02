@@ -17,6 +17,8 @@ export function isAsOnMap(
     return isEnded(shown);
   }
   const { status, sending, sent, resume, patient, oldPractice } = shown;
+  // The release before says nothing of it, and it can still answer while this one is installed.
+  const waiting = shown.waiting as OpenedRequest['waiting'] | undefined;
   const link = resume?.link;
   // The Request itself says only sometimes whether its link is on hold.
   const isOnHold =
@@ -27,7 +29,7 @@ export function isAsOnMap(
     row.aboutToLeave === Boolean(sending?.pending) &&
     row.locked === Boolean(sent?.lockedAt) &&
     row.onHold === isOnHold &&
-    row.needsAction === shown.waiting.needsAction &&
+    row.needsAction === (waiting?.needsAction ?? false) &&
     row.patient === patient &&
     id === oldPractice.id &&
     name === oldPractice.name &&

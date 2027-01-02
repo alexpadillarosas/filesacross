@@ -9,10 +9,12 @@ type WithoutScript =
   | 'FORM_ADDRESS'
   | 'FORM_LOCKED'
   | 'FORM_UNSIGNED'
+  | 'FORM_OVER'
   | 'TO_SEND'
   | 'FILE_OF_ANOTHER'
   | 'FILE_OF_SEVERAL'
   | 'RECORD_ARRIVED'
+  | 'FILE_BLOCKED'
   | 'LINK_ENDS'
   | 'SECOND_CALL'
   | 'DECIDE_CHANGE';

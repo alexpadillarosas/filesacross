@@ -1378,7 +1378,7 @@ public class RequestResource {
     static WaitingAnswer of(OpenedRequest.Waiting waiting, String phone) {
       var calls = new ArrayList<CallAnswer>();
       for (var about : CallAbout.values()) {
-        var version = waiting.needs().version(about);
+        var version = waiting.versions().get(about);
         if (version != null) {
           var isToPatient = about == CallAbout.PATIENT;
           calls.add(

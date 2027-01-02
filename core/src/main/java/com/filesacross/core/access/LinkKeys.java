@@ -112,6 +112,18 @@ public final class LinkKeys {
   }
 
   /**
+   * Stands for the calls that Staff see on the page of a Request. The page gives it back, and
+   * nobody can find out from it what the calls are about. With the next key, a page that is open
+   * says that something changed, and is right again once it is loaded.
+   *
+   * @param request whose calls they are
+   * @param calls in our own words, without a name or a number
+   */
+  public byte[] hashOfWaitingCalls(UUID request, String calls) {
+    return sign(keys.get(current), "waiting calls " + request + " " + calls);
+  }
+
+  /**
    * Stands for an email address, for something that must be known of it for a long time. As above,
    * nobody can find it out by trying addresses.
    *

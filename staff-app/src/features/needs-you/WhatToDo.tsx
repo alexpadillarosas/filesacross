@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callAgain, tellDone, type CallResult, type WrongCallDay } from '../../api/needsYou';
 import type { OpenedRequest } from '../../api/requests';
@@ -41,7 +41,14 @@ const NOTHING_NEW: readonly Refusal['result'][] = ['failed', 'temporarily-unavai
 
 /** Why this Request waits for somebody, what helps, and whom to phone with which words. */
 export function WhatToDo(props: WhatToDoProps) {
-  const { practice, email, request, onChanged, reload, showFirst, onSessionChanged } = props;
+  // The release before says nothing of it, and it can still answer while this one is installed.
+  const waiting = props.request.waiting as Waiting | undefined;
+  return waiting ? <WhatWaits {...props} waiting={waiting} /> : null;
+}
+
+function WhatWaits(props: WhatToDoProps & { waiting: Waiting }) {
+  const { practice, email, request, waiting, onChanged, reload, showFirst } = props;
+  const { onSessionChanged } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('needsYou.limit');
   const { why, help } = useReasonText();
@@ -53,7 +60,9 @@ export function WhatToDo(props: WhatToDoProps) {
   const [done, setDone] = useState<'putOff' | 'told'>();
   /** A form was closed without saving, so its button gets the focus back. */
   const [kept, setKept] = useState<Call['about']>();
-  const { reasons, calls, firstDay, lastDay, practiceName } = request.waiting;
+  /** Whether they really told them is asked once, because nothing brings such a call back. */
+  const [asks, setAsks] = useState<'asks' | 'kept'>();
+  const { reasons, calls, firstDay, lastDay, practiceName } = waiting;
   const open = calls.find(({ about }) => about === typed?.about);
   const others = reasons.filter(({ about }) => !about);
 
@@ -94,6 +103,7 @@ export function WhatToDo(props: WhatToDoProps) {
   }
 
   async function told({ ids }: Call) {
+    setAsks(undefined);
     begin('told');
     const answer = await tellDone(practice, request.id, email, ids).catch(
       () => ({ result: 'failed' }) as const,
@@ -150,13 +160,27 @@ export function WhatToDo(props: WhatToDoProps) {
             ) : (
               <OldPracticeToPhone {...{ practiceName, request }} first={own[0]} />
             )}
-            {about === 'PATIENT' && (
-              <MainButton
-                label={t(busy === 'told' ? 'needsYou.busy' : 'needsYou.told')}
-                busy={busy !== undefined}
-                onClick={() => void told(call)}
-              />
-            )}
+            {about === 'PATIENT' &&
+              (asks === 'asks' ? (
+                <ToldQuestion
+                  messages={own.map(why)}
+                  onYes={() => void told(call)}
+                  onNo={() => {
+                    setAsks('kept');
+                  }}
+                />
+              ) : (
+                <MainButton
+                  label={t(busy === 'told' ? 'needsYou.busy' : 'needsYou.told')}
+                  startsWithFocus={asks === 'kept'}
+                  busy={busy !== undefined}
+                  onClick={() => {
+                    setAsks('asks');
+                    setRefusal(undefined);
+                    setDone(undefined);
+                  }}
+                />
+              ))}
             {putOffUntil && (
               <p>
                 {t('needsYou.putOff', { day: longDateWithWeekday(putOffUntil, i18n.language) })}
@@ -266,6 +290,32 @@ function PatientToPhone(props: {
       )}
       <p className={SAY}>{t('needsYou.sayPatient', { practice: practiceName })}</p>
     </>
+  );
+}
+
+/** What counts as told, before it does. */
+function ToldQuestion(props: { messages: string[]; onYes: () => void; onNo: () => void }) {
+  const { messages, onYes, onNo } = props;
+  const { t } = useTranslation();
+  const question = useRef<HTMLParagraphElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    question.current?.focus();
+  }, []);
+  return (
+    <div role="group" aria-labelledby={id} className="grid w-full justify-items-start gap-3">
+      <p id={id} ref={question} tabIndex={-1} className="font-semibold">
+        {t('needsYou.toldQuestion')}
+      </p>
+      <ul className="list-disc pl-6">
+        {messages.map((message) => (
+          <li key={message}>{message}</li>
+        ))}
+      </ul>
+      <p>{t('needsYou.toldEffect')}</p>
+      <MainButton label={t('needsYou.toldYes')} onClick={onYes} />
+      <TextButton label={t('needsYou.toldNo')} onClick={onNo} />
+    </div>
   );
 }
 

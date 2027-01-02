@@ -22,9 +22,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Everything that waits for one person of a practice, each once, with one next step (FR-21). {@link
@@ -41,8 +42,6 @@ public class NeedsYou {
    * A person can have it open in two windows. They are apart from those of the list and the Map.
    */
   private final RunningTries<UUID> ofPerson = new RunningTries<>(2);
-
-  private final RunningTries<PracticeScope> ofPractice = new RunningTries<>(4);
 
   private final ReadingPlaces places;
   private final Transactions transactions;
@@ -61,19 +60,18 @@ public class NeedsYou {
     return ofPerson.run(
         who.person(),
         () ->
-            ofPractice.run(
+            places.runOther(
                 scope,
                 () ->
-                    places.run(() ->
-                        LimitedTime.run(
-                            transactions,
-                            scope,
-                            "Showing what needs somebody",
-                            connection -> {
-                              var tasks = tasks(connection, who);
-                              PracticeLock.check(connection, clock, who, Action.SEE_REQUEST);
-                              return tasks;
-                            }))));
+                    LimitedTime.run(
+                        transactions,
+                        scope,
+                        "Showing what needs somebody",
+                        connection -> {
+                          var tasks = tasks(connection, who);
+                          PracticeLock.check(connection, clock, who, Action.SEE_REQUEST);
+                          return tasks;
+                        })));
   }
 
   private TasksNow tasks(Connection connection, SignedIn who) throws SQLException {
@@ -81,7 +79,7 @@ public class NeedsYou {
     var tasks = new ArrayList<Task>();
     addRequests(connection, viewer, tasks);
     if (viewer.caller() instanceof Caller.Person person) {
-      for (var one : Calls.toDecide(connection, gate, person, who.person())) {
+      for (var one : Calls.toDecide(connection, gate, person, who.person(), viewer.now())) {
         tasks.add(ofAddress("call-", TaskReason.SECOND_CALL, one));
       }
       for (var one : Changes.toDecide(connection, gate, person, who.person(), viewer.now())) {
@@ -112,13 +110,18 @@ public class NeedsYou {
 
   private static void addRequests(Connection connection, Viewer viewer, List<Task> tasks)
       throws SQLException {
-    var needing = new ArrayList<>(RequestRows.needing(connection, viewer));
-    var finished = PatientCalls.ofFinished(connection);
-    if (!finished.isEmpty()) {
-      RequestRows.withIds(connection, viewer, finished).values().stream()
+    // Each question sees what was saved before it. So one that ends or is opened again between them
+    // is asked for by its ID too, and then counts once.
+    var byId = new LinkedHashMap<UUID, ListedRequest>();
+    RequestRows.needing(connection, viewer).forEach(one -> byId.put(one.id(), one));
+    var others =
+        PatientCalls.requests(connection).stream().filter(id -> !byId.containsKey(id)).toList();
+    if (!others.isEmpty()) {
+      RequestRows.withIds(connection, viewer, others).values().stream()
           .filter(one -> one.needs().isAction())
-          .forEach(needing::add);
+          .forEach(one -> byId.put(one.id(), one));
     }
+    var needing = byId.values();
     var contacts =
         PatientContact.ofAll(
             connection,
@@ -127,11 +130,19 @@ public class NeedsYou {
                 .map(ListedRequest::pack)
                 .distinct()
                 .toList());
+    var urgentForms =
+        needing.stream()
+            .filter(ListedRequest::isUrgent)
+            .filter(one -> one.needs().shown().stream().anyMatch(need -> need.reason().isOfForm()))
+            .map(ListedRequest::pack)
+            .collect(Collectors.toSet());
     var forms = new HashMap<UUID, ListedRequest>();
     for (var one : needing) {
       var toPatient = ofPatient(one);
-      if (!toPatient.isEmpty()) {
-        tasks.add(toPatient(one, toPatient, contacts));
+      var contact = contacts.get(one.pack());
+      // Without one, the form was deleted since, and the Request with it.
+      if (!toPatient.isEmpty() && contact != null) {
+        tasks.add(toPatient(one, toPatient, contact));
       }
       var rest = one.needs().shown().stream().filter(need -> !isToPatient(need)).toList();
       if (rest.isEmpty()) {
@@ -141,12 +152,15 @@ public class NeedsYou {
         // The same for all of its Requests, so the oldest one stands for them.
         forms.merge(one.pack(), one, NeedsYou::older);
       } else {
-        tasks.add(ofRequest(one, rest));
+        tasks.add(ofRequest(one, rest, one.isUrgent()));
       }
     }
     for (var one : forms.values()) {
       tasks.add(
-          ofRequest(one, one.needs().shown().stream().filter(need -> !isToPatient(need)).toList()));
+          ofRequest(
+              one,
+              one.needs().shown().stream().filter(need -> !isToPatient(need)).toList(),
+              urgentForms.contains(one.pack())));
     }
   }
 
@@ -167,7 +181,10 @@ public class NeedsYou {
     return one.needs().shown().stream().filter(NeedsYou::isToPatient).toList();
   }
 
-  private static Task ofRequest(ListedRequest one, List<Need> reasons) {
+  /**
+   * @param isUrgent for a form, when any of its Requests is
+   */
+  private static Task ofRequest(ListedRequest one, List<Need> reasons, boolean isUrgent) {
     var step = reasons.getFirst().reason().step();
     var isCall = reasons.getFirst().reason().call() != null;
     return new Task(
@@ -183,14 +200,12 @@ public class NeedsYou {
         false,
         isCall ? one.oldPractice().phone() : null,
         reasons,
-        one.isUrgent(),
+        isUrgent,
         one.appointment(),
         one.createdAt());
   }
 
-  private static Task toPatient(
-      ListedRequest one, List<Need> reasons, Map<UUID, PatientContact.Found> contacts) {
-    var found = contacts.get(one.pack());
+  private static Task toPatient(ListedRequest one, List<Need> reasons, PatientContact.Found found) {
     var contact = found.contact();
     return new Task(
         "patient-" + one.id(),

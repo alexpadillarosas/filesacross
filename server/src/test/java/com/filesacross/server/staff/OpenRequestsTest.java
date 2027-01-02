@@ -385,12 +385,23 @@ class OpenRequestsTest {
     assertThat(mark()).isNotEqualTo(before);
   }
 
+  /** Whatever happens to it, so that this never changes the mark in place of something else. */
+  private void needsSomebody(String request) {
+    change(
+        """
+        INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
+        VALUES (gen_random_uuid(), '%s', '%s', 'SENT', '%s')\
+        """
+            .formatted(both.one().id(), request, clock.instant()));
+  }
+
   /**
    * What is known of an email goes away with "sent", so that alone would change the mark as well.
    */
   @Test
   void theMarkIsAnotherOneAfterTheStatusAlone() {
     var id = add(Status.OPENED);
+    needsSomebody(id);
     var before = mark();
     change("UPDATE transfers.request SET status = 'REFUSED' WHERE id = '%s'".formatted(id));
     assertThat(mark()).isNotEqualTo(before);
@@ -409,6 +420,7 @@ class OpenRequestsTest {
   @Test
   void theMarkFollowsSendingAndTheEmail() {
     var id = add(Status.READY_TO_SEND);
+    needsSomebody(id);
     var before = mark();
     press(id);
     assertThat(mark()).isNotEqualTo(before);
@@ -421,6 +433,7 @@ class OpenRequestsTest {
     assertThat(mark()).isEqualTo(before);
 
     var sent = add(Status.SENT);
+    needsSomebody(sent);
     change(
         """
         INSERT INTO core.email (id, practice_id, template, state, valid_until, due_at, message_id,
@@ -493,7 +506,7 @@ class OpenRequestsTest {
   void theMarkIsAnotherOneAfterTheAddressChanged() {
     var entry = both.one().directoryEntry();
     confirmAddress(entry);
-    add(Status.OPENED);
+    needsSomebody(add(Status.OPENED));
     var before = mark();
     assertThat(list(null).getList("requests.addressNews")).containsOnlyNulls();
     confirmAddress(entry);

@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
@@ -31,8 +32,8 @@ import java.util.UUID;
  * were: {@link Needs} brings the row back with any other one. It never puts off anything else.
  *
  * <p>Locks are taken in the order practice, SigningPack, Request. The entry of the Directory isn't
- * held, because every practice would wait for it. An address that changes at the same moment is
- * another call, and the row is back with the next question.
+ * held, because every practice would wait for it, and neither are its files. What changes of them
+ * at the same moment is another call, and the row is back with the next question.
  */
 @ApplicationScoped
 public class CallsAgain {
@@ -45,11 +46,18 @@ public class CallsAgain {
   private final Transactions transactions;
   private final PatientCalls calls;
   private final History history;
+  private final LinkKeys keys;
   private final Gate gate;
   private final Clock clock;
 
   public CallsAgain(
-      Transactions transactions, PatientCalls calls, History history, Gate gate, Clock clock) {
+      Transactions transactions,
+      PatientCalls calls,
+      History history,
+      LinkKeys keys,
+      Gate gate,
+      Clock clock) {
+    this.keys = keys;
     this.transactions = transactions;
     this.calls = calls;
     this.history = history;
@@ -98,7 +106,7 @@ public class CallsAgain {
       throws SQLException {
     var viewer = Viewer.of(connection, gate, who, clock.instant());
     var needs = RequestRows.withIds(connection, viewer, List.of(request)).get(request).needs();
-    var now = needs.version(about);
+    var now = needs.version(keys, request, about);
     if (now == null || !now.equals(version)) {
       return new CallAgainResult.ChangedMeanwhile();
     }

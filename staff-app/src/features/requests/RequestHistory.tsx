@@ -170,16 +170,15 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
         });
       }
     }
-    const putOff = `history.putOff.${entry.callTo ?? ''}.${daysOf(entry)}`;
-    if (event === 'CALL_AGAIN_CHOSEN' && i18n.exists(putOff)) {
-      return t(putOff as 'history.putOff.OLD_PRACTICE.changed', {
+    const { callTo, told } = entry;
+    if (event === 'CALL_AGAIN_CHOSEN' && callTo && i18n.exists(`history.putOff.${callTo}.first`)) {
+      return t(`history.putOff.${callTo}.${dayBefore ? 'changed' : 'first'}`, {
         before: dayBefore && longDate(dayBefore, i18n.language),
         after: dayAfter && longDate(dayAfter, i18n.language),
       });
     }
-    const told = `history.told.${entry.told ?? ''}`;
-    if (event === 'PATIENT_TOLD' && i18n.exists(told)) {
-      return t(told as 'history.told.SENT');
+    if (event === 'PATIENT_TOLD' && told && i18n.exists(`history.told.${told}`)) {
+      return t(`history.told.${told}`);
     }
     const days = `history.day.${event ?? ''}.${daysOf(entry)}`;
     if (i18n.exists(days)) {

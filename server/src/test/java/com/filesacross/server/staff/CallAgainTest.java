@@ -4,8 +4,10 @@ import static com.filesacross.server.testing.RemindedRequests.moment;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.equalTo;
 
+import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.RemindedRequests;
 import com.filesacross.server.testing.RemindedRequests.Sent;
@@ -180,6 +182,90 @@ class CallAgainTest {
     seen.areTheSameEverywhere(all.one(), staff);
   }
 
+  /** The pause was a choice after the day of the call, so the call is another one. */
+  @Test
+  void whatNobodyOpensIsBackAfterAPause() {
+    var which = all.sent();
+    clock.stopAt(moment("2026-12-30T12:01"));
+    assertThat(reasonsOf(which)).containsExactly("NOT_OPENED");
+    putOff(which, "2027-01-12");
+    assertThat(reasonsOf(which)).isEmpty();
+    all.pause(which, "2027-01-05");
+    clock.stopAt(moment("2027-01-04T23:59:59"));
+    assertThat(reasonsOf(which)).isEmpty();
+    clock.forward(SECOND);
+    assertThat(reasonsOf(which)).containsExactly("NOT_OPENED");
+    assertThat(all.listed(which, "callAgainOn")).isNull();
+    seen.areTheSameEverywhere(all.one(), staff);
+  }
+
+  /** Somebody phoned, and the second person didn't find the number. So somebody phones again. */
+  @Test
+  void aReturnedEmailIsBackAfterACallThatDidNotHelp() {
+    var which = all.sent();
+    ways.report(which, EmailReports.Kind.RETURNED);
+    putOff(which, "2027-01-05");
+    assertThat(seen.ids(all.one())).isEmpty();
+    var admin = practices.person(all.one(), "PRACTICE_ADMIN");
+    ways.addedBy(all.one(), admin, which.entry());
+    clock.forward(Duration.ofMinutes(1));
+    var call = ways.call(all.one(), admin, which.entry(), which.address());
+    assertThat(seen.ids(all.one())).containsExactly("call-" + call);
+    clock.forward(SECOND);
+    postIn(
+            practices.sessionOf(staff),
+            "/api/staff/practices/%s/directory/calls/%s/decide".formatted(all.one().id(), call),
+            Map.of("listed", false, "pressedBy", staff.email()))
+        .then()
+        .statusCode(200);
+    assertThat(reasonsOf(which)).containsExactly("EMAIL_RETURNED");
+    assertThat(all.listed(which, "callAgainOn")).isNull();
+    seen.areTheSameEverywhere(all.one(), staff);
+  }
+
+  /** That nobody opened it is no news when its email came back. */
+  @Test
+  void theThirdWeekdayIsNoNewReasonBesideAReturnedEmail() {
+    var which = all.sent();
+    ways.report(which, EmailReports.Kind.RETURNED);
+    putOff(which, "2027-01-05");
+    clock.stopAt(moment("2026-12-31T12:00"));
+    assertThat(seen.ids(all.one())).isEmpty();
+    assertThat(all.page(which).getList("waiting.reasons.reason")).containsExactly("EMAIL_RETURNED");
+    clock.stopAt(moment("2027-01-05T00:00"));
+    assertThat(reasonsOf(which)).containsExactly("EMAIL_RETURNED");
+  }
+
+  /** So the moment of the status stands for the answer, and a day that somebody chose stays. */
+  @ParameterizedTest
+  @CsvSource({
+    "NEEDS_HELP, PHONE_FIRST",
+    "NEEDS_HELP, NEEDS_HELP",
+    "NEEDS_HELP, CANNOT_SEND",
+    "PHONE_FIRST, NEEDS_HELP",
+    "CANNOT_SEND, NOT_A_PATIENT",
+    "CANNOT_SEND, NEEDS_HELP"
+  })
+  void nobodyAnswersTwiceInTheSameStatus(String first, String second) {
+    var which = all.opened();
+    ways.answer(which, first);
+    putOff(which, "2027-01-05");
+    clock.forward(Duration.ofMinutes(1));
+    var again =
+        which
+            .link()
+            .post(
+                "/answer",
+                Map.of("kind", second, "reason", "Another one", "press", UUID.randomUUID()));
+    assertThat(again.statusCode()).as(again.asString()).isBetween(400, 499);
+    assertThat(
+            helper.asAdministrator(
+                "SELECT count(*) FROM transfers.request_answer WHERE request_id = '%s'"
+                    .formatted(which.request())))
+        .containsExactly("1");
+    assertThat(seen.ids(all.one())).isEmpty();
+  }
+
   /** One more reason brings all of them back, and when it is over, the day counts again. */
   @Test
   void aNewReasonBringsTheRowBack() {
@@ -277,6 +363,8 @@ class CallAgainTest {
   @Test
   void theEleventhChangeWaits() {
     var which = locked();
+    // Another date of the same Request, which has a limit of its own.
+    all.pause(which, "2026-12-30");
     var first = clock.instant();
     for (var time = 0; time < 10; time++) {
       putOff(which, time % 2 == 0 ? "2026-12-28" : "2026-12-29");
@@ -309,6 +397,7 @@ class CallAgainTest {
     assertRefused(putOff(which, "OLD_PRACTICE", "2026-12-28", version), 409, "request-changed");
     assertThat(version(which, "OLD_PRACTICE")).isNotEqualTo(version);
     assertThat(history(which)).isEmpty();
+    assertThat(reasonsOf(which)).containsExactly("LOCKED");
   }
 
   @Test
@@ -454,6 +543,73 @@ class CallAgainTest {
         .isEqualTo(rows.getString("tasks[0].callName"));
     ways.told(which, ways.openCalls(which)).then().statusCode(204);
     assertThat(seen.ids(all.one())).isEmpty();
+  }
+
+  /** A signer is the one to phone as soon as there is one, whatever the form says about it. */
+  @Test
+  void aSignerIsPhonedWhateverTheFormSays() {
+    var which = all.opened();
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.signing_pack SET someone_else_signs = false WHERE id = '%1$s';
+        INSERT INTO transfers.signer (pack_id, name, phone, authority, practice_id)
+        VALUES ('%1$s', 'Signa Tory-Invented', '0491570156', 'PARENT', '%2$s')\
+        """
+            .formatted(all.one().signingPack(), all.one().id()));
+    ways.tell(which, PatientMessage.SENT);
+    var rows = seen.of(all.one());
+    assertThat(rows.getString("tasks[0].callName")).isEqualTo("Signa Tory-Invented");
+    assertThat(rows.getString("tasks[0].phone")).isEqualTo("0491570156");
+    assertThat(rows.getBoolean("tasks[0].signer")).isTrue();
+  }
+
+  /**
+   * The Patient must not get what is meant for somebody else, and the row is there all the same.
+   */
+  @Test
+  void whenNobodyKnowsWhoSignedNobodyIsNamed() {
+    var which = all.opened();
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        DELETE FROM transfers.signer WHERE pack_id = '%1$s';
+        UPDATE transfers.signing_pack SET someone_else_signs = true,
+          signed_at = coalesce(signed_at, prepared_at), patient_phone = '0491570157'
+        WHERE id = '%1$s'\
+        """
+            .formatted(all.one().signingPack()));
+    ways.tell(which, PatientMessage.SENT);
+    var rows = seen.of(all.one());
+    assertThat(rows.getList("tasks.id")).containsExactly("patient-" + which.request());
+    assertThat(rows.getString("tasks[0].phone")).isNull();
+    assertThat(rows.getString("tasks[0].callName")).isNull();
+    assertThat(all.page(which).getString("waiting.calls[0].phone")).isNull();
+    seen.areTheSameEverywhere(all.one(), staff);
+    ways.told(which, ways.openCalls(which)).then().statusCode(204);
+    assertThat(seen.ids(all.one())).isEmpty();
+  }
+
+  /** The database keeps the first who said it, whatever the program does. */
+  @Test
+  void aCallIsMadeOnce() {
+    var which = all.opened();
+    ways.tell(which, PatientMessage.SENT);
+    ways.told(which, ways.openCalls(which)).then().statusCode(204);
+    for (var sql :
+        List.of(
+            "UPDATE transfers.patient_call SET told_at = told_at + interval '1 hour'",
+            "UPDATE transfers.patient_call SET told_at = NULL, told_by = NULL",
+            """
+            INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at, told_at,
+              told_by)
+            SELECT gen_random_uuid(), practice_id, request_id, 'ARRIVED', made_at, told_at, told_by
+            FROM transfers.patient_call\
+            """)) {
+      assertThatThrownBy(() -> helper.asAdministrator(sql))
+          .as(sql)
+          .hasStackTraceContaining("A call is made once, after it was needed");
+    }
   }
 
   /** A practice that is suspended, or that may send nothing new, by what each can still do. */

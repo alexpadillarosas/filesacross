@@ -41,16 +41,19 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
   const oldPractice = task.oldPractice ?? entry;
   const isToPatient = step === 'PHONE_PATIENT';
   const button = () => {
-    if (step === 'PHONE_OLD_PRACTICE' && oldPractice) {
-      return t('needsYou.phone', { name: oldPractice.name });
+    if (step === 'PHONE_OLD_PRACTICE') {
+      return oldPractice
+        ? t('needsYou.phone', { name: oldPractice.name })
+        : t('needsYou.step.unknown');
     }
-    if (isToPatient) {
+    if (step === 'PHONE_PATIENT') {
       return callName && !areHidden
         ? t('needsYou.phone', { name: callName })
         : t(signer ? 'needsYou.phoneSigner' : 'needsYou.phonePatient');
     }
+    // A later server can know another one.
     return i18n.exists(`needsYou.step.${step}`)
-      ? t(`needsYou.step.${step as 'OPEN_RECORD'}`)
+      ? t(`needsYou.step.${step}`)
       : t('needsYou.step.unknown');
   };
   const number = () => {

@@ -196,7 +196,8 @@ final class FormEmailRows {
 
   /**
    * The same about the newest one of each of these forms, for a whole list at once. Those that were
-   * never emailed are left out.
+   * never emailed are left out. Stops only make a time longer. So what they add, and whether the
+   * form can be signed, is asked only for those whose time could be nearly over.
    *
    * @param packs forms that wait for a signature
    */
@@ -209,15 +210,21 @@ final class FormEmailRows {
         connection.prepareStatement(
             """
             SELECT p.id, f.problem, f.opened_at IS NOT NULL, f.end_reason,
-              core.end_with_stops(f.link_made_at, f.expires_at, n.moment),
-              (SELECT max(core.end_with_stops(r.status_since, r.sign_by, n.moment))
-                FROM transfers.request r
-                WHERE r.pack_id = p.id AND r.status = 'WAITING_FOR_SIGNATURE'),
-              NOT EXISTS (SELECT FROM transfers.request r
+              CASE WHEN f.expires_at > n.soon THEN f.expires_at
+                ELSE core.end_with_stops(f.link_made_at, f.expires_at, n.moment) END,
+              CASE WHEN w.sign_by > n.soon THEN w.sign_by
+                ELSE (SELECT max(core.end_with_stops(r.status_since, r.sign_by, n.moment))
+                  FROM transfers.request r
+                  WHERE r.pack_id = p.id AND r.status = 'WAITING_FOR_SIGNATURE') END,
+              least(f.expires_at, w.sign_by) > n.soon OR NOT EXISTS (
+                SELECT FROM transfers.request r
                   JOIN transfers.directory_entry d ON d.id = r.entry_id
                 WHERE r.pack_id = p.id AND r.status NOT IN ('COMPLETE', 'CLOSED')
                   AND (d.is_rejected OR %s))
-            FROM unnest(?) p (id) CROSS JOIN (SELECT ?::timestamptz AS moment) n
+            FROM unnest(?) p (id)
+              CROSS JOIN (SELECT ?::timestamptz AS moment, ?::timestamptz AS soon) n
+              CROSS JOIN LATERAL (SELECT max(r.sign_by) AS sign_by FROM transfers.request r
+                WHERE r.pack_id = p.id AND r.status = 'WAITING_FOR_SIGNATURE') w
               CROSS JOIN LATERAL (
                 SELECT f.problem, g.opened_at, g.end_reason, g.made_at AS link_made_at, g.expires_at
                 FROM transfers.form_email f JOIN core.access_grant g ON g.id = f.grant_id
@@ -228,18 +235,21 @@ final class FormEmailRows {
                 + ") f")) {
       question.setArray(1, connection.createArrayOf("uuid", packs.toArray()));
       question.setObject(2, now.atOffset(ZoneOffset.UTC));
+      question.setObject(3, now.plus(FormLinkTime.SOON).atOffset(ZoneOffset.UTC));
       var zone = TimeZones.zone(connection);
       try (var answer = question.executeQuery()) {
         var found = new HashMap<UUID, FormNews>();
         while (answer.next()) {
           var signBy = answer.getObject(6, OffsetDateTime.class);
+          // Once its own time is over, it closes by itself, and another link helps nobody.
+          var stillWaits = signBy != null && signBy.toInstant().isAfter(now);
           found.put(
               answer.getObject(1, UUID.class),
               FormNews.of(
                   Known.of(EndReason.class, answer.getString(4)),
                   answer.getBoolean(3),
                   Known.of(FormEmailProblem.class, answer.getString(2)),
-                  answer.getBoolean(7),
+                  stillWaits && answer.getBoolean(7),
                   FormLinkTime.of(
                       answer.getObject(5, OffsetDateTime.class).toInstant(),
                       signBy == null ? null : signBy.toInstant(),

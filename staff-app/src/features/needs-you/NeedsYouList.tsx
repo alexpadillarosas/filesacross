@@ -107,6 +107,7 @@ export function NeedsYouList(props: NeedsYouListProps) {
   return (
     <>
       <OutOfDate isShown={hasFailed} />
+      {hasFailed && <TextButton label={t('directory.again')} onClick={askNow} />}
       <nav aria-label={t('needsYou.filter')} className="flex flex-wrap gap-3">
         <Filter to={EVERYTHING} isOn={!isCalls}>
           {t('needsYou.everything', { count: shown.tasks.length })}

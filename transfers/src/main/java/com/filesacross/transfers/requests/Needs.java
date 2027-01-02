@@ -1,15 +1,13 @@
 package com.filesacross.transfers.requests;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import com.filesacross.core.access.LinkKeys;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
@@ -76,7 +74,10 @@ public record Needs(List<Need> all, LocalDate oldPracticeUntil, LocalDate patien
         .toList();
   }
 
-  /** Whether it has a row in "Needs you". */
+  /**
+   * Whether it waits for this person now. Then it has a row in "Needs you", or the one of its form
+   * stands for it too.
+   */
   public boolean isAction() {
     return !shown().isEmpty();
   }
@@ -91,25 +92,20 @@ public record Needs(List<Need> all, LocalDate oldPracticeUntil, LocalDate patien
   }
 
   /**
-   * Stands for the calls that a page shows, so that nobody puts off one that they didn't see. It is
-   * so short that nobody can find out from it when somebody proposed another address: too many
-   * moments have the same one.
+   * Stands for the calls that a page shows, so that nobody puts off one that they didn't see. Only
+   * the server can make it, so nobody can try moments until one fits and learn when somebody
+   * proposed another address.
    *
+   * @param request whose calls they are
    * @return null when there is none
    */
-  public String version(CallAbout about) {
+  String version(LinkKeys secrets, UUID request, CallAbout about) {
     var keys = new ArrayList<>(keys(about));
     if (keys.isEmpty()) {
       return null;
     }
     keys.sort(null);
-    try {
-      var hash =
-          MessageDigest.getInstance("SHA-256")
-              .digest(String.join("\n", keys).getBytes(StandardCharsets.UTF_8));
-      return Base64.getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOf(hash, 3));
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException(e); // every Java has it
-    }
+    var hash = secrets.hashOfWaitingCalls(request, about + " " + String.join(", ", keys));
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
   }
 }

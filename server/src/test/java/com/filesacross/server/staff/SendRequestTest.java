@@ -115,6 +115,7 @@ class SendRequestTest {
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
+  @Inject LinkKeys linkKeys;
 
   private final List<EmailReports.Report> reports = new ArrayList<>();
 
@@ -347,6 +348,7 @@ class SendRequestTest {
                 reminders,
                 extensions,
                 uploads,
+                linkKeys,
                 gate,
                 clock)
             .open(

@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 
+import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.files.UploadSwitch;
@@ -87,6 +88,7 @@ class RequestSearchTest {
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
+  @Inject LinkKeys linkKeys;
   @Inject Gate gate;
 
   private final List<LogRecord> logged = new ArrayList<>();
@@ -951,6 +953,7 @@ class RequestSearchTest {
                 reminders,
                 extensions,
                 uploads,
+                linkKeys,
                 gate,
                 clock)
             .search(
@@ -1021,6 +1024,7 @@ class RequestSearchTest {
                   reminders,
                   extensions,
                   uploads,
+                  linkKeys,
                   gate,
                   clock)
               .search(scope, who, new SearchQuestion(typed, Set.of(), null, PART));

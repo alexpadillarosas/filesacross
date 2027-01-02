@@ -40,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * How each reason of {@link TaskReason} comes, and how it goes by itself, by what people and jobs
@@ -137,7 +138,7 @@ public class TaskWays {
   /** Everything is new, and then this is the only reason why something waits. */
   public Waiting begin(TaskReason reason) {
     return switch (reason) {
-      case FORM_RETURNED, FORM_ADDRESS, FORM_LOCKED, FORM_UNSIGNED -> {
+      case FORM_RETURNED, FORM_ADDRESS, FORM_LOCKED, FORM_UNSIGNED, FORM_OVER -> {
         emailed.prepare();
         nothingWaits();
         yield ofForm(reason);
@@ -184,7 +185,9 @@ public class TaskWays {
       case ADDRESS_REPLACED -> {
         var which = all.sent();
         var next = remember("new@middle.example");
-        replace(all.two(), which.entry(), which.address(), next);
+        // Two people and the Super Admin decide that, and another test has it.
+        practices.replaceAddress(all.two(), which.entry(), next);
+        clock.forward(Duration.ofSeconds(1));
         yield waiting(which, () -> all.sendAgain(sentTo(which, next)));
       }
       case CONFIRMED_AGAIN -> {
@@ -214,6 +217,13 @@ public class TaskWays {
         clock.stopAt(RemindedRequests.moment("2026-12-30T00:00"));
         yield waiting(which, () -> all.openAgain(which));
       }
+      case RECORD_BLOCKED -> {
+        var which = all.opened();
+        receive(which, "record.pdf");
+        block(which, 1);
+        // As below.
+        yield waiting(which, () -> all.move(which, Status.COMPLETE));
+      }
       case TELL_PATIENT -> {
         var which = all.opened();
         tell(which, PatientMessage.SENT);
@@ -233,8 +243,14 @@ public class TaskWays {
       case FILE_OF_SEVERAL -> ofFile(RefusedWhy.SEVERAL_PEOPLE);
       case RECORD_ARRIVED -> {
         var which = all.opened();
-        receive(which);
+        receive(which, "record.pdf");
         // No button of this release says yet that the files are the right ones.
+        yield waiting(which, () -> all.move(which, Status.COMPLETE));
+      }
+      case FILE_BLOCKED -> {
+        var which = all.opened();
+        receive(which, "record.pdf", "letter.pdf");
+        block(which, 1);
         yield waiting(which, () -> all.move(which, Status.COMPLETE));
       }
       case LINK_ENDS -> {
@@ -258,12 +274,15 @@ public class TaskWays {
         yield new Waiting(
             all.one(), "change-" + change, null, () -> decideChange(all.one(), change));
       }
-      case FORM_RETURNED, FORM_ADDRESS, FORM_LOCKED, FORM_UNSIGNED -> ofForm(reason);
+      case FORM_RETURNED, FORM_ADDRESS, FORM_LOCKED, FORM_UNSIGNED, FORM_OVER -> ofForm(reason);
     };
   }
 
   /** It is for two Old Practices, and its row stands for both. */
   private Waiting ofForm(TaskReason reason) {
+    if (reason == TaskReason.FORM_OVER) {
+      helper.asAdministrator("INSERT INTO core.setting VALUES ('form.emailed', 5)");
+    }
     var token = emailed.link();
     Runnable solve = emailed::link;
     switch (reason) {
@@ -287,6 +306,11 @@ public class TaskWays {
         emailed.signInAgain();
         solve = () -> ok(emailed.open(token).sign());
       }
+      case FORM_OVER -> {
+        // Its link ends before the time to sign does.
+        clock.forward(Duration.ofDays(5));
+        emailed.signInAgain();
+      }
       default -> throw new AssertionError(reason);
     }
     var oldest =
@@ -298,6 +322,8 @@ public class TaskWays {
 
   private Waiting ofFile(RefusedWhy why) {
     var which = all.opened();
+    // Nobody can leave out the only file.
+    sender.check(sender.upload(which.link(), "record.pdf"), Compared.MATCHED);
     sender.check(sender.upload(which.link(), "other.pdf"), new Answer.Refused(why, null));
     var file = TestSender.files(which.link()).getString("refused[0].id");
     return waiting(which, () -> ok(TestSender.leaveOut(which.link(), file)));
@@ -348,8 +374,17 @@ public class TaskWays {
                     .formatted(which.request()))));
   }
 
-  /** Twenty wrong codes, each from another browser. */
+  /** Twenty wrong codes, each from another browser. One must have been asked for. */
   public void lock(Sent which) {
+    // All of them come from one network, which would be blocked before.
+    helper.asAdministrator(
+        "INSERT INTO core.setting VALUES ('link-code.wrong-tries-by-network', 50)"
+            + " ON CONFLICT DO NOTHING");
+    which
+        .link()
+        .post("/code", Map.of("token", which.link().token(), "codesSent", codesSent(which)))
+        .then()
+        .statusCode(200);
     for (var time = 0; time < 20; time++) {
       var browser =
           new Opened(
@@ -364,6 +399,13 @@ public class TaskWays {
       browser.post("/enter", body);
     }
     assertThat(all.page(which).getString("sent.lockedAt")).isNotNull();
+  }
+
+  private int codesSent(Sent which) {
+    return Integer.parseInt(
+        all.ask(
+            "SELECT codes_sent FROM core.access_grant WHERE id = '%s'"
+                .formatted(which.link().link())));
   }
 
   public void unlock(Sent which) {
@@ -403,12 +445,6 @@ public class TaskWays {
         staff,
         "directory/changes/%s/decide".formatted(change),
         Map.of("approved", true, "pressedBy", staff.email()));
-  }
-
-  public void replace(Practice by, UUID entry, String shown, String email) {
-    var admin = practices.person(by, "PRACTICE_ADMIN");
-    decideChange(by, propose(by, admin, entry, shown, email));
-    clock.forward(Duration.ofSeconds(1));
   }
 
   /** Gives the ID of the call. */
@@ -489,12 +525,23 @@ public class TaskWays {
   }
 
   /** What was asked for arrives, and it is about the right person. */
-  public void receive(Sent which) {
-    var file = sender.upload(which.link(), "record.pdf");
-    ok(TestSender.send(which.link(), file));
-    sender.check(file, Compared.MATCHED);
+  public void receive(Sent which, String... names) {
+    var files = Stream.of(names).map(name -> sender.upload(which.link(), name)).toList();
+    ok(TestSender.send(which.link(), files.toArray(String[]::new)));
+    files.forEach(file -> sender.check(file, Compared.MATCHED));
     releases.runDue();
     assertThat(all.statusOf(which)).isEqualTo("RECEIVED");
+  }
+
+  /** A virus is found in so many of its files that had none. */
+  public void block(Sent which, int count) {
+    helper.asAdministrator(
+        """
+        UPDATE core.incoming_file SET virus_found_at = '%s' WHERE id IN (
+          SELECT f.id FROM core.incoming_file f JOIN transfers.delivery d ON d.id = f.subject_id
+          WHERE d.request_id = '%s' AND f.virus_found_at IS NULL ORDER BY f.number LIMIT %s)\
+        """
+            .formatted(clock.instant(), which.request(), count));
   }
 
   /** As the story with the messages to Patients will do it. */

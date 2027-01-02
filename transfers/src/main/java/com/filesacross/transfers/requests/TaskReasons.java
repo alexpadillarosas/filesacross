@@ -29,16 +29,20 @@ final class TaskReasons {
    * @param email as in {@link ListedRequest}
    * @param ranOutAt when there was no reminder left, or null
    * @param isPaused whether its reminders are paused now
-   * @param waitedFrom when it was sent, later by all the time in which nobody could open it. Null
-   *     when that is certainly not long ago, or when it isn't sent
-   * @param waitedLongEnough what was sent then or earlier has waited for its weekdays
+   * @param askedOn the day of a reminder that the Old Practice chose and that is still to come, or
+   *     null
+   * @param meanwhile since it was sent
    * @param linkEndsOn as in {@link ListedRequest}, and so is the next one
+   * @param canBeExtended whether somebody can give that link more time
+   * @param isToBeDecided whether somebody's call about its address waits for a second person
+   * @param isTimeToSendOver whether its signature is too old for the first sending
    * @param waitsForOthers whether nothing but a decision about the address is missing before it can
    *     be sent, and somebody must make that first
    * @param isFormReturned whether the Patient said that something in the form is wrong
    * @param form about the newest link to it that was emailed
    * @param aboutAnother the reasons of the files that seemed to be about somebody else
    * @param hasRecord whether the practice has a file of it that somebody can open
+   * @param blocked how many of its files nobody gets, because a virus was found in them
    * @param calls to the Patient that nobody has made
    */
   record Facts(
@@ -52,15 +56,19 @@ final class TaskReasons {
       EmailState email,
       Instant ranOutAt,
       boolean isPaused,
-      Instant waitedFrom,
-      Instant waitedLongEnough,
+      LocalDate askedOn,
+      Meanwhile meanwhile,
       LocalDate linkEndsOn,
       boolean isLinkOver,
+      boolean canBeExtended,
+      boolean isToBeDecided,
+      boolean isTimeToSendOver,
       boolean waitsForOthers,
       boolean isFormReturned,
       FormNews form,
       Set<RefusedWhy> aboutAnother,
       boolean hasRecord,
+      long blocked,
       List<Call> calls) {}
 
   /** One that somebody must make to the Patient, or to whoever signed. */
@@ -95,13 +103,32 @@ final class TaskReasons {
     if (facts.status() != null && !facts.isAboutToLeave() && is(reason, facts)) {
       found.add(
           switch (reason) {
-            case REFUSED, CANNOT_UPLOAD, NOT_OPENED -> Need.call(reason, facts.since());
+            case REFUSED, CANNOT_UPLOAD -> Need.call(reason, facts.since());
             case LOCKED -> Need.call(reason, facts.lockedAt());
             case CHANGE_PROPOSED -> Need.call(reason, facts.heldSince());
-            case ADDRESS_REPLACED, CONFIRMED_AGAIN, EMAIL_RETURNED ->
+            case ADDRESS_REPLACED, CONFIRMED_AGAIN ->
                 Need.call(reason, facts.mark(), facts.since());
-            case RAN_OUT -> Need.call(reason, facts.ranOutAt());
+            // The ones below can end and come back with the same status. What ended them is there
+            // too.
+            case EMAIL_RETURNED ->
+                Need.call(
+                    reason,
+                    facts.mark(),
+                    facts.since(),
+                    facts.meanwhile().reminder(),
+                    facts.meanwhile().callEndedAt());
+            case RAN_OUT -> Need.call(reason, facts.ranOutAt(), facts.meanwhile().dayChosenAt());
+            case NOT_OPENED ->
+                Need.call(
+                    reason,
+                    facts.since(),
+                    facts.meanwhile().stopped(),
+                    facts.meanwhile().dayChosenAt(),
+                    facts.meanwhile().unlockedAt(),
+                    facts.meanwhile().lostReminder());
+            case RECORD_BLOCKED -> Need.call(reason, facts.since(), facts.blocked());
             case LINK_ENDS -> Need.on(reason, facts.linkEndsOn());
+            // No call, so nobody can put it off.
             default -> Need.of(reason);
           });
     }
@@ -121,44 +148,74 @@ final class TaskReasons {
       case EMAIL_RETURNED -> isEmailReturned(facts);
       // D-109, open: whether the practice also phones after the third day that the Old Practice
       // chose. If so, it is another fact here, beside this one.
-      case RAN_OUT ->
-          (status == Status.SENT || status == Status.OPENED)
-              && facts.ranOutAt() != null
-              && !facts.isLinkOver();
+      case RAN_OUT -> hasRunOut(facts);
+      // Each of the others says better why nobody opened it.
       case NOT_OPENED ->
           status == Status.SENT
+              && facts.meanwhile().hasWaited()
               && !facts.isPaused()
               && !facts.isLinkOver()
-              && facts.waitedFrom() != null
-              && !facts.waitedFrom().isAfter(facts.waitedLongEnough());
+              && facts.news() == null
+              && facts.lockedAt() == null
+              && !isEmailReturned(facts)
+              && !hasRunOut(facts);
+      case RECORD_BLOCKED -> status == Status.RECEIVED && facts.blocked() > 0 && !facts.hasRecord();
       case FORM_RETURNED -> status == Status.WAITING_FOR_SIGNATURE && facts.isFormReturned();
       case FORM_ADDRESS -> status == Status.WAITING_FOR_SIGNATURE && facts.form().problem() != null;
       case FORM_LOCKED -> status == Status.WAITING_FOR_SIGNATURE && facts.form().isLocked();
       case FORM_UNSIGNED -> status == Status.WAITING_FOR_SIGNATURE && facts.form().endsSoon();
-      case TO_SEND -> status == Status.READY_TO_SEND && !facts.waitsForOthers();
+      case FORM_OVER -> status == Status.WAITING_FOR_SIGNATURE && facts.form().isOver();
+      // Once the signature is too old, it closes by itself within the hour.
+      case TO_SEND ->
+          status == Status.READY_TO_SEND && !facts.waitsForOthers() && !facts.isTimeToSendOver();
       case FILE_OF_ANOTHER -> facts.aboutAnother().contains(RefusedWhy.OTHER_PERSON);
       case FILE_OF_SEVERAL -> facts.aboutAnother().contains(RefusedWhy.SEVERAL_PEOPLE);
       case RECORD_ARRIVED -> status == Status.RECEIVED && facts.hasRecord();
+      case FILE_BLOCKED -> status == Status.RECEIVED && facts.blocked() > 0 && facts.hasRecord();
       // Once it is over, nobody can extend it, and the Request closes by itself within the hour.
-      case LINK_ENDS -> facts.linkEndsOn() != null && !facts.isLinkOver();
+      // With
+      // news about the address, it must be sent again, and that gives it a new link.
+      case LINK_ENDS ->
+          facts.linkEndsOn() != null
+              && !facts.isLinkOver()
+              && facts.canBeExtended()
+              && facts.news() == null;
       case TELL_PATIENT, SECOND_CALL, DECIDE_CHANGE -> false; // from elsewhere
     };
   }
 
+  /** While somebody said on which day it goes on, nobody must phone before. */
+  private static boolean hasRunOut(Facts facts) {
+    return (facts.status() == Status.SENT || facts.status() == Status.OPENED)
+        && facts.ranOutAt() != null
+        && !facts.isPaused()
+        && facts.askedOn() == null
+        && !facts.isLinkOver();
+  }
+
   /**
    * One that never left counts too: the Old Practice has nothing, and to wait helps nobody. Once
-   * the address is right again, {@link AddressNews} says so, and nobody must ask for it.
+   * the address is right again, {@link AddressNews} says so, and nobody must ask for it. When
+   * somebody phoned about it already, the next step is that of the second person.
    */
   private static boolean isEmailReturned(Facts facts) {
     if (facts.news() == AddressNews.STOPPED) {
-      return true;
+      return !facts.isToBeDecided();
     }
-    if (facts.status() != Status.SENT
-        || facts.email() == null
-        || facts.news() != null && facts.news().isAddressRight()) {
+    if (facts.status() != Status.SENT || facts.news() != null && facts.news().isAddressRight()) {
       return false;
     }
-    return switch (facts.email()) {
+    return isLost(facts.email());
+  }
+
+  /**
+   * Whether an email in this state can't arrive any more.
+   *
+   * @param email or null
+   */
+  static boolean isLost(EmailState email) {
+    return switch (email) {
+      case null -> false;
       case RETURNED, NO_MAILBOX, COMPLAINT, NOT_TRIED, FAILED -> true;
       case NOT_SENT, TRYING_AGAIN, SENT, DELIVERED, DELAYED -> false;
     };

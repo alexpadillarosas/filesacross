@@ -17,11 +17,13 @@ public enum TaskReason {
   CANNOT_UPLOAD(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
   LOCKED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
   CHANGE_PROPOSED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
-  ADDRESS_REPLACED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
-  CONFIRMED_AGAIN(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
+  ADDRESS_REPLACED(TaskStep.PHONE_OLD_PRACTICE, Action.SEND_REQUEST_AGAIN),
+  CONFIRMED_AGAIN(TaskStep.PHONE_OLD_PRACTICE, Action.SEND_REQUEST_AGAIN),
   EMAIL_RETURNED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
   RAN_OUT(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
   NOT_OPENED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
+  /** Every file that came was blocked, so there is nothing to open. */
+  RECORD_BLOCKED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
   /** A call to the Patient, or to whoever signed. One for each {@link PatientMessage}. */
   TELL_PATIENT(TaskStep.PHONE_PATIENT, Action.END_PATIENT_CALL),
   // About the form, and so about every Request of it.
@@ -29,10 +31,14 @@ public enum TaskReason {
   FORM_ADDRESS(TaskStep.SEND_FORM_AGAIN, Action.EMAIL_FORM),
   FORM_LOCKED(TaskStep.SEND_FORM_AGAIN, Action.EMAIL_FORM),
   FORM_UNSIGNED(TaskStep.SEND_FORM_AGAIN, Action.EMAIL_FORM),
+  /** As above, once the emailed link is over. */
+  FORM_OVER(TaskStep.SEND_FORM_AGAIN, Action.EMAIL_FORM),
   TO_SEND(TaskStep.CHECK_AND_SEND, Action.SEND_REQUEST),
   FILE_OF_ANOTHER(TaskStep.COMPARE_DETAILS, Action.SEE_REQUEST),
   FILE_OF_SEVERAL(TaskStep.COMPARE_DETAILS, Action.SEE_REQUEST),
   RECORD_ARRIVED(TaskStep.OPEN_RECORD, Action.DOWNLOAD_RECORD),
+  /** Some of the files. {@link #RECORD_BLOCKED} is there for all of them. */
+  FILE_BLOCKED(TaskStep.OPEN_RECORD, Action.DOWNLOAD_RECORD),
   LINK_ENDS(TaskStep.EXTEND_LINK, Action.EXTEND_LINK),
   // About an Old Practice and no Request. NeedsYou asks for these two.
   SECOND_CALL(TaskStep.CHECK_ADDRESS, Action.DECIDE_SHARED_ENTRY_CALL),

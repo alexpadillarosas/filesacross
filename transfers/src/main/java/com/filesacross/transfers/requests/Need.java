@@ -16,6 +16,14 @@ import java.util.UUID;
 public record Need(
     TaskReason reason, String key, LocalDate day, UUID call, PatientMessage message) {
 
+  /** A call without a key could be put off for ever, or never. */
+  public Need {
+    if ((key == null) != (reason.call() == null)) {
+      throw new IllegalArgumentException(
+          reason + " is a call without a key, or the other way round");
+    }
+  }
+
   static Need of(TaskReason reason) {
     return new Need(reason, null, null, null, null);
   }

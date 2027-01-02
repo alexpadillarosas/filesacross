@@ -4,6 +4,8 @@ import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.core.signin.SignedIn;
 import java.sql.Connection;
@@ -24,8 +26,18 @@ import java.util.Set;
  * @param today there
  * @param allowed the reasons whose step this person can take. Nobody sees a task that the server
  *     would refuse
+ * @param weekdaysUntilCall for how many full weekdays a Request stays unopened before somebody
+ *     phones
+ * @param links what is the same for every link of the practice
  */
-record Viewer(Caller caller, Instant now, ZoneId zone, LocalDate today, Set<TaskReason> allowed) {
+record Viewer(
+    Caller caller,
+    Instant now,
+    ZoneId zone,
+    LocalDate today,
+    Set<TaskReason> allowed,
+    int weekdaysUntilCall,
+    LinkEnds.Rules links) {
 
   static Viewer of(Connection connection, Gate gate, SignedIn who, Instant now)
       throws SQLException {
@@ -36,6 +48,12 @@ record Viewer(Caller caller, Instant now, ZoneId zone, LocalDate today, Set<Task
         .forEach(allowed::add);
     var zone = TimeZones.zone(connection);
     return new Viewer(
-        caller, now, zone, LocalDate.ofInstant(now, zone), Collections.unmodifiableSet(allowed));
+        caller,
+        now,
+        zone,
+        LocalDate.ofInstant(now, zone),
+        Collections.unmodifiableSet(allowed),
+        SettingValues.count(connection, Setting.NOT_OPENED_CALL),
+        LinkEnds.Rules.now(connection));
   }
 }

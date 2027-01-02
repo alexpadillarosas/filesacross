@@ -2,13 +2,20 @@ package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.RemindedRequests.moment;
+import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.equalTo;
 
+import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.EmailReports;
+import com.filesacross.core.files.UploadSwitch;
+import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
+import com.filesacross.core.gate.RefusedException;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.testing.EmailedForm;
@@ -21,19 +28,41 @@ import com.filesacross.server.testing.TaskWays;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Practice;
+import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.LinkExtensions;
 import com.filesacross.transfers.requests.NeedsYou;
+import com.filesacross.transfers.requests.OpenResult;
+import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.PatientMessage;
 import com.filesacross.transfers.requests.ReadingPlaces;
+import com.filesacross.transfers.requests.ReminderPlans;
+import com.filesacross.transfers.requests.RequestAnswers;
+import com.filesacross.transfers.requests.Requests;
+import com.filesacross.transfers.requests.Status;
+import com.filesacross.transfers.requests.Task;
 import com.filesacross.transfers.requests.TaskReason;
+import com.filesacross.transfers.requests.TasksNow;
 import jakarta.inject.Inject;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.function.IntFunction;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.jboss.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
@@ -41,6 +70,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Everything that waits for somebody is listed once, for whoever can do it, and goes by itself
@@ -62,6 +92,14 @@ class NeedsYouTest {
   @Inject DataSource database;
   @Inject ReadingPlaces places;
   @Inject Gate gate;
+  @Inject LinkKeys keys;
+  @Inject RequestAnswers answers;
+  @Inject EndNotices notices;
+  @Inject ReminderPlans reminders;
+  @Inject LinkExtensions extensions;
+  @Inject UploadSwitch uploads;
+
+  private int references;
 
   @AfterEach
   void runNormally() {
@@ -131,7 +169,7 @@ class NeedsYouTest {
 
     var rows = seen.of(all.one());
     assertThat(rows.getList("tasks.id")).containsExactly("request-" + which.request());
-    assertThat(reasonsOf(which)).containsExactly("LOCKED", "CHANGE_PROPOSED", "NOT_OPENED");
+    assertThat(reasonsOf(which)).containsExactly("LOCKED", "CHANGE_PROPOSED");
     assertThat(rows.getString("tasks[0].step")).isEqualTo("PHONE_OLD_PRACTICE");
     assertThat(rows.getString("tasks[0].phone")).startsWith("02555");
     // Neither who, nor since when, nor what.
@@ -226,8 +264,8 @@ class NeedsYouTest {
           gen_random_uuid(), '%2$s', '%3$s', %4$s, '%5$s');
         INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
           created_at, practice_id, sent_to, sent_mark, sent_urgent)
-        SELECT '%1$s', '%1$s', '%6$s', '999-' || (222 + 111 * (count(*) %% 7)), 'REFUSED', '%3$s',
-          '%3$s', '%5$s', 'a@old.example', gen_random_uuid(), %7$s FROM transfers.request\
+        VALUES ( '%1$s', '%1$s', '%6$s', '999-%8$s', 'REFUSED', '%3$s',
+          '%3$s', '%5$s', 'a@old.example', gen_random_uuid(), %7$s)\
         """
             .formatted(
                 request,
@@ -236,7 +274,12 @@ class NeedsYouTest {
                 appointment == null ? "NULL" : "'" + appointment + "'",
                 all.one().id(),
                 all.entry("NSW"),
-                isUrgent));
+                isUrgent,
+                Integer.toOctalString(64 + ++references)
+                    .chars()
+                    .map(digit -> digit + 2)
+                    .mapToObj(Character::toString)
+                    .collect(Collectors.joining())));
     return "request-" + request;
   }
 
@@ -257,6 +300,22 @@ class NeedsYouTest {
     assertThat(reasonsOf(which)).isEmpty();
     all.set(Setting.NOT_OPENED_CALL, 1);
     assertThat(reasonsOf(which)).containsExactly("NOT_OPENED");
+  }
+
+  /** It is Friday evening in Perth, where the practice is, and Saturday at the Old Practice. */
+  @Test
+  void theWeekdaysAreThoseOfThePractice() {
+    ways.begin();
+    change(
+        "UPDATE core.practice SET time_zone = 'Australia/Perth' WHERE id = '%s'"
+            .formatted(all.one().id()));
+    clock.stopAt(moment("2027-01-09T01:00"));
+    var which = all.sent(); // ten seconds later
+    clock.stopAt(moment("2027-01-14T01:00:09"));
+    assertThat(reasonsOf(which)).isEmpty();
+    clock.forward(SECOND);
+    assertThat(reasonsOf(which)).containsExactly("NOT_OPENED");
+    sameEverywhere(all.one());
   }
 
   /** While its reminders are paused, and while nobody could open it, nobody phones. */
@@ -280,6 +339,329 @@ class NeedsYouTest {
     assertThat(reasonsOf(held)).containsExactly("NOT_OPENED");
   }
 
+  /** Of a suspension from Saturday to Monday at ten, only the ten hours on Monday were lost. */
+  @Test
+  void aStopOnAWeekendTakesNoWeekdayAway() {
+    ways.begin();
+    var which = all.sent(); // on Thursday, shortly after noon
+    all.suspended("2026-12-26T09:00", "2026-12-28T10:00");
+    clock.stopAt(moment("2026-12-29T22:00"));
+    assertThat(reasonsOf(which)).isEmpty();
+    clock.stopAt(moment("2026-12-29T22:01"));
+    assertThat(reasonsOf(which)).containsExactly("NOT_OPENED");
+    sameEverywhere(all.one());
+  }
+
+  // What somebody can do
+
+  /** Somebody said on which day it goes on, so nobody phones before. */
+  @Test
+  void aDayThatTheOldPracticeChoseComesFirst() {
+    ways.begin();
+    var which = all.opened();
+    ways.ranOut(which);
+    assertThat(reasonsOf(which)).containsExactly("RAN_OUT");
+    all.openAgain(which);
+    RemindedRequests.choose(which, ways.inDays(5)).then().statusCode(200);
+    assertThat(seen.ids(all.one())).isEmpty();
+    sameEverywhere(all.one());
+  }
+
+  @Test
+  void aLinkAtItsLongestLifeIsNoTask() {
+    ways.begin();
+    var which = all.opened();
+    clock.stopAt(moment("2027-02-16T12:00"));
+    assertThat(reasonsOf(which)).containsExactly("LINK_ENDS");
+    all.set(Setting.LONGEST_LINK, 60);
+    assertThat(all.page(which).getString("linkTime.why")).isEqualTo("LONGEST");
+    assertThat(seen.ids(all.one())).isEmpty();
+    sameEverywhere(all.one());
+  }
+
+  /** It must be sent again, and that gives it another link. */
+  @Test
+  void aLinkToAnOldAddressIsNotExtended() {
+    ways.begin();
+    var which = all.opened();
+    clock.stopAt(moment("2027-02-16T12:00"));
+    practices.replaceAddress(all.two(), which.entry(), remember("new@middle.example"));
+    assertThat(reasonsOf(which)).containsExactly("ADDRESS_REPLACED");
+  }
+
+  @Test
+  void whatIsSignedTooLongAgoIsNotSent() {
+    var waiting = ways.begin(TaskReason.TO_SEND);
+    clock.stopAt(
+        Instant.parse(
+            all.ask(
+                "SELECT to_char(send_by AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
+                    + " FROM transfers.request WHERE id = '%s'".formatted(waiting.request()))));
+    assertThat(seen.ids(all.one())).isEmpty();
+  }
+
+  /**
+   * Somebody phoned already, so the next step is the one of the second person. It is about what
+   * went out before, so a practice that may send nothing new can do it too.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void aStoppedAddressWaitsForTheSecondPerson(boolean isSwitchedOff) {
+    ways.begin();
+    var which = all.sent();
+    ways.report(which, EmailReports.Kind.RETURNED);
+    var admin = practices.person(all.one(), "PRACTICE_ADMIN");
+    ways.addedBy(all.one(), admin, which.entry());
+    assertThat(reasonsOf(which)).containsExactly("EMAIL_RETURNED");
+    clock.forward(Duration.ofMinutes(1));
+    var call = ways.call(all.one(), admin, which.entry(), which.address());
+    if (isSwitchedOff) {
+      practices.switchOff(all.one());
+    }
+    assertThat(seen.ids(all.one())).containsExactly("call-" + call);
+    assertThat(seen.ids(all.one(), admin)).isEmpty();
+    sameEverywhere(all.one());
+    clock.forward(SECOND);
+    ways.decideCall(all.one(), call);
+    assertThat(reasonsOf(which)).containsExactly("CONFIRMED_AGAIN");
+  }
+
+  /** Somebody there didn't want our emails, so only the Super Admin decides (D-84). */
+  @Test
+  void aCallAfterAComplaintIsNoTaskHere() {
+    ways.begin();
+    var which = all.sent();
+    ways.report(which, EmailReports.Kind.RETURNED);
+    var admin = practices.person(all.one(), "PRACTICE_ADMIN");
+    ways.addedBy(all.one(), admin, which.entry());
+    clock.forward(Duration.ofMinutes(1));
+    ways.call(all.one(), admin, which.entry(), which.address());
+    assertThat(seen.ids(all.one())).hasSize(1);
+    change(
+        "UPDATE transfers.directory_address SET problem = 'COMPLAINT' WHERE entry_id = '%s'"
+            .formatted(which.entry()));
+    assertThat(seen.ids(all.one())).isEmpty();
+    sameEverywhere(all.one());
+  }
+
+  /** Everybody here may press it, and it would change nothing. */
+  @ParameterizedTest
+  @CsvSource({
+    "SECOND_CALL, not checked",
+    "SECOND_CALL, only the Super Admin",
+    "DECIDE_CHANGE, not checked",
+    "DECIDE_CHANGE, only the Super Admin"
+  })
+  void aDecisionThatWouldNotCountIsNoTask(TaskReason reason, String what) {
+    var waiting = ways.begin(reason);
+    assertThat(seen.ids(all.one())).containsExactly(waiting.task());
+    if (what.equals("not checked")) {
+      uncheck();
+    } else {
+      helper.asAdministrator("INSERT INTO core.setting VALUES ('shared-entry.who-may-confirm', 2)");
+    }
+    assertThat(seen.ids(all.one())).isEmpty();
+    sameEverywhere(all.one());
+  }
+
+  private void uncheck() {
+    change("UPDATE core.practice SET phone = NULL WHERE id = '%s'".formatted(all.one().id()));
+    change("DELETE FROM core.practice_check WHERE practice_id = '%s'".formatted(all.one().id()));
+  }
+
+  /** What the server would answer with a refusal is no task, by the same rule. */
+  @Test
+  void aCallThatNobodyCanConfirmIsNoTask() {
+    ways.begin(TaskReason.SECOND_CALL);
+    assertThat(seen.ids(all.one())).hasSize(1);
+    // Emails to this address came back, for another entry that has it.
+    var other = all.entry("NSW");
+    practices.confirmAddress(all.two(), other, "desk@second.example");
+    change(
+        "UPDATE transfers.directory_address SET problem = 'RETURNED', problem_at = '%s' WHERE entry_id = '%s'"
+            .formatted(clock.instant(), other));
+    assertThat(seen.ids(all.one())).isEmpty();
+  }
+
+  /** The oldest Request stands for a form, and another one of it is the urgent one. */
+  @Test
+  void aFormIsUrgentWhenAnyOfItsRequestsIs() {
+    var waiting = ways.begin(TaskReason.FORM_RETURNED);
+    var practice = waiting.practice();
+    assertThat(seen.of(practice).getBoolean("tasks[0].urgent")).isFalse();
+    change(
+        "UPDATE transfers.request SET is_urgent = true WHERE pack_id = '%s' AND id <> '%s'"
+            .formatted(emailed.pack(), waiting.request()));
+    assertThat(seen.ids(practice)).containsExactly(waiting.task());
+    assertThat(seen.of(practice).getBoolean("tasks[0].urgent")).isTrue();
+  }
+
+  /** Between two questions to the database, a Request closes, is opened again or is deleted. */
+  @ParameterizedTest
+  @CsvSource({"closes", "opens", "goes"})
+  void whatMovesInBetweenIsThereOnce(String what) {
+    ways.begin();
+    var which = all.opened();
+    ways.tell(which, PatientMessage.PROBLEM);
+    var close = "UPDATE transfers.request SET status = 'CLOSED' WHERE id = '%s'";
+    var open = "UPDATE transfers.request SET status = 'OPENED' WHERE id = '%s'";
+    if (what.equals("opens")) {
+      change(close.formatted(which.request()));
+    }
+    var change =
+        switch (what) {
+          case "closes" -> close.formatted(which.request());
+          case "opens" -> open.formatted(which.request());
+          default ->
+              "DELETE FROM transfers.signing_pack WHERE id = '%s'"
+                  .formatted(all.one().signingPack());
+        };
+    var before = what.equals("goes") ? "FROM transfers.signing_pack p LEFT JOIN" : "DISTINCT";
+    var staff = practices.person(all.one(), "STAFF");
+    var hasChanged = new AtomicBoolean();
+    var tasks =
+        of(
+            staff.id(),
+            practices.sessionOf(staff),
+            sql -> {
+              if (sql.contains(before) && hasChanged.compareAndSet(false, true)) {
+                change(change);
+              }
+            });
+    assertThat(hasChanged).isTrue();
+    assertThat(tasks.tasks())
+        .extracting(Task::id)
+        .isEqualTo(what.equals("goes") ? List.of() : List.of("patient-" + which.request()));
+  }
+
+  /** A second later with each question. */
+  private static final class SlowClock extends Clock {
+    private Instant next;
+
+    private SlowClock(Instant next) {
+      this.next = next;
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Instant instant() {
+      var now = next;
+      next = now.plusSeconds(1);
+      return now;
+    }
+  }
+
+  /** The page of a Request never says two days, however long it takes around midnight. */
+  @Test
+  void aPageIsOfOneMoment() {
+    ways.begin();
+    var which = all.opened();
+    clock.stopAt(moment("2026-12-24T23:50"));
+    var staff = practices.person(all.one(), "STAFF");
+    var session = practices.sessionOf(staff);
+    var midnight = moment("2026-12-25T00:00");
+    for (var before = 1; before <= 12; before++) {
+      var later = new SlowClock(midnight.minusSeconds(before));
+      var page =
+          ((OpenResult.Opened<OpenedRequest>)
+                  new Requests(
+                          places,
+                          new Transactions(database),
+                          answers,
+                          notices,
+                          reminders,
+                          extensions,
+                          uploads,
+                          keys,
+                          gate,
+                          later)
+                      .open(
+                          PracticeScope.of(all.one().id()),
+                          SignedIn.with(staff.id(), session),
+                          UUID.fromString(which.request()),
+                          UUID.randomUUID()))
+              .shown();
+      assertThat(page.waiting().firstDay())
+          .isEqualTo(LocalDate.parse("2026-12-25").plusDays(page.days()));
+    }
+  }
+
+  // The places
+
+  /**
+   * Four calls of one practice run, of whatever kind. All others of it wait, and another practice
+   * has the same as before.
+   */
+  @Test
+  void onePracticeNeverTakesThePlacesOfOthers() {
+    ways.begin();
+    var scope = PracticeScope.of(all.one().id());
+    for (var isOther : List.of(false, true)) {
+      whileRunning(
+          4,
+          isOther,
+          _ -> scope,
+          () -> {
+            for (var refused : statusesOf(all.one())) {
+              assertThat(refused).isEqualTo(503);
+            }
+            for (var answered : statusesOf(all.two())) {
+              assertThat(answered).isEqualTo(200);
+            }
+          });
+    }
+  }
+
+  /** However many search and look at their tasks, two places stay for the list and the Map. */
+  @Test
+  void theListAndTheMapAlwaysHaveAPlace() {
+    ways.begin();
+    whileRunning(
+        6,
+        true,
+        number -> PracticeScope.of(new UUID(0, 100 + number)),
+        () -> assertThat(statusesOf(all.one())).containsExactly(200, 200, 503, 503));
+  }
+
+  private void whileRunning(
+      int count, boolean isOther, IntFunction<PracticeScope> scope, Runnable then) {
+    if (count == 0) {
+      then.run();
+      return;
+    }
+    Supplier<Boolean> next =
+        () -> {
+          whileRunning(count - 1, isOther, scope, then);
+          return true;
+        };
+    assertThat(
+            isOther
+                ? places.runOther(scope.apply(count), next)
+                : places.run(scope.apply(count), next))
+        .isTrue();
+  }
+
+  /** Of the list, the Map, a search and the tasks. */
+  private List<Integer> statusesOf(Practice practice) {
+    var session = practices.sessionOf(practices.person(practice, "STAFF"));
+    var here = "/api/staff/practices/%s/".formatted(practice.id());
+    return List.of(
+        postIn(session, here + "requests/list", Map.of("list", "OPEN")).statusCode(),
+        getIn(session, here + "requests/open").statusCode(),
+        postIn(session, here + "requests/search", Map.of("text", "Mia", "statuses", List.of()))
+            .statusCode(),
+        getIn(session, here + "needs-you").statusCode());
+  }
+
   // ROLE, OWN_CALL
 
   /**
@@ -297,12 +679,33 @@ class NeedsYouTest {
     // Nobody else in the world has it either.
     assertThat(seen.ids(all.two())).isEmpty();
     assertThat(seen.of(practice, staff).getString("tasks[0].entry.id")).isNotNull();
+    // Whoever checks it must find it out again.
+    var secret = reason == TaskReason.SECOND_CALL ? "desk@second.example" : "other@second.example";
     assertThat(seen.ask(practice, staff, "needs-you").asString())
-        .doesNotContain(admin.email(), admin.id().toString(), "second.example\"");
+        .doesNotContain(admin.email(), admin.id().toString(), secret);
     change("UPDATE core.person SET role = 'STAFF' WHERE id = '%s'".formatted(admin.id()));
     change("UPDATE core.person SET role = 'PRACTICE_ADMIN' WHERE id = '%s'".formatted(staff.id()));
     assertThat(seen.ids(practice, admin)).isEmpty();
     assertThat(seen.ids(practice, staff)).containsExactly(waiting.task());
+  }
+
+  /** Somebody who left and came back has another account, and is still the one who phoned. */
+  @ParameterizedTest
+  @EnumSource(names = {"SECOND_CALL", "DECIDE_CHANGE"})
+  void whoeverCameBackDoesNotSeeTheirOwn(TaskReason reason) {
+    var waiting = ways.begin(reason);
+    var before = practices.person(all.one(), "PRACTICE_ADMIN");
+    change("DELETE FROM core.session WHERE person_id = '%s'".formatted(before.id()));
+    change(
+        "UPDATE core.person SET removed_at = '%s' WHERE id = '%s'"
+            .formatted(clock.instant(), before.id()));
+    var again = practices.addStaff(all.one());
+    assertThat(seen.ids(all.one(), again)).containsExactly(waiting.task());
+    change(
+        "UPDATE core.person SET email = '%s' WHERE id = '%s'"
+            .formatted(before.email(), again.id()));
+    assertThat(seen.ids(all.one(), again)).isEmpty();
+    seen.areTheSameEverywhere(all.one(), again);
   }
 
   // STOPPED
@@ -311,17 +714,25 @@ class NeedsYouTest {
   @ParameterizedTest
   @CsvSource({"switched off", "not checked"})
   void onlyWhatCanBeDoneIsThere(String what) {
-    ways.begin(TaskReason.TO_SEND);
+    ways.begin();
     var locked = all.sent();
     ways.lock(locked);
-    assertThat(seen.ids(all.one())).hasSize(2);
+    var replaced = all.sent();
+    practices.replaceAddress(all.two(), replaced.entry(), remember("new@middle.example"));
+    var toSend = all.sent();
+    all.close(toSend);
+    all.reopen(toSend).then().statusCode(200);
+    assertThat(seen.ids(all.one())).hasSize(3);
     if (what.equals("switched off")) {
       practices.switchOff(all.one());
     } else {
-      change("UPDATE core.practice SET phone = NULL WHERE id = '%s'".formatted(all.one().id()));
-      change("DELETE FROM core.practice_check WHERE practice_id = '%s'".formatted(all.one().id()));
+      uncheck();
     }
-    assertThat(seen.ids(all.one())).containsExactly("request-" + locked.request());
+    // What was sent goes on when nothing new may be sent, and not without the checks.
+    assertThat(seen.ids(all.one()))
+        .containsExactlyInAnyOrderElementsOf(
+            (what.equals("switched off") ? List.of(locked, replaced) : List.of(locked))
+                .stream().map(one -> "request-" + one.request()).toList());
     sameEverywhere(all.one());
   }
 
@@ -336,6 +747,28 @@ class NeedsYouTest {
           .statusCode(403)
           .body("code", equalTo("practice-suspended"));
     }
+  }
+
+  /** The gate is asked again at the end, because the question itself takes time. */
+  @Test
+  void aPracticeThatIsSuspendedMeanwhileSeesNothing() {
+    ways.begin(TaskReason.LOCKED);
+    var staff = practices.person(all.one(), "STAFF");
+    var session = practices.sessionOf(staff);
+    var hasChanged = new AtomicBoolean();
+    assertThatThrownBy(() ->
+            of(
+                staff.id(),
+                session,
+                sql -> {
+                  if (sql.contains("DISTINCT") && hasChanged.compareAndSet(false, true)) {
+                    practices.suspend(all.one());
+                  }
+                }))
+        .isInstanceOfSatisfying(
+            RefusedException.class,
+            refused -> assertThat(refused.decision()).isEqualTo(Decision.PRACTICE_SUSPENDED));
+    assertThat(hasChanged).isTrue();
   }
 
   // FORM_OF_THREE, WAITS_FOR_OTHERS, ABOUT_TO_LEAVE
@@ -361,15 +794,93 @@ class NeedsYouTest {
     sameEverywhere(practice);
   }
 
+  /** Of those that were made at the same moment, it is always the same one that stands for all. */
+  @Test
+  void theSameRequestAlwaysStandsForAForm() {
+    var waiting = ways.begin(TaskReason.FORM_RETURNED);
+    change(
+        """
+        INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+          created_at, sign_by, practice_id)
+        SELECT '00000000-0000-4000-8000-000000000001', pack_id, '%s', 'QQQ-QQR', status, status_since,
+          created_at, sign_by, practice_id FROM transfers.request WHERE id = '%s';
+        UPDATE transfers.request SET created_at = '2026-12-20T01:00:00Z' WHERE pack_id = '%s'\
+        """
+            .formatted(all.entry("NSW"), waiting.request(), emailed.pack()));
+    assertThat(seen.ids(waiting.practice()))
+        .containsExactly("request-00000000-0000-4000-8000-000000000001");
+    sameEverywhere(waiting.practice());
+  }
+
+  /** What is about an address or a finished Request stands between the others by its moment. */
+  @Test
+  void everyKindOfRowHasItsPlaceInTheOrder() {
+    ways.begin();
+    var which = all.opened();
+    ways.tell(which, PatientMessage.WITHDRAWN);
+    all.move(all.one(), which.request(), Status.CLOSED, ClosedReason.WITHDRAWN);
+    change(
+        "UPDATE transfers.request SET created_at = '2026-12-05T00:00:00Z' WHERE id = '%s'"
+            .formatted(which.request()));
+    var entry = all.entry("NSW");
+    var admin = practices.person(all.one(), "PRACTICE_ADMIN");
+    ways.addedBy(all.one(), admin, entry);
+    var call = ways.call(all.one(), admin, entry, "desk@second.example");
+    change(
+        "UPDATE transfers.directory_call SET called_at = '2026-12-07T00:00:00Z' WHERE id = '%s'"
+            .formatted(call));
+    var first = refused(null, false, "2026-12-04T00:00:00Z");
+    var third = refused(null, false, "2026-12-06T00:00:00Z");
+    var last = refused(null, false, "2026-12-08T00:00:00Z");
+    assertThat(seen.ids(all.one()))
+        .containsExactly(first, "patient-" + which.request(), third, "call-" + call, last);
+  }
+
+  /** Each of the other two decisions, and only when nothing else is missing. */
+  @ParameterizedTest
+  @CsvSource({"call", "possible duplicate"})
+  void whatElseMustBeDecidedFirst(String what) {
+    var waiting = ways.begin(TaskReason.TO_SEND);
+    change(
+        """
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+        SELECT r.pack_id, r.entry_id, r.practice_id FROM transfers.request r
+        WHERE r.id = '%s' ON CONFLICT DO NOTHING\
+        """
+            .formatted(waiting.request()));
+    var entry =
+        UUID.fromString(
+            all.ask(
+                "SELECT entry_id FROM transfers.request WHERE id = '%s'"
+                    .formatted(waiting.request())));
+    assertThat(seen.ids(all.one())).containsExactly(waiting.task());
+    var others = List.<String>of();
+    if (what.equals("call")) {
+      change("DELETE FROM transfers.directory_address WHERE entry_id = '%s'".formatted(entry));
+      var admin = practices.person(all.one(), "PRACTICE_ADMIN");
+      ways.addedBy(all.one(), admin, entry);
+      others = List.of("call-" + ways.call(all.one(), admin, entry, "desk@second.example"));
+    } else {
+      change(
+          "UPDATE transfers.directory_entry SET needs_approval = true WHERE id = '%s'"
+              .formatted(entry));
+    }
+    assertThat(seen.ids(all.one())).isEqualTo(others);
+    sameEverywhere(all.one());
+    // Somebody can check the Patient meanwhile.
+    change("DELETE FROM transfers.patient_check");
+    assertThat(seen.ids(all.one())).hasSize(others.size() + 1).contains(waiting.task());
+    sameEverywhere(all.one());
+  }
+
   /** Nobody can send it before somebody else decided, so only that is a task. */
   @Test
   void whatWaitsForAnotherPersonIsNoTaskYet() {
     var waiting = ways.begin(TaskReason.TO_SEND);
     change(
         """
-        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id, name, suburb, state)
-        SELECT r.pack_id, r.entry_id, r.practice_id, d.name, d.suburb, d.state
-        FROM transfers.request r JOIN transfers.directory_entry d ON d.id = r.entry_id
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+        SELECT r.pack_id, r.entry_id, r.practice_id FROM transfers.request r
         WHERE r.id = '%s' ON CONFLICT DO NOTHING\
         """
             .formatted(waiting.request()));
@@ -448,11 +959,94 @@ class NeedsYouTest {
     assertThat(seen.mark(all.one(), staff)).isNotEqualTo(next);
   }
 
+  /** Each part of a row that can change alone. */
+  @Test
+  void theMarkChangesWithEachPartOfARow() {
+    ways.begin();
+    var staff = practices.person(all.one(), "STAFF");
+    var which = all.opened();
+    ways.tell(which, PatientMessage.PROBLEM);
+    ways.answer(which, "CANNOT_SEND");
+    var marks = new ArrayList<String>();
+    marks.add(seen.mark(all.one(), staff));
+    var pack = " WHERE id = '%s'".formatted(all.one().signingPack());
+    for (var sql :
+        List.of(
+            "UPDATE transfers.directory_entry SET phone = '0255501099' WHERE id = '%s'"
+                .formatted(which.entry()),
+            "UPDATE transfers.signing_pack SET patient_phone = '0491570158'" + pack,
+            "UPDATE transfers.signing_pack SET appointment_date = '2027-01-19'" + pack,
+            "UPDATE transfers.request SET sent_urgent = true WHERE id = '%s'"
+                .formatted(which.request()),
+            """
+            INSERT INTO transfers.signer (pack_id, name, phone, authority, practice_id)
+            VALUES ('%s', 'Signa Tory-Invented', '0491570158', 'PARENT', '%s')\
+            """
+                .formatted(all.one().signingPack(), all.one().id()),
+            "UPDATE transfers.signer SET name = 'Signa Invented-Married'")) {
+      change(sql);
+      var mark = seen.mark(all.one(), staff);
+      assertThat(marks).as(sql).doesNotContain(mark);
+      marks.add(mark);
+      sameEverywhere(all.one());
+    }
+  }
+
+  /** In the middle of an afternoon, with nothing that anybody did. */
+  @Test
+  void theMarkChangesWithTheThirdWeekday() {
+    ways.begin();
+    all.sent();
+    var staff = practices.person(all.one(), "STAFF");
+    clock.stopAt(moment("2026-12-30T00:00"));
+    var morning = seen.mark(all.one(), staff);
+    clock.stopAt(moment("2026-12-30T12:00:09"));
+    assertThat(seen.mark(all.one(), staff)).isEqualTo(morning);
+    clock.forward(SECOND);
+    assertThat(seen.mark(all.one(), staff)).isNotEqualTo(morning);
+  }
+
+  /** Two people of one practice have other tasks, and so other marks. */
+  @Test
+  void theMarkIsThatOfOnePerson() {
+    ways.begin(TaskReason.SECOND_CALL);
+    assertThat(seen.mark(all.one(), practices.person(all.one(), "STAFF")))
+        .isNotEqualTo(seen.mark(all.one(), practices.person(all.one(), "PRACTICE_ADMIN")));
+  }
+
+  /** The session ends when it would have ended without any question. */
+  @Test
+  void askingNeverKeepsSomebodySignedIn() {
+    ways.begin(TaskReason.LOCKED);
+    var staff = practices.person(all.one(), "STAFF");
+    change("DELETE FROM core.session");
+    var session = practices.sessionOf(staff);
+    var ends = "SELECT expires_at FROM core.session";
+    var before = helper.asAdministrator(ends);
+    assertThat(before).hasSize(1);
+    for (var hour = 0; hour < 7; hour++) {
+      clock.forward(Duration.ofHours(1));
+      getIn(session, here("needs-you")).then().statusCode(200);
+      getIn(session, here("needs-you/mark")).then().statusCode(200);
+    }
+    assertThat(helper.asAdministrator(ends)).isEqualTo(before);
+    clock.forward(Duration.ofHours(1));
+    for (var what : List.of("needs-you", "needs-you/mark")) {
+      getIn(session, here(what)).then().statusCode(401).body("code", equalTo("not-signed-in"));
+    }
+  }
+
   // MANY
 
+  /** The tables that {@link #addMany} fills. A real database does this by itself. */
+  private static final String ANALYZE =
+      "ANALYZE transfers.request, transfers.signing_pack, transfers.patient_call,"
+          + " transfers.request_sending, transfers.form_email, core.access_grant, core.email";
+
   /**
-   * As in a real practice, where most of it needs nobody: 5,000 open here and 5,000 elsewhere, each
-   * with its link, and 300 that need somebody, for each of five reasons.
+   * As in a big practice: 5,000 open here and 5,000 elsewhere. Of 300, each needs somebody for one
+   * of five reasons. Half of the rest went out two weeks ago with their emails, and every second
+   * one of those is paused. The other half are emailed forms, and every tenth link ends soon.
    */
   @Test
   void amongManyItIsFast() {
@@ -463,61 +1057,186 @@ class NeedsYouTest {
       practices.confirmAddress(practice, entry, "records.%s@old.example".formatted(entry));
       addMany(practice, entry);
     }
-    helper.asAdministrator(
-        "ANALYZE transfers.request, transfers.signing_pack, transfers.patient_call,"
-            + " core.access_grant");
+    helper.asAdministrator(ANALYZE);
     var staff = practices.person(all.one(), "STAFF");
     var session = practices.sessionOf(staff);
     // A server that has just started is slower, and that is another question.
-    assertThat(seen.ids(all.one(), staff)).hasSize(300).doesNotHaveDuplicates();
-    for (var what : List.of("needs-you", "needs-you/mark", "requests/list")) {
-      var path = "/api/staff/practices/%s/%s".formatted(all.one().id(), what);
-      var start = System.nanoTime();
-      var answer =
-          what.endsWith("list")
-              ? postIn(session, path, Map.of("list", "OPEN"))
-              : SignInHelper.getIn(session, path);
-      var time = Duration.ofNanos(System.nanoTime() - start);
-      answer.then().statusCode(200);
-      LOG.infof("%s among 5,000 took %d ms", what, time.toMillis());
-      assertThat(time).as(what).isLessThan(Duration.ofSeconds(2));
-    }
+    assertThat(seen.ids(all.one(), staff)).hasSize(300 + 1175 + 235).doesNotHaveDuplicates();
+    isFast(session, "needs-you", "needs-you/mark", "requests/list");
+    explain("5000", staff.id(), session);
 
+    // So many fit into the list that updates by itself, and into the Map.
+    change(
+        """
+        DELETE FROM transfers.request WHERE practice_id = '%s' AND pack_id IN (
+          SELECT id FROM transfers.signing_pack
+          WHERE substring(patient_name FROM '[0-9]+$')::int %% 5 > 1)\
+        """
+            .formatted(all.one().id()));
+    helper.asAdministrator(ANALYZE);
+    assertThat(getIn(session, here("requests/open")).jsonPath().getList("requests"))
+        .hasSizeBetween(1990, 2000);
+    isFast(
+        session,
+        "needs-you",
+        "needs-you/mark",
+        "requests/list",
+        "requests/open",
+        "requests/open/mark");
+
+    explain("2000", staff.id(), session);
+    // With a tenth of them, it asks the database as often.
     var statements = statements(staff.id(), session);
     change(
         """
-        UPDATE transfers.request SET status = 'OPENED', reminders_ran_out_at = NULL
-        WHERE practice_id = '%1$s' AND status <> 'OPENED' OR reminders_ran_out_at IS NOT NULL;
-        DELETE FROM transfers.patient_call WHERE id NOT IN (
-          SELECT id FROM transfers.patient_call WHERE practice_id = '%1$s' LIMIT 3)\
+        DELETE FROM transfers.request WHERE practice_id = '%s' AND pack_id IN (
+          SELECT id FROM transfers.signing_pack
+          WHERE substring(patient_name FROM '[0-9]+$')::int %% 50 > 1)\
         """
             .formatted(all.one().id()));
-    assertThat(seen.ids(all.one(), staff)).hasSize(3);
+    assertThat(getIn(session, here("requests/open")).jsonPath().getList("requests"))
+        .hasSizeBetween(190, 210);
     assertThat(statements(staff.id(), session)).isEqualTo(statements);
+  }
+
+  private void explain(String many, UUID person, String session) {
+    var listening =
+        (DataSource)
+            Proxy.newProxyInstance(
+                DataSource.class.getClassLoader(),
+                new Class<?>[] {DataSource.class},
+                (_, method, arguments) -> {
+                  var connection = (Connection) method.invoke(database, arguments);
+                  return Proxy.newProxyInstance(
+                      Connection.class.getClassLoader(),
+                      new Class<?>[] {Connection.class},
+                      (_, called, with) -> {
+                        var made = called.invoke(connection, with);
+                        if (!called.getName().equals("prepareStatement")) {
+                          return made;
+                        }
+                        return Proxy.newProxyInstance(
+                            Connection.class.getClassLoader(),
+                            new Class<?>[] {java.sql.PreparedStatement.class},
+                            (_, asked, values) -> {
+                              if (asked.getName().equals("executeQuery")) {
+                                var real =
+                                    ((java.sql.PreparedStatement) made)
+                                        .unwrap(org.postgresql.PGStatement.class)
+                                        .toString();
+                                var start = System.nanoTime();
+                                try (var plain = connection.createStatement();
+                                    var lines =
+                                        plain.executeQuery("EXPLAIN (ANALYZE, BUFFERS) " + real)) {
+                                  var all = new StringBuilder();
+                                  while (lines.next()) {
+                                    all.append("\nPLAN ").append(lines.getString(1));
+                                  }
+                                  var took = (System.nanoTime() - start) / 1_000_000;
+                                  LOG.infof(
+                                      "MEASURE %s %d ms: %s%s",
+                                      many,
+                                      took,
+                                      real.replaceAll("\\s+", " ")
+                                          .substring(
+                                              0,
+                                              Math.min(160, real.replaceAll("\\s+", " ").length())),
+                                      took > 40 ? all : "");
+                                }
+                              }
+                              try {
+                                return asked.invoke(made, values);
+                              } catch (java.lang.reflect.InvocationTargetException e) {
+                                throw e.getCause();
+                              }
+                            });
+                      });
+                });
+    var scope = PracticeScope.of(all.one().id());
+    var who = SignedIn.with(person, session);
+    LOG.info("MEASURE needs-you");
+    new NeedsYou(places, new Transactions(listening), gate, clock).of(scope, who);
+    LOG.info("MEASURE list");
+    var requests =
+        new Requests(
+            places,
+            new Transactions(listening),
+            answers,
+            notices,
+            reminders,
+            extensions,
+            uploads,
+            keys,
+            gate,
+            clock);
+    requests.list(
+        scope, who, com.filesacross.transfers.requests.RequestPage.OpenOrFinished.OPEN, null);
+    LOG.info("MEASURE open");
+    requests.allOpen(scope, who);
+  }
+
+  private String here(String what) {
+    return "/api/staff/practices/%s/%s".formatted(all.one().id(), what);
+  }
+
+  private void isFast(String session, String... pages) {
+    for (var what : pages) {
+      var start = System.nanoTime();
+      var answer =
+          what.endsWith("list")
+              ? postIn(session, here(what), Map.of("list", "OPEN"))
+              : getIn(session, here(what));
+      var time = Duration.ofNanos(System.nanoTime() - start);
+      answer.then().statusCode(200);
+      LOG.infof("%s took %d ms", what, time.toMillis());
+      assertThat(time).as(what).isLessThan(Duration.ofSeconds(2));
+    }
   }
 
   private void addMany(Practice practice, UUID entry) {
     change(
         """
-        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS id, n, '%4$s' ||
-            string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1), '' ORDER BY digit) AS digits
+        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS id, gen_random_uuid() AS link, n,
+            '%4$s' || string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1), ''
+              ORDER BY digit) AS digits
           FROM generate_series(1, 5000) n, generate_series(0, 4) digit GROUP BY n;
         INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
           patient_phone, someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
-        SELECT id, 'Mia Invented-Many ' || n, '1970-02-03', 'mia@patient.example', '0491570006', false,
-          gen_random_uuid(), '%1$s', '2026-12-20T01:00:00Z', '%2$s' FROM many;
+        SELECT id, 'Mia Invented-Many ' || n, '1970-02-03', 'mia@patient.example', '0491570006',
+          false, gen_random_uuid(), '%1$s', '2026-12-09T01:00:00Z', '%2$s' FROM many;
         INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
-          created_at, practice_id, sent_to, sent_mark, reminders_ran_out_at)
+          created_at, practice_id, sent_to, sent_mark, reminders_ran_out_at, paused_until, sign_by)
         SELECT id, id, '%3$s', left(digits, 3) || '-' || right(digits, 3),
           CASE WHEN n <= 60 THEN 'REFUSED' WHEN n <= 120 THEN 'CANNOT_UPLOAD'
-            WHEN n <= 180 THEN 'READY_TO_SEND' ELSE 'OPENED' END,
-          '2026-12-21T01:00:00Z', '2026-12-20T01:00:00Z'::timestamptz - n * interval '1 second', '%2$s',
-          a.address, a.mark, CASE WHEN n BETWEEN 181 AND 240 THEN TIMESTAMPTZ '2026-12-23T01:00:00Z' END
+            WHEN n <= 180 THEN 'READY_TO_SEND' WHEN n <= 300 THEN 'OPENED'
+            WHEN n <= 2650 THEN 'SENT' ELSE 'WAITING_FOR_SIGNATURE' END,
+          '2026-12-10T01:00:00Z', '2026-12-09T01:00:00Z'::timestamptz - n * interval '1 second',
+          '%2$s', CASE WHEN n <= 2650 THEN a.address END, CASE WHEN n <= 2650 THEN a.mark END,
+          CASE WHEN n BETWEEN 181 AND 240 THEN TIMESTAMPTZ '2026-12-23T01:00:00Z' END,
+          CASE WHEN n BETWEEN 301 AND 2650 AND n %% 2 = 0 THEN DATE '2027-01-20' END,
+          CASE WHEN n > 2650 THEN TIMESTAMPTZ '2027-01-10T01:00:00Z' END
         FROM many, transfers.directory_address a WHERE a.entry_id = '%3$s';
         INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by,
           made_at, expires_at, practice_id, basis)
-        SELECT gen_random_uuid(), 'UPLOAD', id, sha256(id::text::bytea), 1, '%1$s',
-          '2026-12-21T01:00:00Z', '2027-02-21T01:00:00Z', '%2$s', gen_random_uuid() FROM many;
+        SELECT link, CASE WHEN n <= 2650 THEN 'UPLOAD' ELSE 'SIGN_BY_EMAIL' END, id,
+          sha256(id::text::bytea), 1, '%1$s', '2026-12-10T01:00:00Z',
+          CASE WHEN n <= 2650 THEN TIMESTAMPTZ '2027-02-21T01:00:00Z'
+            WHEN n %% 10 = 0 THEN '2026-12-26T01:00:00Z' ELSE '2027-01-05T01:00:00Z' END, '%2$s',
+          CASE WHEN n <= 2650 THEN a.mark END
+        FROM many, transfers.directory_address a WHERE a.entry_id = '%3$s';
+        INSERT INTO transfers.request_sending (grant_id, practice_id, request_id, entry_id, address,
+          mark, is_urgent, sent_at)
+        SELECT link, '%2$s', id, '%3$s', a.address, a.mark, false, '2026-12-10T01:00:00Z'
+        FROM many, transfers.directory_address a WHERE a.entry_id = '%3$s' AND n <= 2650;
+        INSERT INTO core.email (id, practice_id, template, state, valid_until, due_at, message_id,
+          report, about_id, grant_id)
+        SELECT gen_random_uuid(), '%2$s', CASE WHEN n <= 2650 THEN 'REQUEST' ELSE 'FORM_TO_SIGN' END,
+          'SENT', '2026-12-11T01:00:00Z', '2026-12-10T01:00:00Z', 'many-' || id, 'DELIVERED', id, link
+        FROM many;
+        INSERT INTO transfers.form_email (grant_id, practice_id, pack_id, address, sent_by, made_at,
+          last_day)
+        SELECT link, '%2$s', id, 'mia@patient.example', '%1$s', '2026-12-10T01:00:00Z', '2027-01-04'
+        FROM many WHERE n > 2650;
         INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
         SELECT gen_random_uuid(), '%2$s', id, 'SENT', '2026-12-23T01:00:00Z' FROM many
         WHERE n BETWEEN 241 AND 300;
@@ -530,7 +1249,16 @@ class NeedsYouTest {
   /** So many questions to the database does one question about the tasks need. */
   private int statements(UUID person, String session) {
     var count = new AtomicInteger();
-    var counting =
+    of(person, session, _ -> count.incrementAndGet());
+    assertThat(count.get()).isPositive();
+    return count.get();
+  }
+
+  /**
+   * @param before is told each question, before the database is
+   */
+  private TasksNow of(UUID person, String session, Consumer<String> before) {
+    var listening =
         (DataSource)
             Proxy.newProxyInstance(
                 DataSource.class.getClassLoader(),
@@ -542,15 +1270,13 @@ class NeedsYouTest {
                       new Class<?>[] {Connection.class},
                       (_, called, with) -> {
                         if (called.getName().equals("prepareStatement")) {
-                          count.incrementAndGet();
+                          before.accept((String) with[0]);
                         }
                         return called.invoke(connection, with);
                       });
                 });
-    new NeedsYou(places, new Transactions(counting), gate, clock)
+    return new NeedsYou(places, new Transactions(listening), gate, clock)
         .of(PracticeScope.of(all.one().id()), SignedIn.with(person, session));
-    assertThat(count.get()).isPositive();
-    return count.get();
   }
 
   /** Nobody else waits longer because two people look at it all day. */
@@ -560,13 +1286,13 @@ class NeedsYouTest {
     var staff = practices.person(all.one(), "STAFF");
     var session = practices.sessionOf(staff);
     var path = "/api/staff/practices/%s/needs-you".formatted(all.one().id());
-    Callable<Integer> ask = () -> SignInHelper.getIn(session, path).statusCode();
+    Callable<Integer> ask = () -> getIn(session, path).statusCode();
     var answers =
         helper.whileAllWait(
             "LOCK TABLE transfers.signing_pack IN ACCESS EXCLUSIVE MODE",
             List.of(ask, ask),
             () ->
-                SignInHelper.getIn(session, path + "/mark")
+                getIn(session, path + "/mark")
                     .then()
                     .statusCode(503)
                     .body("code", equalTo("temporarily-unavailable")));

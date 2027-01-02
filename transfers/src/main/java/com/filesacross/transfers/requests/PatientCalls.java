@@ -132,14 +132,12 @@ public class PatientCalls {
     }
   }
 
-  /** The finished Requests about which somebody must still phone. The lists have all others. */
-  static List<UUID> ofFinished(Connection connection) throws SQLException {
+  /** The Requests about which somebody must still phone, whatever became of them. */
+  static List<UUID> requests(Connection connection) throws SQLException {
     try (var question =
             connection.prepareStatement(
                 """
-                SELECT DISTINCT r.id FROM transfers.patient_call c
-                  JOIN transfers.request r ON r.id = c.request_id
-                WHERE c.told_at IS NULL AND r.status IN ('COMPLETE', 'CLOSED')\
+                SELECT DISTINCT request_id FROM transfers.patient_call WHERE told_at IS NULL\
                 """);
         var answer = question.executeQuery()) {
       var found = new ArrayList<UUID>();

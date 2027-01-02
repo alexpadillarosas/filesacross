@@ -2,6 +2,7 @@ package com.filesacross.transfers.requests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -65,5 +66,30 @@ class WeekdaysTest {
 
   private static Instant at(LocalDateTime there) {
     return there.atZone(SYDNEY).toInstant();
+  }
+
+  /** What lies on a weekend counts for nothing. */
+  @ParameterizedTest
+  @CsvSource({
+    "2027-01-04T10:00, 2027-01-04T12:30, PT2H30M",
+    "2027-01-08T15:00, 2027-01-11T09:00, PT18H",
+    "2027-01-09T00:00, 2027-01-11T00:00, PT0S",
+    "2027-01-04T10:00, 2027-01-18T10:00, PT240H"
+  })
+  void onlyTheWeekdaysOfATimeCount(LocalDateTime from, LocalDateTime to, Duration time) {
+    assertThat(Weekdays.between(at(from), at(to), SYDNEY)).isEqualTo(time);
+    assertThat(Weekdays.between(at(from), Weekdays.back(at(to), time, SYDNEY), SYDNEY)).isZero();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "2027-01-11T09:00, PT18H, 2027-01-08T15:00",
+    "2027-01-10T12:00, PT1H, 2027-01-08T23:00",
+    "2027-01-11T00:00, PT1H, 2027-01-08T23:00",
+    "2027-01-18T10:00, PT240H, 2027-01-04T10:00",
+    "2027-01-10T12:00, PT0S, 2027-01-10T12:00"
+  })
+  void goingBackLeavesOutTheWeekends(LocalDateTime now, Duration time, LocalDateTime then) {
+    assertThat(Weekdays.back(at(now), time, SYDNEY)).isEqualTo(at(then));
   }
 }

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.SortedMap;
 import java.util.UUID;
 
@@ -79,6 +80,7 @@ public record OpenedRequest(
   /**
    * What waits for whoever asks, for "What to do".
    *
+   * @param versions of the calls, as {@link Needs#version} gives them, for each side that has one
    * @param callName of the Patient, or of whoever signed. Null without such a call, and when
    *     nothing says who signed
    * @param isSigner whether that is somebody else than the Patient
@@ -89,6 +91,7 @@ public record OpenedRequest(
    */
   public record Waiting(
       Needs needs,
+      Map<CallAbout, String> versions,
       String callName,
       boolean isSigner,
       String phone,
