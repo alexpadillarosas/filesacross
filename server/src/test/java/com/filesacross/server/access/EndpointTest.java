@@ -91,7 +91,11 @@ class EndpointTest {
     } else if (AccessTest.isOfTheSupportView(endpoint)) {
       // Without a session it is as if it weren't there. SupportViewTest shows with one that it is,
       // and that it is only here.
-      on(own).request(endpoint.method(), endpoint.anyPath()).then().statusCode(404);
+      on(own)
+          .header("Origin", "http://" + own)
+          .request(endpoint.method(), endpoint.anyPath())
+          .then()
+          .statusCode(404);
     } else {
       on(own).request(endpoint.method(), endpoint.anyPath()).then().statusCode(not(equalTo(404)));
     }

@@ -2,7 +2,10 @@ package com.filesacross.server.web;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.database.DatabaseException;
+import jakarta.ws.rs.HttpMethod;
+import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.ResponseBuilder;
@@ -10,6 +13,7 @@ import jakarta.ws.rs.core.UriInfo;
 import java.util.List;
 import java.util.Set;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
+import org.jboss.resteasy.reactive.server.ServerRequestFilter;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.databind.exc.MismatchedInputException;
 
@@ -56,6 +60,15 @@ public class ErrorAnswers {
   @ServerExceptionMapper({StreamReadException.class, MismatchedInputException.class})
   Response unreadable() {
     return answer(Problem.of(ProblemCode.BAD_REQUEST)).build();
+  }
+
+  /** The framework would answer this by itself, with the methods that there are. */
+  @ServerRequestFilter(preMatching = true)
+  void hideWhatIsThere(ContainerRequestContext request) {
+    if (request.getMethod().equals(HttpMethod.OPTIONS)
+        && request.getUriInfo().getPath().startsWith(SUPPORT)) {
+      throw new NotFoundException();
+    }
   }
 
   @ServerExceptionMapper

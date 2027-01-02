@@ -175,15 +175,6 @@ class NotesArePrivateTest {
       all.put("super " + what, whole(getIn(superAdmin, own(what))));
       all.put("stranger " + what, whole(getIn(ofStranger, own(what))));
     }
-    // The support view, where even the deletion of a note is no entry. When it was asked differs.
-    all.put(
-        "support",
-        whole(
-                postIn(
-                    superAdmin,
-                    "/api/staff/support/requests/%s/openings".formatted(opened.request()),
-                    ""))
-            .replaceAll("\"asOf\":\"[^\"]*\"", ""));
     all.put("support problems", whole(getIn(superAdmin, "/api/staff/support/problems")));
     all.put(
         "support search",
@@ -209,6 +200,18 @@ class NotesArePrivateTest {
     return all;
   }
 
+  /**
+   * What the Super Admin sees of the Request, but not the moment. It is asked by itself, because
+   * some of the answers above are entries of its own in the History. Even the deletion of a note is
+   * none.
+   */
+  private String openedForSupport() {
+    var path = "/api/staff/support/requests/%s/openings".formatted(opened.request());
+    var answer = postIn(superAdmin, path, "");
+    answer.then().statusCode(200);
+    return answer.asString().replaceAll("\"asOf\":\"[^\"]*\"", "");
+  }
+
   @Test
   void everybodyElseGetsTheSameAnswersWithANoteAndWithout() {
     var without = answersOfOthers();
@@ -216,9 +219,12 @@ class NotesArePrivateTest {
     assertThat(without.get("signed form")).startsWith("200 ").contains("%PDF");
     assertThat(without.get("helping team")).startsWith("200 ");
     assertThat(without.get("own list")).startsWith("200 ");
-    assertThat(without.get("support")).startsWith("200 ").contains("LINK_OPENED");
     assertThat(answersOfOthers()).as("The answers don't change by themselves").isEqualTo(without);
+    var support = openedForSupport();
+    assertThat(support).contains("LINK_OPENED");
+    assertThat(openedForSupport()).isEqualTo(support);
     addNotes();
+    assertThat(openedForSupport()).isEqualTo(support);
     assertThat(answersOfOthers()).isEqualTo(without);
   }
 

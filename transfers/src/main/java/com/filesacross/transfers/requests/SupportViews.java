@@ -69,7 +69,7 @@ public class SupportViews {
   /**
    * One Request that was opened.
    *
-   * @param by the name of whoever opened it, or null without one
+   * @param by the name of whoever opened it, or the email address of an account without a name
    * @param isByRemoved whether that account isn't there any more
    * @param practice its name as it is now
    * @param reference or null when the Request was deleted since
@@ -387,7 +387,8 @@ public class SupportViews {
           try (var question =
               connection.prepareStatement(
                   """
-                  SELECT o.found_id, o.found_at, p.name, p.id IS NULL, o.found_practice, o.found_reference
+                  SELECT o.found_id, o.found_at, coalesce(p.name, p.email), p.id IS NULL,
+                    o.found_practice, o.found_reference
                   FROM transfers.support_openings(?, ?) o LEFT JOIN core.person p ON p.id = o.found_by
                   ORDER BY o.found_at DESC, o.found_id DESC\
                   """)) {

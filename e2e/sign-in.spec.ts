@@ -18,6 +18,7 @@ import {
 } from './steps';
 import { addAnAddress } from './publicPages';
 import { stopPractices } from './stopping';
+import { findWhatIsStuck } from './supporting';
 
 /** Lets the sessions of the Super Admin end soon, as if they had been open for hours. */
 function endSessionsIn(seconds: number) {
@@ -879,6 +880,7 @@ for (const [colorScheme, option, abn] of [
     await helpPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
     await stopPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
     await addAnAddress(browser, page, colorScheme, `chromium ${colorScheme}`);
+    await findWhatIsStuck(browser, page, colorScheme, `chromium ${colorScheme}`);
 
     // The end of the time, in two tabs, which nobody touches.
     await second.goto(`${STAFF}/security`);

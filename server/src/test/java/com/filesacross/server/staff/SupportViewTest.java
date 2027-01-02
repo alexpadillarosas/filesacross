@@ -50,6 +50,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -190,7 +191,7 @@ class SupportViewTest {
         """
         INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
           created_at, practice_id)
-        SELECT gen_random_uuid(), r.pack_id, r.entry_id,
+        SELECT gen_random_uuid(), r.pack_id, gen_random_uuid(),
           '22' || substr('23456789CDFGHJKMNPQRTVWXY', 1 + n / 25, 1) || '-22'
             || substr('23456789CDFGHJKMNPQRTVWXY', 1 + n % 25, 1),
           r.status, r.status_since, r.created_at - (n / 3) * interval '1 hour', r.practice_id
@@ -242,8 +243,8 @@ class SupportViewTest {
             open(request))) {
       answer.then().statusCode(200);
       assertThat(answer.asString())
-          .contains(one.name(), "NEW_FROM_WEBSITE")
-          .doesNotContain("Typed Strangely", "oldPractice");
+          .contains(one.name(), "NEW_FROM_WEBSITE", "\"oldPractice\":null")
+          .doesNotContain("Typed Strangely");
     }
   }
 
@@ -280,8 +281,8 @@ class SupportViewTest {
     var emails = new ArrayList<String>();
     for (var state : EmailState.values()) {
       clock.forward(Duration.ofSeconds(1));
-      addEmail("RECORD_ARRIVED", one.delivery(), state, clock.instant());
-      emails.addFirst("RECORD_ARRIVED " + state + " " + clock.instant());
+      addEmail("LINK_ENDS_SOON", request, state, clock.instant());
+      emails.addFirst("LINK_ENDS_SOON " + state + " " + clock.instant());
     }
     addFileOfEachState(moment);
 
@@ -398,8 +399,9 @@ class SupportViewTest {
         """
         SET session_replication_role = replica;
         INSERT INTO core.email (id, practice_id, template, about_id, access_code_id, grant_id, state,
-          try_failed, report, message_id, subject, body, valid_until, due_at)
-        VALUES ('%s', '%s', '%s', %s, %s, %s, '%s', %s, %s, %s, %s, %s, '%s', '%s');
+          try_failed, report, message_id, subject, body, recipient, sender_name, reply_to,
+          valid_until, due_at)
+        VALUES ('%s', '%s', '%s', %s, %s, %s, '%s', %s, %s, %s, %s, %s, %s, '%s', '%s');
         SET session_replication_role = DEFAULT\
         """
             .formatted(
@@ -415,6 +417,9 @@ class SupportViewTest {
                 stored.equals("SENT") ? "'message-" + id + "'" : "NULL",
                 stored.equals("WAITING") ? "'Invented subject'" : "NULL",
                 stored.equals("WAITING") ? "'Invented body'" : "NULL",
+                stored.equals("WAITING") && template.equals("REQUEST")
+                    ? "'a@old.example', 'Invented', 'b@clinic.example'"
+                    : "NULL, NULL, NULL",
                 clock.instant().plus(Duration.ofDays(9)),
                 madeAt));
     return id;
@@ -424,7 +429,7 @@ class SupportViewTest {
   @Test
   void theStateOfAnEmailIsTheOneOfEverywhereElse() {
     for (var state : EmailState.values()) {
-      addEmail("RECORD_ARRIVED", one.delivery(), state, clock.instant());
+      addEmail("LINK_ENDS_SOON", request, state, clock.instant());
     }
     assertThat(
             helper.asAdministrator(
@@ -480,10 +485,20 @@ class SupportViewTest {
   @Test
   void everyEmailAboutTheRequestIsShown() {
     helper.asAdministrator("DELETE FROM core.email WHERE template <> 'INVITATION'");
+    // Each time that files were sent has one receipt, whole or not.
+    var second = UUID.randomUUID();
+    set(
+        "UPDATE transfers.delivery SET "
+            + SENT
+            + "sent_at = '{now}' WHERE id = '{delivery}'; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id) VALUES ('"
+            + second
+            + "', '{request}', 2, '{now}', '{practice}')");
     var expected = new ArrayList<String>();
     for (var email : SupportEmail.values()) {
       clock.forward(Duration.ofSeconds(1));
-      addEmail(email.name(), aboutOf(email), EmailState.DELIVERED, clock.instant());
+      var about = email == SupportEmail.SENDING_RECEIPT_INCOMPLETE ? second : aboutOf(email);
+      addEmail(email.name(), about, EmailState.DELIVERED, clock.instant());
       expected.addFirst(email.name());
     }
     assertThat(opened(request).getList("emails.email")).isEqualTo(expected);
@@ -561,6 +576,7 @@ class SupportViewTest {
     open(request).then().statusCode(200);
     clock.forward(Duration.ofMinutes(1));
     open(request).then().statusCode(200);
+    clock.forward(Duration.ofMinutes(1));
     open(both.other().request()).then().statusCode(200);
 
     assertThat(
@@ -568,7 +584,7 @@ class SupportViewTest {
                 """
                 SELECT concat_ws(' ', actor_kind, p.role, subject_id, details, h.practice_id)
                 FROM core.history h JOIN core.person p ON p.id = actor_id
-                WHERE type = 'SUPPORT_REQUEST_OPENED' ORDER BY h.id\
+                WHERE type = 'SUPPORT_REQUEST_OPENED' ORDER BY happened_at\
                 """))
         .containsExactly(
             "PERSON SUPER_ADMIN %s {\"PRACTICE\": \"%s\"}".formatted(request, one.id()),
@@ -591,11 +607,12 @@ class SupportViewTest {
     // Nor the list of the times when somebody helped a practice.
     assertThat(getIn(token, "/api/staff/practice-help/history").asString())
         .doesNotContain(request.toString(), "SUPPORT_REQUEST_OPENED", one.id().toString());
+    var staff = practices.person(one, "STAFF");
     var ofPractice =
         postIn(
-            practices.sessionOf(one, "PRACTICE_ADMIN", null),
+            practices.sessionOf(staff),
             "/api/staff/practices/%s/requests/%s/open".formatted(one.id(), request),
-            Map.of("page", UUID.randomUUID()));
+            Map.of("page", UUID.randomUUID(), "openedBy", staff.email()));
     ofPractice.then().statusCode(200);
     assertThat(ofPractice.asString()).doesNotContain("SUPPORT");
 
@@ -605,7 +622,9 @@ class SupportViewTest {
         .containsExactly(
             "%s %s %s".formatted(both.other().name(), referenceOf(both.other().request()), "")
                 + clock.instant(),
-            "%s %s %s".formatted(one.name(), referenceOf(request), clock.instant()),
+            "%s %s %s"
+                .formatted(
+                    one.name(), referenceOf(request), clock.instant().minus(Duration.ofMinutes(1))),
             "%s %s %s".formatted(one.name(), referenceOf(request), SignInHelper.START));
     assertThat(log.asString()).doesNotContain("Invented Patient", "1961", request.toString());
   }
@@ -782,7 +801,8 @@ class SupportViewTest {
     assertThat(log.jsonPath().getList("openings")).hasSize(1);
     assertThat(log.jsonPath().getString("openings[0].practice")).isEqualTo(one.name());
     assertThat(log.jsonPath().getString("openings[0].reference")).isNull();
-    assertThat(log.jsonPath().getString("openings[0].by")).isNotBlank();
+    // The Super Admin has no name, so it is the email address, as in the checks of a practice.
+    assertThat(log.jsonPath().getString("openings[0].by")).isEqualTo(SignInHelper.EMAIL);
     assertThat(log.asString()).doesNotContain(reference, "Invented Patient");
     // On purpose, the ID is still in this one entry, and nowhere else.
     assertThat(helper.placesOf(request.toString())).containsExactly("core.history.subject_id");
@@ -896,8 +916,9 @@ class SupportViewTest {
           WHERE r.id = '{request}' AND transfers.request.id = '{link}';
         INSERT INTO transfers.delivery (id, request_id, round, made_at, practice_id)
           VALUES ('{file}', '{link}', 1, '{now}', '{practice}');
-        INSERT INTO core.refused_file (id, subject_id, size, why, refused_at, practice_id)
-          VALUES (gen_random_uuid(), '{file}', 4711, 'VIRUS', '{now}', '{practice}')\
+        INSERT INTO core.refused_file (id, subject_id, name, size, why, refused_at, practice_id)
+          VALUES (gen_random_uuid(), '{file}', 'Invented.pdf', 4711, 'VIRUS', '{now}',
+            '{practice}')\
         """);
     addEmail("RECORD_ARRIVED", one.upload(), EmailState.DELIVERED, clock.instant());
     addEmail("LINK_ENDS_SOON", one.link(), EmailState.DELIVERED, clock.instant());
@@ -995,7 +1016,8 @@ class SupportViewTest {
       return;
     }
     assertThat(history).hasSize(1);
-    var entry = history.getFirst();
+    var entry = new TreeMap<>(history.getFirst());
+    entry.values().removeIf(Objects::isNull);
     assertThat(entry).containsEntry("event", event.name()).containsEntry("by", "STAFF");
     var allowed = new ArrayList<>(List.of("id", "event", "at", "by"));
     if (decision.equals("SHOWN")) {
@@ -1347,7 +1369,7 @@ class SupportViewTest {
   @EnumSource(EmailState.class)
   void anEmailIsAProblemOnlyWhenItNeverArrived(EmailState state) {
     moveTo("RECEIVED");
-    addEmail("RECORD_ARRIVED", one.delivery(), state, clock.instant());
+    addEmail("FILES_DELETED_SOON", one.delivery(), state, clock.instant());
     var isLost =
         EnumSet.of(
                 EmailState.NOT_TRIED,
@@ -1362,9 +1384,9 @@ class SupportViewTest {
     assertThat(problemsNow()).isEqualTo(isLost ? List.of(expected) : List.of());
 
     // It is over with a newer one of the same kind, and not with one of another kind.
-    addEmail("FILES_DELETED_SOON", one.delivery(), EmailState.DELIVERED, clock.instant());
+    addEmail("RECORD_ARRIVED", one.delivery(), EmailState.DELIVERED, clock.instant());
     assertThat(problemsNow()).hasSize(isLost ? 1 : 0);
-    addEmail("RECORD_ARRIVED", one.delivery(), EmailState.SENT, clock.instant());
+    addEmail("FILES_DELETED_SOON", one.delivery(), EmailState.SENT, clock.instant());
     assertThat(problemsNow()).isEmpty();
   }
 
@@ -1486,6 +1508,7 @@ class SupportViewTest {
     moveTo("RECEIVED");
     addEmail("SENDING_RECEIPT", one.delivery(), EmailState.RETURNED, clock.instant());
     assertThat(problemsNow()).hasSize(1);
+    set("UPDATE transfers.delivery SET " + SENT + "sent_at = '{now}' WHERE id = '{delivery}'");
     set(
         "INSERT INTO transfers.delivery (id, request_id, round, made_at, practice_id)"
             + " VALUES ('{link}', '{request}', 2, '{now}', '{practice}')");
@@ -1616,8 +1639,8 @@ class SupportViewTest {
         FROM transfers.request r, generate_series(1, 6000) n WHERE r.id = '{request}';
         INSERT INTO core.email (id, practice_id, template, about_id, grant_id, state, report,
           message_id, valid_until, due_at)
-        SELECT gen_random_uuid(), practice_id, t.name, id, CASE t.name WHEN 'REQUEST' THEN '{link}'::uuid
-            END, 'SENT', CASE WHEN ascii(reference) %% 2 = 0 AND t.name <> 'REQUEST' THEN 'RETURNED'
+        SELECT gen_random_uuid(), practice_id, t.name, id, CASE t.name WHEN 'REQUEST' THEN gen_random_uuid()
+            END, 'SENT', CASE WHEN ascii(right(reference, 1)) %% 2 = 0 AND t.name <> 'REQUEST' THEN 'RETURNED'
             ELSE 'DELIVERED' END, gen_random_uuid(), '{now}', '{now}'
         FROM transfers.request, (VALUES ('REQUEST'), ('LINK_ENDS_SOON'), ('CHECK_DELAYED')) t (name)
         WHERE status = 'SENT' AND reference NOT LIKE '22%%'\
@@ -1787,7 +1810,7 @@ class SupportViewTest {
                 getIn(token, PROBLEMS),
                 lists,
                 getIn(token, LOG),
-                List.of("core.person.name", "core.practice.name"))
+                List.of("core.person.email", "core.practice.name"))
             .entrySet()) {
       answer.getKey().then().statusCode(200);
       assertThat(

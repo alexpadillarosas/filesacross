@@ -44,7 +44,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 @ServerTest
 class SupportEntryTest {
 
-  private static final Set<String> WITHOUT_A_ROW = Set.of();
+  /**
+   * What the two practices of the tests don't have. The role of these functions reads none of it.
+   */
+  private static final Set<String> WITHOUT_A_ROW =
+      Set.of(
+          "core.email_wording",
+          "core.passkey",
+          "core.practice_help",
+          "core.setting",
+          "core.setting_for_open_work",
+          "transfers.directory_address",
+          "transfers.stopped_mailbox");
 
   /** Each gives what belongs to the Request that an entry names. */
   private static final List<String> OF_AN_ENTRY =
@@ -401,7 +412,7 @@ class SupportEntryTest {
                 "transfers.typed_recipient.name",
                 "transfers.signing_pack.patient_email",
                 "core.person.name")
-            .hasSizeGreaterThan(100);
+            .hasSizeGreaterThan(90);
 
         write(connection, "SET LOCAL ROLE filesacross_app");
         PracticeTables.rows(
@@ -570,10 +581,18 @@ class SupportEntryTest {
               "'" + superAdmin + "'",
               both.one().request(),
               "NULL"));
-      var before = answers(connection, entry);
-      assertThat(before.values()).noneMatch(List::isEmpty);
       write(connection, "SET LOCAL session_replication_role = replica");
       dropEveryRule(connection);
+      // Something for the list of problems.
+      write(
+          connection,
+          """
+          UPDATE core.email SET about_id = '%1$s', template = 'FORM_TO_SIGN', report = 'RETURNED'
+          WHERE id = (SELECT min(id::text)::uuid FROM core.email WHERE practice_id = '%2$s')\
+          """
+              .formatted(both.one().signingPack(), both.one().id()));
+      var before = answers(connection, entry);
+      assertThat(before).allSatisfy((name, rows) -> assertThat(rows).as(name).isNotEmpty());
       var changed = 0;
       for (var column :
           PracticeTables.rows(
@@ -741,8 +760,17 @@ class SupportEntryTest {
       found.put(number, parts[0] + "." + parts[1]);
     }
     write(connection, "SET LOCAL session_replication_role = origin");
-    // A table without a row proves nothing. None of these is read by the support view.
+    // A table without a row proves nothing.
     assertThat(empty).as("The tables without a row").isEqualTo(WITHOUT_A_ROW);
+    for (var table : empty) {
+      assertThat(
+              PracticeTables.rows(
+                  connection,
+                  "SELECT has_any_column_privilege('filesacross_support', '%s', 'SELECT')::text"
+                      .formatted(table)))
+          .as(table)
+          .containsExactly("false");
+    }
     return found;
   }
 

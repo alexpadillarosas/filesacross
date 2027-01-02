@@ -299,7 +299,7 @@ describe('one Request', () => {
     await follow('QQQ-QQQ');
     expect(title().textContent).toBe('Open Request QQQ-QQQ?');
     expect(text()).toContain(
-      "This is written in the support log with your name and the time. The practice doesn't see it.",
+      "This is written in the support log, with the time and that it was you. The practice doesn't see it.",
     );
     expect(times(OPENING)).toBe(0);
 

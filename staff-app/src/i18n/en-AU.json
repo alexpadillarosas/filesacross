@@ -3823,7 +3823,7 @@
     "notSentYet": "Not sent yet",
     "askTitle": "Open Request {{reference}}?",
     "askTitleUnknown": "Open this Request?",
-    "ask": "You will see the patient's name and date of birth. This is written in the support log with your name and the time. The practice doesn't see it.",
+    "ask": "You will see the patient's name and date of birth. This is written in the support log, with the time and that it was you. The practice doesn't see it.",
     "open": "Open the Request",
     "opening": "Opening",
     "openFailed": "This can't be shown, because the server didn't answer. Nothing was shown here, but the support log can still have an entry. Try again.",

@@ -363,10 +363,12 @@ CREATE FUNCTION transfers.support_problems(scan_before timestamptz, check_before
               AND n.sent_at IS NOT NULL)),
         email AS (
           SELECT r.id AS request_id, e.email_made_at AS since, l.id, l.template, e.email_state AS state, l.is_trying
-          FROM lost l
-            -- These two are about the form, which can be for several requests.
-            JOIN transfers.request r ON l.about = CASE WHEN l.template IN ('FORM_TO_SIGN', 'PAGE_FORM_SIGNED')
-              THEN r.pack_id ELSE r.id END
+          FROM (
+              SELECT b.*, b.about AS request_id FROM lost b WHERE b.template NOT IN ('FORM_TO_SIGN', 'PAGE_FORM_SIGNED')
+              -- These two are about the form, which can be for several requests.
+              UNION ALL SELECT b.*, o.id FROM lost b JOIN transfers.request o ON o.pack_id = b.about
+                WHERE b.template IN ('FORM_TO_SIGN', 'PAGE_FORM_SIGNED')) l
+            JOIN transfers.request r ON r.id = l.request_id
             -- Only the newest of its kind counts.
             CROSS JOIN LATERAL (SELECT o.* FROM transfers.support_emails_about(r.id) o
               WHERE o.email_template = l.template ORDER BY o.email_id DESC LIMIT 1) e
