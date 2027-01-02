@@ -139,13 +139,16 @@ public class SignerCheckResource {
     if (!caller.session().email().equals(ProblemException.unlessPresent(typed.typedBy()))) {
       throw new ProblemException(ProblemCode.NOT_FOUND);
     }
-    var result =
+    return answer(
         checks.record(
             caller.scope(),
             caller.signedIn(),
             pack,
             ProblemException.unlessPresent(typed.version()),
-            ProblemException.unlessPresent(typed.seen()));
+            ProblemException.unlessPresent(typed.seen())));
+  }
+
+  static Response answer(SignerCheckResult result) {
     return switch (result) {
       case SignerCheckResult.Done(var check) -> Response.ok(SignerCheckAnswer.of(check)).build();
       case SignerCheckResult.Wrong(var why) -> {

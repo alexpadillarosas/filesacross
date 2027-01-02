@@ -178,16 +178,51 @@ class StatusTableTest {
 
   /** Any status, without the way there. Signed, unless it is about to wait for the signature. */
   private void startAt(Status status, ClosedReason reason, Status next) {
-    helper.asAdministrator("ALTER TABLE transfers.signing_pack DISABLE TRIGGER keep_signed");
+    // All at once, so that the trigger is never left off for the tests after this one.
     helper.asAdministrator(
-        "UPDATE transfers.signing_pack SET signed_at = "
-            + (next == Status.WAITING_FOR_SIGNATURE ? "NULL" : "now()"));
-    helper.asAdministrator("ALTER TABLE transfers.signing_pack ENABLE TRIGGER keep_signed");
+        """
+        ALTER TABLE transfers.signing_pack DISABLE TRIGGER keep_signed;
+        UPDATE transfers.signing_pack SET (signed_at, frozen_at) = (%1$s, %1$s);
+        ALTER TABLE transfers.signing_pack ENABLE TRIGGER keep_signed\
+        """
+            .formatted(next == Status.WAITING_FOR_SIGNATURE ? "NULL" : "now()"));
+    // Only a closed one has a day on which it is deleted. The form names it, until a row needs that
+    // it doesn't.
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET delete_at = NULL;
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+          SELECT pack_id, entry_id, practice_id FROM transfers.request WHERE id = '%s'
+          ON CONFLICT DO NOTHING\
+        """
+            .formatted(practice.request()));
     helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
-    // Only a closed one has a day on which it is deleted.
-    helper.asAdministrator("UPDATE transfers.request SET delete_at = NULL");
-    write(status, reason);
-    helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    try {
+      write(status, reason);
+    } finally {
+      helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    }
+    if (status == Status.CLOSED
+        && (next == Status.READY_TO_SEND || next == Status.NEW_FROM_WEBSITE)) {
+      wasSignedBefore(next == Status.READY_TO_SEND);
+    }
+  }
+
+  /**
+   * A closed one goes back to where it was, and only the signature and the name on the form say
+   * that. Which of the steps it is, {@link ReopenRequestTest} shows.
+   */
+  private void wasSignedBefore(boolean isNamed) {
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET only_waited = false WHERE id = '%1$s';
+        DELETE FROM transfers.signed_recipient;
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+          SELECT pack_id, entry_id, practice_id FROM transfers.request WHERE id = '%1$s' AND %2$s\
+        """
+            .formatted(practice.request(), isNamed));
   }
 
   private void write(Status status, ClosedReason reason) {

@@ -20,3 +20,7 @@ export function momentOf(moment: string) {
     ? timeOf(moment)
     : `${timeOf(moment)} on ${day(its)}`;
 }
+
+/** Its day alone, such as "25 December 2026", by the same clock. */
+export const dateOf = (moment: string) =>
+  new Intl.DateTimeFormat('en-AU', { dateStyle: 'long' }).format(Date.parse(moment));

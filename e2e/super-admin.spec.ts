@@ -13,6 +13,7 @@ import {
   signInAs,
 } from './people';
 import { helpPractices } from './helping';
+import { addAnAddress } from './publicPages';
 import {
   button,
   expectEverySetting,
@@ -168,6 +169,16 @@ for (const mode of MODES) {
     test.setTimeout(480_000);
     const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
     await stopPractices(browser, page, mode, labelOf(project, mode));
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+
+  test(`the Super Admin adds an address of a public page in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(180_000);
+    const { context, page, mistakes } = await openAsSuperAdmin(browser, mode);
+    await addAnAddress(browser, page, mode, labelOf(project, mode));
     expect(mistakes).toEqual([]);
     await context.close();
   });

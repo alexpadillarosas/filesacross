@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.access.UploadLinks.Link;
+import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
@@ -39,8 +40,70 @@ record LinkEnds(
     ZoneId practice,
     ReminderTimes times) {
 
+  /**
+   * What is the same for every link of a practice, with the settings of now.
+   *
+   * @param afterPause as above, and so is the one before
+   * @param hour of the reminders
+   * @param extension how much more time somebody can give a link at once
+   */
+  record Rules(Period longest, int afterPause, int hour, Period extension) {
+
+    static Rules now(Connection connection) throws SQLException {
+      return new Rules(
+          SettingValues.period(connection, Setting.LONGEST_LINK),
+          SettingValues.period(connection, Setting.LINK_AFTER_PAUSE).getDays(),
+          SettingValues.count(connection, Setting.REMINDER_HOUR),
+          SettingValues.period(connection, Setting.UPLOAD_LINK_EXTENSION));
+    }
+  }
+
+  /**
+   * For a list, where nobody asks for each link.
+   *
+   * @param storedEnd without what was added
+   * @param there where the Old Practice is
+   */
+  static LinkEnds of(
+      Rules rules,
+      Instant madeAt,
+      Instant storedEnd,
+      Instant end,
+      ZoneId practice,
+      AustralianState there) {
+    return new LinkEnds(
+        madeAt,
+        end,
+        Duration.between(storedEnd, end),
+        rules.longest(),
+        rules.afterPause(),
+        practice,
+        ReminderTimes.in(there, rules.hour()));
+  }
+
   /** Before midnight, so that the whole day counts, and no clock is changed then. */
   private static final LocalTime LAST_MINUTE = LocalTime.of(23, 59);
+
+  /** The same for the Old Practice that the Request of this link goes to. */
+  static LinkEnds of(Connection connection, Link link) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT e.state FROM transfers.request r JOIN transfers.directory_entry e ON e.id = r.entry_id
+            WHERE r.id = ?\
+            """)) {
+      question.setObject(1, link.subject());
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return of(
+            connection,
+            link,
+            ReminderTimes.in(
+                AustralianState.valueOf(answer.getString(1)),
+                SettingValues.count(connection, Setting.REMINDER_HOUR)));
+      }
+    }
+  }
 
   /** With the settings of now. */
   static LinkEnds of(Connection connection, Link link, ReminderTimes times) throws SQLException {
@@ -54,9 +117,14 @@ record LinkEnds(
         times);
   }
 
-  /** The last day on which it works. */
+  /** The last day on which it works, at the Old Practice. */
   LocalDate lastDay() {
     return times.dayOf(end);
+  }
+
+  /** By the calendar of the practice, for its page. */
+  LocalDate dayOf(Instant moment) {
+    return LocalDate.ofInstant(moment, practice);
   }
 
   /** Whether the link can stay as it is. */
@@ -86,6 +154,53 @@ record LinkEnds(
   /** However often it is extended. */
   Instant longestEnd() {
     return TimeZones.after(practice, madeAt, longest).plus(stops);
+  }
+
+  /**
+   * When a link is over that somebody gives more time: so many days later by the calendar of the
+   * practice, at the same time of day, or what is left of its longest life when that is less.
+   */
+  Instant extended(Period time) {
+    var wanted = TimeZones.after(practice, end, time);
+    return wanted.isAfter(longestEnd()) ? longestEnd() : wanted;
+  }
+
+  /** Whether somebody can give it so much more time. A link at its longest life gets none. */
+  boolean canBeExtended(Period time) {
+    return isLonger(extended(time));
+  }
+
+  /** The same link, as it is after that. */
+  LinkEnds movedTo(Instant newEnd) {
+    return new LinkEnds(madeAt, newEnd, stops, longest, afterPause, practice, times);
+  }
+
+  /** Whether that is worth a press. What is left can be some minutes, or nothing. */
+  boolean isLonger(Instant newEnd) {
+    return !newEnd.isBefore(TimeZones.after(practice, end, Period.ofDays(1)));
+  }
+
+  /**
+   * A shorter life that a practice chooses for what it sent already ends no link before this. So it
+   * is told of the end in time, what follows a pause has its time, and a reminder that the Old
+   * Practice asked for still comes.
+   *
+   * @param warning how long before the end the practice is told
+   * @param pausedUntil or null. One that is over counts for nothing
+   * @param askedOn the day of such a reminder that is still to come, or null
+   */
+  Instant soonest(Instant now, Period warning, LocalDate pausedUntil, LocalDate askedOn) {
+    var soonest = TimeZones.after(practice, now, warning.plusDays(1));
+    if (ReminderPlans.isAhead(pausedUntil, times.dayOf(now))) {
+      soonest = later(soonest, endOf(lastDayAfter(pausedUntil)));
+    }
+    return askedOn == null
+        ? soonest
+        : later(soonest, times.leastEnd(ReminderTimes.weekdayFrom(askedOn)));
+  }
+
+  private static Instant later(Instant one, Instant other) {
+    return one.isAfter(other) ? one : other;
   }
 
   /** The latest day for a pause, with the link as it is or extended. It can be over. */

@@ -39,11 +39,15 @@ public enum GrantPurpose {
     return this == UPLOAD || this == SIGN_BY_EMAIL;
   }
 
+  /**
+   * @throws IllegalArgumentException for a public page, which needs no grant
+   */
   public static GrantPurpose signingOn(SigningDevice device) {
     return switch (device) {
       case TABLET -> SIGN_ON_TABLET;
       case PHONE -> SIGN_ON_PHONE;
       case EMAIL -> SIGN_BY_EMAIL;
+      case PUBLIC_PAGE -> throw new IllegalArgumentException("Nobody lets a visitor sign there");
     };
   }
 }

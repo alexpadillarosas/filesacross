@@ -104,8 +104,8 @@ public class UploadLinks {
    *
    * @param id of its grant, which is no secret
    * @param subject what it is for
-   * @param isOver whether its time is over, or another one took its place, or it isn't possible any
-   *     more
+   * @param isEnded whether another one took its place, or it isn't possible any more
+   * @param isTimeOver whether its time is over, also when it had ended before
    * @param until when its time is or was over, with the time that the practice was suspended or its
    *     basis held up
    * @param stops that time, which is in no stored end
@@ -114,18 +114,32 @@ public class UploadLinks {
    * @param unlockedAt when that was undone the last time, or null
    * @param codesSent so many, ever
    * @param basis as in {@link #make}
+   * @param moves how often its end was moved, ever
    */
   public record Link(
       UUID id,
       UUID subject,
-      boolean isOver,
+      boolean isEnded,
+      boolean isTimeOver,
       Instant until,
       Duration stops,
       Instant madeAt,
       Instant lockedAt,
       Instant unlockedAt,
       int codesSent,
-      UUID basis) {}
+      UUID basis,
+      int moves) {
+
+    /** For whichever of the two reasons. */
+    public boolean isOver() {
+      return isEnded || isTimeOver;
+    }
+
+    /** When its time is over without what was added, as it is stored. */
+    public Instant storedEnd() {
+      return until.minus(stops);
+    }
+  }
 
   /** Of which practice a link is, whatever became of it. */
   public static Optional<PracticeScope> scopeOf(Transactions transactions, String token) {
@@ -186,8 +200,8 @@ public class UploadLinks {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, subject_id, ended_at IS NOT NULL OR real_end <= moment, real_end, made_at,
-              locked_at, unlocked_at, codes_sent, basis, expires_at
+            SELECT id, subject_id, ended_at IS NOT NULL, real_end <= moment, real_end, made_at,
+              locked_at, unlocked_at, codes_sent, basis, expires_at, times_extended
             FROM core.access_grant, (SELECT ?::timestamptz AS moment) now,
               core.end_with_stops(made_at, expires_at, moment, basis) AS e (real_end)
             WHERE purpose = 'UPLOAD' AND\s\
@@ -204,19 +218,21 @@ public class UploadLinks {
         if (!answer.next()) {
           return Optional.empty();
         }
-        var until = moment(answer.getObject(4, OffsetDateTime.class));
+        var until = moment(answer.getObject(5, OffsetDateTime.class));
         return Optional.of(
             new Link(
                 answer.getObject(1, UUID.class),
                 answer.getObject(2, UUID.class),
                 answer.getBoolean(3),
+                answer.getBoolean(4),
                 until,
-                Duration.between(moment(answer.getObject(10, OffsetDateTime.class)), until),
-                moment(answer.getObject(5, OffsetDateTime.class)),
+                Duration.between(moment(answer.getObject(11, OffsetDateTime.class)), until),
                 moment(answer.getObject(6, OffsetDateTime.class)),
                 moment(answer.getObject(7, OffsetDateTime.class)),
-                answer.getInt(8),
-                answer.getObject(9, UUID.class)));
+                moment(answer.getObject(8, OffsetDateTime.class)),
+                answer.getInt(9),
+                answer.getObject(10, UUID.class),
+                answer.getInt(12)));
       }
     }
   }
@@ -226,16 +242,17 @@ public class UploadLinks {
   }
 
   /**
-   * The same link works until later. Nothing else of it changes: whoever has it open or is
-   * remembered keeps their own end, and one that is locked stays so. The subject and the link are
-   * held.
+   * The same link works until another moment, which is still to come. Nothing else of it changes:
+   * whoever has it open or is remembered keeps their own end, and one that is locked stays so. The
+   * database refuses an earlier end that is less than a week after it was made. The subject and the
+   * link are held.
    *
    * @param link as it was found while it was held
    * @param newEnd with everything that was added for a suspension or a hold until now
    */
-  public void extend(Connection connection, Link link, Instant newEnd) throws SQLException {
-    if (link.isOver() || !newEnd.isAfter(link.until())) {
-      throw new IllegalArgumentException("Only a link that works can get longer");
+  public void moveEnd(Connection connection, Link link, Instant newEnd) throws SQLException {
+    if (link.isOver() || newEnd.equals(link.until()) || !newEnd.isAfter(clock.instant())) {
+      throw new IllegalArgumentException("Only the end of a link that works can move");
     }
     try (var change =
         connection.prepareStatement(

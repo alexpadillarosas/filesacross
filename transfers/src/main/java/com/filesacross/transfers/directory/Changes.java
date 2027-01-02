@@ -125,6 +125,26 @@ public class Changes implements WhenSuspended {
         });
   }
 
+  /**
+   * Every proposal that this person can decide about now, the oldest first. As {@link
+   * Calls#toDecide}, and not once a second person of the practice has approved it.
+   */
+  public static List<AddressTask> toDecide(
+      Connection connection, Gate gate, Caller.Person caller, UUID person, Instant now)
+      throws SQLException {
+    if (!Calls.isAllowed(
+            gate, caller, Action.DECIDE_SHARED_ENTRY_CHANGE, Action.CONFIRM_SHARED_ENTRY)
+        || Calls.onlySuperAdminConfirms(connection)) {
+      return List.of();
+    }
+    var rows =
+        ChangeRows.toDecide(connection, person).stream().filter(row -> row.isPending(now)).toList();
+    var entries = DirectoryRows.withIds(connection, rows.stream().map(Row::entry).toList());
+    return rows.stream()
+        .map(row -> new AddressTask(row.id(), entries.get(row.entry()), row.proposedAt()))
+        .toList();
+  }
+
   /** What would be saved. It saves nothing. */
   public ChangeResult check(PracticeScope scope, UUID entry, NewCall.Typed typed) {
     var checked = NewCall.check(typed);

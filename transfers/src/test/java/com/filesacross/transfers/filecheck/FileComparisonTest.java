@@ -44,7 +44,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** What the check says about whole files, compared with the person of the Request (Story 4.4). */
 class FileComparisonTest {
 
-  private static final Limits LIMITS = new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class));
+  private static final long DOTS = 1_000_000_000L;
+  private static final Limits LIMITS =
+      new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class), DOTS);
   private static final Wanted WANTED = new Wanted(ZEBEDEE.name(), null, ZEBEDEE.birth());
   private static final String DATE = "9 March 1984";
 

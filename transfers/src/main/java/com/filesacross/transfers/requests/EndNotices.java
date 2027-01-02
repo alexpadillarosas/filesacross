@@ -18,7 +18,9 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -26,6 +28,9 @@ import java.util.UUID;
  * It says neither whom the Request is about nor why it ended. Only whoever can have got the Request
  * hears of it, at the address that the Request went to, and only while that address is still the
  * right one.
+ *
+ * <p>When the Record arrived another way, another email says that nothing more is needed, by the
+ * same rules. It doesn't say how it arrived.
  */
 @ApplicationScoped
 public class EndNotices implements ModuleEmails {
@@ -33,7 +38,14 @@ public class EndNotices implements ModuleEmails {
   /** Later, it is no news any more. The time runs on while the practice is suspended. */
   static final Duration LONGEST_WAIT = Duration.ofDays(7);
 
-  /** What becomes of telling the Old Practice when Staff end a Request now. */
+  /** The ends that the Old Practice hears of. */
+  private static final List<ClosedReason> TOLD_ENDS =
+      List.of(ClosedReason.WITHDRAWN, ClosedReason.CLOSED_BY_STAFF);
+
+  /**
+   * What becomes of telling the Old Practice when Staff end a Request now, or record that its
+   * Record arrived another way.
+   */
   public enum Telling {
     /** Nothing has left, so it knows nothing of the Request. */
     NOBODY,
@@ -43,7 +55,9 @@ public class EndNotices implements ModuleEmails {
     /** Nobody knows whether the email with the link has left, so somebody must ask in a call. */
     PHONE_UNSURE,
     /** The newest email hasn't left, but an earlier one can have, perhaps to another address. */
-    PHONE_EARLIER
+    PHONE_EARLIER,
+    /** It was told of an end before this one, but that email never arrived. */
+    PHONE_NOT_TOLD
   }
 
   /** What became of it since. */
@@ -78,14 +92,12 @@ public class EndNotices implements ModuleEmails {
   }
 
   /**
-   * In the transaction that ended the Request, after its other emails were removed. Whether the
-   * Request really reached somebody is asked again when this leaves, because the email with it can
-   * be on its way at this moment.
+   * In the transaction that ended the Request, after its other emails were removed, and only for
+   * {@link Telling#EMAIL} before the History had this end. Whether the Request really reached
+   * somebody is asked again when this leaves, because the email with it can be on its way at this
+   * moment.
    */
   void add(Connection connection, UUID request) throws SQLException {
-    if (tellingOf(connection, request) != Telling.EMAIL) {
-      return;
-    }
     RequestEmails.addWithoutLink(
         connection,
         outbox,
@@ -95,13 +107,59 @@ public class EndNotices implements ModuleEmails {
         clock.instant().plus(LONGEST_WAIT));
   }
 
+  /** As above, in the transaction that completed the Request because its Record arrived. */
+  void addArrived(Connection connection, UUID request) throws SQLException {
+    RequestEmails.addWithoutLink(
+        connection,
+        outbox,
+        Subject.arrivedRequest(request),
+        Template.REQUEST_ARRIVED,
+        request,
+        clock.instant().plus(LONGEST_WAIT));
+  }
+
+  /**
+   * For one that hasn't ended. Each link is told of only one end: when Staff open a Request again
+   * and end it before it was sent, the email about the first end has left or still waits, or
+   * somebody was asked to phone. When that email never arrived, somebody is asked now. That its
+   * time was over, nobody has told it.
+   */
   Telling tellingOf(Connection connection, UUID request) throws SQLException {
     return switch (reachOf(connection, request)) {
       case NOTHING -> Telling.NOBODY;
+      // Also a second time: nothing says whether somebody was asked, or an email was dropped.
       case UNKNOWN -> Telling.PHONE_UNSURE;
       case ONLY_EARLIER -> Telling.PHONE_EARLIER;
-      case PERHAPS, NEWEST -> isStillUsed(connection, request) ? Telling.EMAIL : Telling.PHONE;
+      case PERHAPS, NEWEST -> {
+        var ended = lastEnd(connection, request);
+        if (ended.isPresent()) {
+          yield hasFailedSince(connection, request, ended.get())
+              ? Telling.PHONE_NOT_TOLD
+              : Telling.NOBODY;
+        }
+        yield isStillUsed(connection, request) ? Telling.EMAIL : Telling.PHONE;
+      }
     };
+  }
+
+  /**
+   * When Staff ended it the last time since it was sent the last time, if they did. An arrival
+   * doesn't count here: nothing but another sending comes after it.
+   */
+  private Optional<Instant> lastEnd(Connection connection, UUID request) throws SQLException {
+    var newest = links.newest(connection, request);
+    return newest.isEmpty()
+        ? Optional.empty()
+        : History.lastWith(connection, HistoryEvent.REQUEST_STATUS_CHANGED, request, TOLD_ENDS)
+            .filter(ended -> !ended.isBefore(newest.get().madeAt()));
+  }
+
+  /** Later ends had nobody to tell, or asked somebody to phone. So only what came after counts. */
+  private static boolean hasFailedSince(Connection connection, UUID request, Instant ended)
+      throws SQLException {
+    return History.nthLast(connection, request, List.of(HistoryEvent.ENDED_EMAIL_NOT_DELIVERED), 1)
+        .filter(failed -> !failed.isBefore(ended))
+        .isPresent();
   }
 
   private Reach reachOf(Connection connection, UUID request) throws SQLException {
@@ -135,7 +193,28 @@ public class EndNotices implements ModuleEmails {
 
   /** Of one that Staff ended, or null when there was nobody to tell. */
   Told toldOf(Connection connection, UUID request) throws SQLException {
-    var state = Outbox.stateOf(connection, Subject.endedRequest(request));
+    return toldOf(connection, request, Subject.endedRequest(request));
+  }
+
+  /**
+   * The same for one whose Record arrived another way. When Staff had ended it before with the same
+   * link, the Old Practice was told then that it has nothing to send any more.
+   */
+  Told toldOfArrival(Connection connection, UUID request) throws SQLException {
+    var ended = lastEnd(connection, request);
+    if (ended.isPresent()) {
+      return hasFailedSince(connection, request, ended.get()) ? Told.NOT_TOLD : null;
+    }
+    return toldOf(connection, request, Subject.arrivedRequest(request));
+  }
+
+  private Told toldOf(Connection connection, UUID request, Subject subject) throws SQLException {
+    var newest = links.newest(connection, request);
+    // One about an earlier end, before the Request was sent again, stays there too.
+    var state =
+        newest.isEmpty()
+            ? Optional.<EmailState>empty()
+            : Outbox.stateOf(connection, subject, newest.get().madeAt());
     if (state.isPresent() && toldOf(state.get()) != Told.WAITING) {
       return toldOf(state.get());
     }
@@ -178,12 +257,15 @@ public class EndNotices implements ModuleEmails {
 
   @Override
   public boolean isFor(Template template) {
-    return template == Template.REQUEST_ENDED;
+    return template == Template.REQUEST_ENDED || template == Template.REQUEST_ARRIVED;
   }
 
   @Override
   public Validity validity(Connection connection, Sent email, String recipient)
       throws SQLException {
+    if (isSentAgain(connection, email)) {
+      return Validity.NO;
+    }
     return switch (reachOf(connection, email.subject())) {
       case NOTHING, UNKNOWN, ONLY_EARLIER -> Validity.NO;
       case PERHAPS -> Validity.WAIT;
@@ -191,10 +273,20 @@ public class EndNotices implements ModuleEmails {
     };
   }
 
+  /** One that was just being sent when the Request was sent again stays, and isn't tried again. */
+  private static boolean isSentAgain(Connection connection, Sent email) throws SQLException {
+    if (email.template() == Template.REQUEST_ARRIVED) {
+      // Also once what came after it is complete, because that has a receipt.
+      return !RequestRows.isArrived(connection, email.subject());
+    }
+    var status = RequestRows.statusOf(connection, email.subject());
+    return status != null && status.isAfterSending();
+  }
+
   /** Not when the Old Practice never got the Request, because then it needn't hear of its end. */
   @Override
   public void neverLeft(Connection connection, Sent email) throws SQLException {
-    if (hasLeft(connection, email.subject())) {
+    if (!isSentAgain(connection, email) && hasLeft(connection, email.subject())) {
       recordNotDelivered(connection, email);
     }
   }
@@ -216,7 +308,7 @@ public class EndNotices implements ModuleEmails {
     history.record(connection, HistoryEvent.ENDED_EMAIL_NOT_DELIVERED, Actor.JOB, email.subject());
   }
 
-  private static boolean isNotDelivered(EmailReports.Kind kind) {
+  static boolean isNotDelivered(EmailReports.Kind kind) {
     return kind == EmailReports.Kind.NOT_TRIED
         || kind == EmailReports.Kind.RETURNED
         || kind == EmailReports.Kind.NO_MAILBOX;

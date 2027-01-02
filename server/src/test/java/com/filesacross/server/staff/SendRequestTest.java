@@ -42,8 +42,10 @@ import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.LinkExtensions;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
+import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.RequestEmails;
@@ -53,6 +55,7 @@ import com.filesacross.transfers.requests.Requests;
 import com.filesacross.transfers.requests.Sendings;
 import com.filesacross.transfers.requests.SentForms;
 import com.filesacross.transfers.requests.Status;
+import com.filesacross.transfers.requests.StatusRefusedException;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.enterprise.inject.Any;
@@ -106,10 +109,13 @@ class SendRequestTest {
   @Inject Gate gate;
   @Inject CleanUp cleanUp;
   @Inject DataSource dataSource;
+  @Inject ReadingPlaces places;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
+  @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
+  @Inject LinkKeys linkKeys;
 
   private final List<EmailReports.Report> reports = new ArrayList<>();
 
@@ -335,7 +341,16 @@ class SendRequestTest {
             });
     var opened =
         new Requests(
-                new Transactions(between), requestAnswers, notices, reminders, uploads, gate, clock)
+                places,
+                new Transactions(between),
+                requestAnswers,
+                notices,
+                reminders,
+                extensions,
+                uploads,
+                linkKeys,
+                gate,
+                clock)
             .open(
                 PracticeScope.of(both.one().id()),
                 SignedIn.with(staff.id(), session),
@@ -446,6 +461,25 @@ class SendRequestTest {
     sendings.runDue();
     assertThat(helper.asAdministrator("SELECT expires_at FROM " + GRANTS))
         .containsExactly("2027-01-07 01:01:00+00");
+  }
+
+  /** What the practice chose stays, and the Super Admin can allow less later. */
+  @Test
+  void noLinkWorksForLongerThanTheSuperAdminAllows() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.practice_setting (practice_id, key, value)
+          VALUES ('%s', 'upload-link.length', 90);
+        INSERT INTO core.setting VALUES ('upload-link.longest', 75)\
+        """
+            .formatted(both.one().id()));
+    sent(first, address);
+    assertThat(
+            helper.asAdministrator(
+                "SELECT (expires_at AT TIME ZONE 'Australia/Sydney')::date"
+                    + " - (made_at AT TIME ZONE 'Australia/Sydney')::date FROM "
+                    + GRANTS))
+        .containsExactly("75");
   }
 
   // UNDO
@@ -848,6 +882,8 @@ class SendRequestTest {
             Map.of(
                 "status",
                 "READY_TO_SEND",
+                "since",
+                helper.sinceOf(first),
                 "telling",
                 "NOBODY",
                 "pressedBy",
@@ -1069,19 +1105,25 @@ class SendRequestTest {
     emails.sendDue();
     // Every email that another business ever gets. A new one must be tried too, as the code for a
     // link is in LinkTest, the end of a Request in WithdrawSentRequestTest, and the address that
-    // was replaced in AddressChangeTest. Those about files are in DeliveryWorkTest.
+    // was replaced in AddressChangeTest. Those about files are in DeliveryWorkTest, and the receipt
+    // in ReleaseWorkTest. The one after a confirmation is in RightPatientTest.
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactly(
             Template.REQUEST,
             Template.REQUEST_REMINDER,
             Template.REQUEST_ENDED,
+            Template.REQUEST_ARRIVED,
             Template.FILES_NEED_ANSWER,
             Template.FILES_NOT_ACCEPTED,
             Template.FILES_DELETED,
+            Template.FILES_GONE,
             Template.CHECK_DELAYED,
+            Template.SENDING_RECEIPT,
+            Template.SENDING_RECEIPT_INCOMPLETE,
             Template.UPLOAD_CODE,
-            Template.ADDRESS_REPLACED);
+            Template.ADDRESS_REPLACED,
+            Template.DELIVERY_RECEIPT);
     var email = SentEmails.all().getFirst();
     var said =
         String.join(
@@ -1231,7 +1273,10 @@ class SendRequestTest {
         .containsExactlyInAnyOrder(secondAddress, address);
   }
 
-  /** It is no code on a screen, so the clean-up leaves it for as long as it works and after. */
+  /**
+   * It is no code on a screen, so the clean-up leaves it for as long as it works and after. One
+   * whose time is over ends with its Request, which the same job closes.
+   */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void theCleanUpLeavesTheLink(boolean hasEnded) {
@@ -1240,9 +1285,12 @@ class SendRequestTest {
     if (hasEnded) {
       move(first, Status.COMPLETE);
     }
-    clock.forward(Duration.ofDays(200));
+    clock.forward(Duration.ofDays(59));
     runTheCleanUp();
     assertThat(count(GRANTS + " AND (ended_at IS NOT NULL) = " + hasEnded)).isEqualTo("1");
+    clock.forward(Duration.ofDays(141));
+    runTheCleanUp();
+    assertThat(count(GRANTS + " AND ended_at IS NOT NULL")).isEqualTo("1");
     // So a report that comes late still finds its email.
     report(first, EmailReports.Kind.RETURNED);
     assertThat(one("SELECT report FROM " + EMAILS)).isEqualTo("RETURNED");
@@ -1252,6 +1300,35 @@ class SendRequestTest {
   /** In the words that the Super Admin chose, with the same sender, link and bold line (G-25). */
   @Test
   void theEmailHasTheWordsThatCountWhenItIsMade() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email_wording (template, version, subject, body, made_by, made_at)
+        SELECT 'REQUEST', 1, '{URGENT}Records wanted by {PRACTICE_NAME} ({REFERENCE})',
+          E'Good day,\\n\\n{SO_FAR}\\n\\n{UPLOAD_LINK}\\n\\n'
+          '**If you charge a fee, the patient pays it, not us.**\\n\\n'
+          '{USB}Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on '
+          '{PHONE}. You can check that number on our website.', id, now()
+        FROM core.person LIMIT 1\
+        """);
+    sent(first, address);
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.subject()).startsWith("Records wanted by Invented Practice One (");
+          assertThat(email.text())
+              .startsWith("Good day,\n\nA patient who has moved to our practice")
+              .contains("ready for you to view:\n\nhttp")
+              .contains("\n**If you charge a fee, the patient pays it, not us.**\n")
+              .doesNotContain("{");
+          assertThat(email.sender().name()).endsWith(", by FilesAcross");
+          assertThat(SentEmails.tokenIn(email)).isNotBlank();
+        });
+  }
+
+  /** Words from before the sentence had a place of its own. They would say too little. */
+  @Test
+  void storedWordsWithoutThePlaceForTheFirstSentenceAreNotUsed() {
     helper.asAdministrator(
         """
         INSERT INTO core.email_wording (template, version, subject, body, made_by, made_at)
@@ -1267,13 +1344,10 @@ class SendRequestTest {
     assertThat(SentEmails.all())
         .singleElement()
         .satisfies(email -> {
-          assertThat(email.subject()).startsWith("Records wanted by Invented Practice One (");
+          assertThat(email.subject()).startsWith("Records request from Invented Practice One (");
           assertThat(email.text())
-              .startsWith("Good day,\n\nhttp")
-              .contains("\n**If you charge a fee, the patient pays it, not us.**\n")
-              .doesNotContain("{");
-          assertThat(email.sender().name()).endsWith(", by FilesAcross");
-          assertThat(SentEmails.tokenIn(email)).isNotBlank();
+              .contains("A patient who has moved to our practice has asked")
+              .doesNotContain("Good day", "{");
         });
   }
 
@@ -1431,7 +1505,15 @@ class SendRequestTest {
     return postIn(
         session,
         path(request, "withdraw"),
-        Map.of("pressedBy", staff.email(), "status", shown, "telling", telling));
+        Map.of(
+            "pressedBy",
+            staff.email(),
+            "status",
+            shown,
+            "since",
+            helper.sinceOf(request),
+            "telling",
+            telling));
   }
 
   private static final String NOTICES = "core.email WHERE template = 'REQUEST_ENDED'";
@@ -1911,10 +1993,25 @@ class SendRequestTest {
         .doesNotContainPattern("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}\\p{Co}]");
   }
 
-  /** The status table allows it, and what was closed names nobody again. */
-  @ParameterizedTest
-  @CsvSource({"NEW_FROM_WEBSITE, 1", "CLOSED, 0"})
-  void whatBecomesReadyIsNamedByItsForm(String from, String named) {
+  @Test
+  void whatBecomesReadyIsNamedByItsForm() {
+    nobodyIsNamedAndItIs(Status.NEW_FROM_WEBSITE, "NULL");
+    move(first, Status.READY_TO_SEND);
+    assertThat(count(NAMED.formatted(both.one().directoryEntry()))).isEqualTo("1");
+  }
+
+  /** Opening a closed one again adds no Old Practice to a form that somebody has signed. */
+  @Test
+  void whatWasClosedNamesNobodyAgain() {
+    nobodyIsNamedAndItIs(Status.CLOSED, "'CLOSED_BY_STAFF'");
+    assertThatThrownBy(() -> move(first, Status.READY_TO_SEND))
+        .isInstanceOf(StatusRefusedException.class);
+    assertThat(count(NAMED.formatted(both.one().directoryEntry()))).isEqualTo("0");
+  }
+
+  private static final String NAMED = "transfers.signed_recipient WHERE entry_id = '%s'";
+
+  private void nobodyIsNamedAndItIs(Status status, String reason) {
     helper.asAdministrator(
         """
         DELETE FROM transfers.signed_recipient;
@@ -1922,13 +2019,7 @@ class SendRequestTest {
         UPDATE transfers.request SET status = '%s', closed_reason = %s WHERE id = '%s';
         SET session_replication_role = origin\
         """
-            .formatted(from, from.equals("CLOSED") ? "'CLOSED_BY_STAFF'" : "NULL", first));
-    move(first, Status.READY_TO_SEND);
-    assertThat(
-            count(
-                "transfers.signed_recipient WHERE entry_id = '%s'"
-                    .formatted(both.one().directoryEntry())))
-        .isEqualTo(named);
+            .formatted(status, reason, first));
   }
 
   // RETURNED and SPAM

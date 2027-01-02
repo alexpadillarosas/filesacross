@@ -184,7 +184,16 @@ class PatientChecksTest {
         session,
         "/api/staff/practices/%s/requests/%s/close".formatted(both.one().id(), request),
         Map.of(
-            "status", status, "telling", "NOBODY", "pressedBy", staff.email(), "choice", choice));
+            "status",
+            status,
+            "since",
+            helper.sinceOf(request),
+            "telling",
+            "NOBODY",
+            "pressedBy",
+            staff.email(),
+            "choice",
+            choice));
   }
 
   private Response checkSigner(int version, String seen) {
@@ -988,6 +997,31 @@ class PatientChecksTest {
         .body("canCheckPatient", equalTo(false))
         .body("patientCheck.state", equalTo("RECORDED"));
     assertThat(checks()).containsExactly("1 RECORDED PHOTO_ID_IN_PERSON - " + staff.id());
+  }
+
+  /** Nothing came of it, so nobody can ask for more files, and no check is needed for anything. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aMissingCheckStaysMissingWhenEverythingIsOnlyClosed(boolean wasThere) {
+    if (wasThere) {
+      record(1, 0, "PHOTO_ID_IN_PERSON").then().statusCode(200);
+    }
+    sign();
+    for (var request : List.of(first, second)) {
+      if (wasThere) {
+        close(request, "READY_TO_SEND", "NOT_BELIEVED").then().statusCode(204);
+      } else {
+        move(staff.id(), request, Status.CLOSED, ClosedReason.CLOSED_BY_STAFF);
+      }
+    }
+    var page = openRequest(first).jsonPath();
+    assertThat(page.getBoolean("canCheckPatient")).isFalse();
+    var before = checks();
+    var version = openPack().jsonPath().getInt("version");
+    for (var seen = 0; seen < 3; seen++) {
+      assertRefused(record(version, seen, "MATCHED"), 409, "pack-ended");
+    }
+    assertThat(checks()).isEqualTo(before);
   }
 
   // Limits and permissions

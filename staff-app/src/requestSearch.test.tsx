@@ -59,7 +59,7 @@ const harbour: Row['oldPractice'] = { name: 'Harbour Medical', suburb: 'Nowra', 
 const row = (id: string, more: Partial<Row> = {}): Row => ({
   ...{ id, reference: `7KQ-4T${id.length.toString()}`, patient: `Found ${id}`, status: 'SENT' },
   ...{ oldPractice: harbour, aboutToLeave: false, locked: false, onHold: false },
-  ...{ hasNotes: false, toSendAgain: false },
+  ...{ hasNotes: false, toSendAgain: false, needsAction: false },
   ...{ since: '2026-12-20T13:30:00Z', days: 4 },
   ...more,
 });

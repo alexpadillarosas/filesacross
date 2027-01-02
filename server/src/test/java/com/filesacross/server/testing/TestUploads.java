@@ -154,6 +154,20 @@ public class TestUploads implements UploadStore, UploadSwitch {
     }
   }
 
+  /** What lies there, without a question to the store. */
+  Optional<StoredFile> lying(UUID name) {
+    return Optional.ofNullable(files.get(name));
+  }
+
+  /** As if somebody had written another file over it, which nobody has scanned. */
+  public void exchange(UUID name, long size, String tag) {
+    files.put(name, new StoredFile(size, tag));
+  }
+
+  public void lose(UUID name) {
+    files.remove(name);
+  }
+
   @Override
   public String start(UUID name) {
     return answer(
