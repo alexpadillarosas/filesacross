@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { APPS } from './apps';
+import { test } from './test';
 
 /** The system of start.sh, with the development servers. */
 for (const { name, address, heading, running } of APPS) {

@@ -1,9 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { APPS, expectAccessible, LAVENDER, setting } from './apps';
 import { expectReadable } from './contrast';
 import { cornerOf, film, holdApp } from './firstFrame';
 import { backgroundOf, newPerson, newPractice, signInAs } from './people';
 import { expectHeading, STAFF } from './steps';
+import { test } from './test';
 
 const MODES = ['light', 'dark'] as const;
 const other = (mode: 'light' | 'dark') => (mode === 'light' ? 'dark' : 'light');

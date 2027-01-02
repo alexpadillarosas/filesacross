@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { codeOf, untilCodeLasts } from './authenticator';
 import { decideAddresses } from './changing';
@@ -18,6 +18,7 @@ import {
 } from './steps';
 import { addAnAddress } from './publicPages';
 import { stopPractices } from './stopping';
+import { test } from './test';
 
 /** Lets the sessions of the Super Admin end soon, as if they had been open for hours. */
 function endSessionsIn(seconds: number) {

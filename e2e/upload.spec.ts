@@ -5,7 +5,6 @@
  */
 import {
   expect,
-  test,
   type BrowserContext,
   type Download,
   type Locator,
@@ -35,6 +34,7 @@ import {
   xml,
   zip,
 } from './uploads';
+import { test } from './test';
 
 const STORE = 'https://127.0.0.1:24333/incoming/';
 /** Where the practice gets them. */
