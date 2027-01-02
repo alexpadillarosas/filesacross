@@ -1,20 +1,30 @@
 /**
- * An Old Practice uploads its files to the store and sends them (Story 4.2). The store runs on this
- * computer, and everything else is as in production: the same program signs each part, and the browser
- * sends it straight there.
+ * An Old Practice uploads its files to the store and sends them (Story 4.2), and the practice gets them
+ * (Story 4.6). The stores run on this computer, and everything else is as in production: the same
+ * programs sign each part and copy each file, and the browser sends it straight there.
  */
-import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Route,
+} from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
-import { expectHeading, fromDatabase, inDatabase, secret, STAFF, tabTo } from './steps';
+import { expectHeading, fromDatabase, inDatabase, inEmailTo, secret, STAFF, tabTo } from './steps';
 import {
   aboutPatient,
   codeFor,
+  endTime,
   enter,
+  holdRelease,
+  letRelease,
   newSent,
   OPENED,
   pdf,
@@ -30,6 +40,7 @@ const MB = 1024 * 1024;
 /** Of each practice that checkCompletely was told of. */
 const PHONE = '(02) 5550 1999';
 const SENT = "Your files were sent, and we're checking them. You can close this page.";
+const RECEIVED = 'Sent. No USB, no post office.';
 
 // The trace of a failed test is kept, and would hold signed addresses and what is in the files.
 test.use({ trace: 'off' });
@@ -67,6 +78,28 @@ async function choose(page: Page, name: string, ...paths: string[]) {
   const chooser = page.waitForEvent('filechooser');
   await button(page, name).press('Enter');
   await (await chooser).setFiles(paths);
+}
+
+/** The server looks for what it can release every 30 seconds, and the page asks a little later. */
+async function received(page: Page, practice: string) {
+  letRelease(practice);
+  await expect(page.getByRole('heading', { name: RECEIVED })).toBeFocused({ timeout: 120_000 });
+}
+
+/** On a small phone, and with text of double size, nothing is wider than the screen. */
+async function expectNarrow(page: Page) {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const isWide = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(await isWide()).toBeLessThanOrEqual(0);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  expect(await isWide()).toBeLessThanOrEqual(0);
+  await expectAccessible(page);
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  if (size) {
+    await page.setViewportSize(size);
+  }
 }
 
 const arrived = (page: Page, files: number) =>
@@ -149,6 +182,7 @@ for (const mode of MODES) {
         ),
       ).toBeVisible();
       await expectAccessible(page);
+      holdRelease(practice.id);
       await field(page, 'Your name').press('Enter');
       await expect(page.getByText(SENT)).toBeVisible();
       await expect(page.getByText(SENT)).toBeFocused();
@@ -160,6 +194,88 @@ for (const mode of MODES) {
       await page.reload();
       await expect(page.getByText(SENT)).toBeVisible();
       await expect(button(page, 'Send records')).toHaveCount(0);
+    });
+
+    await test.step('once the practice has them, the page says so and lists them', async () => {
+      await received(page, practice.id);
+      const [first = ''] = sent.patient.split(' ');
+      await expect(
+        page.getByText(
+          `${practice.name} has ${first}'s record now. We're emailing a receipt to your practice's inbox.`,
+        ),
+      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'What you sent' })).toBeVisible();
+      for (const name of ['invented-letters.PDF', 'invented-export-of-everything.zip']) {
+        await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText(', sent ');
+      }
+      await expect(page.getByText('Priya Invented')).toBeVisible();
+      await expect(page.getByText(sent.patient)).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Left out' })).toHaveCount(0);
+      await expectScreen(page, RECEIVED, mode);
+      await expectNarrow(page);
+    });
+
+    await test.step('a receipt is in the inbox, without the patient, a file or a link', async () => {
+      const receipt = await inEmailTo(
+        sent.address,
+        /^([^\n]+ sent files to [^]+\nFiles: 2\n[^]+)$/m,
+      );
+      expect(receipt).toContain(`${sent.oldPractice} sent files to ${practice.name}`);
+      expect(receipt).toContain(`for the request ${sent.reference} on `);
+      expect(receipt).not.toMatch(/Wanted|Priya|invented-|https?:|left out/);
+    });
+
+    await test.step('it asks whether it may email, and both answers weigh the same', async () => {
+      await expect(page.getByText('May we email you about FilesAcross?')).toBeVisible();
+      await expect(page.getByText(sent.address)).toBeVisible();
+      const [one, other] = [button(page, 'Yes'), button(page, 'No thanks')];
+      await expectSameLooks(one, other);
+      const answers = () =>
+        fromDatabase(
+          `SELECT count(*) FROM core.invitation_answer WHERE practice_id = '${practice.id}'`,
+        );
+      expect(answers()).toBe('0');
+      await tabTo(page, one);
+      await tabTo(page, other);
+      await one.press('Enter');
+      await expect(page.locator(':focus')).toHaveText(
+        'Thank you. You can unsubscribe in every email.',
+      );
+      await expect(page.getByText('May we email you about FilesAcross?')).toHaveCount(0);
+      await expectScreen(page, RECEIVED, mode);
+      expect(answers()).toBe('1');
+    });
+
+    await test.step('the practice sees how many it got', async () => {
+      const desk = await open(browser, mode);
+      await signInAs(desk.context, staff);
+      await desk.page.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(desk.page.getByText(/^2 files received on .+\.$/)).toBeVisible();
+      await expect(
+        desk.page.getByText('Your practice received 2 files from the Old Practice.'),
+      ).toBeVisible();
+      await expect(desk.page.getByText('invented-')).toHaveCount(0);
+      await expectScreen(desk.page, 'Request', mode);
+      expect(desk.mistakes).toEqual([]);
+      await desk.context.close();
+    });
+
+    await test.step('loaded again, it says no more than that they were received', async () => {
+      await page.reload();
+      await expect(page.getByRole('heading', { name: RECEIVED })).toBeFocused();
+      await expect(
+        page.getByText(
+          `${practice.name} has your files now. We're emailing a receipt to your practice's inbox.`,
+        ),
+      ).toBeVisible();
+      await expect(page.getByText(/invented-|What you sent|May we email/)).toHaveCount(0);
+      await expect(page.getByText('Priya')).toHaveCount(0);
+      await expectScreen(page, RECEIVED, mode);
+      // Nobody else hears it, also with the link of the email.
+      const nobody = await open(browser, mode);
+      await nobody.page.goto(sent.link);
+      await expectHeading(nobody.page, "This link doesn't work any more");
+      await nobody.context.close();
     });
     expect(mistakes).toEqual([]);
     await context.close();
@@ -299,6 +415,7 @@ for (const mode of MODES) {
     });
 
     await test.step('the others are sent', async () => {
+      holdRelease(practice.id);
       await button(page, 'Send records').press('Enter');
       await expect(page.getByText(SENT)).toBeFocused();
       await expect(page.getByText('No viruses found', { exact: true })).toHaveCount(4);
@@ -307,6 +424,40 @@ for (const mode of MODES) {
       await expect(left).toContainText(practice.name);
       await expect(page.getByText('This record is incomplete')).toBeVisible();
       await expectScreen(page, title, mode);
+    });
+
+    await test.step('once the practice has them, the page says what is missing', async () => {
+      await received(page, practice.id);
+      const files = page.getByRole('listitem');
+      await expect(files.filter({ hasText: ', sent ' })).toHaveCount(4);
+      await expect(page.getByRole('heading', { name: 'Left out' })).toBeVisible();
+      await expect(files.filter({ hasText: 'invented-locked.zip' })).toContainText(
+        'Not accepted: this ZIP has a password',
+      );
+      await expect(
+        page.getByText(
+          `${practice.name} knows that a file was left out. If you find it, phone ${practice.name}: ${PHONE}.`,
+        ),
+      ).toBeVisible();
+      await expectScreen(page, RECEIVED, mode);
+      await expectNarrow(page);
+      await button(page, 'No thanks').press('Enter');
+      await expect(page.getByText('You can close this page.')).toBeFocused();
+      await expect(page.getByText('May we email you about FilesAcross?')).toHaveCount(0);
+      expect(
+        fromDatabase(
+          `SELECT count(*) FROM core.invitation_answer WHERE practice_id = '${practice.id}'`,
+        ),
+      ).toBe('0');
+      const desk = await open(browser, mode);
+      await signInAs(desk.context, staff);
+      await desk.page.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(
+        desk.page.getByText('Incomplete: 1 file was left out: 1 with a password.'),
+      ).toBeVisible();
+      await expectScreen(desk.page, 'Request', mode);
+      expect(desk.mistakes).toEqual([]);
+      await desk.context.close();
     });
     expect(mistakes).toEqual([]);
     await context.close();
@@ -353,6 +504,7 @@ for (const mode of MODES) {
         timeout: 60_000,
       });
     const send = async () => {
+      holdRelease(practice.id);
       await field(page, 'Your name').fill('Priya Invented');
       await page.getByRole('radio', { name: 'Full record' }).press('Space');
       await button(page, 'Send records').press('Enter');
@@ -435,6 +587,130 @@ for (const mode of MODES) {
   });
 }
 
+for (const mode of MODES) {
+  test(`what was begun in time is finished with the keyboard in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(240_000);
+    const label = `Finishing ${project.name} ${mode}`;
+    const practice = newPractice(`${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, label);
+    const title = `The records of ${sent.patient}`;
+    const { context, page, mistakes } = await open(browser, mode);
+    await enter(page, sent);
+    const rest = newFile(label, 'invented-rest.pdf', pdf('the rest'));
+    const over = page.getByText(
+      /^The time for this request is over\. You can still send the files/,
+    );
+
+    await test.step('one file is there, one is refused, and one stops on its way', async () => {
+      await choose(
+        page,
+        'Choose files',
+        newFile(label, 'invented-first.pdf', pdf()),
+        newFile(label, 'invented-locked.zip', zip('a.pdf', pdf(), { hasPassword: true })),
+      );
+      await expect(page.getByText('No viruses found', { exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(
+        page.getByText('Not accepted: this ZIP has a password', { exact: true }),
+      ).toBeVisible({
+        timeout: 60_000,
+      });
+      await context.route(`${STORE}**`, () => undefined);
+      const asking = context.waitForEvent('request', (one) => one.url().startsWith(STORE));
+      await choose(page, 'Add another file', rest);
+      await asking;
+      endTime(sent);
+      await context.unrouteAll({ behavior: 'ignoreErrors' });
+      page.once('dialog', (dialog) => void dialog.accept());
+      await page.reload();
+    });
+
+    await test.step('the page says until when, and only the same file goes on', async () => {
+      await expect(over).toBeVisible();
+      await expect(button(page, 'Choose another file: invented-locked.zip')).toHaveCount(0);
+      await expect(button(page, 'Add another file')).toHaveCount(0);
+      await expectScreen(page, title, mode);
+      await button(page, 'Remove invented-first.pdf').press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Remove this file?' });
+      await expect(dialog).toContainText('no other file can take its place.');
+      await expectAccessible(page);
+      await dialog.getByRole('button', { name: 'Keep the file' }).press('Enter');
+      await expect(dialog).toHaveCount(0);
+      await expect(button(page, 'Remove invented-first.pdf')).toBeFocused();
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 320, height: 568 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+      await expectAccessible(page);
+      if (size) {
+        await page.setViewportSize(size);
+      }
+      await choose(page, 'Choose the same file again', newFile(label, 'invented-new.pdf', pdf()));
+      await expect(
+        page.getByText("invented-new.pdf wasn't added, because the time for this request is over."),
+      ).toBeVisible();
+      await choose(page, 'Choose the same file again', rest);
+      await expect(page.getByText('No viruses found', { exact: true })).toHaveCount(2, {
+        timeout: 60_000,
+      });
+      await expect(button(page, 'Choose the same file again')).toHaveCount(0);
+    });
+
+    await test.step('the refused one is left out, and the others are sent', async () => {
+      await field(page, 'Your name').fill('Priya Invented');
+      await page.getByRole('radio', { name: 'Full record' }).press('Space');
+      await button(page, 'Send records').press('Enter');
+      await expect(
+        page.getByText('Choose "Continue without it" for the refused file.'),
+      ).toBeVisible();
+      await expectScreen(page, title, mode);
+      await button(page, 'Continue without it: invented-locked.zip').press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'The record will be incomplete' });
+      await expectAccessible(page);
+      await dialog.getByRole('button', { name: 'Leave it out' }).press('Enter');
+      await expect(page.locator(':focus')).toContainText('invented-locked.zip was left out.');
+      // Whoever began in time still says whose the files are that nobody else can tell.
+      for (const name of ['invented-first.pdf', 'invented-rest.pdf']) {
+        await button(page, `I've opened it: ${name}`).press('Enter');
+        await button(page, yes(sent.patient, name)).press('Enter');
+        await expect(button(page, `Change: ${name}`)).toBeFocused();
+      }
+      // One of them is refused later, so none is released before that.
+      holdRelease(practice.id);
+      await button(page, 'Send records').press('Enter');
+      await expect(page.getByText(SENT)).toBeFocused();
+      await expectScreen(page, title, mode);
+      expect(
+        fromDatabase(`SELECT status FROM transfers.request WHERE id = '${sent.request}'`),
+      ).toBe('BEING_CHECKED');
+    });
+
+    await test.step('one that is refused later can only be left out', async () => {
+      refuse(practice.id, 'invented-rest.pdf');
+      await page.reload();
+      await expect(
+        page.getByText(/^We couldn't accept 1 of your files\. The time for this request is over/),
+      ).toBeVisible();
+      await expect(button(page, 'Replace files')).toHaveCount(0);
+      await expectScreen(page, title, mode);
+      await button(page, 'Send the others').press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'The record will be incomplete' });
+      await expect(dialog.getByRole('button', { name: 'Replace files' })).toHaveCount(0);
+      await expectAccessible(page);
+      await dialog.getByRole('button', { name: 'Send the others' }).press('Enter');
+      await expect(page.getByText(SENT)).toBeVisible();
+    });
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+}
+
 test('a virus in a ZIP that is found after Send is asked about', async ({ browser }, {
   project,
 }) => {
@@ -459,6 +735,7 @@ test('a virus in a ZIP that is found after Send is asked about', async ({ browse
     newFile(label, 'invented-export.zip', zip('a.pdf', pdf(virus()))),
   );
   await arrived(page, 2);
+  holdRelease(practice.id);
   // Nobody waits for the checks. The stand-in for the scanner needs some seconds for a virus.
   await button(page, 'Send records').press('Enter');
   await expect(page.getByText(SENT)).toBeFocused();
@@ -540,9 +817,12 @@ const yes = (patient: string, file: string) => `Yes, it's ${patient}'s: ${file}`
 const no = (file: string) => `No, it's someone else's: ${file}`;
 
 /** The two answers weigh the same: nothing but their words tells them apart. */
-async function expectAlike(page: Page, patient: string, file: string) {
+const expectAlike = (page: Page, patient: string, file: string) =>
+  expectSameLooks(button(page, yes(patient, file)), button(page, no(file)));
+
+async function expectSameLooks(...both: Locator[]) {
   const looks = await Promise.all(
-    [button(page, yes(patient, file)), button(page, no(file))].map(async (one) => ({
+    both.map(async (one) => ({
       box: await one.boundingBox(),
       style: await one.evaluate((element) => {
         const { color, backgroundColor, borderColor, fontSize, fontWeight } =
@@ -668,6 +948,7 @@ for (const mode of MODES) {
         ),
       ).toBeVisible();
       await expectScreen(page, title, mode);
+      holdRelease(practice.id);
       await button(page, 'Send records').press('Enter');
       await expect(page.getByText(SENT)).toBeFocused();
       expect(rows()).toBe('NOT_READABLE Priya Invented');
@@ -735,6 +1016,7 @@ for (const mode of MODES) {
     await test.step("after Send, one is someone else's, and the others go on", async () => {
       await field(page, 'Your name').fill('Priya Invented');
       await page.getByRole('radio', { name: 'Full record' }).press('Space');
+      holdRelease(practice.id);
       await button(page, 'Send records').press('Enter');
       await expect(page.getByText(SENT)).toBeFocused();
       const remove = button(page, 'Remove invented-scan.pdf');
@@ -813,23 +1095,35 @@ test('what is opened is shown, and never runs', async ({ browser, browserName, p
       await opening.press('Enter');
       const tab = await shown;
       await expect.poll(() => tab.url()).toMatch(/^blob:/);
+      // The address can be there before the file is.
+      await tab.waitForLoadState();
       return tab;
     };
-    const letter = await show('invented-scan.pdf');
-    // Firefox draws it into the page, WebKit has it in an element, and Chromium in frames of its viewer.
-    await expect
-      .poll(async () =>
-        letter.frames().some((frame) => frame.url().startsWith('chrome-extension://'))
-          ? 'viewer'
-          : letter.evaluate(
-              () =>
-                document.querySelector('.textLayer')?.textContent ??
-                document.querySelector('embed')?.type ??
-                '',
-            ),
-      )
-      .toMatch(/^(Invented line of a letter|application\/pdf|viewer)$/);
-    await letter.close();
+    if (browserName === 'webkit' && process.platform === 'linux') {
+      // This WebKit has no viewer for a PDF, and keeps it. Safari has one, as on a Mac.
+      const kept: string[] = [];
+      context.on('page', (tab) => tab.on('download', (one) => kept.push(one.url())));
+      const opening = link(page, 'Open the file: invented-scan.pdf');
+      await expect(opening).toBeVisible({ timeout: 60_000 });
+      await opening.press('Enter');
+      await expect.poll(() => kept).toEqual([expect.stringMatching(/^blob:/)]);
+    } else {
+      const letter = await show('invented-scan.pdf');
+      // Firefox draws it into the page, WebKit has it in an element, and Chromium in frames of its viewer.
+      await expect
+        .poll(async () =>
+          letter.frames().some((frame) => frame.url().startsWith('chrome-extension://'))
+            ? 'viewer'
+            : letter.evaluate(
+                () =>
+                  document.querySelector('.textLayer')?.textContent ??
+                  document.querySelector('embed')?.type ??
+                  '',
+              ),
+        )
+        .toMatch(/^(Invented line of a letter|application\/pdf|viewer)$/);
+      await letter.close();
+    }
     const picture = await show('invented-page.png');
     expect(await picture.evaluate(() => document.contentType)).toBe('image/png');
     await expect(picture.getByText('A page')).toHaveCount(0);

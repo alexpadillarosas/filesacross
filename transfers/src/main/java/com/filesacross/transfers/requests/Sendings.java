@@ -112,6 +112,10 @@ public class Sendings {
         WHAT,
         connection -> {
           PracticeLock.hold(connection, clock, who, action);
+          // Also for one whose Patient only wrote which Old Practice it is, which has no entry.
+          if (RequestRows.isFromWebsite(connection, request)) {
+            return new SendingResult.NotChecked();
+          }
           var found = hold(connection, request);
           // The time of the session can have ended in the wait.
           PracticeLock.check(connection, clock, who, action);
@@ -196,6 +200,9 @@ public class Sendings {
         WHAT,
         connection -> {
           PracticeLock.hold(connection, clock, who, Action.UNDO_SENDING);
+          if (RequestRows.isFromWebsite(connection, request)) {
+            return new SendingResult.ChangedMeanwhile();
+          }
           var found = hold(connection, request);
           PracticeLock.check(connection, clock, who, Action.UNDO_SENDING);
           if (found.isEmpty()) {

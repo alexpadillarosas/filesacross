@@ -10,7 +10,8 @@ public enum SettingGroup {
   SENDING,
   LINKS,
   OLD_PRACTICES,
-  UPLOADS;
+  UPLOADS,
+  PUBLIC_PAGES;
 
   public static SettingGroup of(Setting setting) {
     return switch (setting) {
@@ -68,7 +69,9 @@ public enum SettingGroup {
           LATEST_CHOSEN_REMINDER,
           LINK_AFTER_PAUSE,
           LONGEST_LINK,
-          DATE_CHANGES_PER_DAY ->
+          DATE_CHANGES_PER_DAY,
+          UPLOAD_LINK_EXTENSION,
+          UPLOAD_LINK_WARNING ->
           SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,
           LINK_CODE_BLOCK,
@@ -82,7 +85,10 @@ public enum SettingGroup {
           UNFINISHED_FILES,
           WHO_MAY_CONFIRM,
           CHANGE_REMINDER,
-          CHANGE_TIME_OUT ->
+          CHANGE_TIME_OUT,
+          PAGE_SEARCHES_PER_BROWSER,
+          PAGE_SEARCHES_PER_NETWORK,
+          PAGE_SEARCHES_PER_WIDE_NETWORK ->
           OLD_PRACTICES;
       case UPLOAD_SIZE,
           UPLOAD_FILES,
@@ -108,6 +114,19 @@ public enum SettingGroup {
           SEARCHED_PAGES,
           SEARCHED_LETTERS ->
           UPLOADS;
+      case PAGE_CODE,
+          PAGE_CODES_PER_BROWSER,
+          PAGE_CODES_PER_NETWORK,
+          PAGE_CODES_PER_WIDE_NETWORK,
+          PAGE_CODES_PER_PAGE,
+          PAGE_CODES_OF_ALL,
+          PAGE_CODES_PER_ADDRESS,
+          PAGE_CODES_PER_ADDRESS_PER_DAY,
+          WRONG_PAGE_CODES,
+          WRONG_PAGE_CODES_BY_NETWORK,
+          WRONG_PAGE_CODES_BY_WIDE_NETWORK,
+          PAGE_CODE_BLOCK ->
+          PUBLIC_PAGES;
     };
   }
 }

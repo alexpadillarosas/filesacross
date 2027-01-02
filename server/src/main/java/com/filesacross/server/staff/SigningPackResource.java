@@ -4,6 +4,7 @@ import com.filesacross.core.gate.Action;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.staff.DirectoryResource.AskedOldPracticeAnswer;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestResource.OpenRequest;
@@ -67,7 +68,7 @@ public class SigningPackResource {
       String reference,
       Status status,
       ClosedReason closedReason,
-      OldPracticeAnswer oldPractice) {}
+      AskedOldPracticeAnswer oldPractice) {}
 
   /**
    * Only for the practice itself.
@@ -138,7 +139,7 @@ public class SigningPackResource {
                       request.reference(),
                       request.status(),
                       request.reason(),
-                      OldPracticeAnswer.of(request.oldPractice())))
+                      AskedOldPracticeAnswer.of(request.oldPractice())))
               .toList());
     }
   }
@@ -215,14 +216,18 @@ public class SigningPackResource {
       name = "ExistingRequest",
       requiredProperties = {"id", "pack", "reference", "oldPractice", "preparedAt"})
   public record ExistingRequestAnswer(
-      UUID id, UUID pack, String reference, OldPracticeAnswer oldPractice, Instant preparedAt) {
+      UUID id,
+      UUID pack,
+      String reference,
+      AskedOldPracticeAnswer oldPractice,
+      Instant preparedAt) {
 
     static ExistingRequestAnswer of(ExistingRequest request) {
       return new ExistingRequestAnswer(
           request.id(),
           request.pack(),
           request.reference(),
-          OldPracticeAnswer.of(request.oldPractice()),
+          AskedOldPracticeAnswer.of(request.oldPractice()),
           request.preparedAt());
     }
   }

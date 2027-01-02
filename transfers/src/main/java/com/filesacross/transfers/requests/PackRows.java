@@ -162,22 +162,31 @@ final class PackRows {
       UUID namedAs,
       Instant at,
       ClosedReason reason,
-      CloseChoice choice) {}
+      CloseChoice choice,
+      DirectoryEntry typed) {
+
+    /** That of the Directory, or else what the Patient wrote. */
+    DirectoryEntry oldPractice(Map<UUID, DirectoryEntry> entries) {
+      return entry == null ? typed : entries.get(entry);
+    }
+  }
 
   private static List<Request> requestsOf(Connection connection, UUID pack) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason, closed_choice,
-              named_as
-            FROM transfers.request WHERE pack_id = ?\
+            SELECT r.id, r.pack_id, r.reference, r.status, r.entry_id, r.created_at, r.closed_reason,
+              r.closed_choice, r.named_as, t.id, t.name, t.suburb
+            FROM transfers.request r LEFT JOIN transfers.typed_recipient t
+              ON (t.pack_id, t.id) = (r.pack_id, r.typed_id)
+            WHERE r.pack_id = ?\
             """)) {
       question.setObject(1, pack);
       return withEntries(
           connection,
           rows(question),
           (row, entries) -> {
-            var entry = entries.get(row.entry());
+            var entry = row.oldPractice(entries);
             return new Request(
                 row.id(),
                 row.reference(),
@@ -210,7 +219,7 @@ final class PackRows {
             WITH meant AS (SELECT coalesce(same_as, id) AS id FROM transfers.directory_entry
               WHERE id = ANY (?))
             SELECT r.id, r.pack_id, r.reference, r.status, r.entry_id, r.created_at,
-              r.closed_reason, r.closed_choice, r.named_as
+              r.closed_reason, r.closed_choice, r.named_as, NULL::uuid, NULL, NULL
             FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
             WHERE p.date_of_birth = ?
               AND ARRAY[p.name_words, p.previous_name_words]
@@ -236,9 +245,11 @@ final class PackRows {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, pack_id, reference, status, entry_id, created_at, closed_reason, closed_choice,
-              named_as
-            FROM transfers.request WHERE pack_id = ?\
+            SELECT r.id, r.pack_id, r.reference, r.status, r.entry_id, r.created_at, r.closed_reason,
+              r.closed_choice, r.named_as, t.id, t.name, t.suburb
+            FROM transfers.request r LEFT JOIN transfers.typed_recipient t
+              ON (t.pack_id, t.id) = (r.pack_id, r.typed_id)
+            WHERE r.pack_id = ?\
             """)) {
       question.setObject(1, pack);
       return existingIn(connection, rows(question));
@@ -252,7 +263,7 @@ final class PackRows {
         rows,
         (row, entries) ->
             new ExistingRequest(
-                row.id(), row.pack(), row.reference(), entries.get(row.entry()), row.at()),
+                row.id(), row.pack(), row.reference(), row.oldPractice(entries), row.at()),
         Comparator.comparing(ExistingRequest::preparedAt)
             .reversed()
             .thenComparing(one -> one.oldPractice().name())
@@ -273,10 +284,23 @@ final class PackRows {
                 answer.getObject(9, UUID.class),
                 answer.getObject(6, OffsetDateTime.class).toInstant(),
                 Known.of(ClosedReason.class, answer.getString(7)),
-                Known.of(CloseChoice.class, answer.getString(8))));
+                Known.of(CloseChoice.class, answer.getString(8)),
+                typed(answer, 10)));
       }
     }
     return rows;
+  }
+
+  /**
+   * What the Patient wrote, or null.
+   *
+   * @param first of three columns: its ID, its name and its suburb
+   */
+  static DirectoryEntry typed(ResultSet answer, int first) throws SQLException {
+    var id = answer.getObject(first, UUID.class);
+    return id == null
+        ? null
+        : DirectoryEntry.typed(id, answer.getString(first + 1), answer.getString(first + 2));
   }
 
   private static <T> List<T> withEntries(
@@ -322,6 +346,30 @@ final class PackRows {
       change.setObject(10, person);
       change.setObject(11, now.atOffset(ZoneOffset.UTC));
       change.executeUpdate();
+    }
+  }
+
+  /**
+   * One that somebody signs on the public page at this moment, so nobody prepared it. Nothing else
+   * can have the ID of its form.
+   *
+   * @return false when there is one with this ID or this form already. Then nothing was changed
+   */
+  static boolean addSigned(
+      Connection connection, UUID pack, PatientDetails patient, UUID form, Instant signedAt)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "INSERT INTO transfers.signing_pack ("
+                + DETAILS
+                + ", id, form_id, prepared_at, signed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                + " ON CONFLICT DO NOTHING")) {
+      fill(change, patient, null);
+      change.setObject(8, pack);
+      change.setObject(9, form);
+      change.setObject(10, signedAt.atOffset(ZoneOffset.UTC));
+      change.setObject(11, signedAt.atOffset(ZoneOffset.UTC));
+      return change.executeUpdate() == 1;
     }
   }
 
@@ -386,7 +434,8 @@ final class PackRows {
   }
 
   /**
-   * Nothing when the practice can start so many Requests now, or else the moment when it can.
+   * Nothing when the practice can start so many Requests now, or else the moment when it can. Only
+   * those count that somebody of it prepared, so that nobody can use them up from outside.
    *
    * @param limit in 24 hours, never less than the number of new ones
    */
@@ -395,8 +444,10 @@ final class PackRows {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT created_at FROM transfers.request WHERE created_at > ?
-            ORDER BY created_at DESC OFFSET ? LIMIT 1\
+            SELECT r.created_at FROM transfers.request r
+            WHERE r.created_at > ? AND EXISTS (SELECT FROM transfers.signing_pack p
+              WHERE p.id = r.pack_id AND p.prepared_by IS NOT NULL)
+            ORDER BY r.created_at DESC OFFSET ? LIMIT 1\
             """)) {
       question.setObject(1, now.minus(DAY).atOffset(ZoneOffset.UTC));
       question.setInt(2, limit - more);

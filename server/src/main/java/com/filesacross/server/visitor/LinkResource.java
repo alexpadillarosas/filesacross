@@ -104,6 +104,32 @@ public class LinkResource {
   }
 
   /**
+   * What a link is good for. The page of the Request says itself when its time is over, and that is
+   * open only after the code. So whoever has nothing but the link hears that it works as long as a
+   * code opens it.
+   */
+  @Schema(name = "ShownLinkState")
+  public enum ShownState {
+    WORKS,
+    ON_HOLD,
+    ENDED,
+    STOPPED,
+    LOCKED,
+    EXPIRED;
+
+    private static ShownState of(LinkState state) {
+      return switch (state) {
+        case WORKS, FINISHING -> WORKS;
+        case ON_HOLD -> ON_HOLD;
+        case ENDED -> ENDED;
+        case STOPPED -> STOPPED;
+        case LOCKED -> LOCKED;
+        case EXPIRED -> EXPIRED;
+      };
+    }
+  }
+
+  /**
    * @param link names it in every other call
    * @param practice left out while nobody may know it
    * @param codesSent to send back with the next press for a code
@@ -117,7 +143,7 @@ public class LinkResource {
       requiredProperties = {"link", "state", "codesSent", "codeOpen", "rememberDays", "codeSent"})
   public record ShownLinkAnswer(
       UUID link,
-      LinkState state,
+      ShownState state,
       AskingPracticeAnswer practice,
       int codesSent,
       boolean codeOpen,
@@ -495,7 +521,7 @@ public class LinkResource {
   static ShownLinkAnswer body(LinkAnswer.Shown shown) {
     return new ShownLinkAnswer(
         shown.link(),
-        shown.state(),
+        ShownState.of(shown.state()),
         shown.practiceName() == null
             ? null
             : new AskingPracticeAnswer(shown.practiceName(), shown.practicePhone()),

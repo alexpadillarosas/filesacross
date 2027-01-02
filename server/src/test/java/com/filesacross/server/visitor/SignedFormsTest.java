@@ -394,7 +394,7 @@ class SignedFormsTest {
                 FROM transfers.signing_pack p JOIN transfers.signed_form s ON s.pack_id = p.id
                   JOIN transfers.request r ON r.pack_id = p.id\
                 """))
-        .containsExactly("t 2026-12-24 01:01:30+00 2 t");
+        .containsExactly("t 2026-12-24 01:01:30+00 3 t");
 
     var file = StoredFiles.read(storedName());
     assertThat(
@@ -1014,7 +1014,7 @@ class SignedFormsTest {
     var words = new Properties();
     try (var file =
         new InputStreamReader(
-            FormWords.class.getResourceAsStream("form-words-2.properties"), UTF_8)) {
+            FormWords.class.getResourceAsStream("form-words-3.properties"), UTF_8)) {
       words.load(file);
     }
     words.setProperty("money", "These words are new.");
@@ -1025,7 +1025,7 @@ class SignedFormsTest {
   @Test
   void newWordsMustBeReadBeforeTheyAreSigned() throws Exception {
     var signature = drawn();
-    QuarkusMock.installMockForType(new FormWords(3, otherWords()), FormWords.class);
+    QuarkusMock.installMockForType(new FormWords(4, otherWords()), FormWords.class);
     assertRefused(sign(signature), 409, "pack-changed");
     assertNothingSigned();
     // The same version of the details, but other words.
@@ -1035,7 +1035,7 @@ class SignedFormsTest {
         .body("says.know[1]", equalTo("These words are new."));
     sign(drawn()).then().statusCode(204);
     assertThat(helper.asAdministrator("SELECT words FROM transfers.signed_form"))
-        .containsExactly("3");
+        .containsExactly("4");
     assertThat(new String(StoredFiles.read(storedName()), UTF_8)).contains("These words are new.");
   }
 
@@ -1043,7 +1043,7 @@ class SignedFormsTest {
   void whatWasSignedWithEarlierWordsStaysAsItWas() throws Exception {
     sign(drawn()).then().statusCode(204);
     var signed = StoredFiles.read(storedName());
-    QuarkusMock.installMockForType(new FormWords(3, otherWords()), FormWords.class);
+    QuarkusMock.installMockForType(new FormWords(4, otherWords()), FormWords.class);
     assertThat(openSigned().asByteArray()).isEqualTo(signed);
     assertThat(new String(signed, UTF_8)).contains("FilesAcross never asks you for money.");
   }
@@ -1059,7 +1059,9 @@ class SignedFormsTest {
             1,
             "3b8d80e7e64d9e6bd7b6973632ea258c7e04937ed727d9630c7fdaac1ee7d02a",
             2,
-            "48d0dcb1dc58f9320eaa31383b66e721a3c58e18229f59118d65f90a01aaf3b0");
+            "48d0dcb1dc58f9320eaa31383b66e721a3c58e18229f59118d65f90a01aaf3b0",
+            3,
+            "b17d1c14fc839f497baa0307367b6ac6dcc4b7a6b3c93c0776e423c32238b7a7");
     assertThat(versions).containsKey(FormWords.VERSION);
     for (var version : versions.entrySet()) {
       var file =

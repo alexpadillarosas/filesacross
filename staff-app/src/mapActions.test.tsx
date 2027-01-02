@@ -158,6 +158,11 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/{request}/unlock': {
     ...{ ...SHORT, in: 'locked', press: () => press(words.linkLock.unlock) },
   },
+  'POST requests/{request}/extend': {
+    ...SHORT,
+    in: 'extendable',
+    press: () => press(words.linkTime.extend.replace('{{day}}', longDate('2027-03-22', 'en-AU'))),
+  },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
   'POST signing-packs/{pack}/patient-check': {
@@ -410,10 +415,11 @@ const controls = (inside: string) => {
 describe('everything that can be pressed or filled in', () => {
   /** The only ones that one of the two has and the other doesn't. */
   const ONLY_THERE = ['a Map /map/one', 'a All requests /requests', 'a Back to Home /'];
-  const ONLY_HERE = [
-    'button Close',
-    'a Open its own page /requests/one',
-    'a All open Requests to Harbour Medical /map/old-practice/harbour',
+  const onlyHere = (now: Situation) => [
+    ...['button Close', 'a Open its own page /requests/one'],
+    now === 'fromWebsite'
+      ? 'a All open Requests to Old Wharf Clinic /map/old-practice/pack_typed'
+      : 'a All open Requests to Harbour Medical /map/old-practice/harbour',
   ];
 
   it.each(
@@ -429,7 +435,7 @@ describe('everything that can be pressed or filled in', () => {
       expect(all.includes(`button ${words.viewed.show}`)).toBe(role === 'PRACTICE_ADMIN');
     }
     expect(onPage.slice(-3)).toEqual(ONLY_THERE);
-    expect(inPanel.slice(0, 3)).toEqual(ONLY_HERE);
+    expect(inPanel.slice(0, 3)).toEqual(onlyHere(now));
     expect(inPanel.slice(3)).toEqual(onPage.slice(0, -3));
     expect(onPage.length).toBeGreaterThan(5);
   });
@@ -495,7 +501,7 @@ describe('while names are hidden', () => {
   /** Everything that somebody can do there without seeing whose it is. */
   const WITHOUT_NAMES: Record<Situation, string[]> = {
     toSign: [TO_FORM, ...DEVICES, ...ENDS],
-    fromWebsite: [TO_FORM, ...ENDS],
+    fromWebsite: [TO_FORM],
     toSend: [TO_FORM, URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     notChecked: [
       ...[TO_FORM, 'button Go to the check of the patient', 'button Go to the check of who signed'],
@@ -506,6 +512,7 @@ describe('while names are hidden', () => {
     pausable: [TO_FORM, 'button Pause reminders', ...ENDS],
     paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
     locked: [TO_FORM, 'button Unlock the link', ...ENDS],
+    extendable: [TO_FORM, 'button Extend until 22 March 2027', ...ENDS],
     asksForHelp: [TO_FORM, SHOW, 'button Resume', ...ENDS],
     refused: [TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
     toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],

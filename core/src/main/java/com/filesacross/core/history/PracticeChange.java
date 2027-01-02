@@ -46,7 +46,8 @@ public record PracticeChange(
     PALETTE,
     ROLE,
     NUMBER_CALLED,
-    EMAIL
+    EMAIL,
+    PUBLIC_PAGE_ADDRESS
   }
 
   /**

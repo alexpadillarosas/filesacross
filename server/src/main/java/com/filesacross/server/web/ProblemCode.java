@@ -186,6 +186,8 @@ public enum ProblemCode {
   NOTE_DELETED(409, "note-deleted"),
   /** The link of the Old Practice is over, so letting it go on would help nobody. */
   LINK_ENDED(409, "link-ended"),
+  /** That link works as long as any link can, so nobody can give it more time. */
+  LINK_LONGEST(409, "link-longest"),
   /** There is an answer already, which counts. The answer says which. */
   ALREADY_ANSWERED(409, "already-answered"),
   /** Every Request of it ended. */
@@ -285,6 +287,48 @@ public enum ProblemCode {
   LINK_TOO_SHORT(409, "link-too-short"),
   /** Days for the reminders of this Request were changed too often. The answer says when again. */
   DATE_LIMIT(429, "date-limit"),
+  /**
+   * No public page can be used at this address, or it isn't open in this browser. The same for
+   * every reason and for an address that nobody has, so nobody learns more.
+   */
+  PAGE_NOT_AVAILABLE(404, "page-not-available"),
+  /**
+   * There were too many searches from this browser or this internet connection within an hour.
+   * Nothing was looked for.
+   */
+  PAGE_SEARCH_LIMIT(429, "page-search-limit"),
+  /** The form of a public page. The answer names everything that must be corrected. */
+  PUBLIC_FORM_WRONG(422, "public-form-wrong"),
+  /** This server has no public pages yet, so none can be switched on. */
+  PUBLIC_PAGES_CLOSED(409, "public-pages-closed"),
+  /** The page showed something else about the public page. Nothing was changed. */
+  PUBLIC_PAGE_CHANGED(409, "public-page-changed"),
+  /**
+   * It has characters that no address can have, or the wrong length. The answer proposes another.
+   */
+  ADDRESS_MISSHAPEN(422, "address-misshapen"),
+  /**
+   * It is taken, looks like a taken one, or is reserved. The answer doesn't say which, and proposes
+   * another.
+   */
+  ADDRESS_NOT_FREE(422, "address-not-free"),
+  /** One that the page has already looks the same, so it leads there. Nothing was changed. */
+  ADDRESS_OPENS_PAGE(409, "address-opens-page"),
+  /** Too many addresses were refused for this practice. The answer says when again. */
+  ADDRESS_LIMIT(429, "address-limit"),
+  /**
+   * There were too many codes for public pages within an hour: for this browser, this internet
+   * connection, this page or all of them. The answer doesn't say which. Nothing was sent.
+   */
+  PAGE_CODES_LIMIT(429, "page-codes-limit"),
+  /** Too many wrong codes from this browser or this internet connection. Nothing was compared. */
+  PAGE_CODE_BLOCKED(429, "page-code-blocked"),
+  /** The email address on the form isn't confirmed for it. Nothing was signed. */
+  PAGE_CODE_NEEDED(409, "page-code-needed"),
+  /** The form of a public page says something else now. The answer has it. Nothing was signed. */
+  PUBLIC_FORM_CHANGED(409, "public-form-changed"),
+  /** It was signed before, and said something else then. */
+  PUBLIC_FORM_SIGNED_BEFORE(409, "public-form-signed-before"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

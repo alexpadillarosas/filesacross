@@ -864,6 +864,13 @@ class WithdrawSentRequestTest {
     emails.sendDue();
     assertThat(page(other).getString("stop.telling")).isEqualTo("EMAIL");
     outsideWork.runDue();
+    // One whose link still waits for somebody would end with the time of that link.
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET status = 'BEING_CHECKED' WHERE id = '%s'\
+        """
+            .formatted(other.request()));
     for (var year = 0; year < 7; year++) {
       clock.forward(Duration.ofDays(365));
       helper.asAdministrator("UPDATE core.job SET due_at = '%s'".formatted(clock.instant()));

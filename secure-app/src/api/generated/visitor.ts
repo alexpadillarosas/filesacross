@@ -476,6 +476,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/links/{link}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Invitation */
+        post: operations["answerInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/links/{link}/leave": {
         parameters: {
             query?: never;
@@ -487,6 +504,23 @@ export interface paths {
         put?: never;
         /** Leave Link */
         post: operations["leaveLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/links/{link}/released": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Were Files Released */
+        post: operations["wereFilesReleased"];
         delete?: never;
         options?: never;
         head?: never;
@@ -578,6 +612,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/public-pages/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Public Page */
+        post: operations["openPublicPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/public-pages/{page}/codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask For Page Code */
+        post: operations["askForPageCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/public-pages/{page}/codes/enter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enter Page Code */
+        post: operations["enterPageCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/public-pages/{page}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Continue On Public Page */
+        post: operations["continueOnPublicPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/public-pages/{page}/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Public Form */
+        post: operations["checkPublicForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/public-pages/{page}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search From Public Page */
+        post: operations["searchFromPublicPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/public-pages/{page}/signature": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign Public Form */
+        post: operations["signPublicForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/references/ask": {
         parameters: {
             query?: never;
@@ -645,6 +798,10 @@ export interface components {
         AddedFile: {
             file: components["schemas"]["UUID"];
         };
+        AnswerInvitationRequest: {
+            answer: components["schemas"]["InvitationAnswer"];
+            wording: components["schemas"]["Wording"];
+        };
         /** @enum {string} */
         AnswerKind: "NEEDS_HELP" | "PHONE_FIRST" | "NOT_A_PATIENT" | "CANNOT_SEND";
         AnswerProblem: {
@@ -663,6 +820,8 @@ export interface components {
             name: string;
             phone: string;
         };
+        /** @enum {string} */
+        AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
         /** @enum {string} */
         Authority: "PARENT" | "GUARDIAN" | "ATTORNEY" | "OTHER";
         CancelRequest: {
@@ -698,6 +857,11 @@ export interface components {
             code: string;
             remember: boolean;
         };
+        EnterPageCodeRequest: {
+            form: components["schemas"]["UUID"];
+            email: string;
+            code: string;
+        };
         EnterReferenceCodeRequest: {
             reference: string;
             code: string;
@@ -709,6 +873,10 @@ export interface components {
             label: string;
             value: string;
         };
+        /** @enum {string} */
+        FormFault: "MISSING" | "TOO_LONG" | "LIKE_NUMBER" | "OTHER_SIGNS" | "LIKE_ADDRESS" | "LIKE_SENTENCE" | "WRONG" | "IN_FUTURE" | "TWICE" | "TOO_MANY";
+        /** @enum {string} */
+        FormField: "NAME" | "DATE_OF_BIRTH" | "PREVIOUS_NAME" | "EMAIL" | "PHONE" | "CONTACT" | "SIGNER_NAME" | "SIGNER_EMAIL" | "SIGNER_PHONE" | "AUTHORITY" | "AUTHORITY_WORDS" | "OLD_PRACTICES" | "OLD_PRACTICE" | "OLD_PRACTICE_NAME" | "OLD_PRACTICE_SUBURB" | "HELPER";
         FormFromEmail: {
             form: components["schemas"]["UUID"];
             device: components["schemas"]["SigningDevice"];
@@ -742,6 +910,8 @@ export interface components {
          * @example 2022-03-10T16:15:50Z
          */
         Instant: string;
+        /** @enum {string} */
+        InvitationAnswer: "YES";
         KeptAnswer: {
             answer?: components["schemas"]["AnswerKind"];
             answers: components["schemas"]["AnswerKind"][];
@@ -765,8 +935,6 @@ export interface components {
             triesLeft?: number;
             nextAt?: components["schemas"]["Instant"];
         };
-        /** @enum {string} */
-        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED";
         LinkTime: {
             /** Format: int64 */
             secondsLeft: number;
@@ -794,12 +962,36 @@ export interface components {
          * @example 2022-03-10
          */
         LocalDate: string;
+        NamedOldPracticeRequest: {
+            name?: string;
+            suburb?: string;
+            state?: components["schemas"]["AustralianState"];
+        };
         OpenFormRequest: {
             code: string;
         };
         OpenLinkRequest: {
             token: string;
             reopen: boolean;
+        };
+        OpenPage: {
+            page: components["schemas"]["UUID"];
+            visit: components["schemas"]["UUID"];
+            name: string;
+            phone: string;
+            colour?: string;
+            /** Format: int32 */
+            mostOldPractices: number;
+            /** Format: int32 */
+            codesPerHour: number;
+            /** Format: int64 */
+            secondsLeft: number;
+            /** Format: int64 */
+            secondsUntilWarning: number;
+            canStay: boolean;
+        };
+        OpenPageRequest: {
+            address: string;
         };
         OpenedForm: {
             form: components["schemas"]["UUID"];
@@ -809,6 +1001,24 @@ export interface components {
             /** Format: int64 */
             secondsUntilWarning: number;
             canStay: boolean;
+        };
+        PageCodeAsked: {
+            /** Format: int64 */
+            minutes: number;
+            /** Format: int32 */
+            codesPerHour: number;
+        };
+        PageCodeBlockedProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            /** Format: int64 */
+            minutes: number;
+        };
+        PageCodeRequest: {
+            form: components["schemas"]["UUID"];
+            email: string;
         };
         PartAddress: {
             address: string;
@@ -823,6 +1033,62 @@ export interface components {
             /** Format: int32 */
             status: number;
             code: string;
+        };
+        PublicForm: {
+            isUnder18: boolean;
+            takenAs: components["schemas"]["TakenAs"][];
+            fingerprint: string;
+            name: string;
+            born: string;
+            intro: string;
+            detailsHeading: string;
+            details: components["schemas"]["FormDetail"][];
+            who?: components["schemas"]["FormWho"];
+            agreeHeading: string;
+            oldPractices: string[];
+            knowHeading: string;
+            know: string[];
+            question: string;
+            yes: string;
+            agreement: string;
+            ownSignature: string;
+        };
+        PublicFormConflict: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            form?: components["schemas"]["PublicForm"];
+        };
+        PublicFormProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            wrong: components["schemas"]["WrongInPublicForm"][];
+        };
+        PublicFormRequest: {
+            form: components["schemas"]["UUID"];
+            name?: string;
+            dateOfBirth?: string;
+            previousName?: string;
+            email?: string;
+            phone?: string;
+            helper?: string;
+            signer?: components["schemas"]["TypedSignerRequest"];
+            oldPractices: components["schemas"]["NamedOldPracticeRequest"][];
+        };
+        PublicOldPractice: {
+            name: string;
+            suburb: string;
+            state: components["schemas"]["AustralianState"];
+        };
+        PublicSearch: {
+            oldPractices: components["schemas"]["PublicOldPractice"][];
+            hasMore: boolean;
+        };
+        PublicSearchRequest: {
+            text: string;
         };
         ReferenceCode: {
             /** Format: int32 */
@@ -844,6 +1110,13 @@ export interface components {
         };
         /** @enum {string} */
         RefusedWhy: "VIRUS" | "PASSWORD" | "NOT_SCANNABLE" | "NOT_ACCEPTED" | "WRONG_KIND" | "DAMAGED" | "TOO_MUCH" | "OTHER_PERSON" | "SEVERAL_PEOPLE" | "NOT_THEIRS";
+        Released: {
+            released: boolean;
+            at?: components["schemas"]["Instant"];
+            files: string[];
+            leftOut: components["schemas"]["RefusedWhy"][];
+            address?: string;
+        };
         ReminderDayProblem: {
             type: string;
             /** Format: int32 */
@@ -906,7 +1179,7 @@ export interface components {
         };
         ShownLink: {
             link: components["schemas"]["UUID"];
-            state: components["schemas"]["LinkState"];
+            state: components["schemas"]["ShownLinkState"];
             practice?: components["schemas"]["AskingPractice"];
             /** Format: int32 */
             codesSent: number;
@@ -916,10 +1189,21 @@ export interface components {
             codeSent: boolean;
             visit?: components["schemas"]["LinkTime"];
         };
+        /** @enum {string} */
+        ShownLinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED" | "EXPIRED";
         SignFormRequest: {
             fingerprint: string;
             helper?: string;
             signer?: components["schemas"]["TypedSignerRequest"];
+            confirmed: boolean;
+            method: components["schemas"]["SigningMethod"];
+            strokes?: number[][];
+            typedName?: string;
+            ticked?: boolean;
+        };
+        SignPublicFormRequest: {
+            details: components["schemas"]["PublicFormRequest"];
+            fingerprint: string;
             confirmed: boolean;
             method: components["schemas"]["SigningMethod"];
             strokes?: number[][];
@@ -960,7 +1244,7 @@ export interface components {
             wrong: components["schemas"]["WrongSigner"][];
         };
         /** @enum {string} */
-        SigningDevice: "TABLET" | "PHONE" | "EMAIL";
+        SigningDevice: "TABLET" | "PHONE" | "EMAIL" | "PUBLIC_PAGE";
         /** @enum {string} */
         SigningMethod: "DRAWN" | "TYPED";
         SignsFor: {
@@ -974,6 +1258,8 @@ export interface components {
         SystemStatus: {
             status: components["schemas"]["SystemState"];
         };
+        /** @enum {string} */
+        TakenAs: "LISTED" | "TYPED";
         TypedSignerRequest: {
             name?: string;
             email?: string;
@@ -1019,6 +1305,7 @@ export interface components {
         };
         UploadedFiles: {
             open: boolean;
+            timeOver: boolean;
             files: components["schemas"]["UploadedFile"][];
             refused: components["schemas"]["RefusedFile"][];
             sent?: components["schemas"]["SentRecords"];
@@ -1046,7 +1333,15 @@ export interface components {
         /** @enum {string} */
         Why: "KIND" | "EMPTY" | "TOO_LARGE" | "TOO_MANY" | "NAME";
         /** @enum {string} */
+        Wording: "FIRST";
+        /** @enum {string} */
         WrongDay: "MISSING" | "NO_SUCH_DAY" | "TOO_EARLY" | "TOO_LATE";
+        WrongInPublicForm: {
+            field: components["schemas"]["FormField"];
+            fault: components["schemas"]["FormFault"];
+            /** Format: int32 */
+            place?: number;
+        };
         /** @enum {string} */
         WrongSignature: "NOT_CONFIRMED" | "NOT_DRAWN" | "NAME_MISSING" | "OTHER_NAME" | "NOT_TICKED";
         /** @enum {string} */
@@ -3112,6 +3407,66 @@ export interface operations {
             };
         };
     };
+    answerInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description It is kept. A second one changes nothing */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for everybody who doesn't hear of the release either, and when the address isn't usable any more. Trying again doesn't help */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     leaveLink: {
         parameters: {
             query?: never;
@@ -3140,6 +3495,55 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    wereFilesReleased: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the practice has what was sent with this link. False for everybody whose browser didn't have it open after the code, also for a link that doesn't exist */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Released"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3505,6 +3909,466 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when the store doesn't answer, the PDF can't be made or it takes too long. No download was recorded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openPublicPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenPageRequest"];
+            };
+        };
+        responses: {
+            /** @description The page is open in this browser */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenPage"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-not-available, the same for every reason and for an address that nobody has */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    askForPageCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description If the address is right and hasn't had too many, a code is on its way. It is the same answer otherwise */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageCodeAsked"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-not-available, also when it isn't open in this browser */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description email-wrong, because it can't be an address */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-codes-limit, for this browser, this internet connection, this page or all pages within an hour. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long or too many ask at once */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    enterPageCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnterPageCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description It was right, and is used up. The form can be signed with this address */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-not-available, also when it isn't open in this browser */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description wrong-code, for every code that confirms nothing, whatever the reason */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-code-blocked, after too many wrong ones from this browser or this internet connection. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PageCodeBlockedProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long or too many ask at once. The code can count as a wrong one all the same */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    continueOnPublicPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page is still open, with what it shows now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenPage"];
+                };
+            };
+            /** @description page-not-available, as above, and when it isn't open in this browser */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkPublicForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicFormRequest"];
+            };
+        };
+        responses: {
+            /** @description What the form says with these details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicForm"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-not-available, also when it isn't open in this browser */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description public-form-wrong, with everything that must be corrected */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PublicFormProblem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long or too many ask at once */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchFromPublicPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Those that fit */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicSearch"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-not-available, also when it isn't open in this browser */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-search-limit, for this browser or this internet connection within an hour. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long or too many ask at once */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    signPublicForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignPublicFormRequest"];
+            };
+        };
+        responses: {
+            /** @description It is signed, now or exactly like this before. The practice has it, and nothing was sent */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-not-available, also when it isn't open in this browser */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-code-needed, because the address on the form isn't confirmed for it. Or public-form-changed, with what the form says now. Or public-form-signed-before, when this form was signed already and said something else then. Nothing was signed now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PublicFormConflict"];
+                };
+            };
+            /** @description public-form-wrong, with everything that must be corrected, or signature-wrong, with everything that is missing. Nothing was signed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PublicFormProblem"] | components["schemas"]["SignatureProblem"];
+                };
+            };
+            /** @description too-many-tries, when too many were begun and not finished. Or too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable. It can be sent again, and is never signed twice */
             503: {
                 headers: {
                     [name: string]: unknown;

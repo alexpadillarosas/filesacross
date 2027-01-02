@@ -7,6 +7,9 @@ import { withPatientCheck, withSignerCheck } from './features/requests/checks';
 import { AnswerPart } from './features/requests/AnswerPart';
 import { FilesPart } from './features/requests/FilesPart';
 import { LinkLock } from './features/requests/LinkLock';
+import { LinkTime } from './features/requests/LinkTime';
+import { isFromPublicPage } from './features/requests/form';
+import { CheckFirst } from './features/requests/Missing';
 import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { EntryNews } from './features/requests/EntryNews';
@@ -316,6 +319,7 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
  */
 const WITHOUT_NAMES: ReadonlySet<string> = new Set([
   ...['facts', 'entry', 'form', 'answer', 'files', 'send', 'lock', 'corrected', 'signing', 'stop'],
+  ...['linkTime', 'website'],
 ]);
 
 interface PartsProps extends Required<OpenedPartsProps> {
@@ -338,6 +342,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
   return [
     { name: 'facts', part: <RequestFacts request={shown} isShort={isShort} /> },
     { name: 'entry', part: <EntryNews request={shown} /> },
+    { name: 'website', part: status === 'NEW_FROM_WEBSITE' && <CheckFirst /> },
     {
       name: 'form',
       part: (
@@ -350,6 +355,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
     { name: 'files', part: <FilesPart request={shown} /> },
     { name: 'send', part: <SendRequest {...all} request={shown} /> },
     { name: 'lock', part: <LinkLock {...all} request={shown} /> },
+    { name: 'linkTime', part: <LinkTime {...all} request={shown} /> },
     {
       name: 'patientCheck',
       part: (
@@ -372,7 +378,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
     },
     {
       name: 'corrected',
-      part: status === 'READY_TO_SEND' && !isStopped && (
+      part: status === 'READY_TO_SEND' && !isStopped && !isFromPublicPage(shown) && (
         <Link to={`/prepare/${pack}/corrected`} className={LINK}>
           {words.corrected}
         </Link>
