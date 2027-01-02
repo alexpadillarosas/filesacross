@@ -14,6 +14,11 @@ export interface PageView {
   warning: { minutes: number; isLast: boolean } | undefined;
   /** Somebody asked for more time, and the server didn't answer. */
   unreachable: boolean;
+  /**
+   * Goes up when the visit is over. Whatever was typed before belongs to nobody any more, and is
+   * thrown away. Another secret for the same visit, such as from a second window, changes nothing.
+   */
+  round: number;
 }
 
 /** In milliseconds, between two times that the server hears that somebody is there. */
@@ -21,7 +26,12 @@ const BETWEEN = 60_000;
 /** Sooner while nothing was heard, because the time goes on. */
 const BETWEEN_TRIES = 5_000;
 
-const START: PageView = { place: { at: 'opening' }, warning: undefined, unreachable: false };
+const START: PageView = {
+  place: { at: 'opening' },
+  warning: undefined,
+  unreachable: false,
+  round: 0,
+};
 
 export type PageVisit = ReturnType<typeof createPageVisit>;
 
@@ -37,7 +47,8 @@ export function createPageVisit(address: string) {
   let asked: Moment | undefined;
   /** When the server was asked last, whatever became of it. */
   let triedAt: Moment | undefined;
-  let isAsking = false;
+  /** What the server is being asked at the moment. */
+  let asking: Promise<void> | undefined;
   /** Somebody has read that the longest time is nearly over. */
   let hasSeenLast = false;
   let isStopped = false;
@@ -49,12 +60,17 @@ export function createPageVisit(address: string) {
     });
   }
 
-  async function ask(work: () => Promise<OpenPage | 'not-available'>) {
-    isAsking = true;
+  function ask(work: () => Promise<OpenPage | 'not-available'>) {
+    asking = answered(work).finally(() => {
+      asking = undefined;
+    });
+    return asking;
+  }
+
+  async function answered(work: () => Promise<OpenPage | 'not-available'>) {
     const at = moment();
     triedAt = at;
     const answer = await work().catch(() => undefined);
-    isAsking = false;
     if (isStopped) {
       return;
     }
@@ -68,9 +84,16 @@ export function createPageVisit(address: string) {
       asked = undefined;
       set({ place: { at: answer }, warning: undefined, unreachable: false });
     } else {
+      const isAnother =
+        asked !== undefined && view.place.at === 'shown' && view.place.page.visit !== answer.visit;
       asked = at;
       hasSeenLast &&= !answer.canStay;
-      set({ place: { at: 'shown', page: answer }, warning: undefined, unreachable: false });
+      set({
+        place: { at: 'shown', page: answer },
+        warning: undefined,
+        unreachable: false,
+        round: view.round + (isAnother ? 1 : 0),
+      });
     }
   }
 
@@ -82,13 +105,30 @@ export function createPageVisit(address: string) {
     return answer === 'not-available' ? openPublicPage(address) : answer;
   }
 
+  const again = (page: string) => (asked ? ask(() => stay(page)) : open());
+
+  /**
+   * Another window of this browser can have opened the page again at the same moment, and then the
+   * server didn't know the secret that was sent.
+   *
+   * @returns whether it is still the same visit, so that the same can be asked once more
+   */
+  async function isStillOpen() {
+    const { place, round } = view;
+    if (place.at !== 'shown') {
+      return false;
+    }
+    await (asking ?? again(place.page.page));
+    return view.place.at === 'shown' && view.round === round && asked !== undefined;
+  }
+
   /** Somebody is there. */
   function goOn() {
     const { place } = view;
-    if (place.at !== 'shown' || isAsking) {
+    if (place.at !== 'shown' || asking) {
       return;
     }
-    void (asked ? ask(() => stay(place.page.page)) : open());
+    void again(place.page.page);
   }
 
   const wasTriedWithin = (time: number) => triedAt !== undefined && since(triedAt) < time;
@@ -113,7 +153,7 @@ export function createPageVisit(address: string) {
       asked = undefined;
       triedAt = undefined;
       hasSeenLast = false;
-      set({ warning: undefined, unreachable: false });
+      set({ warning: undefined, unreachable: false, round: view.round + 1 });
       return;
     }
     const isLast = !place.page.canStay;
@@ -128,7 +168,7 @@ export function createPageVisit(address: string) {
   function onLook() {
     if (document.visibilityState === 'visible') {
       tick();
-      if (wasTriedWithin(BETWEEN_TRIES) || isAsking) {
+      if (wasTriedWithin(BETWEEN_TRIES) || asking) {
         return;
       }
       if (view.place.at === 'not-available') {
@@ -150,7 +190,7 @@ export function createPageVisit(address: string) {
     },
     start() {
       isStopped = false;
-      if (!isAsking) {
+      if (!asking) {
         void open();
       }
       const clock = setInterval(tick, 1000);
@@ -170,12 +210,13 @@ export function createPageVisit(address: string) {
       };
     },
     openAgain: () => {
-      if (!isAsking) {
+      if (!asking) {
         set({ place: { at: 'opening' } });
         void open();
       }
     },
     needMoreTime: goOn,
+    isStillOpen,
     /** The page stays as long as it can. */
     seenLast: () => {
       hasSeenLast = true;

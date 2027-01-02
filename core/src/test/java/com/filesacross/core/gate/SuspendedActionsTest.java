@@ -42,7 +42,9 @@ class SuspendedActionsTest {
           PREPARE_REQUEST,
           SEND_REQUEST,
           USE_PUBLIC_PAGE,
-          SWITCH_PUBLIC_PAGE_ON ->
+          SWITCH_PUBLIC_PAGE_ON,
+          SEARCH_FROM_PUBLIC_PAGE,
+          CHECK_PUBLIC_FORM ->
           Stopped.BY_BOTH;
       case SEE_OWN_PRACTICE,
           SEE_PRACTICE_DETAILS,
@@ -246,7 +248,7 @@ class SuspendedActionsTest {
         stopped != Stopped.BY_BOTH
             ? ALLOWED
             // Who has a public page open never learns why it stopped.
-            : action == Action.USE_PUBLIC_PAGE ? NOT_POSSIBLE_NOW : PRODUCT_OFF;
+            : action.who() == Action.Who.PAGE_VISITOR ? NOT_POSSIBLE_NOW : PRODUCT_OFF;
     var usual = callersOf(practice(false, true));
     var asked = 0;
     for (var index = 0; index < usual.size(); index++) {

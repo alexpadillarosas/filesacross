@@ -355,7 +355,11 @@ public enum Action implements Gate.Rule {
    */
   SEE_RELEASE(Who.ANYONE),
   /** That one can also say once that it wants to hear of FilesAcross. */
-  ANSWER_INVITATION(Who.ANYONE);
+  ANSWER_INVITATION(Who.ANYONE),
+  /** Of those who are asked, only what everybody may know, for the form on that page. */
+  SEARCH_FROM_PUBLIC_PAGE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** What was typed on that page, to show the form with it. Nothing of it is stored. */
+  CHECK_PUBLIC_FORM(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */

@@ -292,6 +292,13 @@ public enum ProblemCode {
    * every reason and for an address that nobody has, so nobody learns more.
    */
   PAGE_NOT_AVAILABLE(404, "page-not-available"),
+  /**
+   * There were too many searches from this browser or this internet connection within an hour.
+   * Nothing was looked for.
+   */
+  PAGE_SEARCH_LIMIT(429, "page-search-limit"),
+  /** The form of a public page. The answer names everything that must be corrected. */
+  PUBLIC_FORM_WRONG(422, "public-form-wrong"),
   /** This server has no public pages yet, so none can be switched on. */
   PUBLIC_PAGES_CLOSED(409, "public-pages-closed"),
   /** The page showed something else about the public page. Nothing was changed. */
