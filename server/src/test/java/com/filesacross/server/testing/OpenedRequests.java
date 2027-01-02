@@ -318,7 +318,12 @@ public class OpenedRequests {
 
   /** The link that works now, whose email waits alone, in a browser of its own. */
   public Opened openNewest(Opened before) {
-    var token = remember(SentEmails.tokenIn(newEmail()));
+    return openFrom(before, newEmail());
+  }
+
+  /** The same from an email that has left already. */
+  public Opened openFrom(Opened before, Email email) {
+    var token = remember(SentEmails.tokenIn(email));
     var link =
         helper
             .asAdministrator(
