@@ -175,7 +175,7 @@ public record SigningPack(
    * whoever signed is never missing then, because nobody can take it away.
    */
   private boolean isOnlyForMoreFiles() {
-    return true;
+    return isSigned && requests.stream().anyMatch(request -> request.status() == Status.COMPLETE);
   }
 
   /** Whether Staff must still look at what somebody signed on the public page. */
