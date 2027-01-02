@@ -373,6 +373,23 @@ class NeedsYouTest {
     sameEverywhere(all.one());
   }
 
+  /** The release before left such a moment there when a Request was sent again. */
+  @Test
+  void remindersThatRanOutBeforeItWasSentAgainAreNoTask() {
+    ways.begin();
+    var which = all.opened();
+    for (var isAfter : List.of(false, true)) {
+      change(
+          """
+          UPDATE transfers.request r SET reminders_ran_out_at = (
+            SELECT max(s.sent_at) %s interval '1 second' FROM transfers.request_sending s
+            WHERE s.request_id = r.id) WHERE r.id = '%s'\
+          """
+              .formatted(isAfter ? "+" : "-", which.request()));
+      assertThat(reasonsOf(which)).isEqualTo(isAfter ? List.of("RAN_OUT") : List.of());
+    }
+  }
+
   @Test
   void aLinkAtItsLongestLifeIsNoTask() {
     ways.begin();
@@ -854,9 +871,11 @@ class NeedsYouTest {
             .formatted(call));
     var first = refused(null, false, "2026-12-04T00:00:00Z");
     var third = refused(null, false, "2026-12-06T00:00:00Z");
+    // At the moment of the call, and so by the ID of the row, which is the same each time.
+    var fifth = refused(null, false, "2026-12-07T00:00:00Z");
     var last = refused(null, false, "2026-12-08T00:00:00Z");
     assertThat(seen.ids(all.one()))
-        .containsExactly(first, "patient-" + which.request(), third, "call-" + call, last);
+        .containsExactly(first, "patient-" + which.request(), third, "call-" + call, fifth, last);
   }
 
   /** Each of the other two decisions, and only when nothing else is missing. */

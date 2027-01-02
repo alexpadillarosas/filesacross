@@ -27,7 +27,7 @@ public enum TaskReason {
   /** They were deleted, because nobody confirmed them in time. */
   NOT_COLLECTED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
   /** A call to the Patient, or to whoever signed. One for each {@link PatientMessage}. */
-  TELL_PATIENT(TaskStep.PHONE_PATIENT, Action.END_PATIENT_CALL),
+  TELL_PATIENT(TaskStep.PHONE_PATIENT, Action.END_CALL_TO_PERSON),
   // About the form, and so about every Request of it.
   FORM_RETURNED(TaskStep.CORRECT_FORM, Action.CHANGE_REQUEST),
   FORM_ADDRESS(TaskStep.SEND_FORM_AGAIN, Action.EMAIL_FORM),

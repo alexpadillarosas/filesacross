@@ -819,7 +819,7 @@ class TeamTest {
     END_PAUSE,
     ADD_NOTE,
     CHOOSE_CALL_AGAIN,
-    END_PATIENT_CALL,
+    END_CALL_TO_PERSON,
     EMAIL_FORM,
     DOWNLOAD_FILE,
     // Staff may not do these.
@@ -1301,7 +1301,7 @@ class TeamTest {
                       "4/1/2027",
                       "version",
                       "000000"));
-          case END_PATIENT_CALL ->
+          case END_CALL_TO_PERSON ->
               postIn(
                   session,
                   own + "/requests/%s/told".formatted(both.one().request()),
@@ -1402,7 +1402,7 @@ class TeamTest {
         "END_PAUSE",
         "ADD_NOTE",
         "CHOOSE_CALL_AGAIN",
-        "END_PATIENT_CALL",
+        "END_CALL_TO_PERSON",
         "EMAIL_FORM",
         "DOWNLOAD_FILE"
       })

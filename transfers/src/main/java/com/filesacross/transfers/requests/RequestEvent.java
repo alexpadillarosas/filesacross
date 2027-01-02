@@ -77,7 +77,7 @@ public enum RequestEvent {
   UNCONFIRMED_FILES_DELETED,
   DELETION_WARNING_NOT_DELIVERED,
   CALL_AGAIN_CHOSEN,
-  PATIENT_TOLD;
+  PERSON_TOLD;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -150,7 +150,7 @@ public enum RequestEvent {
           UNCONFIRMED_FILES_DELETED,
           DELETION_WARNING_NOT_DELIVERED,
           CALL_AGAIN_CHOSEN,
-          PATIENT_TOLD ->
+          PERSON_TOLD ->
           false;
     };
   }

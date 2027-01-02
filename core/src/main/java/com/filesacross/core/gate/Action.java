@@ -399,7 +399,7 @@ public enum Action implements Gate.Rule {
   /** Puts off a call about something open, for everybody of the practice. It sends nothing. */
   CHOOSE_CALL_AGAIN(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** That somebody told a private person on the phone what no email could. */
-  END_PATIENT_CALL(Who.PERSON_OF_PRACTICE, Work.OPEN);
+  END_CALL_TO_PERSON(Who.PERSON_OF_PRACTICE, Work.OPEN);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */

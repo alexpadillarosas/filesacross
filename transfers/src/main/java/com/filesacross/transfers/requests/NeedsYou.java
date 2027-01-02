@@ -69,6 +69,7 @@ public class NeedsYou {
                         "Showing what needs somebody",
                         connection -> {
                           var tasks = tasks(connection, who);
+                          PracticeLock.check(connection, clock, who, Action.SEE_REQUEST);
                           return tasks;
                         })));
   }

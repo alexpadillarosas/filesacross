@@ -105,7 +105,7 @@ public class PatientCalls {
           var about = Known.of(PatientMessage.class, answer.getString(1));
           history.record(
               connection,
-              HistoryEvent.PATIENT_TOLD,
+              HistoryEvent.PERSON_TOLD,
               Actor.person(person),
               request,
               about == null ? new Detail[0] : new Detail[] {Detail.of(Detail.Name.CHOICE, about)});

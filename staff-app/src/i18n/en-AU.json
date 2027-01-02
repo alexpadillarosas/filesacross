@@ -2579,7 +2579,7 @@
       "FILE_NOT_THEIRS": "The Old Practice removed a file, because it was someone else's.",
       "SENT_FILE_REMOVED": "The Old Practice removed a file that it had sent.",
       "CALL_AGAIN_CHOSEN": "Somebody put off a call about this Request.",
-      "PATIENT_TOLD": "Somebody phoned the patient, or whoever signed, and told them the news."
+      "PERSON_TOLD": "Somebody phoned the patient, or whoever signed, and told them the news."
     },
     "putOff": {
       "OLD_PRACTICE": {

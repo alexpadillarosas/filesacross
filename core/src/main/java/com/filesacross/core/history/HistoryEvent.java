@@ -451,5 +451,5 @@ public enum HistoryEvent {
    * Somebody of the practice says that they told a private person on the phone. What it was about
    * is the choice, one of our own words. Its subject is the request.
    */
-  PATIENT_TOLD
+  PERSON_TOLD
 }

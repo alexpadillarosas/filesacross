@@ -387,8 +387,8 @@ describe('the History', () => {
     [{ callTo: 'PATIENT', dayAfter: '2027-01-05' }, say(words.history.putOff.PATIENT.first, DAYS)],
     // What only a later server knows.
     [{ callTo: 'SOMEBODY' }, words.history.event.CALL_AGAIN_CHOSEN],
-    [{ event: 'PATIENT_TOLD', told: 'ARRIVED' }, words.history.told.ARRIVED],
-    [{ event: 'PATIENT_TOLD', told: 'SOMETHING' }, words.history.event.PATIENT_TOLD],
+    [{ event: 'PERSON_TOLD', told: 'ARRIVED' }, words.history.told.ARRIVED],
+    [{ event: 'PERSON_TOLD', told: 'SOMETHING' }, words.history.event.PERSON_TOLD],
   ])('says what somebody did: %o', async (entry, text) => {
     const at = '2026-12-24T01:00:00Z';
     await openRequest('sent', {

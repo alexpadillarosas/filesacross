@@ -161,7 +161,7 @@ public record RequestHistoryEntry(
         event == RequestEvent.RECEIPT_NOT_DELIVERED ? receiptOf(entry) : null,
         isEndOfFiles(event) ? entry.number() : null,
         event == RequestEvent.CALL_AGAIN_CHOSEN ? Known.of(CallAbout.class, entry.choice()) : null,
-        event == RequestEvent.PATIENT_TOLD ? Known.of(PatientMessage.class, entry.choice()) : null);
+        event == RequestEvent.PERSON_TOLD ? Known.of(PatientMessage.class, entry.choice()) : null);
   }
 
   private static boolean isEndOfFiles(RequestEvent event) {
