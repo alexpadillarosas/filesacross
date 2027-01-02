@@ -52,7 +52,8 @@ run_check() {
 needs() {
   case $1 in
     java-format) echo java ;;
-    java) echo java node docker ;;
+    # A test of the store reads the rights from the file for AWS, with a library.
+    java) echo java node docker packages ;;
     api) echo java node packages server ;;
     browsers) echo java node docker packages server ;;
     start) echo java node docker packages ;;

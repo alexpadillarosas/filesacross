@@ -27,6 +27,14 @@ public record PhoneNumber(String digits) {
     }
   }
 
+  /** As an Australian number is usually written, such as (02) 5550 1234 or 0491 570 006. */
+  public static String grouped(String digits) {
+    return digits
+        .replaceFirst("^(0[2378])(\\d{4})(\\d{4})$", "($1) $2 $3")
+        .replaceFirst("^(0[45]\\d\\d|1[38]00)(\\d{3})(\\d{3})$", "$1 $2 $3")
+        .replaceFirst("^(13)(\\d\\d)(\\d\\d)$", "$1 $2 $3");
+  }
+
   /** Nothing when it isn't a complete one. */
   public static Optional<PhoneNumber> of(String typed) {
     var plain = dialled(typed);

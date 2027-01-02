@@ -9,7 +9,7 @@ export function useRefusedText() {
   return (reasons: Reasons) =>
     new Intl.ListFormat(i18n.language).format(
       reasons.map(({ why, count }) =>
-        i18n.exists(`files.why.${why}`, { count })
+        why && i18n.exists(`files.why.${why}`, { count })
           ? t(`files.why.${why}`, { count })
           : t('files.why.OTHER', { count }),
       ),

@@ -85,6 +85,7 @@ class SuspensionTimesTest {
   /** Both practices have one Request that waits for its signature, prepared now. */
   @BeforeEach
   void twoPractices() {
+    helper.makeTablesNew();
     helper.startEmptyLater();
     app = helper.account();
     both = practices.add();
@@ -398,7 +399,15 @@ class SuspensionTimesTest {
     postIn(
             session,
             path(both.one(), "requests/" + requestOf(both.one()) + "/withdraw"),
-            Map.of("status", "READY_TO_SEND", "telling", "NOBODY", "pressedBy", staff.email()))
+            Map.of(
+                "status",
+                "READY_TO_SEND",
+                "since",
+                helper.sinceOf(requestOf(both.one())),
+                "telling",
+                "NOBODY",
+                "pressedBy",
+                staff.email()))
         .then()
         .statusCode(204);
     assertThat(one("SELECT count(*) FROM transfers.request WHERE send_by IS NOT NULL"))
@@ -565,7 +574,7 @@ class SuspensionTimesTest {
     clock.stopAt(end.plus(TEN_DAYS).minusMillis(1));
     assertLink(token, "WORKS");
     clock.stopAt(end.plus(TEN_DAYS));
-    assertLink(token, "ENDED");
+    assertLink(token, "EXPIRED");
     assertThat(one("SELECT expires_at::text FROM core.access_grant WHERE purpose = 'UPLOAD'"))
         .isEqualTo(stored);
   }
@@ -577,13 +586,13 @@ class SuspensionTimesTest {
     emails.sendDue();
     var token = tokenInTheEmail();
     clock.forward(Duration.ofDays(60));
-    assertLink(token, "ENDED");
+    assertLink(token, "EXPIRED");
     superAdmin = signedInNow();
     suspended();
     assertLink(token, "ON_HOLD");
     clock.forward(TEN_DAYS);
     end();
-    assertLink(token, "ENDED");
+    assertLink(token, "EXPIRED");
   }
 
   /** It is locked until Staff unlock it, and the list still says so in the days that were added. */
@@ -653,6 +662,8 @@ class SuspensionTimesTest {
     // The stored end was five days before.
     clock.forward(Duration.ofDays(50));
     cleanUp();
+    // The practice hears that the time is nearly over, before the code is asked for.
+    emails.sendDue();
     var opened = opened(token);
     opened.call("GET", "", null).then().statusCode(200);
     clock.forward(Duration.ofMinutes(50));
@@ -916,7 +927,7 @@ class SuspensionTimesTest {
 
   /** The end of the link that is shown, and that counts, has the days of the suspension. */
   @ParameterizedTest
-  @CsvSource({"5, WORKS", "10, ENDED"})
+  @CsvSource({"5, WORKS", "10, EXPIRED"})
   void resumeCountsWithTheDaysOfTheSuspension(int daysAfter, String state) {
     answer(openedRequest(), "NEEDS_HELP", UUID.randomUUID()).then().statusCode(200);
     var stored = Instant.parse(page().getString("resume.until"));
@@ -1056,6 +1067,8 @@ class SuspensionTimesTest {
                       Map.of(
                           "status",
                           "WAITING_FOR_SIGNATURE",
+                          "since",
+                          helper.sinceOf(requestOf(practice)),
                           "telling",
                           "NOBODY",
                           "pressedBy",
@@ -1276,6 +1289,10 @@ class SuspensionTimesTest {
                 both.one().id(),
                 both.one().practiceAdmin(),
                 clock.instant()));
+    // A real database does this by itself within about a minute.
+    helper.asAdministrator(
+        "ANALYZE transfers.directory_entry, transfers.request, core.access_grant,"
+            + " core.link_visit, core.access_code");
     // The forms that the two practices had open anyway aren't counted.
     var live =
         "SELECT count(*) FROM core.access_grant WHERE purpose = 'SIGN_ON_TABLET'"

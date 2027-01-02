@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Standing } from '../../api/practiceChecks';
 import { findDetails, type PracticeDetails } from '../../api/practiceDetails';
@@ -19,11 +19,16 @@ interface PracticeSettingsProps {
   /** The palette of the practice can be the one of this person. Only the server decides it. */
   onSaved: () => void;
   onSessionChanged: () => void;
+  /** Nothing while it isn't known. */
+  isPublicPageOn: boolean | undefined;
+  /** The section about the public page. What it is given changes when that can have changed. */
+  publicPage: (round: string) => ReactNode;
 }
 
 /** What a practice says about itself, for its Practice Admin. */
 export function PracticeSettings(props: PracticeSettingsProps) {
   const { practice, helped, onTimeZone, onSaved, onSessionChanged } = props;
+  const { isPublicPageOn, publicPage } = props;
   const { t } = useTranslation();
   // Every answer has everything. Each part keeps its own answers, so that a late one of the other
   // part never hides something newer.
@@ -89,6 +94,7 @@ export function PracticeSettings(props: PracticeSettingsProps) {
           ...details.missing.filter((part) => part !== 'REPLY_INBOX'),
           ...inbox.missing.filter((part) => part === 'REPLY_INBOX'),
         ]}
+        isPublicPageOn={isPublicPageOn}
       />
       <hr className="border-line" />
       <DetailsPart
@@ -116,6 +122,8 @@ export function PracticeSettings(props: PracticeSettingsProps) {
         }}
         onSessionChanged={onSessionChanged}
       />
+      <hr className="border-line" />
+      {publicPage(`${String(details.version)} ${String(check.version)}`)}
     </>
   );
 }

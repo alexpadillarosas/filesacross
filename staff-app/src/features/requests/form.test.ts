@@ -82,10 +82,17 @@ describe('the form of a Request', () => {
     const [first] = PACK.requests;
     const requests = first ? [{ ...first, status: 'REFUSED' as const }] : [];
     expect(ids(formAgain({ ...PACK, state: 'SIGNED', requests }))).toEqual([]);
-    expect(formForAnother({ ...PACK, state: 'SIGNED', requests })).toEqual({
+    expect(formForAnother({ ...PACK, state: 'SIGNED', requests }, [])).toEqual({
       ...BEFORE,
       oldPractices: [],
     });
+  });
+
+  it('asks the same one once more where somebody came from, unless it was rejected', () => {
+    const forSame = (rejected: boolean) =>
+      ids(formForAnother({ ...PACK, state: 'SIGNED' }, [{ ...old('b'), rejected }]));
+    expect(forSame(false)).toEqual(['b']);
+    expect(forSame(true)).toEqual([]);
   });
 
   it('keeps what this person changed, and takes the rest from the server', () => {

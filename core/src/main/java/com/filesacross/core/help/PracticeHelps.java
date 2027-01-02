@@ -56,7 +56,8 @@ public class PracticeHelps {
     public static Optional<Page> of(Action action) {
       return Optional.ofNullable(
           switch (action) {
-            case SEE_PRACTICE_DETAILS -> DETAILS;
+            // The public page is a section of the same page.
+            case SEE_PRACTICE_DETAILS, SEE_OWN_PUBLIC_PAGE -> DETAILS;
             case SEE_OWN_SETTINGS -> SETTINGS;
             case LIST_OWN_PEOPLE -> PEOPLE;
             case SEE_RESET_OF_PRACTICE_ADMIN -> RESET;
