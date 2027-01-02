@@ -52,11 +52,17 @@ export function useReasonText() {
     { message }: Need,
     practice: string,
     reader: 'PATIENT' | 'SIGNER' | 'EXPECTED_SIGNER',
+    isFirst: boolean,
   ): string | undefined => {
     const words = `needsYou.tell.${message ?? ''}.${reader}`;
-    return i18n.exists(words)
-      ? t('needsYou.say', { practice, words: t(words as 'needsYou.tell.PROBLEM.PATIENT') })
-      : undefined;
+    if (!i18n.exists(words)) {
+      return undefined;
+    }
+    const said = t(words as 'needsYou.tell.PROBLEM.PATIENT');
+    // Whoever phones says only once who it is.
+    return isFirst
+      ? t('needsYou.say', { practice, words: said })
+      : t('needsYou.sayMore', { words: said });
   };
   return { why, help, script, tell };
 }

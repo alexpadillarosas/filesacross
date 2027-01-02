@@ -146,13 +146,13 @@ class PersonEmailTest {
       var to = change.to();
       // For one that is opened again, the reasons are those of its end.
       if (to != Status.CLOSED) {
-        assertThat(PatientMessages.dueFor(to, null)).isEqualTo(DUE.get(to.name()));
+        assertThat(PatientNews.dueFor(to, null)).isEqualTo(DUE.get(to.name()));
         found.put(to.name(), DUE.get(to.name()));
         continue;
       }
       for (var reason : change.reasons()) {
         var name = to + " " + reason;
-        assertThat(PatientMessages.dueFor(to, reason)).as(name).isEqualTo(DUE.get(name));
+        assertThat(PatientNews.dueFor(to, reason)).as(name).isEqualTo(DUE.get(name));
         found.put(name, DUE.get(name));
       }
     }

@@ -12,7 +12,7 @@ import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { WHAT_TO_DO, WHOM_TO_PHONE } from './places';
 import { useReasonText } from './useReasonText';
-import { useExpectedText, useWhom } from './useWhom';
+import { useExpectedText, useNumberText, useWhom } from './useWhom';
 
 type Waiting = OpenedRequest['waiting'];
 type Call = Waiting['calls'][number];
@@ -161,10 +161,7 @@ function WhatWaits(props: WhatToDoProps & { waiting: Waiting }) {
               </div>
             ))}
             {about === 'PATIENT' ? (
-              <PatientToPhone
-                {...{ call, practiceName, showFirst, request, status }}
-                newest={own[0]}
-              />
+              <PatientToPhone {...{ call, practiceName, showFirst, request, status }} news={own} />
             ) : (
               <OldPracticeToPhone {...{ practiceName, request }} first={own[0]} />
             )}
@@ -266,12 +263,12 @@ function PatientToPhone(props: {
   call: Call;
   request: OpenedRequest;
   status: string;
-  /** Only this one is said. */
-  newest: Waiting['reasons'][number] | undefined;
+  /** Each of them is said, the newest first. */
+  news: Waiting['reasons'];
   practiceName: string;
   showFirst: WhatToDoProps['showFirst'];
 }) {
-  const { call, request, status, newest, practiceName, showFirst } = props;
+  const { call, request, status, news, practiceName, showFirst } = props;
   const { t } = useTranslation();
   const whom = useWhom();
   const expectedText = useExpectedText();
@@ -279,13 +276,14 @@ function PatientToPhone(props: {
   const { patient } = request;
   const { name, phone, signer, stillToSign } = call;
   const reader = stillToSign ? 'EXPECTED_SIGNER' : signer ? 'SIGNER' : 'PATIENT';
-  const words = newest && tell(newest, practiceName, reader);
-  const number = phone ? groupPhone(phone) : t('needsYou.noNumber');
+  const said = news.flatMap((need, index) => tell(need, practiceName, reader, index === 0) ?? []);
+  const number = useNumberText()(call);
   return (
     <>
       {showFirst ? (
         <>
           <p className="font-semibold">{whom(call)}</p>
+          {stillToSign && <p>{expectedText(phone, undefined)}</p>}
           <TextButton
             label={t('map.panel.details')}
             onClick={() => {
@@ -305,8 +303,18 @@ function PatientToPhone(props: {
         </p>
       )}
       <p>{t('needsYou.beforeTelling')}</p>
-      {newest?.message === 'PROBLEM' && <p>{t('needsYou.statusForYou', { status })}</p>}
-      <p className={SAY}>{words ?? t('needsYou.sayPatient', { practice: practiceName })}</p>
+      {news.some(({ message }) => message === 'PROBLEM') && (
+        <p>{t('needsYou.statusForYou', { status })}</p>
+      )}
+      {said.length === news.length ? (
+        said.map((words) => (
+          <p key={words} className={SAY}>
+            {words}
+          </p>
+        ))
+      ) : (
+        <p className={SAY}>{t('needsYou.sayPatient', { practice: practiceName })}</p>
+      )}
     </>
   );
 }

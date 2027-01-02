@@ -12,8 +12,11 @@ import java.sql.Types;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -476,6 +479,118 @@ public class Outbox {
         null);
   }
 
+  /**
+   * To a private person, from a practice. Once it has left, nothing says any more where it went. So
+   * it remembers something that stands for that address, and is asked for by it.
+   *
+   * @param address what {@link com.filesacross.core.access.LinkKeys#hashesOfAddress} makes of the
+   *     recipient
+   * @param validUntil after it, the email isn't sent any more
+   */
+  public void addToPerson(
+      Connection connection,
+      Subject subject,
+      Letter letter,
+      String recipient,
+      byte[] address,
+      EmailSender.Sender sender,
+      Instant validUntil)
+      throws SQLException {
+    if (letter.template().audience() != Audience.PRIVATE_PERSON) {
+      throw new IllegalArgumentException(letter.template() + " is for somebody else");
+    }
+    var now = clock.instant();
+    insert(
+        connection,
+        Ids.next(now),
+        subject.kind().column,
+        subject.id(),
+        null,
+        letter,
+        recipient,
+        null,
+        validUntil,
+        now,
+        new FromPractice(sender, null),
+        address);
+  }
+
+  /**
+   * What is known of one to a private person, also after it left.
+   *
+   * @param address stands for where it went
+   * @param canHaveArrived although it isn't known to have left
+   * @param at when it left, or else when it was made
+   */
+  public record ToPerson(
+      UUID id,
+      UUID about,
+      Template template,
+      byte[] address,
+      EmailState state,
+      boolean canHaveArrived,
+      Instant at) {}
+
+  /** All about these, the oldest first. One that was removed isn't among them. */
+  public static List<ToPerson> toPersons(Connection connection, Collection<UUID> about)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT e.id, e.about_id, e.template, e.address_hash, %s, %s, e.due_at FROM core.email e
+            WHERE e.about_id = ANY (?) AND e.address_hash IS NOT NULL ORDER BY e.id\
+            """
+                .formatted(EmailState.SQL, IS_UNCLEAR))) {
+      question.setArray(1, connection.createArrayOf("uuid", about.toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<ToPerson>();
+        while (answer.next()) {
+          var id = answer.getObject(1, UUID.class);
+          var state = EmailState.valueOf(answer.getString(5));
+          var hasLeft =
+              state != EmailState.NOT_SENT
+                  && state != EmailState.TRYING_AGAIN
+                  && state != EmailState.FAILED;
+          found.add(
+              new ToPerson(
+                  id,
+                  answer.getObject(2, UUID.class),
+                  Template.valueOf(answer.getString(3)),
+                  answer.getBytes(4),
+                  state,
+                  answer.getBoolean(6),
+                  // The try that sent it was the last one to move this on, by so much.
+                  hasLeft
+                      ? answer
+                          .getObject(7, OffsetDateTime.class)
+                          .toInstant()
+                          .minus(EmailWorker.CLAIM)
+                      : Ids.madeAt(id)));
+        }
+        return found;
+      }
+    }
+  }
+
+  /**
+   * How many of them went, or are to go, to this address. One that was removed is none.
+   *
+   * @param address with each key
+   */
+  public static int countToPerson(Connection connection, List<byte[]> address, Instant since)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT count(*) FROM core.email WHERE address_hash = ANY (?) AND id >= ?")) {
+      question.setArray(1, connection.createArrayOf("bytea", address.toArray(new byte[0][])));
+      question.setObject(2, Ids.first(since));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getInt(1);
+      }
+    }
+  }
+
   private static void insert(
       Connection connection,
       UUID id,
@@ -489,12 +604,45 @@ public class Outbox {
       Instant now,
       FromPractice from)
       throws SQLException {
+    insert(
+        connection,
+        id,
+        column,
+        about,
+        reader,
+        letter,
+        recipient,
+        closed,
+        validUntil,
+        now,
+        from,
+        null);
+  }
+
+  /**
+   * @param address stands for where it goes, or null for every kind that doesn't remember it
+   */
+  private static void insert(
+      Connection connection,
+      UUID id,
+      String column,
+      UUID about,
+      UUID reader,
+      Letter letter,
+      String recipient,
+      byte[] closed,
+      Instant validUntil,
+      Instant now,
+      FromPractice from,
+      byte[] address)
+      throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             INSERT INTO core.email (id, template, %s, recipient, subject, body,
-              closed_link, valid_until, due_at, reader_id, sender_name, reply_to, grant_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
+              closed_link, valid_until, due_at, reader_id, sender_name, reply_to, grant_id,
+              address_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
             """
                 .formatted(column))) {
       change.setObject(1, id);
@@ -510,6 +658,7 @@ public class Outbox {
       change.setString(11, from == null ? null : from.sender().name());
       change.setString(12, from == null ? null : from.sender().replyTo());
       change.setObject(13, from == null ? null : from.grant(), Types.OTHER);
+      change.setBytes(14, address);
       change.executeUpdate();
     }
   }
@@ -707,30 +856,46 @@ public class Outbox {
     return deleteWaiting(connection, subject);
   }
 
-  /**
-   * The same, for whoever must know whether one ended before it was known to have left.
-   *
-   * @return whether one that still waited was deleted, or stays only because it can have arrived.
-   *     False when there was none, or only one that has left or may be leaving now
-   */
-  public boolean endWaiting(Connection connection, Subject subject) throws SQLException {
-    var hasEnded = endTried(connection, subject);
-    return deleteWaiting(connection, subject) || hasEnded;
+  /** What became of one that waited, when it is no news any more. */
+  public enum Ended {
+    /** There was none, or only one that has left or may be leaving now. */
+    NOTHING,
+    NEVER_LEFT,
+    /** It was tried, and nobody knows whether it arrived. */
+    PERHAPS_LEFT
   }
 
-  private boolean endTried(Connection connection, Subject subject) throws SQLException {
+  /** The same, for whoever must know what became of it. */
+  public Ended endWaiting(Connection connection, Subject subject) throws SQLException {
+    var tried = endTried(connection, subject);
+    return deleteWaiting(connection, subject) && tried == Ended.NOTHING ? Ended.NEVER_LEFT : tried;
+  }
+
+  private Ended endTried(Connection connection, Subject subject) throws SQLException {
     if (subject.kind().template.isFromPractice()) {
       try (var change =
           connection.prepareStatement(
-              "%s WHERE %s = ? AND template = ? AND state = 'WAITING' AND tries > 0 AND NOT %s"
+              """
+              %s WHERE %s = ? AND template = ? AND state = 'WAITING' AND tries > 0 AND NOT %s
+              RETURNING tries > refused_tries\
+              """
                   .formatted(EmailWorker.FINISH, subject.kind().column, IS_TAKEN))) {
         change.setObject(1, subject.id());
         change.setString(2, subject.kind().template.name());
         setNow(change, 3);
-        return change.executeUpdate() > 0;
+        try (var answer = change.executeQuery()) {
+          var ended = Ended.NOTHING;
+          while (answer.next()) {
+            ended =
+                answer.getBoolean(1) || ended == Ended.PERHAPS_LEFT
+                    ? Ended.PERHAPS_LEFT
+                    : Ended.NEVER_LEFT;
+          }
+          return ended;
+        }
       }
     }
-    return false;
+    return Ended.NOTHING;
   }
 
   private boolean deleteWaiting(Connection connection, Subject subject) throws SQLException {

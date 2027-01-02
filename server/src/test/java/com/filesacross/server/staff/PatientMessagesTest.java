@@ -399,6 +399,7 @@ class PatientMessagesTest {
       last = all.sent();
     }
     leave();
+    var reference = last.link().asked().reference();
     refuse(all.sendAgain(last));
     closeByStaff(last);
     assertThat(leave())
@@ -406,7 +407,7 @@ class PatientMessagesTest {
         .satisfies(email ->
             assertThat(email.text())
                 .contains("There is a problem with " + says + ".")
-                .doesNotContain("3", last.link().asked().reference(), "Middle"));
+                .doesNotContain("3", reference, "Middle"));
   }
 
   // SIGNER, NO_SIGNER and UNSIGNED

@@ -535,7 +535,10 @@ public class EmailWorker {
     }
   }
 
-  /** It was sent, whatever another worker does with it at this moment. */
+  /**
+   * It was sent, whatever another worker does with it at this moment. When it is due stays as
+   * {@link #take} wrote it, and {@link Outbox#toPersons} finds out from that when it left.
+   */
   private static void end(Connection connection, UUID id, String messageId) throws SQLException {
     try (var change =
         connection.prepareStatement(

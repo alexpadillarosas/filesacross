@@ -2364,10 +2364,10 @@
       "PROBLEM": "We email {{reader}} that there is a problem and that they should phone you. The email gives no reason.",
       "WITHDRAWN": "We email {{reader}} that the request was withdrawn."
     },
-    "CALL": "We can't email {{reader}}. \"Needs you\" asks somebody at your practice to phone them.",
+    "CALL": "\"Needs you\" asks somebody at your practice to phone {{reader}}.",
     "before": {
-      "ARRIVED": "Before this, {{reader}} was already told that the records have arrived. Nobody tells them again.",
-      "PROBLEM": "In the last 24 hours, {{reader}} was already asked to phone you. Nobody asks them again now."
+      "ARRIVED": "For {{reader}}, this is no news: they were told already that the records have arrived, or the email is on its way. Nobody tells them again.",
+      "PROBLEM": "For {{reader}}, this is no news: in the last 24 hours they were asked already to phone you, or the email is on its way. Nobody asks them again now."
     },
     "NOBODY": "FilesAcross doesn't tell {{reader}}."
   },
@@ -3514,7 +3514,9 @@
     "signedFor": "{{name}} signed for {{patient}}.",
     "expectedSigner": "Nobody has signed, and we don't know the other person's number. This is the number of {{patient}}. Ask for the person who was going to sign.",
     "expectedNoNumber": "Nobody has signed. Look in your own file, and ask for the person who was going to sign.",
+    "expectedHidden": "Nobody has signed, and we don't know the other person's number. We have only the patient's. Ask for the person who was going to sign.",
     "noNumber": "No phone number here. Look in your own file.",
+    "unknownSigner": "We don't know who signed. Look in your own file.",
     "step": {
       "CORRECT_FORM": "Correct the form",
       "SEND_FORM_AGAIN": "Send the form again",
@@ -3599,6 +3601,7 @@
       "NOT_COLLECTED": "The files that you sent for our request {{reference}} were deleted before we had confirmed them. Could you send them again?",
       "NOT_OPENED": "We emailed you a records request, reference {{reference}}. Can you see it? I can stay on the line while you open it."
     },
+    "sayMore": "\"{{words}}\"",
     "sayPatient": "\"Hi, it's [your name] from {{practice}}. I have some news for you. Is this a good time to talk?\"",
     "beforeTelling": "First ask who is speaking, and say nothing about a request before you know. On voicemail, leave only your name, your practice and your number. Don't say which practice you asked.",
     "statusForYou": "Only for you: the status of this Request is \"{{status}}\".",

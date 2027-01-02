@@ -179,8 +179,7 @@ public class CallsAgain {
         WHAT,
         connection ->
             hold(connection, who, request, Action.END_CALL_TO_PERSON)
-                    && calls.done(connection, request, shown, who.person())
-                ? new CallAgainResult.Done()
+                ? calls.done(connection, request, shown, who.person())
                 : new CallAgainResult.NotFound());
   }
 
