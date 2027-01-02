@@ -62,7 +62,7 @@ class AccessTest {
     assertThat(access.action().who())
         .isEqualTo(
             switch (access.signIn()) {
-              case NONE -> Action.Who.ANYONE;
+              case NONE, RELEASED_LINK_VISITOR -> Action.Who.ANYONE;
               case ANY_SESSION -> Action.Who.ANY_SESSION;
               case CONNECTING_APP -> Action.Who.CONNECTING_APP;
               case SAVING_CODES -> Action.Who.SAVING_CODES;
@@ -77,6 +77,7 @@ class AccessTest {
               case SIGNER -> Action.Who.SIGNER;
               case CONFIRMED_SIGNER -> Action.Who.CONFIRMED_SIGNER;
               case LINK_VISITOR -> Action.Who.CONFIRMED_LINK_HOLDER;
+              case PAGE_VISITOR -> Action.Who.PAGE_VISITOR;
             });
   }
 
@@ -84,10 +85,10 @@ class AccessTest {
   @MethodSource("endpoints")
   void withoutASignInOnlyTheOpenOnesAnswer(Endpoints.Endpoint endpoint) {
     var answer = call(endpoint, "invented");
-    if (endpoint.access().orElseThrow().signIn() == SignIn.NONE) {
+    if (isOpen(endpoint)) {
       assertThat(answer.statusCode()).isNotEqualTo(401);
     } else {
-      answer.then().statusCode(401).body("code", equalTo("not-signed-in"));
+      assertNothingOpen(endpoint, answer);
     }
   }
 
@@ -143,7 +144,7 @@ class AccessTest {
         assertThat(answer.statusCode()).isIn(200, 204, 400, 404);
       } else if (isHiddenFromSuperAdmin(endpoint)) {
         answer.then().statusCode(404).body("code", equalTo("not-found"));
-      } else if (signIn != SignIn.NONE) {
+      } else if (!isOpen(endpoint)) {
         answer.then().statusCode(403).body("code", equalTo("not-allowed"));
       }
     }
@@ -216,7 +217,7 @@ class AccessTest {
   @MethodSource("endpoints")
   void anEntryThatDoesNotCountNeverMeansThatThereIsNone(Endpoints.Endpoint endpoint) {
     var signIn = endpoint.access().orElseThrow().signIn();
-    if (signIn == SignIn.NONE || signIn == SignIn.ANY_SESSION || isOfVisitors(endpoint)) {
+    if (isOpen(endpoint) || signIn == SignIn.ANY_SESSION || isOfVisitors(endpoint)) {
       return;
     }
     var token = helper.signedIn(helper.account());
@@ -373,16 +374,16 @@ class AccessTest {
   @MethodSource("endpoints")
   void aVisitorReachesOnlyTheOpenFormInEachCondition(Endpoints.Endpoint endpoint) {
     var signIn = endpoint.access().orElseThrow().signIn();
-    if (signIn == SignIn.NONE) {
+    if (isOpen(endpoint)) {
       return;
     }
     var practice = practices.add().one();
     var cookie = SignInHelper.VISITOR + "=";
     if (!signIn.isOfVisitors()) {
       practices.check(practice, "0255501199");
-      assertNotSignedIn(callWith(endpoint, cookie + practices.openForm(practice)));
+      assertNothingOpen(endpoint, callWith(endpoint, cookie + practices.openForm(practice)));
       // Nor does it help to call it by the name of the other one.
-      assertNotSignedIn(call(endpoint, practices.openForm(practice)));
+      assertNothingOpen(endpoint, call(endpoint, practices.openForm(practice)));
       return;
     }
     callWith(endpoint, cookie + practices.openForm(practice))
@@ -429,7 +430,7 @@ class AccessTest {
   @MethodSource("endpoints")
   void whoeverHasALinkOpenReachesOnlyThatOne(Endpoints.Endpoint endpoint) {
     var signIn = endpoint.access().orElseThrow().signIn();
-    if (signIn == SignIn.NONE) {
+    if (isOpen(endpoint)) {
       return;
     }
     var practice = practices.add().one();
@@ -437,10 +438,10 @@ class AccessTest {
     var cookie = practices.openLink(practice);
     var token = cookie.split("=1\\.")[1];
     // An ID that nothing has, for every one that names any.
-    assertNotSignedIn(callWith(endpoint, cookie));
+    assertNothingOpen(endpoint, callWith(endpoint, cookie));
     if (signIn != SignIn.LINK_VISITOR) {
-      assertNotSignedIn(call(endpoint, token));
-      assertNotSignedIn(callWith(endpoint, SignInHelper.VISITOR + "=" + token));
+      assertNothingOpen(endpoint, call(endpoint, token));
+      assertNothingOpen(endpoint, callWith(endpoint, SignInHelper.VISITOR + "=" + token));
       return;
     }
     var own =
@@ -460,6 +461,40 @@ class AccessTest {
     assertNotSignedIn(callWith(endpoint, own, cookie));
   }
 
+  /**
+   * The browser that has a public page open reaches that page, and nothing else. Every reason why
+   * it can't be used has the same answer.
+   */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void whoeverHasAPublicPageOpenReachesOnlyThatOne(Endpoints.Endpoint endpoint) {
+    var signIn = endpoint.access().orElseThrow().signIn();
+    if (isOpen(endpoint)) {
+      return;
+    }
+    var practice = practices.add().one();
+    practices.check(practice, "0255501199");
+    var cookie = practices.openPage(practice);
+    var token = cookie.split("=1\\.")[1];
+    // An ID that nothing has, for every one that names any.
+    assertNothingOpen(endpoint, callWith(endpoint, cookie));
+    if (signIn != SignIn.PAGE_VISITOR) {
+      assertNothingOpen(endpoint, call(endpoint, token));
+      assertNothingOpen(endpoint, callWith(endpoint, SignInHelper.VISITOR + "=" + token));
+      return;
+    }
+    var own = endpoint.path().replace("{page}", practice.publicPage().toString());
+    assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(200);
+    assertNothingOpen(endpoint, callWith(endpoint, own, SignInHelper.VISITOR + "=" + token));
+    // Nor under the name of another page.
+    var another = SignInHelper.PAGE_VISIT + UUID.randomUUID() + "=1." + token;
+    assertNothingOpen(endpoint, callWith(endpoint, own, another));
+    practices.switchOff(practice);
+    assertNothingOpen(endpoint, callWith(endpoint, own, cookie));
+    practices.suspend(practice);
+    assertNothingOpen(endpoint, callWith(endpoint, own, cookie));
+  }
+
   /** What an endpoint of a link says that was reached without a body. */
   private static int reachedWithoutBody(String path) {
     return switch (path.substring(path.lastIndexOf('/') + 1)) {
@@ -470,6 +505,17 @@ class AccessTest {
     };
   }
 
+  /**
+   * What somebody hears who has nothing open there. A public page has one answer for everything.
+   */
+  private static void assertNothingOpen(Endpoints.Endpoint endpoint, Response answer) {
+    if (endpoint.access().orElseThrow().signIn() == SignIn.PAGE_VISITOR) {
+      answer.then().statusCode(404).body("code", equalTo("page-not-available"));
+    } else {
+      assertNotSignedIn(answer);
+    }
+  }
+
   private static void assertNotSignedIn(Response answer) {
     answer.then().statusCode(401).body("code", equalTo("not-signed-in"));
   }
@@ -478,9 +524,14 @@ class AccessTest {
       Endpoints.Endpoint endpoint, String token, Set<SignIn> reachable) {
     var answer = call(endpoint, token);
     var signIn = endpoint.access().orElseThrow().signIn();
+    if (signIn == SignIn.RELEASED_LINK_VISITOR) {
+      // It answers everybody, and says "no" to whoever is signed in to the staff app, too.
+      assertThat(answer.statusCode()).isIn(200, 400);
+      return;
+    }
     if (isOfVisitors(endpoint)) {
       // Whoever is signed in to the staff app is nobody there.
-      assertNotSignedIn(answer);
+      assertNothingOpen(endpoint, answer);
       return;
     }
     if (reachable.contains(endpoint.access().orElseThrow().signIn())) {
@@ -498,10 +549,19 @@ class AccessTest {
     }
   }
 
+  /**
+   * Nobody is refused. The ones about a release look at the link and the browser themselves,
+   * because the link has ended by then, and ReleaseNewsTest has the tests.
+   */
+  private static boolean isOpen(Endpoints.Endpoint endpoint) {
+    var signIn = endpoint.access().orElseThrow().signIn();
+    return signIn == SignIn.NONE || signIn == SignIn.RELEASED_LINK_VISITOR;
+  }
+
   /** On the other host, where the session of a person and the header mean nothing. */
   private static boolean isOfVisitors(Endpoints.Endpoint endpoint) {
     var signIn = endpoint.access().orElseThrow().signIn();
-    return signIn.isOfVisitors() || signIn == SignIn.LINK_VISITOR;
+    return signIn.isOfVisitors() || signIn == SignIn.LINK_VISITOR || signIn == SignIn.PAGE_VISITOR;
   }
 
   /** What the Super Admin sees only in the support view (FR-31): Requests, and who opened them. */

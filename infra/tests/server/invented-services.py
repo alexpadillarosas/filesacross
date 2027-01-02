@@ -39,7 +39,7 @@ def read(name):
 
 class Services(BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path.startswith("/invented-incoming/"):
+        if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         content = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         operation = self.headers.get("X-Amz-Target", self.path).split(".")[-1]
@@ -71,7 +71,7 @@ class Services(BaseHTTPRequestHandler):
         return HERE / "changes" / entry[1]
 
     def do_PUT(self):
-        if self.path.startswith("/invented-incoming/"):
+        if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         content = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path.endswith("?retention"):
@@ -99,7 +99,7 @@ class Services(BaseHTTPRequestHandler):
             self.send(200, b"")
 
     def do_GET(self):
-        if self.path.startswith("/invented-incoming/"):
+        if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         if file := self.file():
             last = int(re.fullmatch(r"bytes=0-(\d+)", self.headers["Range"])[1])
@@ -113,7 +113,7 @@ class Services(BaseHTTPRequestHandler):
                 self.send(206, part, [("ETag", '"invented"'), ("Content-Range", told)])
 
     def do_DELETE(self):
-        if self.path.startswith("/invented-incoming/"):
+        if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         if file := self.file():
             file.unlink(missing_ok=True)
@@ -130,6 +130,8 @@ class Services(BaseHTTPRequestHandler):
         asked = {one: found[0] for one, found in parse_qs(address.query, keep_blank_values=True).items()}
         if asked.get("X-Amz-Security-Token") != "invented-role-token" or "X-Amz-Signature" not in asked:
             return self.xml_problem(403, "AccessDenied")
+        if address.path.startswith("/invented-records/"):
+            return self.records(address.path.removeprefix("/invented-records/"), asked)
         name = address.path.removeprefix("/invented-incoming/")
         parts, file = HERE / "uploads" / name, HERE / "incoming" / name
         what = f"{self.command} {'uploads' in asked} {'uploadId' in asked}"
@@ -176,6 +178,33 @@ class Services(BaseHTTPRequestHandler):
         else:
             return self.xml_problem(400, "InvalidRequest")
         self.send(200, answer)
+
+    # The store of the Records: a copy from the other one, a list and a removal.
+    def records(self, name, asked):
+        folder = HERE / "records"
+        folder.mkdir(exist_ok=True)
+        if self.command == "PUT" and "x-amz-copy-source" in self.headers:
+            source = HERE / "incoming" / self.headers["x-amz-copy-source"].removeprefix("invented-incoming/")
+            if not source.is_file():
+                return self.xml_problem(404, "NoSuchKey")
+            if self.headers.get("x-amz-copy-source-if-match") != '"invented"':
+                return self.xml_problem(412, "PreconditionFailed")
+            if (HERE / "copy-slow").exists():
+                time.sleep(12)
+            if (HERE / "copy-breaks").exists():
+                # S3 had already said that all is well.
+                return self.send(200, b"  <Error><Code>InternalError</Code></Error>")
+            shutil.copy(source, folder / name)
+            return self.send(200, b"   <CopyObjectResult><ETag>\"another\"</ETag></CopyObjectResult>")
+        if self.command == "DELETE":
+            (folder / name).unlink(missing_ok=True)
+            return self.send(204, b"")
+        if self.command == "GET" and "list-type" in asked:
+            wanted = folder / asked["prefix"]
+            return self.send(200, (
+                f"<R><Contents><Key>{wanted.name}</Key><Size>{wanted.stat().st_size}</Size><ETag>\"another\"</ETag></Contents></R>"
+                if wanted.is_file() else "<R/>").encode())
+        self.xml_problem(403, "AccessDenied")
 
     def give(self, content):
         self.send_response(200)

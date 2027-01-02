@@ -79,27 +79,49 @@ public class ReminderPlans {
       boolean isFirstWaiting) {}
 
   /**
+   * What is the same for every Request of a practice. Whoever works through many of them reads it
+   * once, while the practice is held.
+   *
+   * @param hour when a morning begins
+   * @param most how many reminders with one link
+   * @param days between two of them
+   */
+  record Shared(LinkConditions.Asking asking, int hour, int most, int days) {
+    static Shared of(Connection connection) throws SQLException {
+      return new Shared(
+          LinkConditions.Asking.of(connection),
+          SettingValues.count(connection, Setting.REMINDER_HOUR),
+          SettingValues.count(connection, Setting.REMINDERS),
+          SettingValues.period(connection, Setting.REMINDER_INTERVAL).getDays());
+    }
+  }
+
+  /**
    * Nothing when the Old Practice can't be reminded in this status, or there is no such Request.
    */
   Optional<ReminderPlan> of(Connection connection, UUID request) throws SQLException {
+    return of(connection, request, Shared.of(connection));
+  }
+
+  Optional<ReminderPlan> of(Connection connection, UUID request, Shared shared)
+      throws SQLException {
     var found = asked(connection, request);
     if (found.isEmpty()) {
       return Optional.empty();
     }
     var asked = found.get();
     var now = clock.instant();
-    var times =
-        ReminderTimes.in(asked.state(), SettingValues.count(connection, Setting.REMINDER_HOUR));
-    var most = SettingValues.count(connection, Setting.REMINDERS);
+    var times = ReminderTimes.in(asked.state(), shared.hour());
+    var most = shared.most();
     var link = links.current(connection, request).orElse(null);
     var made = made(connection, request, link == null ? null : link.id());
     var from =
         made.lastMade() != null && made.lastMade().isAfter(asked.from())
             ? made.lastMade()
             : asked.from();
-    var days = SettingValues.period(connection, Setting.REMINDER_INTERVAL).getDays();
+    var days = shared.days();
     var usualEnd = withStops(connection, from, times.end(from, days), now, asked.mark());
-    var state = stateOf(connection, link, now);
+    var state = stateOf(connection, shared.asking(), link, now);
     var isMissed =
         asked.askedOn() != null
             && isMissed(
@@ -183,7 +205,7 @@ public class ReminderPlans {
       return false;
     }
     return state == NoReminder.ADDRESS
-        || state == NoReminder.NOT_POSSIBLE
+        || state == NoReminder.LINK_OVER
         || !times.fits(link.until(), next);
   }
 
@@ -273,7 +295,7 @@ public class ReminderPlans {
             null,
             null,
             null,
-            stateOf(connection, link.get(), now) == null,
+            stateOf(connection, LinkConditions.Asking.of(connection), link.get(), now) == null,
             null));
   }
 
@@ -325,9 +347,10 @@ public class ReminderPlans {
     return ends.latestForPause().isBefore(plan.firstDay()) ? Optional.empty() : Optional.of(ends);
   }
 
-  /** One that is locked or on hold can work again. */
+  /** One that is locked or on hold can work again. One that is only being finished can't. */
   boolean isLinkOver(Connection connection, ReminderPlan plan) throws SQLException {
     return plan.link() == null
+        || plan.link().isOver()
         || LinkConditions.of(connection, gate, plan.link(), plan.at()).state().isOver();
   }
 
@@ -339,6 +362,7 @@ public class ReminderPlans {
     var found = of(connection, request);
     if (found.isEmpty()
         || !canChooseDay(connection, found.get())
+        || found.get().link().isOver()
         || !links.canMake(connection, found.get().link().id())) {
       return Optional.empty();
     }
@@ -374,18 +398,22 @@ public class ReminderPlans {
   }
 
   /** Null while the link works. */
-  private NoReminder stateOf(Connection connection, Link link, Instant now) throws SQLException {
+  private NoReminder stateOf(
+      Connection connection, LinkConditions.Asking asking, Link link, Instant now)
+      throws SQLException {
     if (link == null) {
       // In these statuses, only an address that was replaced ends it.
       return NoReminder.ADDRESS;
     }
-    var conditions = LinkConditions.of(connection, gate, link, now);
+    var conditions = LinkConditions.of(connection, gate, asking, link, now);
     return switch (conditions.state()) {
       case WORKS -> null;
       case LOCKED -> NoReminder.LOCKED;
       // Only then it names nobody.
       case ON_HOLD -> conditions.practice() == null ? NoReminder.SUSPENDED : NoReminder.ON_HOLD;
-      case ENDED, STOPPED -> link.isOver() ? NoReminder.NOT_POSSIBLE : NoReminder.ADDRESS;
+      case EXPIRED, FINISHING -> NoReminder.LINK_OVER;
+      // As above.
+      case ENDED, STOPPED -> NoReminder.ADDRESS;
     };
   }
 

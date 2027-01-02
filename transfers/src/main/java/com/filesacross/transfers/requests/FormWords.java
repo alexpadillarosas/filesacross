@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.practices.PhoneNumber;
 import com.filesacross.transfers.requests.FormText.Detail;
 import com.filesacross.transfers.requests.FormText.Paragraph;
 import com.filesacross.transfers.requests.FormText.WhoPart;
@@ -154,10 +155,7 @@ public class FormWords {
 
   /** As an Australian number is usually written, such as (02) 5550 1234 or 0491 570 006. */
   static String grouped(String digits) {
-    return digits
-        .replaceFirst("^(0[2378])(\\d{4})(\\d{4})$", "($1) $2 $3")
-        .replaceFirst("^(0[45]\\d\\d|1[38]00)(\\d{3})(\\d{3})$", "$1 $2 $3")
-        .replaceFirst("^(13)(\\d\\d)(\\d\\d)$", "$1 $2 $3");
+    return PhoneNumber.grouped(digits);
   }
 
   private static Properties read(int version) {

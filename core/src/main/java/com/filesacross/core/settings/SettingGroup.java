@@ -68,7 +68,9 @@ public enum SettingGroup {
           LATEST_CHOSEN_REMINDER,
           LINK_AFTER_PAUSE,
           LONGEST_LINK,
-          DATE_CHANGES_PER_DAY ->
+          DATE_CHANGES_PER_DAY,
+          UPLOAD_LINK_EXTENSION,
+          UPLOAD_LINK_WARNING ->
           SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,
           LINK_CODE_BLOCK,
