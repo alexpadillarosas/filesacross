@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   confirmRightPatient,
@@ -10,6 +10,8 @@ import { isolated } from '../../shared/isolated';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
+import { AdditionsWarning, EndsAdding, useAdditions } from './Adding';
+import { PersonTold } from './PersonTold';
 import type { Reload } from './WhoSigned';
 
 interface RightPatientPartProps {
@@ -41,8 +43,10 @@ interface Said {
   then?: { hasNew: boolean };
 }
 
-/** After this, the same question can be answered again as it is. */
+/** After these, the same question can be answered again as it is. */
 const CAN_REPEAT = 'temporarily-unavailable';
+/** With a warning, because it deletes what is being checked. */
+const MUST_KNOW = 'additions-running';
 
 /**
  * Whether all files are the Patient's (FR-26). After "yes" every copy is deleted for good, so it asks
@@ -71,7 +75,8 @@ export function RightPatientPart(props: RightPatientPartProps) {
   const missing = files.filter(({ id, firstDownloadedAt }) => !firstDownloadedAt || isMissing(id));
   const [newest] = request.rounds;
   // It says nothing until the page shows what it is about, and the question waits for that.
-  const isOpen = said !== undefined && said.why !== CAN_REPEAT && !said.then;
+  const isOpen =
+    said !== undefined && said.why !== CAN_REPEAT && said.why !== MUST_KNOW && !said.then;
   const isLooking = isOpen && reload === 'loading';
   const isBusy = isSending || isLooking;
   if (isOpen && !isLooking) {
@@ -88,10 +93,23 @@ export function RightPatientPart(props: RightPatientPartProps) {
     setAsked(undefined);
   }
 
-  async function confirm({ newest, files, blocked }: Asked) {
+  /** The server knows it before this page, and then the page is being loaded again. */
+  const additions = useAdditions(
+    request.adding,
+    said?.why === MUST_KNOW && reload !== undefined,
+    !isSending && reload === undefined,
+  );
+
+  /** What was being checked has arrived since. */
+  const hasArrived = said?.why === MUST_KNOW && ids.some((id) => !said.files.includes(id));
+  if (asked && !isSending && hasArrived) {
+    setAsked(undefined);
+  }
+
+  async function confirm({ newest, files, blocked }: Asked, endsAdditions: string | undefined) {
     setSending(true);
     setSaid(undefined);
-    const shown = { newest, files, blocked };
+    const shown = { newest, files, blocked, ...(endsAdditions !== undefined && { endsAdditions }) };
     const answer = await confirmRightPatient(practice, request.id, email, shown).catch(
       () => 'no-answer' as const,
     );
@@ -129,13 +147,24 @@ export function RightPatientPart(props: RightPatientPartProps) {
         ? t(said.why === 'no-answer' ? 'right.unknown' : 'right.notLoaded')
         : said.why === 'files-changed'
           ? t(said.then?.hasNew ? 'right.newFiles' : 'right.otherFiles')
-          : t(`right.refused.${said.why}`);
+          : said.why === MUST_KNOW
+            ? // The warning says it, as long as there is one.
+              additions.isWarned
+              ? undefined
+              : t(hasArrived ? 'right.newFiles' : 'right.additionsGone')
+            : t(`right.refused.${said.why}`);
   if (asked) {
     return (
       <Question
-        {...{ asked, patient, problem }}
+        {...{ asked, patient, problem, request }}
+        isWarned={additions.isWarned}
+        knowsAdditions={additions.sentAt !== undefined}
+        arrival={request.arrival}
         busy={isBusy}
-        onYes={() => void confirm(asked)}
+        onYes={() => {
+          additions.accept(additions.sentAt);
+          void confirm(asked, additions.sentAt);
+        }}
         onNo={() => {
           setAsked(undefined);
           setSaid(undefined);
@@ -184,15 +213,23 @@ export function RightPatientPart(props: RightPatientPartProps) {
 
 interface QuestionProps {
   asked: Asked;
+  arrival: OpenedRequest['arrival'];
   patient: string;
   problem: string | undefined;
+  request: OpenedRequest;
+  /** Missing files are being checked, and would be deleted, too. */
+  isWarned: boolean;
+  /** Whether the page knows which ones. */
+  knowsAdditions: boolean;
   busy: boolean;
   onYes: () => void;
   onNo: () => void;
 }
 
 /** What somebody says with it, and that it can't be undone. */
-function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps) {
+function Question(props: QuestionProps) {
+  const { asked, patient, problem, request, arrival, isWarned, knowsAdditions, busy } = props;
+  const { onYes, onNo } = props;
   const { t } = useTranslation();
   const { count } = asked;
   const blocked = asked.blocked.length;
@@ -200,10 +237,9 @@ function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps)
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const here = useRef<HTMLDivElement>(null);
+  const startsWithTitle = useRef(!isWarned);
+  // Before the title gets the focus, because somebody can press Escape at once.
   useLayoutEffect(() => {
-    title.current?.focus();
-  }, []);
-  useEffect(() => {
     const part = here.current;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented) {
@@ -219,6 +255,11 @@ function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps)
       part?.removeEventListener('keydown', onKey);
     };
   }, [busy, onNo]);
+  useLayoutEffect(() => {
+    if (startsWithTitle.current) {
+      title.current?.focus();
+    }
+  }, []);
   return (
     <div
       ref={here}
@@ -234,9 +275,17 @@ function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps)
       <p className="font-semibold">{t('right.deletes', { count })}</p>
       {blocked > 0 && <p>{t('right.deletesBlocked', { count: blocked })}</p>}
       <p>{t('right.stays')}</p>
+      <EndsAdding request={request} />
+      <PersonTold told={arrival} about="ARRIVED" />
       <Problem takesFocus text={problem} />
-      <MainButton label={t(busy ? 'right.busy' : 'right.now')} busy={busy} onClick={onYes} />
-      <TextButton label={t('right.back')} busy={busy} onClick={onNo} />
+      {isWarned ? (
+        <AdditionsWarning busy={busy} isLooking={!knowsAdditions} onWait={onNo} onGoOn={onYes} />
+      ) : (
+        <>
+          <MainButton label={t(busy ? 'right.busy' : 'right.now')} busy={busy} onClick={onYes} />
+          <TextButton label={t('right.back')} busy={busy} onClick={onNo} />
+        </>
+      )}
     </div>
   );
 }

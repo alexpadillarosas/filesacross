@@ -151,6 +151,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('a Request that cannot arrive another way', () => {
+  it('is shown without any of it', async () => {
+    for (const situation of ['toSign', 'finished'] as const) {
+      await open({}, situation);
+      expect(headings()).toContain('History');
+      expect(text()).not.toContain(TITLE);
+      cleanup();
+    }
+  });
+});
+
 describe('the question', () => {
   it('says what stops, what is deleted and who hears of it, and sends what the page showed', async () => {
     await open({
@@ -189,6 +200,26 @@ describe('the question', () => {
     );
     expect(text()).not.toContain(DONE);
     expect(button(TITLE)).toBeUndefined();
+  });
+
+  it.each([
+    ['EMAIL', 'PATIENT', 'We email the patient that the records have arrived.'],
+    [
+      'CALL',
+      'SIGNER',
+      '"Needs you" asks somebody at your practice to phone the person who signed.',
+    ],
+    ['TOLD_BEFORE', 'PATIENT', 'For the patient, this is no news: they were told already'],
+  ] as const)('says with %s to the %s who hears that it arrived', async (telling, reader, says) => {
+    await openQuestion({ arrival: { telling, reader } });
+    expect(text()).toContain(says);
+  });
+
+  it('says nothing of the Patient when the server says nothing', async () => {
+    await openQuestion();
+    expect(text()).not.toMatch(
+      /that the records have arrived|asks somebody at your practice to phone/,
+    );
   });
 
   it('warns of a USB stick, and of nothing for the other ways', async () => {
@@ -311,6 +342,12 @@ describe('what it is once it is recorded', () => {
     expect(headings()).toContain(TITLE);
     expect(text()).toContain(says);
     expect(text()).not.toContain('the record arrived another way');
+  });
+
+  it('names nobody when the server knows no name', async () => {
+    await open(arrived({ by: undefined }), 'complete');
+    expect(text()).toContain('It was recorded on 24 December 2026');
+    expect(text()).not.toMatch(/recorded it|null|undefined/);
   });
 
   it.each([

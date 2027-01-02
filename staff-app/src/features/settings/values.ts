@@ -31,6 +31,7 @@ export const NOTES = [
   'UNSENT_UPLOAD',
   'EMAILED_FORM',
   'UNCONFIRMED_RECORD',
+  'INCOMPLETE_LINK',
 ] as const satisfies readonly SettingName[];
 
 /** With these, a longer time counts for a form as soon as somebody does something in it. */

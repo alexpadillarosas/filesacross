@@ -42,6 +42,7 @@ public class ReleaseResource {
    * @param files their IDs, as the page knows them. Never a name. Empty when it hasn't
    * @param leftOut why each file is missing that was left out, also in another window. Empty when
    *     the record is complete, and when the practice hasn't got it
+   * @param ending what came of a link that was for missing files. Left out for every other one
    * @param address where the Request was sent to, so that the page can say which one it means. Left
    *     out when it hasn't
    */
@@ -49,10 +50,23 @@ public class ReleaseResource {
       name = "Released",
       requiredProperties = {"released", "files", "leftOut"})
   public record ReleasedAnswer(
-      boolean released, Instant at, List<UUID> files, List<RefusedWhy> leftOut, String address) {
+      boolean released,
+      Instant at,
+      List<UUID> files,
+      List<RefusedWhy> leftOut,
+      AddingEnding ending,
+      String address) {
+
+    /** Only the first one means that nothing is missing any more, as far as anybody can know. */
+    @Schema(name = "AddingEnding")
+    public enum AddingEnding {
+      COMPLETE,
+      ADDED,
+      INCOMPLETE
+    }
 
     private static final ReleasedAnswer NO =
-        new ReleasedAnswer(false, null, List.of(), List.of(), null);
+        new ReleasedAnswer(false, null, List.of(), List.of(), null, null);
   }
 
   /**
@@ -86,7 +100,15 @@ public class ReleaseResource {
       @PathParam("link") UUID link, @Context HttpHeaders headers) {
     return news.find(link, new LinkCookies(headers.getCookies()).visit(link))
         .map(found ->
-            new ReleasedAnswer(true, found.at(), found.files(), found.leftOut(), found.sentTo()))
+            new ReleasedAnswer(
+                true,
+                found.at(),
+                found.files(),
+                found.leftOut(),
+                found.ending() == null
+                    ? null
+                    : ReleasedAnswer.AddingEnding.valueOf(found.ending().name()),
+                found.sentTo()))
         .orElse(ReleasedAnswer.NO);
   }
 }

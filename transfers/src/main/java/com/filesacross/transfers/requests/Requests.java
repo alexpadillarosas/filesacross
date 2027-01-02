@@ -72,6 +72,7 @@ public class Requests {
   private final Transactions transactions;
   private final RequestAnswers answers;
   private final EndNotices notices;
+  private final PatientMessages messages;
   private final ReminderPlans reminders;
   private final LinkExtensions extensions;
   private final UploadSwitch uploads;
@@ -84,6 +85,7 @@ public class Requests {
       Transactions transactions,
       RequestAnswers answers,
       EndNotices notices,
+      PatientMessages messages,
       ReminderPlans reminders,
       LinkExtensions extensions,
       UploadSwitch uploads,
@@ -92,6 +94,7 @@ public class Requests {
       Clock clock) {
     this.places = places;
     this.notices = notices;
+    this.messages = messages;
     this.reminders = reminders;
     this.extensions = extensions;
     this.uploads = uploads;
@@ -237,11 +240,13 @@ public class Requests {
                   .findAny()
                   .orElseThrow();
           var returned =
-              one.status() != null && one.status().isWaitingForAnswer()
+              one.status() != null
+                      && (one.status().isWaitingForAnswer() || one.status() == Status.RECEIVED)
                   ? DeliveryRows.returned(connection, request).orElse(null)
                   : null;
           var arrival = RequestRows.arrival(connection, request);
           var rounds = RecordDownloads.rounds(connection, request, clock.instant());
+          var arriving = arriving(connection, one, rounds);
           return new OpenedRequest(
               one,
               pack,
@@ -252,6 +257,11 @@ public class Requests {
                   .map(rule -> OpenedRequest.Reopen.of(rule, pack, one.id(), zone))
                   .orElse(null),
               stop(connection, pack, one, viewer),
+              one.status() == Status.RECEIVED || arriving != null && arriving.isPossible()
+                  ? messages
+                      .tellingsOf(connection, request, List.of(PatientMessage.ARRIVED))
+                      .get(PatientMessage.ARRIVED)
+                  : null,
               arrival.isPresent()
                   ? notices.toldOfArrival(connection, request)
                   : isStopped(one) ? notices.toldOf(connection, request) : null,
@@ -259,7 +269,7 @@ public class Requests {
                   && History.statusBefore(connection, request)
                       .filter(Status.BEING_CHECKED.name()::equals)
                       .isPresent(),
-              arriving(connection, one, rounds),
+              arriving,
               arrival.isEmpty()
                   ? null
                   : new OpenedRequest.OtherArrival(
@@ -274,8 +284,13 @@ public class Requests {
                   ? sending(connection, who, pack, one, now)
                   : null,
               sent(connection, request, now),
-              one.status() == Status.BEING_CHECKED ? checked(connection, request, now) : null,
+              FilesStage.of(connection, request) == FilesStage.CHECKING
+                  ? checked(connection, request, now)
+                  : null,
               one.status() == Status.RECEIVED ? received(connection, request) : null,
+              one.status() == Status.RECEIVED
+                  ? extensions.addingOf(connection, request, now)
+                  : null,
               rounds,
               one.status() == Status.COMPLETE && arrival.isEmpty()
                   ? History.newest(connection, request, HistoryEvent.RECEIVED_FILES_CONFIRMED)
@@ -328,6 +343,7 @@ public class Requests {
         versions,
         contact == null || contact.contact() == null ? null : contact.contact().name(),
         contact != null && contact.isSigner(),
+        contact != null && contact.isStillToSign(),
         contact == null || contact.contact() == null ? null : contact.contact().phone(),
         CallsAgain.first(viewer.today()),
         CallsAgain.last(connection, viewer.today()),
@@ -337,7 +353,12 @@ public class Requests {
   /** The Delivery that the sender works on now, sent or not. */
   private static SortedMap<RefusedWhy, Integer> perhapsWrong(
       Connection connection, UUID request, Status status) throws SQLException {
-    if (status == null || !status.isWaitingForAnswer() && status != Status.BEING_CHECKED) {
+    if (status == null
+        || !status.isWaitingForAnswer()
+            && status != Status.BEING_CHECKED
+            // Also a missing file that is added to what the practice has.
+            && (status != Status.RECEIVED
+                || FilesStage.of(connection, request) == FilesStage.NONE)) {
       return new TreeMap<>();
     }
     var newest = DeliveryRows.of(connection, request).stream().findFirst();
@@ -575,11 +596,17 @@ public class Requests {
     if (!RequestStops.canBeStopped(one.status(), ClosedReason.CLOSED_BY_STAFF)) {
       return null;
     }
+    var canWithdraw = RequestStops.canBeStopped(one.status(), ClosedReason.WITHDRAWN);
+    var tellings =
+        messages.tellingsOf(
+            connection, one.id(), List.of(PatientMessage.WITHDRAWN, PatientMessage.PROBLEM));
     return new OpenedRequest.Stop(
         pack.stillAsked().size() - 1,
         SettingValues.period(connection, Setting.UNSIGNED_REQUEST_KEPT).getDays(),
-        RequestStops.canBeStopped(one.status(), ClosedReason.WITHDRAWN),
+        canWithdraw,
         notices.tellingOf(connection, one.id()),
+        canWithdraw ? tellings.get(PatientMessage.WITHDRAWN) : null,
+        tellings.get(PatientMessage.PROBLEM),
         Reopening.afterClosing(connection, one.id(), viewer.now())
             .map(rule -> OpenedRequest.Reopen.of(rule, pack, one.id(), viewer.zone()))
             .orElse(null));

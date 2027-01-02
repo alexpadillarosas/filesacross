@@ -230,7 +230,8 @@ public class RequestLinks {
         Math.toIntExact(SettingValues.time(connection, Setting.REMEMBERED_BROWSER).toDays()),
         isSent,
         end == null ? null : visits.timeLeft(connection, end),
-        issued);
+        issued,
+        end != null && conditions.works() && link.isForAdding());
   }
 
   /** What to do with a link that is held. */
@@ -648,11 +649,12 @@ public class RequestLinks {
   public record OpenVisit(Caller.GrantHolder caller, PracticeScope scope) {}
 
   /**
-   * Nothing unless this browser has this link open, and the link works at this moment.
+   * Nothing unless this browser has this link open, and the link works at this moment and allows
+   * this.
    *
    * @param visiting the token of the browser for this link, or null
    */
-  public Optional<OpenVisit> find(UUID grant, String visiting) {
+  public Optional<OpenVisit> find(UUID grant, String visiting, Action action) {
     return visiting == null
         ? Optional.empty()
         : UploadLinks.scopeOf(transactions, grant)
@@ -660,7 +662,7 @@ public class RequestLinks {
                 run(
                     scope,
                     connection ->
-                        held(connection, grant, visiting).isEmpty()
+                        allowed(connection, grant, visiting, action).isEmpty()
                             ? Optional.empty()
                             : Optional.of(visitOf(connection, grant, scope))));
   }
@@ -680,13 +682,15 @@ public class RequestLinks {
    * @param end when the visit ends
    * @param isFinishing whether the time of the link is over, so that nothing new can begin
    * @param at the moment that decided about it. Whatever begins now begins then
+   * @param link as it is at that moment
    */
   record Held(
       UUID request,
       LinkConditions.Practice practice,
       Instant end,
       boolean isFinishing,
-      Instant at) {}
+      Instant at,
+      Link link) {}
 
   /**
    * For whatever the visitor does with the Request. Nothing unless the visit goes on, the link
@@ -696,12 +700,19 @@ public class RequestLinks {
   Optional<Held> held(Connection connection, OpenVisit visit, String visiting, Action action)
       throws SQLException {
     var grant = visit.caller().grant();
-    var held = held(connection, grant, visiting);
+    var held = allowed(connection, grant, visiting, action);
     return held.isPresent()
             && gate.decide(visitOf(connection, grant, visit.scope()).caller(), action)
                 == Decision.ALLOWED
         ? held
         : Optional.empty();
+  }
+
+  /** A link for missing files allows only what its list names. */
+  private Optional<Held> allowed(Connection connection, UUID grant, String visiting, Action action)
+      throws SQLException {
+    return held(connection, grant, visiting)
+        .filter(held -> MissingFiles.allows(held.link(), action));
   }
 
   private Optional<Held> held(Connection connection, UUID grant, String visiting)
@@ -727,7 +738,8 @@ public class RequestLinks {
                     conditions.practice(),
                     end,
                     conditions.state() == LinkState.FINISHING,
-                    at))
+                    at,
+                    found))
         : Optional.empty();
   }
 

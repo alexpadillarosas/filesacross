@@ -7,6 +7,7 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextArea } from '../../shared/TextArea';
 import { TextButton } from '../../shared/TextButton';
+import { PersonTold } from './PersonTold';
 import { EffectsAfterSending, SentOthers, wasSent } from './StopSent';
 import { useUndoText } from './useUndoText';
 import { WithoutNames } from './withoutNames';
@@ -151,6 +152,10 @@ function Effects({ kind, request, isNotBelieved }: EffectsProps) {
       {(wasSent(request) || stop.telling !== 'NOBODY') && (
         <EffectsAfterSending request={request} telling={stop.telling} />
       )}
+      <PersonTold
+        told={kind === 'close' ? stop.onClosing : stop.onWithdrawal}
+        about={kind === 'close' ? 'PROBLEM' : 'WITHDRAWN'}
+      />
       <p>
         {isWaiting
           ? t('stop.deleted', { count: keptDays })

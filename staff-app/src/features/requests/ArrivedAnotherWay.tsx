@@ -57,7 +57,7 @@ function isStillSo(outcome: Outcome, request: OpenedRequest, reload: Reload): bo
     case 'request-received':
       return status === 'RECEIVED';
     case 'files-held':
-      return arriving?.heldUntil !== undefined;
+      return Boolean(arriving?.heldUntil);
     default:
       return since === undefined || now === since;
   }
@@ -83,8 +83,8 @@ export function ArrivedAnotherWay(props: ArrivedAnotherWayProps) {
   const place = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
   const { arriving, otherArrival } = request;
-  const hasArrived = otherArrival !== undefined;
-  const canRecord = arriving !== undefined && arriving.heldUntil === undefined;
+  const hasArrived = Boolean(otherArrival);
+  const canRecord = Boolean(arriving && !arriving.heldUntil);
   if (asked && !canRecord) {
     // It ended, arrived or has files meanwhile, so there is nothing left to ask.
     setAsked(undefined);
@@ -149,7 +149,7 @@ export function ArrivedAnotherWay(props: ArrivedAnotherWayProps) {
   }
   return (
     <section className="grid justify-items-start gap-3">
-      {(isSaid || (arriving?.heldUntil !== undefined && !asked)) && (
+      {(isSaid || (arriving?.heldUntil && !asked)) && (
         <h2 className="text-lg font-bold">{t('arrived.title')}</h2>
       )}
       {/* It is there before it says something, so that it is read aloud. */}
@@ -193,7 +193,7 @@ export function ArrivedAnotherWay(props: ArrivedAnotherWayProps) {
           )}
           {arriving &&
             !isSaid &&
-            (arriving.heldUntil === undefined ? (
+            (!arriving.heldUntil ? (
               <>
                 <p className="text-soft">{t('arrived.help')}</p>
                 <TextButton
@@ -249,9 +249,9 @@ function HowItArrived({ of }: { of: NonNullable<OpenedRequest['otherArrival']> }
     <>
       <p>{t(`arrived.how.${knownRoute(of.route)}`)}</p>
       <p>
-        {of.by === undefined
-          ? t('arrived.recorded', { moment })
-          : t('arrived.recordedBy', { person: isolated(of.by), moment })}
+        {of.by
+          ? t('arrived.recordedBy', { person: isolated(of.by), moment })
+          : t('arrived.recorded', { moment })}
       </p>
     </>
   );

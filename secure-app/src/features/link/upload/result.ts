@@ -8,7 +8,7 @@ export type Words = TFunction;
 /** Whom the files are about, and who asked for them. */
 export interface People {
   practice: SentRequest['practice'];
-  patient: NonNullable<SentRequest['patient']>;
+  patient: { name: string; dateOfBirth?: string | undefined; previousName?: string | undefined };
 }
 
 /** What the texts about a file can name. */
@@ -17,7 +17,7 @@ export const namesOf = ({ practice, patient }: People) => ({ ...practice, patien
 /** Whose the files must be, as the page says it. The server left the previous name out if there is none. */
 export const personOf = ({ patient }: People) => ({
   patient: patient.name,
-  date: dayOf(patient.dateOfBirth),
+  date: patient.dateOfBirth === undefined ? '' : dayOf(patient.dateOfBirth),
   previous: patient.previousName,
 });
 

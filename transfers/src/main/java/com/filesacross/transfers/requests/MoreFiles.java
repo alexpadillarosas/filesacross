@@ -58,8 +58,16 @@ public class MoreFiles {
    * @param newest the last that the practice got, or null when it got nothing
    * @param asked the ID of the last time that somebody asked for more files, or null
    * @param address of the Old Practice
+   * @param endsAdditions when those were sent that it said are being checked and will be deleted,
+   *     or null without such a warning
    */
-  public record Shown(Status status, Instant since, UUID newest, UUID asked, String address) {}
+  public record Shown(
+      Status status,
+      Instant since,
+      UUID newest,
+      UUID asked,
+      String address,
+      Instant endsAdditions) {}
 
   /**
    * Counts once, however often it comes.
@@ -131,6 +139,10 @@ public class MoreFiles {
           var wait = sendings.waitUntil(connection, request);
           if (wait.isPresent()) {
             return new MoreFilesResult.Limit(wait.get());
+          }
+          // The new link takes the place of the one with which they were sent.
+          if (MissingFiles.needsWarning(connection, request, shown.endsAdditions())) {
+            return new MoreFilesResult.AdditionsRunning();
           }
           var actor = Actor.person(who.person());
           FilesAsked.add(

@@ -8,6 +8,7 @@ import { MainButton } from '../../shared/MainButton';
 import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
+import { PersonTold } from './PersonTold';
 import { SentOthers } from './StopSent';
 
 interface ArrivalQuestionProps {
@@ -103,7 +104,7 @@ function Effects({ request }: { request: OpenedRequest }) {
       {telling && telling !== 'EMAIL' && telling !== 'NOBODY' && (
         <p className="font-semibold">{t(`stop.telling.${telling}`, { name, phone })}</p>
       )}
-      {/* What the Patient hears (5.9) stands here. */}
+      <PersonTold told={request.arrival} about="ARRIVED" />
       {others > 0 && <p>{t('stop.others', { count: others })}</p>}
       <p className="font-semibold">{t('arrived.noUndo', { name })}</p>
     </>

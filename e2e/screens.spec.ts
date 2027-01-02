@@ -3,7 +3,7 @@
  * setting up, signing in, and one form of each kind. sign-in.spec.ts does all the steps in Chrome.
  * With the keyboard, because the mouse of Playwright's WebKit misses its targets on some Macs.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { APPS, expectAccessible, LAVENDER, PROBLEM } from './apps';
 import { expectReadable, paletteColour } from './contrast';
 import { codeOf, untilCodeLasts } from './authenticator';
@@ -11,6 +11,7 @@ import { cornerOf, holdApp } from './firstFrame';
 import { backgroundOf, invite, linkFor, newPerson, newPractice } from './people';
 import { button, expectEverySetting, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, inDatabase, secret, STAFF } from './steps';
+import { test } from './test';
 
 /** How every button, link and field looks with the focus, and under the mouse. */
 async function expectReadableStates(page: Page, hasMouse: boolean) {

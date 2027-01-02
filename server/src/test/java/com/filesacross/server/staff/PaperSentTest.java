@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.How;
@@ -24,6 +25,7 @@ import com.filesacross.server.testing.TestSender;
 import com.filesacross.transfers.requests.EntryMoves;
 import com.filesacross.transfers.requests.PatientCalls;
 import com.filesacross.transfers.requests.PatientMessage;
+import com.filesacross.transfers.requests.ReleaseWork;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
@@ -32,6 +34,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +49,7 @@ class PaperSentTest extends PaperCase {
   @Inject EntryMoves moves;
   @Inject ReceivedFiles received;
   @Inject TestSender sender;
+  @Inject ReleaseWork releases;
   @Inject TestRecords records;
   @Inject PatientCalls calls;
   @Inject Transactions transactions;
@@ -388,7 +392,53 @@ class PaperSentTest extends PaperCase {
         .asString()
         .contains("1")
         .doesNotContain("2");
-    assertThat(seen.ids(practice)).isEmpty();
+    // The examples of the practice have tasks of their own.
+    assertThat(seen.of(practice).getList("tasks.request")).doesNotContain(by.request());
+  }
+
+  /**
+   * A file is missing in the Record (Story 4.13). It can be added as for a form on a screen, and
+   * the scan is never one of its files, for nobody.
+   */
+  @Test
+  void aMissingFileIsAddedToWhatWasSignedOnPaper() {
+    signed(harbour);
+    var scan = one("SELECT id FROM core.incoming_file WHERE purpose = 'PAPER_FORM'");
+    var opened = openedThere(by, harbour);
+    assertThat(TestSender.files(opened).getList("files")).isEmpty();
+    opened.post("/paper-form", null).then().statusCode(200);
+    var first = sender.upload(opened, remember("invented record.pdf"));
+    sender.sendWithout(opened, first, sender.upload(opened, remember("invented locked.pdf")));
+    releases.runDue();
+    assertThat(statusOf(by)).isEqualTo("RECEIVED");
+
+    var listed = TestSender.files(opened);
+    assertThat(listed.getList("adding.sent.name")).containsExactly("invented record.pdf");
+    assertThat(listed.getList("adding.missing.name")).containsExactly("invented locked.pdf");
+    assertThat(listed.getList("files")).isEmpty();
+    assertThat(listed.prettify()).doesNotContain(scan);
+    // The link is only for the missing file now, and no more for what was signed.
+    assertRefused(opened.post("/paper-form", null), 401, "not-signed-in");
+    assertRefused(opened.post("/request", null), 401, "not-signed-in");
+    opened.post("/files/" + scan + "/leave-out", null).then().statusCode(404);
+    assertThat(page(by).getList("rounds.files.id")).isEqualTo(List.of(List.of(first)));
+
+    var later = sender.upload(opened, remember("invented unlocked.pdf"));
+    TestSender.sendMissing(opened, later).then().statusCode(200);
+    sender.check(later, Compared.MATCHED);
+    releases.runDue();
+    var page = page(by);
+    assertThat(page.getList("rounds.files.id")).isEqualTo(List.of(List.of(later), List.of(first)));
+    assertThat(page.getMap("adding")).isNull();
+    // The newest time only, and nothing is missing any more.
+    assertThat(page.getInt("received.files")).isEqualTo(1);
+    assertThat(page.getList("received.leftOut")).isEmpty();
+    assertThat(
+            one(
+                "SELECT concat_ws(' ', state, number) FROM core.incoming_file WHERE id = '%s'",
+                scan))
+        .isEqualTo("REMOVING 1");
+    assertThat(one("SELECT count(*) FROM transfers.paper_form")).isEqualTo("1");
   }
 
   /** Nobody signs again for more files, and the new link shows the same scan. */
@@ -507,7 +557,7 @@ class PaperSentTest extends PaperCase {
     transactions.run(
         PracticeScope.of(practice.id()),
         connection -> {
-          calls.add(connection, UUID.fromString(about.request()), PatientMessage.SENT);
+          calls.add(connection, UUID.fromString(about.request()), PatientMessage.ARRIVED);
           return null;
         });
   }
@@ -538,21 +588,159 @@ class PaperSentTest extends PaperCase {
     assertThat(calledAbout(by)).isEqualTo(SignedPapers.SIGNER + " 0491570157 true");
     assertThat(calledAbout(other)).isEqualTo(OpenedRequests.SIGNER + " 0491570156 true");
 
-    assertDone(
-        press(
-            "told",
-            Map.of(
-                "pressedBy",
-                staff.email(),
-                "calls",
-                helper.asAdministrator(
-                    "SELECT id FROM transfers.patient_call WHERE request_id = '%s'"
-                        .formatted(by.request())))));
+    assertDone(toldAbout(by));
     assertThat(seen.ids(practice))
         .contains("patient-" + other.request())
         .doesNotContain("patient-" + by.request());
     assertThat(historyOf(by)).anyMatch(entry -> entry.startsWith("PERSON_TOLD PERSON"));
     assertThat(historyOf(other)).noneMatch(entry -> entry.startsWith("PERSON_TOLD"));
+  }
+
+  /** The emails to people about this Request, in the order in which they were made. */
+  private List<String> emailedAbout(Desk about) {
+    return helper.asAdministrator(
+        """
+        SELECT template || ' ' || recipient FROM core.email
+        WHERE template LIKE 'PERSON\\_%%' AND about_id = '%s' ORDER BY id\
+        """
+            .formatted(about.request()));
+  }
+
+  /** As above, by email. The Patient has an address, and nothing goes there. */
+  @Test
+  void whoeverSignedOnPaperIsEmailedAboutThatRequestOnly() {
+    pack = prepared(patient("someoneElseSigns", "true"), harbour, hill);
+    by = desk(pack, harbour);
+    var other = desk(pack, hill);
+    papers.sign(by);
+    requests.sign(practice.withPack(pack), How.PARENT);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "withdraw"));
+    assertDone(end(other, "withdraw"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_WITHDRAWN " + SignedPapers.SIGNER_EMAIL);
+    assertThat(emailedAbout(other))
+        .containsExactly("PERSON_WITHDRAWN " + OpenedRequests.SIGNER_EMAIL);
+    assertThat(historyOf(by))
+        .last(InstanceOfAssertFactories.STRING)
+        .startsWith("PERSON_EMAILED JOB")
+        .contains("SOMEONE_ELSE");
+    assertThat(callsAbout(by)).isEmpty();
+    assertThat(callsAbout(other)).isEmpty();
+  }
+
+  /** One is signed on paper. For the other one, nobody knows yet who will, so somebody phones. */
+  @Test
+  void whoeverSignedOnPaperHearsNothingOfTheOneThatWaits() {
+    pack = prepared(patient("someoneElseSigns", "true", "phone", "0491 570 006"), harbour, hill);
+    by = desk(pack, harbour);
+    var other = desk(pack, hill);
+    papers.sign(by);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(other, "close"));
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_PROBLEM " + SignedPapers.SIGNER_EMAIL);
+    assertThat(callsAbout(by)).isEmpty();
+    assertThat(emailedAbout(other)).isEmpty();
+    assertThat(callsAbout(other)).containsExactly("PROBLEM");
+    assertThat(calledAbout(other)).isEqualTo(NAME + " 0491570006 false");
+  }
+
+  /**
+   * The email to the Patient waits. Then Staff correct who signs, and somebody else signs the other
+   * one on paper. So it doesn't leave, and somebody phones about it instead.
+   */
+  @Test
+  void anEmailToTheEarlierReaderDoesNotLeaveAfterAPaper() {
+    pack = prepared(patient("phone", "0491 570 006"), harbour, hill);
+    var other = desk(pack, harbour);
+    by = desk(pack, hill);
+    assertDone(end(other, "close"));
+    assertThat(emailedAbout(other)).containsExactly("PERSON_PROBLEM " + OpenedRequests.EMAIL);
+    correctWhoSigns();
+    papers.sign(by);
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(callsAbout(other)).containsExactly("PROBLEM");
+    assertThat(calledAbout(other)).isEqualTo(NAME + " 0491570006 false");
+    assertThat(historyOf(other))
+        .last(InstanceOfAssertFactories.STRING)
+        .startsWith("PERSON_NOT_EMAILED JOB")
+        .contains("NOT_DELIVERED");
+    assertThat(emailedAbout(by)).isEmpty();
+    assertThat(callsAbout(by)).isEmpty();
+  }
+
+  /** The same with only one Request. It opens again, so that email is no news any more. */
+  @Test
+  void whoeverSignsOnPaperLaterHearsWhatTheEarlierReaderNeverGot() {
+    pack = prepared(patient(), hill);
+    by = desk(pack, hill);
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_PROBLEM " + OpenedRequests.EMAIL);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(reopen());
+    correctWhoSigns();
+    papers.sign(by);
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(callsAbout(by)).isEmpty();
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "close"));
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(SignedPapers.SIGNER_EMAIL));
+  }
+
+  private void correctWhoSigns() {
+    correct(pack, patient("someoneElseSigns", "true", "phone", "0491 570 006"), hill)
+        .then()
+        .statusCode(200);
+  }
+
+  private List<String> callsAbout(Desk about) {
+    return helper.asAdministrator(
+        "SELECT about FROM transfers.patient_call WHERE request_id = '%s'"
+            .formatted(about.request()));
+  }
+
+  /** What somebody said on the phone before the form was signed, whoever signed it hasn't heard. */
+  @Test
+  void whatWasToldBeforeThePaperDoesNotCountForWhoeverSignedIt() {
+    pack = prepared(patient("someoneElseSigns", "true"), harbour);
+    by = desk(pack, harbour);
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).isEmpty();
+    assertDone(toldAbout(by));
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(reopen());
+    papers.sign(by);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_PROBLEM " + SignedPapers.SIGNER_EMAIL);
+
+    // Now it was said to the same person, within a day.
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(reopen());
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).hasSize(1);
+  }
+
+  /** Somebody phoned, and says so. */
+  private Response toldAbout(Desk about) {
+    return postIn(
+        practices.sessionOf(staff),
+        base() + "/requests/" + about.request() + "/told",
+        Map.of(
+            "pressedBy",
+            staff.email(),
+            "calls",
+            helper.asAdministrator(
+                "SELECT id FROM transfers.patient_call WHERE request_id = '%s'"
+                    .formatted(about.request()))));
   }
 
   /** The list and the page of the Request say the same. */

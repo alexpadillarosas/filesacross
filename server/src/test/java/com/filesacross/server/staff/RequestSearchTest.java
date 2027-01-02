@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,6 +24,7 @@ import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.LinkExtensions;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
@@ -85,6 +87,7 @@ class RequestSearchTest {
   @Inject ReadingPlaces places;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
+  @Inject PatientMessages messages;
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
@@ -124,7 +127,9 @@ class RequestSearchTest {
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
             + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.call_again, transfers.patient_call, transfers.files_asked, transfers.request,"
+            + " transfers.request_note, transfers.request_note_deletion,"
+            + " transfers.call_again, transfers.patient_call,"
+            + " transfers.files_asked, transfers.request,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
@@ -582,7 +587,7 @@ class RequestSearchTest {
     assertThat(row.get("request")).isEqualTo(list.getMap("requests[0]"));
     assertThat(list.getString("requests[0].id")).isEqualTo(id);
     // Nor does it say why it was found.
-    assertThat(ask("fennimore").asString()).doesNotContain(BEFORE, "1970");
+    assertThat(withoutIds(ask("fennimore").asString())).doesNotContain(BEFORE, "1970");
     ask("fennimore")
         .then()
         .header("Cache-Control", "no-store")
@@ -758,13 +763,19 @@ class RequestSearchTest {
     }
   }
 
-  /** Many with only a few different moments, so that the ID decides. */
+  /** Many with only a few different moments, so that the ID decides. No Reference is twice. */
   private void addMany(Practice practice, int count, String patient) {
     change(
         """
-        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS pack, n, '%5$s' ||
-            string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1), '' ORDER BY digit) AS digits
-          FROM generate_series(1, %1$s) n, generate_series(0, 4) digit GROUP BY n;
+        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS pack,
+            (row_number() OVER (ORDER BY free.n))::int AS n, digits
+          FROM (SELECT n, '%5$s' || string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1),
+                '' ORDER BY digit) AS digits
+              FROM generate_series(1, %1$s + (SELECT count(*) FROM transfers.request)::int) n,
+                generate_series(0, 4) digit GROUP BY n) free
+          WHERE NOT EXISTS (SELECT FROM transfers.request r
+            WHERE r.reference = left(digits, 3) || '-' || right(digits, 3))
+          ORDER BY free.n LIMIT %1$s;
         INSERT INTO transfers.signing_pack (id, patient_name, previous_name, date_of_birth,
           patient_email, someone_else_signs, form_id, prepared_by, prepared_at, appointment_date,
           practice_id)
@@ -951,6 +962,7 @@ class RequestSearchTest {
                 new Transactions(changing),
                 requestAnswers,
                 notices,
+                messages,
                 reminders,
                 extensions,
                 uploads,
@@ -1022,6 +1034,7 @@ class RequestSearchTest {
                   new Transactions(countingReads(reads)),
                   requestAnswers,
                   notices,
+                  messages,
                   reminders,
                   extensions,
                   uploads,

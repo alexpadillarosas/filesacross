@@ -31,6 +31,7 @@ import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -118,6 +119,7 @@ class AddressChangeTest {
   @Inject OpenedRequests requests;
   @Inject Transactions transactions;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Sendings sendings;
   @Inject ChangeWork work;
   @Inject ReferenceWork references;
@@ -2270,7 +2272,10 @@ class AddressChangeTest {
         .then()
         .statusCode(204);
     emails.sendDue();
-    assertThat(SentEmails.all()).extracting(EmailSender.Email::to).containsExactly(address);
+    assertThat(SentEmails.all())
+        .extracting(EmailSender.Email::to)
+        .containsExactlyInAnyOrder(address, OpenedRequests.EMAIL);
+    assertThat(people.left()).hasSize(1);
   }
 
   /** After the change, the notice would tell somebody who isn't there any more. */

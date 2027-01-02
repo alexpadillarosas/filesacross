@@ -68,9 +68,17 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
   private static final Set<Status> OPEN =
       EnumSet.of(Status.SENT, Status.OPENED, Status.CANNOT_UPLOAD, Status.BEING_CHECKED);
 
-  /** Also for whoever only finishes. What is new then, each action must refuse by itself. */
+  /**
+   * Also for whoever only finishes, and for adding a missing file. What is new then, each action
+   * must refuse by itself. {@link MissingFiles#allows} refuses the rest for the second one.
+   */
   boolean works() {
-    return state == LinkState.WORKS || state == LinkState.FINISHING;
+    return state == LinkState.WORKS || state == LinkState.FINISHING || state == LinkState.ADDING;
+  }
+
+  /** What is left of a link that goes on after the Record arrived. */
+  private static boolean isForMissingFiles(Link link, Status status) {
+    return link.isForAdding() && status == Status.RECEIVED;
   }
 
   static LinkConditions of(Connection connection, Gate gate, Link link, Instant now)
@@ -98,7 +106,8 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
     if (request.reason() == ClosedReason.EXPIRED) {
       return new LinkConditions(LinkState.EXPIRED, practice);
     }
-    if (link.isEnded() || !OPEN.contains(request.status())) {
+    var isForMissingFiles = isForMissingFiles(link, request.status());
+    if (link.isEnded() || !OPEN.contains(request.status()) && !isForMissingFiles) {
       return new LinkConditions(LinkState.ENDED, practice);
     }
     // By the clock alone. The job that closes the Request comes later, and changes nothing here.
@@ -116,7 +125,12 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
       case SendingAddress.Confirmed(var email) ->
           link.lockedAt() == null
               ? new LinkConditions(
-                  link.isTimeOver() ? LinkState.FINISHING : LinkState.WORKS, practice, email, basis)
+                  link.isTimeOver()
+                      ? LinkState.FINISHING
+                      : isForMissingFiles ? LinkState.ADDING : LinkState.WORKS,
+                  practice,
+                  email,
+                  basis)
               : new LinkConditions(LinkState.LOCKED, practice);
       case SendingAddress.None.POSSIBLE_DUPLICATE, SendingAddress.None.CHANGE_PROPOSED ->
           new LinkConditions(
@@ -142,7 +156,7 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
     }
     return switch (of(connection, gate, newest.get(), now).state()) {
       case ENDED, STOPPED, EXPIRED -> true;
-      case WORKS, LOCKED, ON_HOLD, FINISHING -> false;
+      case WORKS, LOCKED, ON_HOLD, FINISHING, ADDING -> false;
     };
   }
 

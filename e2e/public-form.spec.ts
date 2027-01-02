@@ -1,5 +1,5 @@
 /** The form that somebody fills in at home, on the public page of a practice (Story 7.3). */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { expectAccessible, setting } from './apps';
 import { confirmAddress } from './deciding';
@@ -7,6 +7,7 @@ import { checkCompletely, newOldPractice, newPerson, newPractice } from './peopl
 import { expectUsableWhenNarrow, newPublicPage, VISITOR } from './publicPages';
 import { button, expectScreen, field, MODES, open } from './screens';
 import { expectHeading, secret, tabTo } from './steps';
+import { test } from './test';
 
 /** Words of no language, so that nothing else in the Directory looks like them. */
 const INVENTED = {
@@ -93,7 +94,8 @@ for (const mode of MODES) {
       helper: secret(`Invented Helping${tail}`),
     };
     const expectNothingKept = async (page: Page) => {
-      const all = await kept(page);
+      // An ID can have the same digits.
+      const all = (await kept(page)).replaceAll(/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}/g, '');
       for (const one of [...Object.values(typed), '1961', word]) {
         expect(all.toLowerCase()).not.toContain(one.toLowerCase());
       }
@@ -359,6 +361,8 @@ for (const mode of MODES) {
       await expect(field(page, 'Their full name')).toHaveValue('');
     });
     expect(mistakes).toEqual([]);
+    // The page can be asking just now, and a changed answer would come too late.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   });
 
@@ -402,6 +406,7 @@ for (const mode of MODES) {
     await page.getByRole('option', { name: `${old}, Dubbo, NSW` }).click();
     await says('You can name only 1 old practice on one form.');
     expect(mistakes).toEqual([]);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   });
 }

@@ -26,8 +26,10 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.Map;
+import java.util.EnumMap;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -76,28 +78,37 @@ public class Receipts implements ModuleEmails {
    * From what is so at this moment. Whoever calls this holds the Delivery, which was sent.
    *
    * @param count how many files the practice gets
+   * @param addUntil until when the sender can add what was left out, or null when nobody can now
    */
   static Written write(
-      Connection connection, UUID request, ShownDelivery.Sent sent, int count, boolean isComplete)
+      Connection connection,
+      UUID request,
+      ShownDelivery.Sent sent,
+      int count,
+      boolean isComplete,
+      LastTime addUntil)
       throws SQLException {
     var practice = Identities.standing(connection).lastChecked().identity();
+    var zone = TimeZones.zone(connection);
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.BUSINESS_NAME, businessOf(connection, request));
+    values.put(Field.PRACTICE_NAME, practice.name());
+    values.put(Field.PHONE, FormWords.grouped(practice.phone()));
+    values.put(Field.REFERENCE, RequestRows.referenceOf(connection, request));
+    values.put(Field.SENT_AT, Letter.moment(sent.at(), zone));
+    values.put(Field.NUMBER_OF_FILES, Integer.toString(count));
+    if (!isComplete) {
+      values.put(
+          Field.UNTIL,
+          addUntil == null
+              ? RequestEmails.WORDS.line("nothing-to-do")
+              : stillOpen(addUntil, zone, values.get(Field.REFERENCE)));
+    }
     var letter =
         Wordings.letter(
             connection,
             isComplete ? Template.SENDING_RECEIPT : Template.SENDING_RECEIPT_INCOMPLETE,
-            Map.of(
-                Field.BUSINESS_NAME,
-                businessOf(connection, request),
-                Field.PRACTICE_NAME,
-                practice.name(),
-                Field.PHONE,
-                FormWords.grouped(practice.phone()),
-                Field.REFERENCE,
-                RequestRows.referenceOf(connection, request),
-                Field.SENT_AT,
-                Letter.moment(sent.at(), TimeZones.zone(connection)),
-                Field.NUMBER_OF_FILES,
-                Integer.toString(count)),
+            values,
             RequestEmails.WORDS);
     return new Written(
         letter,
@@ -107,6 +118,18 @@ public class Receipts implements ModuleEmails {
                 letter.body().strip(),
                 RequestEmails.WORDS.line("sent-by"),
                 sent.senderName()));
+  }
+
+  /** That the link of the Request still works for what is missing. The link itself isn't here. */
+  private static String stillOpen(LastTime until, ZoneId zone, String reference) {
+    var words = RequestEmails.WORDS;
+    return words
+        .line("still-open")
+        .formatted(
+            until.at() == null
+                ? words.line("still-open.day").formatted(Letter.date(until.day()))
+                : Letter.moment(until.at(), zone),
+            reference);
   }
 
   private static String businessOf(Connection connection, UUID request) throws SQLException {
@@ -202,6 +225,13 @@ public class Receipts implements ModuleEmails {
   @Override
   public Letter.Words words() {
     return RequestEmails.WORDS;
+  }
+
+  @Override
+  public String wordsOf(Field field) {
+    return field == Field.UNTIL
+        ? stillOpen(new LastTime(LocalDate.of(2027, 2, 28), null), ZoneOffset.UTC, "7KQ-4TX")
+        : "";
   }
 
   @Override

@@ -55,6 +55,7 @@ import com.filesacross.transfers.requests.Openings;
 import com.filesacross.transfers.requests.PackPart;
 import com.filesacross.transfers.requests.PatientCheckKind;
 import com.filesacross.transfers.requests.PatientMessage;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.ReceiptKind;
 import com.filesacross.transfers.requests.RecordDownloads;
 import com.filesacross.transfers.requests.RequestEvent;
@@ -315,6 +316,10 @@ public class RequestResource {
    * @param patient the name
    * @param status left out when this version doesn't know it
    * @param aboutToLeave as in the list, and so are the next three
+   * @param newestRound the number of the last time that something arrived. Left out unless the
+   *     practice has it and nobody confirmed it. Only what is beside the Map shows it, and so is
+   *     the next one
+   * @param addedAt when the missing files were sent that are being checked. Left out without them
    */
   @Schema(
       name = "RequestOnMap",
@@ -337,7 +342,9 @@ public class RequestResource {
       boolean aboutToLeave,
       boolean locked,
       boolean onHold,
-      boolean needsAction) {
+      boolean needsAction,
+      Integer newestRound,
+      Instant addedAt) {
 
     static OpenRequestAnswer of(ListedRequest one) {
       return new OpenRequestAnswer(
@@ -349,7 +356,9 @@ public class RequestResource {
           one.isAboutToLeave(),
           one.isLocked(),
           one.isOnHold(),
-          one.needs().isAction());
+          one.needs().isAction(),
+          one.newestRound() == 0 ? null : one.newestRound(),
+          one.addedAt());
     }
   }
 
@@ -588,7 +597,9 @@ public class RequestResource {
    * @param blocked how many files were deleted that nobody could confirm, because a virus was found
    *     in them, or null
    * @param callTo whom somebody put off phoning, or null. The day is the one afterwards
-   * @param told what somebody told the Patient, or whoever signed, on the phone, or null
+   * @param told what somebody told the Patient, or whoever signed, on the phone, or what an email
+   *     to them said or was to say, or null
+   * @param notTold why that email told nobody, or null
    * @param version that stands on the form on paper that it is about, or null
    * @param route how the Record arrived, when that completed the Request, or null
    */
@@ -633,6 +644,7 @@ public class RequestResource {
       Integer blocked,
       CallAbout callTo,
       PatientMessage told,
+      PatientMessages.NotTold notTold,
       Integer version,
       Route route) {
 
@@ -681,6 +693,7 @@ public class RequestResource {
           entry.blocked(),
           entry.callTo(),
           entry.told(),
+          entry.notTold(),
           entry.version(),
           entry.route());
     }
@@ -694,13 +707,22 @@ public class RequestResource {
    * @param canWithdraw false when it can only be closed
    * @param telling what the Old Practice will hear: nothing, an email, or only what somebody says
    *     on the phone. It goes back with the button
+   * @param onWithdrawal what the patient, or whoever signed, hears when it is withdrawn now. Left
+   *     out when it can only be closed. Neither of the two goes back with the button
+   * @param onClosing the same when it is closed
    * @param reopening whether it can be opened again when somebody closes it now
    */
   @Schema(
       name = "RequestStop",
       requiredProperties = {"others", "keptDays", "canWithdraw", "telling", "reopening"})
   public record StopAnswer(
-      int others, int keptDays, boolean canWithdraw, Telling telling, ReopeningAnswer reopening) {
+      int others,
+      int keptDays,
+      boolean canWithdraw,
+      Telling telling,
+      PersonToldAnswer onWithdrawal,
+      PersonToldAnswer onClosing,
+      ReopeningAnswer reopening) {
 
     static StopAnswer of(OpenedRequest.Stop stop) {
       return stop == null
@@ -710,7 +732,26 @@ public class RequestResource {
               stop.keptDays(),
               stop.canWithdraw(),
               stop.telling(),
+              PersonToldAnswer.of(stop.onWithdrawal()),
+              PersonToldAnswer.of(stop.onClosing()),
               ReopeningAnswer.of(stop.reopening()));
+    }
+  }
+
+  /**
+   * How a person hears of what somebody is about to do.
+   *
+   * @param telling by an email, or in a call that somebody of the practice makes
+   * @param reader the patient, or whoever signed or was going to
+   */
+  @Schema(
+      name = "PersonTold",
+      requiredProperties = {"telling", "reader"})
+  public record PersonToldAnswer(
+      PatientMessages.PersonTelling telling, PatientMessages.Reader reader) {
+
+    static PersonToldAnswer of(PatientMessages.Told told) {
+      return told == null ? null : new PersonToldAnswer(told.telling(), told.reader());
     }
   }
 
@@ -1337,6 +1378,52 @@ public class RequestResource {
   }
 
   /**
+   * A file is missing in what the practice has, and the Old Practice can add it, or has sent it.
+   *
+   * @param until the last whole day for it, at the practice. Left out once nothing can be added any
+   *     more
+   * @param untilAt the moment itself, only when no whole day is left
+   * @param stopped why nobody can add anything until somebody ends that. Left out when it is
+   *     possible
+   * @param sentAt when the files were sent that are being checked now. Left out without them
+   * @param files how many those are
+   * @param missing how many were left out the last time that something arrived
+   * @param lost whether files were sent that the practice never gets, because their link ended
+   */
+  @Schema(
+      name = "AddingFiles",
+      requiredProperties = {"files", "missing", "lost"})
+  public record AddingAnswer(
+      LocalDate until,
+      Instant untilAt,
+      AddingStopped stopped,
+      Instant sentAt,
+      int files,
+      int missing,
+      boolean lost) {
+
+    /** Who can end it: whoever unlocks the link, or whoever decides about the Old Practice. */
+    @Schema(name = "AddingStopped")
+    public enum AddingStopped {
+      LOCKED,
+      ON_HOLD
+    }
+
+    static AddingAnswer of(OpenedRequest.Adding adding) {
+      return adding == null
+          ? null
+          : new AddingAnswer(
+              adding.until() == null ? null : adding.until().day(),
+              adding.until() == null ? null : adding.until().at(),
+              adding.stopped() == null ? null : AddingStopped.valueOf(adding.stopped().name()),
+              adding.sentAt(),
+              adding.files(),
+              adding.missing(),
+              adding.isLost());
+    }
+  }
+
+  /**
    * Everything about one Request.
    *
    * @param pack what one signature is for, which can hold more Requests
@@ -1347,6 +1434,8 @@ public class RequestResource {
    * @param closedNote their own words, only for "OTHER"
    * @param reopening left out unless it is closed
    * @param stop left out when it can't be withdrawn or closed
+   * @param arrival what the patient, or whoever signed, hears when somebody confirms the received
+   *     files, or records that the Record arrived another way. Left out when nobody can now
    * @param told what the Old Practice learned about the end. Left out unless Staff withdrew or
    *     closed it after it was sent, or its Record arrived another way
    * @param filesDeleted whether it ended like this while files that had arrived weren't released to
@@ -1358,6 +1447,8 @@ public class RequestResource {
    * @param sent left out when it was never sent
    * @param checked left out unless files are being checked
    * @param received left out unless the practice has files that nobody has done anything with
+   * @param adding left out unless the Old Practice can add a missing file to those, or one that it
+   *     added is being checked
    * @param rounds the files that the practice has, the newest time first. Empty when there are none
    * @param confirmed who confirmed them, when that completed the Request
    * @param ended what was deleted because nobody confirmed it in time, the last first. Empty once
@@ -1446,6 +1537,7 @@ public class RequestResource {
       String closedNote,
       ReopeningAnswer reopening,
       StopAnswer stop,
+      PersonToldAnswer arrival,
       Told told,
       boolean filesDeleted,
       ArrivingAnswer arriving,
@@ -1455,6 +1547,7 @@ public class RequestResource {
       SentAnswer sent,
       CheckedAnswer checked,
       ReceivedAnswer received,
+      AddingAnswer adding,
       List<RoundAnswer> rounds,
       ConfirmedAnswer confirmed,
       List<EndedAnswer> ended,
@@ -1511,6 +1604,7 @@ public class RequestResource {
           closing == null ? null : closing.note(),
           ReopeningAnswer.of(opened.reopening()),
           StopAnswer.of(opened.stop()),
+          PersonToldAnswer.of(opened.arrival()),
           opened.told(),
           opened.wasBeingChecked(),
           ArrivingAnswer.of(opened.arriving()),
@@ -1524,6 +1618,7 @@ public class RequestResource {
           SentAnswer.of(opened.sent()),
           CheckedAnswer.of(opened.checked()),
           ReceivedAnswer.of(opened.received()),
+          AddingAnswer.of(opened.adding()),
           opened.rounds().stream().map(RoundAnswer::of).toList(),
           ConfirmedAnswer.of(opened.confirmed()),
           opened.ended().stream().map(EndedAnswer::of).toList(),
@@ -1609,6 +1704,7 @@ public class RequestResource {
                   waiting.needs().until(about),
                   isToPatient ? waiting.callName() : null,
                   isToPatient && waiting.isSigner() ? true : null,
+                  isToPatient && waiting.isStillToSign() ? true : null,
                   isToPatient ? waiting.phone() : phone,
                   waiting.needs().all().stream()
                       .filter(need -> isToPatient && need.call() != null)
@@ -1632,6 +1728,8 @@ public class RequestResource {
    * @param name of the Patient, or of whoever signed. Left out for the Old Practice, and when
    *     nobody knows who signed
    * @param signer whether it is whoever signed for the Patient. Left out otherwise
+   * @param stillToSign whether somebody else was going to sign and nobody has, so the call is for
+   *     that person, whose name nobody knows. Left out otherwise
    * @param phone left out when none is known
    * @param ids of the calls to the Patient, which go back with "Done". Empty for the Old Practice
    */
@@ -1644,6 +1742,7 @@ public class RequestResource {
       LocalDate putOffUntil,
       String name,
       Boolean signer,
+      Boolean stillToSign,
       String phone,
       List<UUID> ids) {
 

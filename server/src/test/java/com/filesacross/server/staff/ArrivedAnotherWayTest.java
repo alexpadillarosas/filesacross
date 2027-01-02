@@ -17,6 +17,7 @@ import com.filesacross.core.files.Compared;
 import com.filesacross.core.history.Actor;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.ReceivedFiles;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
@@ -64,6 +65,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ArrivedAnotherWayTest {
 
   private static final String STATUS = "REQUEST_STATUS_CHANGED";
+  private static final Map.Entry<String, String> READER = Map.entry("reader", "PATIENT");
   private static final String HOLD = "SELECT 1 FROM core.practice FOR UPDATE";
 
   @Inject SignInHelper helper;
@@ -74,6 +76,7 @@ class ArrivedAnotherWayTest {
   @Inject OpenedRequests requests;
   @Inject ReceivedFiles all;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Reminders reminders;
   @Inject LinkDeadlines deadlines;
   @Inject ReleaseWork releases;
@@ -86,6 +89,15 @@ class ArrivedAnotherWayTest {
   @BeforeEach
   void anOpenedRequest() {
     all.begin();
+    // That leaves no trace of how it was sent. In real life, the email with the link stays.
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email (id, practice_id, template, about_id, grant_id, state, message_id,
+          valid_until, due_at)
+        VALUES ('%3$s', '%1$s', 'REQUEST', '%2$s', '%3$s', 'SENT', 'invented-%3$s', '%4$s', '%4$s')\
+        """
+            .formatted(
+                all.practice().id(), all.opened().request(), all.opened().link(), clock.instant()));
   }
 
   @AfterEach
@@ -190,11 +202,12 @@ class ArrivedAnotherWayTest {
             "SELECT state FROM core.email WHERE template = 'REQUEST_ARRIVED' ORDER BY id"));
   }
 
-  /** What leaves now, and nothing that left before. */
+  /** What leaves now to anybody but the Patient, and nothing that left before. */
   private List<Email> leaving() {
     SentEmails.clear();
     emails.sendDue();
-    return SentEmails.all();
+    assertThat(people.left()).hasSizeLessThanOrEqualTo(1);
+    return people.others();
   }
 
   private void isTheNotice(Email email) {
@@ -385,7 +398,8 @@ class ArrivedAnotherWayTest {
     assertThat(after.getString("otherArrival.route")).isEqualTo(route);
     assertThat(after.getString("otherArrival.at")).isEqualTo(after.getString("since"));
     assertThat(after.getString("otherArrival.by")).isNotBlank();
-    assertThat(after.getString("history[0].route")).isEqualTo(route);
+    // The newest can be that the Patient is emailed.
+    assertThat(after.getList("history.findAll { it.route != null }.route")).containsExactly(route);
 
     // Of everything that waited, only this leaves, and it is the last that the Old Practice gets.
     assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
@@ -469,6 +483,7 @@ class ArrivedAnotherWayTest {
     assertThat(all.status()).isEqualTo("READY_TO_SEND");
     // Nobody has told the Old Practice that the time was over.
     assertThat(all.page().getString("arriving.telling")).isEqualTo("EMAIL");
+    clock.forward(Duration.ofSeconds(1));
     assertDone(arrive("USB"));
     assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
     assertOpensNothing(all.opened(), "STOPPED");
@@ -708,6 +723,7 @@ class ArrivedAnotherWayTest {
     if (havePassed) {
       sender.check(file, Compared.MATCHED);
     }
+    clock.forward(Duration.ofMinutes(1));
     // That page never said that files are deleted.
     assertChangesNothing(old, 409, "request-changed");
     assertDone(arrive("USB"));
@@ -738,10 +754,10 @@ class ArrivedAnotherWayTest {
     assertThat(ReceivedFiles.sent()).noneMatch(email -> email.subject().contains("arrived"));
   }
 
-  /** They were taken back, and others were sent. Somebody has read only about the first ones. */
+  /** They were taken back and sent again. Somebody has read only about the first time. */
   @Test
   void theWarningIsAboutTheseFilesAndNotAboutEarlierOnes() {
-    send(all.opened());
+    var file = send(all.opened());
     var old = form(all.page(), "USB");
     clock.forward(Duration.ofMinutes(1));
     all.opened()
@@ -750,7 +766,8 @@ class ArrivedAnotherWayTest {
         .then()
         .statusCode(200);
     clock.forward(Duration.ofMinutes(1));
-    send(all.opened());
+    TestSender.send(all.opened(), file).then().statusCode(200);
+    assertThat(all.status()).isEqualTo("BEING_CHECKED");
     assertChangesNothing(old, 409, "request-changed");
     assertDone(arrive("USB"));
   }
@@ -831,6 +848,7 @@ class ArrivedAnotherWayTest {
     all.setStatus("SENT");
     assertThat(all.page().getString("status")).isEqualTo("SENT");
     var old = toStop(what);
+    all.setStatus("OPENED");
     clock.forward(Duration.ofMinutes(1));
     all.opened()
         .post("/answer", Map.of("kind", "CANNOT_SEND", "press", UUID.randomUUID()))
@@ -927,6 +945,7 @@ class ArrivedAnotherWayTest {
   void whileTheFirstFilesWaitForAnAnswerNothingIsRecorded(boolean areMoreBeingChecked) {
     var files = all.receive(2);
     clock.forward(Duration.ofDays(1));
+    all.signInAgain();
     var again = askAndOpen();
     if (areMoreBeingChecked) {
       send(again);
@@ -979,8 +998,10 @@ class ArrivedAnotherWayTest {
   void oneFileThatSomebodyCanConfirmIsEnough(boolean isFirstBlocked) {
     var first = all.receive(1).getFirst();
     clock.forward(Duration.ofDays(1));
+    all.signInAgain();
     var second = all.receive(askAndOpen(), 1).getFirst();
     clock.forward(Duration.ofDays(1));
+    all.signInAgain();
     askAndOpen();
     all.findVirus(isFirstBlocked ? first : second);
     var page = all.page();
@@ -1017,7 +1038,7 @@ class ArrivedAnotherWayTest {
     assertThat(numbers.of(all.practice().id())).containsEntry(Route.PAPER, 1L);
   }
 
-  /** What somebody confirmed stays as it was: the files, their time, and who may download them. */
+  /** The copies of what somebody confirmed go anyway. What says that they came stays. */
   @Test
   void whatThePracticeHasStaysUntouched() {
     var files = all.downloaded(2);
@@ -1031,7 +1052,7 @@ class ArrivedAnotherWayTest {
     var before = helper.asAdministrator(rows);
     var downloads = all.download(files.getFirst()).statusCode();
     assertDone(arrive("PAPER"));
-    assertThat(helper.asAdministrator(rows)).hasSize(3).isEqualTo(before);
+    assertThat(helper.asAdministrator(rows)).hasSize(1).isEqualTo(before);
     assertThat(all.download(files.getFirst()).statusCode()).isEqualTo(downloads);
   }
 
@@ -1076,10 +1097,11 @@ class ArrivedAnotherWayTest {
     assertThat(page.getMap("otherArrival")).isNull();
     assertThat(page.getString("confirmed.by")).isNotBlank();
     assertThat(page.getString("told")).isNull();
-    assertThat(page.getString("history.find { it.status == 'COMPLETE' }.route")).isNull();
+    assertThat(page.getString("history.find { it.to == 'COMPLETE' }.route")).isNull();
     assertThat(page.getList("history.route").stream().filter(route -> route != null))
         .isEqualTo(List.of("USB", "PAPER"));
-    assertOpensNothing(third, "ENDED");
+    assertRefused(third.post("/request", null), 401, "not-signed-in");
+    third.reopen().then().body("state", equalTo("ENDED")).body("visit", nullValue());
     assertThat(arrival()).isEqualTo("USB f");
     assertThat(numbers.of(all.practice().id()).values()).containsExactly(1L, 0L, 0L, 0L);
     assertThat(leaving()).noneMatch(email -> email.subject().contains("nothing more"));
@@ -1100,11 +1122,102 @@ class ArrivedAnotherWayTest {
     emails.sendDue();
     clock.forward(Duration.ofMinutes(5));
     emails.sendDue();
-    assertThat(SentEmails.all())
+    assertThat(people.others())
         .singleElement()
         .satisfies(email -> assertThat(email.text()).contains("We need more files"));
     assertThat(arrivedEmails()).doesNotContain("WAITING");
     assertThat(all.history("ENDED_EMAIL_NOT_DELIVERED")).isEmpty();
+  }
+
+  // The Patient (Story 5.9)
+
+  /** Once, whatever comes after it, and no word of how it arrived. */
+  @Test
+  void thePatientHearsOnceThatItArrived() {
+    var told = all.page();
+    assertThat(told.getMap("arrival")).containsOnly(Map.entry("telling", "EMAIL"), READER);
+    assertDone(arrive("USB"));
+    assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
+    assertThat(people.left())
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.to()).isEqualTo(OpenedRequests.EMAIL);
+          assertThat(email.text())
+              .contains("have arrived. You don't need to do anything.")
+              .doesNotContainIgnoringCase("usb", "another way", CLINIC.reference(), "http");
+        });
+    assertThat(all.page().getMap("arrival")).isNull();
+
+    askForMore();
+    assertThat(leaving()).singleElement();
+    assertThat(people.left()).isEmpty();
+    assertThat(all.page().getMap("arrival"))
+        .containsOnly(Map.entry("telling", "TOLD_BEFORE"), READER);
+    clock.forward(Duration.ofMinutes(1));
+    assertDone(arrive("PAPER"));
+    assertThat(leaving()).hasSize(1);
+    assertThat(people.left()).isEmpty();
+    assertThat(all.history("PERSON_EMAILED")).hasSize(1);
+    assertThat(all.count("transfers.patient_call WHERE about = 'ARRIVED'")).isEqualTo("0");
+  }
+
+  /** As long as nothing can be recorded, the page doesn't say what somebody would hear of it. */
+  @Test
+  void nobodyReadsWhatThePatientWouldHearWhileFilesAreHeld() {
+    all.receive(1);
+    assertThat(all.page().getString("arrival.telling")).isEqualTo("EMAIL");
+    askForMore();
+    var page = all.page();
+    assertThat(page.getString("arriving.heldUntil")).isNotNull();
+    assertThat(page.getMap("arrival")).isNull();
+  }
+
+  // A link that is for a missing file only (Story 4.13)
+
+  /**
+   * At Received, the files that are here need "Right patient", so this isn't offered and changes
+   * nothing, also while a missing file can still be added or is being checked.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void aLinkForAMissingFileChangesNothingAboutThat(boolean isBeingChecked) {
+    var opened = all.opened();
+    var first = withAMissingFile();
+    if (isBeingChecked) {
+      TestSender.sendMissing(opened, sender.upload(opened, "2 " + ReceivedFiles.NAME))
+          .then()
+          .statusCode(200);
+    }
+    var page = all.page();
+    assertThat(page.getString("status")).isEqualTo("RECEIVED");
+    assertThat(page.getInt("adding.files")).isEqualTo(isBeingChecked ? 1 : 0);
+    assertThat(page.getMap("arriving")).isNull();
+    assertChangesNothing(form(page, "USB"), 409, "request-received");
+    opened.post("/files", null).then().statusCode(200);
+
+    // Once somebody confirmed what is here, that link has ended, and nothing is left to record.
+    all.download(first).then().statusCode(200);
+    var body = all.press(all.admin(), List.of(first));
+    if (isBeingChecked) {
+      body.put("endsAdditions", page.getString("adding.sentAt"));
+    }
+    assertDone(all.confirm(body));
+    var after = all.page();
+    assertThat(after.getMap("arriving")).isNull();
+    assertThat(after.getMap("otherArrival")).isNull();
+    assertChangesNothing(form(after, "USB"), 409, "request-changed");
+    assertRefused(opened.post("/files", null), 401, "not-signed-in");
+  }
+
+  /** One file is here, and another one was left out. Gives the first. */
+  private String withAMissingFile() {
+    var opened = all.opened();
+    var first = sender.upload(opened, "0 " + ReceivedFiles.NAME);
+    sender.sendWithout(opened, first, sender.upload(opened, "1 " + ReceivedFiles.NAME));
+    releases.runDue();
+    assertThat(all.status()).isEqualTo("RECEIVED");
+    clock.forward(Duration.ofMinutes(1));
+    return first;
   }
 
   // TWICE
@@ -1230,7 +1343,7 @@ class ArrivedAnotherWayTest {
     clock.forward(Duration.ofDays(60));
     all.signInAgain();
     var arrives = toArrive("PAPER");
-    var end = clock.instant();
+    var end = clock.instant().plus(Duration.ofMinutes(1));
     Callable<Response> expires =
         () -> {
           deadlines.run(PracticeScope.of(all.practice().id()), end);
@@ -1254,6 +1367,9 @@ class ArrivedAnotherWayTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void aSuspensionAtTheSameMomentHasOneResult(boolean isSuspendedFirst) throws Exception {
+    // The database refuses a stop from before its own time, which no test can stop.
+    clock.forward(Duration.ofDays(3650));
+    all.signInAgain();
     var superAdmin = helper.signedIn(helper.account());
     var arrives = toArrive("PAPER");
     Callable<Response> suspends =
@@ -1291,8 +1407,10 @@ class ArrivedAnotherWayTest {
   @Test
   void withoutNewRequestsAndWithoutACheckItStillCounts() {
     practices.switchOff(all.practice());
-    all.withoutInbox();
+    // Nobody has checked these yet, so the email says what was checked last.
+    helper.asAdministrator("UPDATE core.practice SET name = 'Another Name', phone = '0255509999'");
     assertDone(arrive("PAPER"));
+    assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
   }
 
   // As a whole or not at all
@@ -1307,17 +1425,21 @@ class ArrivedAnotherWayTest {
     "UPDATE, core.access_grant",
     "INSERT, core.history",
     "INSERT, core.email",
+    // The one to the Patient, after the one to the Old Practice.
+    "INSERT, core.email WHEN NEW.template LIKE 'PERSON%'",
     "UPDATE, core.outside_counter",
     "INSERT, core.outside_entry"
   })
-  void aFaultAtAnyStepKeepsEverythingAsItWas(String change, String table) {
+  void aFaultAtAnyStepKeepsEverythingAsItWas(String change, String where) {
+    var table = where.split(" WHEN ", 2)[0];
+    var when = where.contains(" WHEN ") ? where.split(" WHEN ", 2)[1] : "true";
     clock.forward(Duration.ofMinutes(2));
     var opened = all.opened();
     opened.post("/code", Map.of("token", opened.token(), "codesSent", 1)).then().statusCode(200);
     send(opened);
     var body = form(all.page(), "PAPER");
     var before = everything();
-    all.fail(table, change, "true");
+    all.fail(table, change, when);
     assertThat(press(body).statusCode()).isGreaterThanOrEqualTo(500);
     assertThat(everything()).isEqualTo(before);
     all.failNoMore();
@@ -1343,15 +1465,14 @@ class ArrivedAnotherWayTest {
             """
                 .formatted(request),
             "SELECT id FROM transfers.request WHERE id = '%s' FOR UPDATE".formatted(request),
-            "SELECT id FROM transfers.delivery WHERE request_id = '%s' FOR UPDATE"
-                .formatted(request),
+            "SELECT id FROM core.access_grant WHERE id = '%s' FOR UPDATE"
+                .formatted(all.opened().link()),
+            // Not what was sent itself: whoever changes that holds the Request first.
             """
             SELECT id FROM core.incoming_file WHERE subject_id = (SELECT id FROM transfers.delivery
               WHERE request_id = '%s') FOR UPDATE\
             """
-                .formatted(request),
-            "SELECT id FROM core.access_grant WHERE id = '%s' FOR UPDATE"
-                .formatted(all.opened().link()));
+                .formatted(request));
     // It gets as far as the last one each time, and then it can begin again.
     all.fail("core.outside_entry", "INSERT", "true");
     for (var place = 0; place < locks.size(); place++) {
@@ -1436,6 +1557,21 @@ class ArrivedAnotherWayTest {
             () -> helper.asAdministrator("DELETE FROM core.session"));
     assertRefused(answer, 401, "not-signed-in");
     assertThat(everything()).isEqualTo(before);
+  }
+
+  /** The other order: it was allowed once everything was asked, and then it counts as a whole. */
+  @Test
+  void whoseSessionEndsAfterThatHasRecordedIt() throws Exception {
+    var answer =
+        helper.whileOneWaits(
+            "SELECT id FROM core.access_grant WHERE id = '%s' FOR UPDATE"
+                .formatted(all.opened().link()),
+            toArrive("PAPER"),
+            () -> helper.asAdministrator("DELETE FROM core.session"));
+    assertDone(answer);
+    assertThat(arrival()).isEqualTo("PAPER t");
+    assertThat(all.outside()).containsExactly("REQUEST_ARRIVED " + all.opened().request());
+    assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
   }
 
   // NO_ADDRESS

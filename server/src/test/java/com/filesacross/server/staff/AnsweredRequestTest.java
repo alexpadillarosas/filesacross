@@ -19,6 +19,7 @@ import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -79,6 +80,8 @@ class AnsweredRequestTest {
   @Inject OpenedRequests requests;
   @Inject Sendings sendings;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
+  @Inject EmailSender recording;
   @Inject Transactions transactions;
   @Inject Outbox outbox;
   @Inject SendingAddress from;
@@ -304,6 +307,17 @@ class AnsweredRequestTest {
         close("CANNOT_UPLOAD").then().statusCode(204);
         assertThat(page().getString("resume")).isNull();
         assertRefused(resume(newest()), 409, "request-ended");
+        return;
+      }
+      // Only once the practice has the record, so there is nothing to resume either.
+      case ADDING -> {
+        helper.asAdministrator(
+            """
+            SET LOCAL session_replication_role = replica;
+            UPDATE transfers.request SET status = 'RECEIVED'\
+            """);
+        assertThat(page().getString("resume")).isNull();
+        assertRefused(resume(newest()), 409, "request-changed");
         return;
       }
     }
@@ -721,7 +735,11 @@ class AnsweredRequestTest {
     answered(kind);
     var asked = new AtomicInteger();
     EmailSender slow =
-        _ -> {
+        email -> {
+          // The Patient hears beside it that there is a problem.
+          if (email.to().equals(OpenedRequests.EMAIL)) {
+            return recording.send(email);
+          }
           if (asked.incrementAndGet() == 1) {
             var shown = status();
             (switch (what) {
@@ -740,7 +758,9 @@ class AnsweredRequestTest {
       clock.forward(Duration.ofMinutes(15));
       emails.sendDue();
     }
-    assertThat(SentEmails.all())
+    // The Old Practice and the Patient hear of an end, each once.
+    assertThat(SentEmails.all()).hasSize(what.equals("resume") ? 0 : 2);
+    assertThat(people.others())
         .extracting(EmailSender.Email::subject)
         .allMatch(subject -> subject.endsWith(" has ended"))
         .hasSize(what.equals("resume") ? 0 : 1);
@@ -799,8 +819,11 @@ class AnsweredRequestTest {
     afterTheSeconds();
     emails.sendDue();
     assertThat(status()).isEqualTo("CLOSED");
-    // The first email had left, so the Old Practice hears of the end, and of nothing else.
-    assertThat(SentEmails.all())
+    // The first email had left, so the Old Practice hears of the end, and of nothing else. The
+    // Patient has one about the problem or about the withdrawal.
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(people.left()).hasSize(1);
+    assertThat(people.others())
         .singleElement()
         .satisfies(email -> {
           assertThat(email.to()).isEqualTo(address);

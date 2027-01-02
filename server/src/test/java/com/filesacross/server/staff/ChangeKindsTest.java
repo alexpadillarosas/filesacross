@@ -163,7 +163,9 @@ class ChangeKindsTest {
               "FORM_PRINTED",
               "PAPER_FORM_ATTACHED",
               "PAPER_FORM_OPENED",
-              "PAPER_FORM_CONFIRMED"));
+              "PAPER_FORM_CONFIRMED",
+              "PERSON_EMAILED",
+              "PERSON_NOT_EMAILED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

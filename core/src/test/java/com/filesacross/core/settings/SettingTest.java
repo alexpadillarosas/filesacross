@@ -180,6 +180,9 @@ class SettingTest {
     }
     assertRange(Setting.NOT_OPENED_CALL, 3, 1, 10);
     assertRange(Setting.LATEST_CALL_AGAIN, 14, 1, 30);
+    assertRange(Setting.PROBLEM_MESSAGES_PER_DAY, 1, 1, 3);
+    assertThat(Setting.PROBLEM_MESSAGES_PER_DAY.changedBy())
+        .isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
     assertThat(Setting.NOT_OPENED_CALL.type()).isEqualTo(Setting.Type.COUNT);
     assertThat(Setting.LATEST_CALL_AGAIN.type()).isEqualTo(Setting.Type.DAYS);
     for (var setting : List.of(Setting.NOT_OPENED_CALL, Setting.LATEST_CALL_AGAIN)) {
@@ -300,6 +303,7 @@ class SettingTest {
             Setting.UNCONFIRMED_RECORD,
             Setting.UNCONFIRMED_WARNING,
             Setting.UNCONFIRMED_LAST_WARNING,
+            Setting.INCOMPLETE_LINK,
             Setting.NOT_OPENED_CALL,
             Setting.LATEST_CALL_AGAIN);
   }
@@ -336,7 +340,8 @@ class SettingTest {
             Setting.UPLOAD_LINK,
             Setting.UNSENT_UPLOAD,
             Setting.EMAILED_FORM,
-            Setting.UNCONFIRMED_RECORD);
+            Setting.UNCONFIRMED_RECORD,
+            Setting.INCOMPLETE_LINK);
     assertThat(Setting.values())
         .filteredOn(setting -> Running.of(setting) == Running.PROTECTS)
         .containsExactly(Setting.SIGN_IN_LOCK);

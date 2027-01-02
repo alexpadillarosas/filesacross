@@ -70,6 +70,7 @@ public class ReceivedFiles {
   private final ReleaseWork releases;
   private final RemovalWork removals;
   private final EmailWorker emails;
+  private final PersonEmails people;
   private final CleanUp cleanUp;
 
   private Practice practice;
@@ -91,6 +92,7 @@ public class ReceivedFiles {
       ReleaseWork releases,
       RemovalWork removals,
       EmailWorker emails,
+      PersonEmails people,
       CleanUp cleanUp) {
     this.helper = helper;
     this.clock = clock;
@@ -102,6 +104,7 @@ public class ReceivedFiles {
     this.releases = releases;
     this.removals = removals;
     this.emails = emails;
+    this.people = people;
     this.cleanUp = cleanUp;
   }
 
@@ -127,7 +130,10 @@ public class ReceivedFiles {
     records.clear();
   }
 
-  /** After each test. Nobody and no file may be named in what stays or leaves. */
+  /**
+   * After each test. Nobody and no file may be named in what stays or leaves. Only an email to the
+   * Patient has an address of the Patient, to which it goes.
+   */
   public void end() {
     helper.asAdministrator("DROP FUNCTION IF EXISTS transfers.invented_failure CASCADE");
     clock.runNormally();
@@ -135,9 +141,19 @@ public class ReceivedFiles {
     sender.clear();
     records.clear();
     var left = new ArrayList<>(helper.asAdministrator("SELECT h::text FROM core.history h"));
-    left.addAll(helper.asAdministrator("SELECT e::text FROM core.email e"));
+    left.addAll(
+        helper.asAdministrator(
+            """
+            SELECT CASE WHEN template LIKE 'PERSON\\_%%' AND recipient = '%s'
+              THEN (to_jsonb(e) - 'recipient')::text ELSE e::text END FROM core.email e\
+            """
+                .formatted(OpenedRequests.EMAIL)));
     left.addAll(helper.asAdministrator("SELECT o::text FROM core.outside_entry o"));
-    SentEmails.all().forEach(email -> left.add(email.toString() + email.text()));
+    people.others().forEach(email -> left.add(email.toString() + email.text()));
+    for (var email : people.left()) {
+      assertThat(email.to()).isEqualTo(OpenedRequests.EMAIL);
+      left.add(email.subject() + email.text() + email.sender());
+    }
     assertThat(String.join("\n", left))
         .doesNotContain(
             "invented ending",
@@ -353,6 +369,15 @@ public class ReceivedFiles {
             session,
             path(practice, opened.request(), "open"),
             Map.of("page", UUID.randomUUID(), "openedBy", admin.email()));
+    answer.then().statusCode(200);
+    return answer.jsonPath();
+  }
+
+  /** The open Requests as the Map gets them, this one first. */
+  public JsonPath onMap() {
+    var answer =
+        SignInHelper.getIn(
+            session, "/api/staff/practices/%s/requests/open".formatted(practice.id()));
     answer.then().statusCode(200);
     return answer.jsonPath();
   }

@@ -33,13 +33,16 @@ interface SentProps {
   people: People;
   /** As in the form that sent them. */
   isForMore: boolean;
+  /** A file that was missing. Nobody was asked what it is, and after the time only answers count. */
+  isAdding: boolean;
 }
 
 /** What was sent. It doesn't say that the other practice has it, because the checks still go on. */
 export function Sent(props: SentProps) {
   const { sent, answerBy, limits, isTimeOver, view, store, people } = props;
   const { t } = useTranslation();
-  const { isForMore } = props;
+  const { isForMore, isAdding } = props;
+  const canChange = !isAdding || !isTimeOver;
   const { practice } = people;
   const { files, notSent } = view;
   const leftOut = view.refused.filter((file) => file.leftOut);
@@ -224,10 +227,14 @@ export function Sent(props: SentProps) {
         lines={[
           { label: t('upload.sentAt'), value: when(sent.at) },
           { label: t('upload.sentBy'), value: sent.name },
-          {
-            label: t('upload.kindSent'),
-            value: t(`${isForMore ? 'upload.forMore' : 'upload'}.${sent.kind}`),
-          },
+          ...(isAdding
+            ? []
+            : [
+                {
+                  label: t('upload.kindSent'),
+                  value: t(`${isForMore ? 'upload.forMore' : 'upload'}.${sent.kind}`),
+                },
+              ]),
         ]}
       />
       <div
@@ -261,7 +268,7 @@ export function Sent(props: SentProps) {
                 {state === 'passed' && compared && <p>{resultOf(t, name, compared, people)}</p>}
                 <Whose file={file} view={view} store={store} people={people} />
                 {/* Without the last one, nothing would be sent. That is "Cancel sending". */}
-                {files.length > 1 && (
+                {files.length > 1 && canChange && (
                   <TextButton
                     label={t('upload.remove', { file: name })}
                     busy={isRemoving || view.answering || view.confirming !== undefined}
@@ -303,7 +310,7 @@ export function Sent(props: SentProps) {
       )}
       <Notice text={notRemoved && t(`upload.not.${notRemoved.why}`, { file: notRemoved.name })} />
       {/* While a file is missing, "Replace files" does the same. */}
-      {!isAsked && (
+      {!isAsked && canChange && (
         <TextButton
           label={t('upload.cancel.open')}
           busy={view.answering}

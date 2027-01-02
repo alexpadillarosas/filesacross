@@ -160,6 +160,11 @@ public class FileNotices implements ModuleEmails {
   }
 
   @Override
+  public String wordsOf(Field field) {
+    return field == Field.ARRIVED_BEFORE ? RequestEmails.arrivedBefore() : "";
+  }
+
+  @Override
   public boolean isFor(Template template) {
     return switch (template) {
       case FILES_NEED_ANSWER,
@@ -204,15 +209,16 @@ public class FileNotices implements ModuleEmails {
     var status = RequestRows.statusOf(connection, request);
     return switch (template) {
       case FILES_NOT_ACCEPTED ->
-          status == Status.OPENED && isReturned(connection, request, ReturnedWhy.ALL_REFUSED);
+          canSendAgain(connection, request, status)
+              && isReturned(connection, request, ReturnedWhy.ALL_REFUSED);
       case FILES_DELETED ->
-          status == Status.OPENED
+          canSendAgain(connection, request, status)
               && (isReturned(connection, request, ReturnedWhy.NO_ANSWER)
                   || isReturned(connection, request, ReturnedWhy.NOT_CHECKED));
       case FILES_GONE -> isGone(connection, request, status);
       default -> {
         var sent = DeliveryRows.sent(connection, request);
-        if (status != Status.BEING_CHECKED || sent.isEmpty()) {
+        if (FilesStage.of(connection, request) != FilesStage.CHECKING || sent.isEmpty()) {
           yield false;
         }
         var progress = DeliveryProgress.of(connection, request, sent.get(), clock.instant());
@@ -224,6 +230,13 @@ public class FileNotices implements ModuleEmails {
         };
       }
     };
+  }
+
+  /** Also a missing file that was added after the Record arrived. */
+  private static boolean canSendAgain(Connection connection, UUID request, Status status)
+      throws SQLException {
+    return status == Status.OPENED
+        || status == Status.RECEIVED && FilesStage.of(connection, request) == FilesStage.OPEN;
   }
 
   /**
@@ -238,6 +251,12 @@ public class FileNotices implements ModuleEmails {
                   .filter(returned -> isOfJob(returned.why()))
                   .isPresent();
       case CLOSED -> RequestRows.closedReasonOf(connection, request) == ClosedReason.EXPIRED;
+      // A missing file that was added in time and ended later. The link ends with it.
+      case RECEIVED ->
+          links
+              .newest(connection, request)
+              .filter(link -> link.isForAdding() && link.isTimeOver())
+              .isPresent();
       case null, default -> false;
     };
   }

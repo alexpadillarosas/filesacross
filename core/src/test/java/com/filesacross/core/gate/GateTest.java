@@ -462,6 +462,7 @@ class GateTest {
           entry(Action.SEND_PAGE_FORM_SIGNED, WORKER),
           entry(Action.PRINT_FORM, PERSON_OF_PRACTICE),
           entry(Action.ATTACH_PAPER_FORM, PERSON_OF_PRACTICE),
+          entry(Action.EMAIL_PRIVATE_PERSON, WORKER),
           entry(Action.RECORD_ARRIVED_ANOTHER_WAY, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ARRIVED, WORKER),
           entry(Action.SEE_ARRIVALS_OF_PRACTICE, SUPER_ADMIN));

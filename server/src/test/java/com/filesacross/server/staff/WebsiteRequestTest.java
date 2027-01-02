@@ -13,6 +13,7 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.history.Actor;
+import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.server.testing.PageVisitor;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
@@ -31,6 +32,7 @@ import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +54,7 @@ class WebsiteRequestTest {
 
   @Inject SignInHelper helper;
   @Inject TestClock clock;
+  @Inject CleanUp cleanUp;
   @Inject TwoPractices practices;
   @Inject EmailWorker emails;
   @Inject Transactions transactions;
@@ -501,5 +504,66 @@ class WebsiteRequestTest {
                 List.of()))
         .then()
         .statusCode(200);
+  }
+
+  // What the Patient hears of it
+
+  private List<String> newsAbout(String request) {
+    return helper.asAdministrator(
+        """
+        SELECT template || ' ' || recipient FROM core.email
+        WHERE about_id = '%1$s' AND template LIKE 'PERSON\\_%%'
+        UNION ALL SELECT about FROM transfers.patient_call WHERE request_id = '%1$s'
+        UNION ALL SELECT type FROM core.history WHERE subject_id = '%1$s' AND type LIKE 'PERSON\\_%%'\
+        """
+            .formatted(request));
+  }
+
+  private void end(String request, String how) {
+    var page = open(request);
+    var body = new HashMap<String, Object>();
+    body.put("pressedBy", staff.email());
+    body.put("status", page.getString("status"));
+    body.put("since", page.getString("since"));
+    body.put("telling", page.getString("stop.telling"));
+    if (how.equals("close")) {
+      body.put("choice", "NOT_NEEDED");
+    }
+    post("requests/%s/%s".formatted(request, how), body).then().statusCode(204);
+  }
+
+  /**
+   * Somebody put it in order, and Staff never sent it. So nobody hears of a problem with it, and
+   * the page says so before the press. That somebody withdrew it is told like any other.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"close", "withdraw"})
+  void whoeverSignedOnThePageHearsOnlyOfAWithdrawal(String how) {
+    move(listed, Status.READY_TO_SEND);
+    var before = open(listed);
+    assertThat(before.getString("stop.onClosing.telling")).isEqualTo("NOBODY");
+    assertThat(before.getString("stop.onWithdrawal.telling")).isEqualTo("EMAIL");
+    end(listed, how);
+    if (how.equals("close")) {
+      assertThat(newsAbout(listed)).isEmpty();
+    } else {
+      assertThat(newsAbout(listed))
+          .containsExactlyInAnyOrder("PERSON_WITHDRAWN " + PageVisitor.ADDRESS, "PERSON_EMAILED");
+    }
+  }
+
+  /** Also when its time is over after somebody put it in order. */
+  @Test
+  void oneThatWasNeverSentInTimeIsNoProblemOfThePatient() {
+    move(listed, Status.READY_TO_SEND);
+    clock.forward(Duration.ofDays(200));
+    helper.asAdministrator("DELETE FROM core.job");
+    cleanUp.runDue();
+    assertThat(
+            one(
+                "SELECT status || ' ' || closed_reason FROM transfers.request WHERE id = '%s'"
+                    .formatted(listed)))
+        .isEqualTo("CLOSED NOT_SENT_IN_TIME");
+    assertThat(newsAbout(listed)).isEmpty();
   }
 }

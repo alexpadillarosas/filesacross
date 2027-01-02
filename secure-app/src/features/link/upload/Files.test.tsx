@@ -1781,10 +1781,11 @@ describe('files that were sent', () => {
       "new.zip was left out. Not accepted: we found a virus. We'll tell Red Gum Clinic.",
     );
     expect(screen.queryByRole('button', { name: 'Replace files' })).toBeNull();
-    // Everything has ended, so nobody asks any more.
+    // The link goes on once the practice has the others, and only the list says so.
     const now = looks();
     await pass(300_000);
-    expect(looks()).toBe(now);
+    expect(looks() - now).toBeGreaterThan(5);
+    expect(looks() - now).toBeLessThan(15);
   });
 
   it('can be taken back to replace one, and sent again', async () => {

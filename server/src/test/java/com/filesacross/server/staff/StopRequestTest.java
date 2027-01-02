@@ -74,6 +74,8 @@ class StopRequestTest {
     helper.startEmpty();
     both = practices.add();
     practices.nothingIsSigned();
+    // Nobody must phone yet.
+    helper.asAdministrator("TRUNCATE transfers.patient_call");
     practices.check(both.one(), "0255501199");
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
@@ -196,6 +198,12 @@ class StopRequestTest {
     return "REQUEST_STATUS_CHANGED PERSON %s %s %s".formatted(staff.id(), request, details);
   }
 
+  /** The Patient hears of the end (Story 5.9). */
+  private static String emailed(String request, String message) {
+    return "PERSON_EMAILED JOB %s {\"CHOICE\": \"%s\", \"SIGNER\": \"PATIENT\"}"
+        .formatted(request, message);
+  }
+
   /** Everything that a refusal could change. */
   private List<String> everything() {
     return helper.asAdministrator(
@@ -247,7 +255,8 @@ class StopRequestTest {
             entry(
                 first,
                 "{\"REASON\": \"WITHDRAWN\","
-                    + " \"STATUS\": {\"NEW\": \"CLOSED\", \"OLD\": \"WAITING_FOR_SIGNATURE\"}}"));
+                    + " \"STATUS\": {\"NEW\": \"CLOSED\", \"OLD\": \"WAITING_FOR_SIGNATURE\"}}"),
+            emailed(first, "WITHDRAWN"));
     for (var to : List.of(Status.WAITING_FOR_SIGNATURE, Status.READY_TO_SEND)) {
       assertNeverOpensAgain(first, to);
     }
@@ -300,11 +309,11 @@ class StopRequestTest {
     if (choice.equals("NOT_BELIEVED")) {
       // The Patient had been checked, and that doesn't count any more.
       assertThat(entries())
-          .hasSize(2)
-          .contains(closed)
+          .hasSize(3)
+          .contains(closed, emailed(first, "PROBLEM"))
           .anyMatch(entry -> entry.startsWith("PRIVATE_PERSON_NOT_BELIEVED PERSON "));
     } else {
-      assertThat(entries()).containsExactly(closed);
+      assertThat(entries()).containsExactly(closed, emailed(first, "PROBLEM"));
     }
     var page = open(first);
     assertThat(page.getString("closedReason")).isEqualTo("CLOSED_BY_STAFF");
@@ -337,7 +346,7 @@ class StopRequestTest {
     assertThat(placesOf(NOTE)).containsExactly("transfers.request.closed_note");
     var page = open(first);
     assertThat(page.getString("closedNote")).isEqualTo(NOTE);
-    assertThat(page.getString("history[0].choice")).isEqualTo("OTHER");
+    assertThat(page.getString("history.find { it.choice != null }.choice")).isEqualTo("OTHER");
     assertThat(page.prettify().split(NOTE, -1)).hasSize(2);
     var history =
         postIn(
@@ -492,7 +501,9 @@ class StopRequestTest {
     assertThat(codes).containsExactlyInAnyOrder(204, 409);
     assertThat(stateOf(first))
         .isEqualTo(codes.get(0) == 204 ? "CLOSED WITHDRAWN" : "CLOSED CLOSED_BY_STAFF NOT_NEEDED");
-    assertThat(entries()).hasSize(1);
+    assertThat(entries())
+        .hasSize(2)
+        .contains(emailed(first, codes.get(0) == 204 ? "WITHDRAWN" : "PROBLEM"));
 
     // Both want the same.
     var same =
@@ -515,7 +526,9 @@ class StopRequestTest {
     for (var answer : same) {
       assertThat(answer.get().statusCode()).isEqualTo(204);
     }
-    assertThat(entries()).hasSize(2);
+    // Each of the two Requests ended once, and the Patient hears of each once.
+    assertThat(entries()).hasSize(4);
+    assertThat(entries()).filteredOn(one -> one.startsWith("REQUEST_STATUS_CHANGED")).hasSize(2);
   }
 
   /** The page showed that it waits, and then it was signed. Whoever pressed must know that. */
@@ -601,14 +614,16 @@ class StopRequestTest {
 
   /**
    * What the page showed and what it is now, both after sending: the question is the same, so it
-   * goes on. Only files that arrived are news for whoever closes it.
+   * goes on. Only files that arrived are news for whoever closes it. And a page that showed Refused
+   * said that the link has stopped, which isn't so once it was sent again.
    */
   @ParameterizedTest
   @CsvSource({
     "SENT, OPENED, true, true",
     "SENT, REFUSED, true, true",
     "OPENED, CANNOT_UPLOAD, true, true",
-    "REFUSED, SENT, true, true",
+    "REFUSED, REFUSED, true, true",
+    "REFUSED, SENT, false, false",
     "OPENED, BEING_CHECKED, true, false",
     "BEING_CHECKED, OPENED, true, true",
     "BEING_CHECKED, BEING_CHECKED, true, true",
@@ -687,6 +702,22 @@ class StopRequestTest {
                   'https://listing.example/b', false) RETURNING id\
                 """)
             .getFirst();
+    saveForm(List.of(next));
+
+    assertThat(stateOf(first)).isEqualTo("CLOSED CLOSED_BY_STAFF");
+    assertThat(newsAbout(first)).isEmpty();
+    assertThat(stage()).isEqualTo("READING");
+    var says = look();
+    says.then().statusCode(200);
+    assertThat(says.jsonPath().getList("says.oldPractices"))
+        .singleElement()
+        .asString()
+        .contains("Lagoon Rooms");
+    assertThat(sign(says.jsonPath()).statusCode()).isEqualTo(204);
+  }
+
+  /** Staff save the form with exactly these Old Practices, and change nothing else. */
+  private void saveForm(List<String> entries) {
     var packs = "/api/staff/practices/%s/signing-packs/%s".formatted(both.one().id(), pack);
     var page = UUID.randomUUID();
     var shown =
@@ -713,21 +744,63 @@ class StopRequestTest {
                 "details",
                 details,
                 "oldPractices",
-                List.of(next),
+                entries,
                 "shown",
                 List.of()))
         .then()
         .statusCode(200);
+  }
 
-    assertThat(stateOf(first)).isEqualTo("CLOSED CLOSED_BY_STAFF");
-    assertThat(stage()).isEqualTo("READING");
-    var says = look();
-    says.then().statusCode(200);
-    assertThat(says.jsonPath().getList("says.oldPractices"))
-        .singleElement()
-        .asString()
-        .contains("Lagoon Rooms");
-    assertThat(sign(says.jsonPath()).statusCode()).isEqualTo(204);
+  /** What tells the Patient of it: an email, a call, or an entry about one. */
+  private List<String> newsAbout(String request) {
+    return helper.asAdministrator(
+        """
+        SELECT template FROM core.email WHERE about_id = '%1$s' AND template LIKE 'PERSON\\_%%'
+        UNION ALL SELECT about FROM transfers.patient_call WHERE request_id = '%1$s'
+        UNION ALL SELECT type FROM core.history WHERE subject_id = '%1$s' AND type LIKE 'PERSON\\_%%'\
+        """
+            .formatted(request));
+  }
+
+  /**
+   * Staff took them off a form that nobody has signed, so there is no news of any Request. Only who
+   * ends one on its own page tells the Patient.
+   */
+  @ParameterizedTest
+  @CsvSource({"ONE_OFF", "ONE_SWAPPED", "ALL_SWAPPED"})
+  void takingAnOldPracticeOffTheFormIsNoNews(String what) {
+    var entries =
+        helper.asAdministrator(
+            """
+            SELECT entry_id FROM transfers.request WHERE id IN ('%s', '%s', '%s')
+            ORDER BY array_position(ARRAY['%1$s', '%2$s', '%3$s']::uuid[], id)\
+            """
+                .formatted(first, second, third));
+    var next =
+        helper
+            .asAdministrator(
+                """
+                INSERT INTO transfers.directory_entry (id, name, suburb, state, phone, listing,
+                  needs_approval)
+                VALUES (gen_random_uuid(), 'Lagoon Rooms', 'Nowra', 'NSW', '0255501235',
+                  'https://listing.example/b', false) RETURNING id\
+                """)
+            .getFirst();
+    saveForm(
+        switch (what) {
+          case "ONE_OFF" -> List.of(entries.get(1), entries.get(2));
+          case "ONE_SWAPPED" -> List.of(next, entries.get(1), entries.get(2));
+          default -> List.of(next);
+        });
+    var closed = what.equals("ALL_SWAPPED") ? List.of(first, second, third) : List.of(first);
+    for (var request : closed) {
+      assertThat(stateOf(request)).isEqualTo("CLOSED CLOSED_BY_STAFF");
+      assertThat(newsAbout(request)).isEmpty();
+    }
+    if (closed.size() == 1) {
+      close(second, "WAITING_FOR_SIGNATURE", "NOT_NEEDED", null).then().statusCode(204);
+      assertThat(newsAbout(second)).hasSize(2).contains("PERSON_PROBLEM", "PERSON_EMAILED");
+    }
   }
 
   /** LAST_ONE: on the tablet and on the phone. The page then says to speak to the staff. */
@@ -749,7 +822,10 @@ class StopRequestTest {
         .containsExactly("NOT_POSSIBLE");
     assertThat(helper.asAdministrator("SELECT count(*) FROM transfers.signed_form"))
         .containsExactly("0");
-    assertThat(entries().getLast()).startsWith("SIGNING_ENDED PERSON " + staff.id());
+    // The last two: the form is over, and the Patient hears of the third one.
+    assertThat(entries().get(entries().size() - 2))
+        .startsWith("SIGNING_ENDED PERSON " + staff.id());
+    assertThat(entries().getLast()).isEqualTo(emailed(third, "WITHDRAWN"));
   }
 
   /** LAST_ONE: a code that nobody scanned yet opens nothing either. */

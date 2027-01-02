@@ -80,6 +80,8 @@ public class NeedsYouResource {
    * @param callName the Patient, or whoever signed. Left out when it is another call or none, and
    *     when nobody knows who signed
    * @param signer whether the call is to whoever signed for the Patient. Left out otherwise
+   * @param stillToSign whether somebody else was going to sign and nobody has, so the call is for
+   *     that person, whose name nobody knows. Left out otherwise
    * @param phone left out when it is no call, or when no number is known
    * @param reasons what comes first gives the step
    */
@@ -98,6 +100,7 @@ public class NeedsYouResource {
       OldPracticeAnswer entry,
       String callName,
       Boolean signer,
+      Boolean stillToSign,
       String phone,
       List<NeedAnswer> reasons,
       boolean urgent,
@@ -123,6 +126,7 @@ public class NeedsYouResource {
           isAddress ? OldPracticeAnswer.of(task.oldPractice()) : null,
           task.callName(),
           task.isSigner() ? true : null,
+          task.isStillToSign() ? true : null,
           task.phone(),
           task.reasons().stream().map(NeedAnswer::of).toList(),
           task.isUrgent(),

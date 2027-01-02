@@ -1,13 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { APPS, expectAccessible, LAVENDER, PROBLEM } from './apps';
+import { test } from './test';
 
 /** Written out, and not read from config/, so that a change there is noticed here. */
 const pageHeaders = (name: string) => ({
   'content-security-policy':
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
-    // Only this app sends files, straight to the store.
-    `connect-src 'self'${name === 'secure-app' ? ' https://127.0.0.1:24333' : ''}; ` +
-    // And only this one gets files, straight from the store, each in a frame of its own.
+    // Both apps send files, straight to the store.
+    "connect-src 'self' https://127.0.0.1:24333; " +
+    // Only this one gets files, straight from the store, each in a frame of its own.
     (name === 'staff-app' ? 'frame-src https://127.0.0.1:24333; ' : '') +
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'cross-origin-opener-policy': 'same-origin',

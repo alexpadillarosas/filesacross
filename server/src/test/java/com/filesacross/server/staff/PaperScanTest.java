@@ -71,10 +71,7 @@ class PaperScanTest extends PaperCase {
   @Test
   void aScanGoesThroughEveryCheckBeforeAnybodyOpensIt() {
     var by = waiting();
-    assertThat(by.see().jsonPath().getMap("$"))
-        .containsEntry("file", null)
-        .containsEntry("refused", null)
-        .containsEntry("keptUntil", null);
+    assertThat(by.see().jsonPath().getMap("$")).doesNotContainKeys("file", "refused", "keptUntil");
     var answer = add(by, FILE_NAME, SignedPapers.SCAN.length);
     answer.then().statusCode(200);
     var file = answer.jsonPath().getString("file");
@@ -236,9 +233,7 @@ class PaperScanTest extends PaperCase {
 
     removals.runDue();
     assertThat(scanState(file)).isEqualTo("REMOVING");
-    assertThat(by.see().jsonPath().getMap("$"))
-        .containsEntry("file", null)
-        .containsEntry("keptUntil", null);
+    assertThat(by.see().jsonPath().getMap("$")).doesNotContainKeys("file", "keptUntil");
     clock.forward(Duration.ofHours(2));
     removals.runDue();
     assertThat(uploads.count()).isZero();
@@ -355,7 +350,7 @@ class PaperScanTest extends PaperCase {
     assertDone(desk(by, colleague).press("/files/" + file + "/remove"));
     assertDone(by.press("/files/" + file + "/remove"));
     assertThat(scanState(file)).isEqualTo("REMOVING");
-    assertThat(by.see().jsonPath().getMap("$")).containsEntry("file", null);
+    assertThat(by.see().jsonPath().getMap("$")).doesNotContainKey("file");
   }
 
   // LIMIT

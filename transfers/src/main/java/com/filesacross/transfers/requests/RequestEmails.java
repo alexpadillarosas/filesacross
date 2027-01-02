@@ -146,6 +146,12 @@ public class RequestEmails implements ModuleEmails {
     values.put(Field.PRACTICE_NAME, practice.name());
     values.put(Field.PHONE, FormWords.grouped(practice.phone()));
     values.put(Field.REFERENCE, RequestRows.referenceOf(connection, request));
+    if (template.fields().contains(Field.ARRIVED_BEFORE)) {
+      // At Received, these can only be files that were added to others.
+      values.put(
+          Field.ARRIVED_BEFORE,
+          RequestRows.statusOf(connection, request) == Status.RECEIVED ? arrivedBefore() : "");
+    }
     values.putAll(more);
     outbox.addFromPractice(
         connection,
@@ -155,6 +161,10 @@ public class RequestEmails implements ModuleEmails {
         new Outbox.FromPractice(
             new EmailSender.Sender(senderOf(practice.name()), practice.replyInbox()), null),
         until);
+  }
+
+  static String arrivedBefore() {
+    return WORDS.line("arrived-before");
   }
 
   /** The one answer for the email and for the page behind its link (FR-18). */

@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, secret, STAFF } from './steps';
+import { test } from './test';
 
 const SEARCH = 'Name, suburb or phone number';
 const ADD = "Add a practice that isn't listed";

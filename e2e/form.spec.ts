@@ -5,7 +5,6 @@
 import {
   devices,
   expect,
-  test,
   type Browser,
   type BrowserContext,
   type BrowserContextOptions,
@@ -27,7 +26,9 @@ import {
   secret,
   STAFF,
   tabTo,
+  openAfresh,
 } from './steps';
+import { test } from './test';
 
 const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
 /** What anybody finds at that address, whether a form was open or not. */
@@ -412,8 +413,7 @@ for (const mode of MODES) {
       const address = await showCode(staff, 'Practice tablet');
       await page.route('**/forms/open', (route) => route.abort());
       // Another address, because only a new part after "#" loads nothing again.
-      await page.goto('about:blank');
-      await page.goto(address);
+      await openAfresh(page, address);
       await expect(page.getByRole('status')).toHaveText(PROBLEM);
       await expectScreen(page, 'Opening the form', mode);
       await page.unroute('**/forms/open');
@@ -506,8 +506,7 @@ for (const mode of MODES) {
     });
 
     await test.step('nothing puts the end off after the longest time', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Practice tablet'));
+      await openAfresh(page, await showCode(staff, 'Practice tablet'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       inDatabase(
@@ -530,8 +529,7 @@ for (const mode of MODES) {
       await expectHeading(page, NEUTRAL);
       await expect(staff.getByText(/closed on the tablet without a signature/)).toBeVisible();
       await expectNothingLeft(tablet.context, page, about);
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Practice tablet'));
+      await openAfresh(page, await showCode(staff, 'Practice tablet'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       await expect(staff.getByText(/somebody is reading it/)).toBeVisible();
@@ -543,8 +541,7 @@ for (const mode of MODES) {
     });
 
     await test.step('the page closes the form at its end also without the server', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Practice tablet'));
+      await openAfresh(page, await showCode(staff, 'Practice tablet'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       endIn(pack, 12);
@@ -574,8 +571,7 @@ for (const mode of MODES) {
     check(practice);
 
     await test.step('something that is not right, with the keyboard only', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Practice tablet'));
+      await openAfresh(page, await showCode(staff, 'Practice tablet'));
       await expectHeading(page, BIRTH);
       await tabTo(page, birth(page));
       await page.keyboard.type(RIGHT);
@@ -605,8 +601,7 @@ for (const mode of MODES) {
     });
 
     await test.step('five wrong dates lock it', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Practice tablet'));
+      await openAfresh(page, await showCode(staff, 'Practice tablet'));
       await expect(staff.getByText('Needs correcting')).toHaveCount(0);
       for (let count = 0; count < 5; count++) {
         await expect(button(page, 'Show the form')).toBeVisible();
@@ -622,8 +617,7 @@ for (const mode of MODES) {
     });
 
     await test.step('a new code replaces the form that is open, in the same page too', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Practice tablet'));
+      await openAfresh(page, await showCode(staff, 'Practice tablet'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       await expect(staff.getByText(/somebody is reading it/)).toBeVisible();
@@ -887,8 +881,7 @@ for (const mode of MODES) {
     });
 
     await test.step('only the right date of birth shows anything', async () => {
-      await page.goto('about:blank');
-      await page.goto(address);
+      await openAfresh(page, address);
       await expectScreen(page, BIRTH, mode);
       expect(page.url()).toBe(`${TABLET}/`);
       for (const fact of about) {
@@ -1031,8 +1024,7 @@ for (const mode of MODES) {
     });
 
     await test.step('a form that is loaded again is closed, and says whom to ask', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Personal phone'));
+      await openAfresh(page, await showCode(staff, 'Personal phone'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       const look = await page.waitForResponse((answer) => LOOK.test(answer.url()));
@@ -1064,8 +1056,7 @@ for (const mode of MODES) {
       await expectReadableWhenLarge(blocked.page);
       await blocked.context.close();
       // Nobody used it up.
-      await page.goto('about:blank');
-      await page.goto(address);
+      await openAfresh(page, address);
       await expectHeading(page, BIRTH);
 
       // Another one says nothing, and forgets the cookie.
@@ -1076,8 +1067,7 @@ for (const mode of MODES) {
         await tablet.context.clearCookies();
         await route.fulfill({ response, headers });
       });
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Personal phone'));
+      await openAfresh(page, await showCode(staff, 'Personal phone'));
       await expectHeading(page, 'This form is closed');
       await expect(page.getByText(/or this browser blocks cookies/)).toBeVisible();
       await page.unroute('**/forms/open');
@@ -1090,8 +1080,7 @@ for (const mode of MODES) {
           ` previous_name = '${secret(long('Before'))}',` +
           ` patient_email = '${secret(`${long('longer')}@patient.example`)}' WHERE id = '${pack.id}'`,
       );
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Personal phone'));
+      await openAfresh(page, await showCode(staff, 'Personal phone'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       await expectReadableWhenLarge(page);
@@ -1107,8 +1096,7 @@ for (const mode of MODES) {
     });
 
     await test.step('five wrong dates lock it until there is a new code', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Personal phone'));
+      await openAfresh(page, await showCode(staff, 'Personal phone'));
       for (let count = 0; count < 5; count++) {
         await expect(button(page, 'Show the form')).toBeVisible();
         await give(page, `${String(count + 1)}/5/1962`);
@@ -1123,8 +1111,7 @@ for (const mode of MODES) {
     });
 
     await test.step('a typed name can be signed above the keyboard', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, 'Personal phone'));
+      await openAfresh(page, await showCode(staff, 'Personal phone'));
       await give(page, RIGHT);
       await button(page, 'Go on to sign').press('Enter');
       await button(page, 'Yes, this is right').press('Enter');
@@ -1173,8 +1160,7 @@ const lookNow = (staff: Page) => staff.evaluate(() => window.dispatchEvent(new E
 
 /** A new page of the same browser, as an email opens it. */
 async function follow(page: Page, address: string) {
-  await page.goto('about:blank');
-  await page.goto(address);
+  await openAfresh(page, address);
   await expectHeading(page, BIRTH);
 }
 
@@ -1772,8 +1758,7 @@ for (const mode of MODES) {
     const words = field(staff, 'What is the reason?');
 
     await test.step('the form is open', async () => {
-      await page.goto('about:blank');
-      await page.goto(await showCode(staff, isPhone ? 'Personal phone' : 'Practice tablet'));
+      await openAfresh(page, await showCode(staff, isPhone ? 'Personal phone' : 'Practice tablet'));
       await give(page, RIGHT);
       await expectHeading(page, FORM);
       await expect(page.getByText(platypus).first()).toBeVisible();
@@ -1887,6 +1872,8 @@ for (const mode of MODES) {
     const which = /^.+, .+, [2-9A-Z]{3}-[2-9A-Z]{3}$/;
     const noUndo =
       "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.";
+    /** No email address is stored for this patient. */
+    const phone = '"Needs you" asks somebody at your practice to phone the patient.';
     const signed = [
       'This Request is signed, so it stays in your finished Requests, with the signed form. Nothing about the patient is deleted.',
       'The same signature is for 1 other Request too. That one goes on unchanged.',
@@ -1920,6 +1907,7 @@ for (const mode of MODES) {
         which,
         "Withdraw it only if the patient changed their mind and doesn't give permission any more. If your practice has another reason, close the Request instead.",
         noUndo,
+        phone,
         ...signed,
       ]);
       await expectReadableWhenNarrow(staff);
@@ -1929,6 +1917,7 @@ for (const mode of MODES) {
         which,
         'Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.',
         /^You can open it again before \d+ \w+ \d{4}, without a new signature\.$/,
+        phone,
         ...signed,
       ]);
       await expectReadableWhenNarrow(staff);

@@ -131,6 +131,9 @@ export const ROUND = {
   ],
 };
 
+const LEFT_OUT = [{ why: 'PASSWORD', count: 1 }];
+const arriving = { telling: 'EMAIL' };
+
 /** Each with other actions. The names say what somebody can do there. */
 export const SITUATIONS = {
   toSign: {
@@ -154,13 +157,13 @@ export const SITUATIONS = {
       pending: { by: 'Lee Clinic', address: sending.address, millisecondsLeft: 60_000 },
     },
   },
-  sent: { status: 'SENT', patientCheck, sent, arriving: { telling: 'EMAIL' } },
+  sent: { status: 'SENT', patientCheck, sent, arriving },
   pausable: {
-    ...{ status: 'SENT', patientCheck, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'SENT', patientCheck, arriving },
     sent: { ...sent, reminders: { ...reminders, nextOn: '2026-12-29' } },
   },
   paused: {
-    ...{ status: 'OPENED', patientCheck, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'OPENED', patientCheck, arriving },
     sent: {
       ...sent,
       reminders: {
@@ -174,12 +177,12 @@ export const SITUATIONS = {
       status: 'OPENED',
       patientCheck,
       sent: { ...sent, lockedAt: AT },
-      arriving: { telling: 'EMAIL' },
+      arriving,
     },
     waiting: toPhone('LOCKED'),
   },
   extendable: {
-    ...{ status: 'OPENED', patientCheck, sent, linkTime, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'OPENED', patientCheck, sent, linkTime, arriving },
     waiting: {
       ...{ ...waiting, needsAction: true },
       reasons: [{ reason: 'LINK_ENDS', day: '2026-12-27' }],
@@ -191,24 +194,24 @@ export const SITUATIONS = {
       patientCheck,
       sent,
       answers: [answer],
-      arriving: { telling: 'EMAIL' },
+      arriving,
     },
     waiting: toPhone('CANNOT_UPLOAD'),
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
   },
   refused: {
-    ...{ status: 'REFUSED', patientCheck, sent, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'REFUSED', patientCheck, sent, arriving },
     waiting: toPhone('REFUSED'),
     answers: [{ ...answer, kind: 'NOT_A_PATIENT' }],
   },
   toSendAgain: {
-    ...{ status: 'SENT', patientCheck, sending, arriving: { telling: 'PHONE' } },
+    ...{ status: 'SENT', patientCheck, sending, arriving: { ...arriving, telling: 'PHONE' } },
     sent: { ...sent, addressNews: 'REPLACED' },
     waiting: toPhone('ADDRESS_REPLACED'),
   },
   /** Somebody must phone whoever signed, and can't email them. */
   tellSigner: {
-    ...{ status: 'SENT', patientCheck, sent, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'SENT', patientCheck, sent, arriving },
     waiting: {
       ...waiting,
       needsAction: true,
@@ -221,7 +224,7 @@ export const SITUATIONS = {
       ],
     },
   },
-  arriving: { status: 'BEING_CHECKED', patientCheck, sent, arriving: { telling: 'EMAIL' } },
+  arriving: { status: 'BEING_CHECKED', patientCheck, sent, arriving },
   arrived: {
     ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
     received: { at: AT, files: 2, leftOut: [] },
@@ -240,6 +243,18 @@ export const SITUATIONS = {
   toAskForMore: {
     ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
     ...{ received: { at: AT, files: 2, leftOut: [] }, moreFiles: MORE_FILES },
+  },
+  /** The Old Practice can still add what is missing. */
+  canBeAdded: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, moreFiles: MORE_FILES },
+    ...{ received: { at: AT, files: 2, leftOut: LEFT_OUT } },
+    rounds: [
+      {
+        ...{ ...ROUND, leftOut: LEFT_OUT },
+        files: ROUND.files.map((one) => ({ ...one, firstDownloadedAt: AT })),
+      },
+    ],
+    adding: { until: '2026-12-30', files: 0, missing: 1, lost: false },
   },
   twice: {
     ...{ status: 'READY_TO_SEND', patientCheck, twice: 'OPEN' },
@@ -276,7 +291,7 @@ export const SITUATIONS = {
       patientCheck,
       sent,
       answers: [answer],
-      arriving: { telling: 'EMAIL' },
+      arriving,
     },
     resume: { until: '2027-01-20T13:30:00Z', link: 'ON_HOLD' },
   },
@@ -286,7 +301,7 @@ export const SITUATIONS = {
       patientCheck,
       sent,
       answers: [answer],
-      arriving: { telling: 'EMAIL' },
+      arriving,
     },
     resume: { link: 'ENDED' },
   },
@@ -338,13 +353,21 @@ export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
     sending: now,
     sent: gone,
     resume,
-  } = shown as { sending?: object; sent?: object; resume?: { link: string } };
+    adding,
+  } = shown as {
+    sending?: object;
+    sent?: object;
+    resume?: { link: string };
+    adding?: { sentAt?: string };
+  };
   return {
     ...{ id, reference, patient, status },
     aboutToLeave: Boolean(now && 'pending' in now),
     needsAction: shown.waiting.needsAction,
     locked: Boolean(gone && 'lockedAt' in gone),
     onHold: resume?.link === 'ON_HOLD',
+    ...(status === 'RECEIVED' && { newestRound: 1 }),
+    ...(adding?.sentAt !== undefined && { addedAt: adding.sentAt }),
     oldPractice: {
       ...{ id: oldPractice.id, name: oldPractice.name },
       suburb: oldPractice.suburb,

@@ -4,13 +4,20 @@ import { refusalOf } from './requests';
 
 type Schemas = components['schemas'];
 
-/** What the page showed when somebody confirmed. By the IDs, because the server compares them. */
-export type ShownFiles = Pick<Schemas['RightPatientRequest'], 'newest' | 'files' | 'blocked'>;
+/**
+ * What the page showed when somebody confirmed. By the IDs, because the server compares them. Also
+ * whether it warned that what is being checked is deleted with it.
+ */
+export type ShownFiles = Pick<
+  Schemas['RightPatientRequest'],
+  'newest' | 'files' | 'blocked' | 'endsAdditions'
+>;
 
 /** Nothing was confirmed or deleted. */
 const REFUSALS = [
   'files-not-downloaded',
   'files-changed',
+  'additions-running',
   'request-changed',
   'temporarily-unavailable',
 ] as const;

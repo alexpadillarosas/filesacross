@@ -30,6 +30,9 @@ public sealed interface RightPatientResult {
    */
   record FilesChanged() implements RightPatientResult {}
 
+  /** Missing files are being checked, and would be deleted. Somebody who knows that can go on. */
+  record AdditionsRunning() implements RightPatientResult {}
+
   /** It isn't at Received any more, so there is nothing to confirm. */
   record RequestChanged() implements RightPatientResult {}
 }

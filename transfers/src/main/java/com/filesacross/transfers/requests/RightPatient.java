@@ -96,8 +96,10 @@ public class RightPatient {
    * @param newest the newest Delivery of which it showed a file
    * @param files every file, also a blocked one
    * @param blocked those of them that it showed as blocked
+   * @param endsAdditions when those were sent that it said are being checked and will be deleted,
+   *     or null without such a warning
    */
-  public record Shown(UUID newest, Set<UUID> files, Set<UUID> blocked) {}
+  public record Shown(UUID newest, Set<UUID> files, Set<UUID> blocked, Instant endsAdditions) {}
 
   /**
    * @param instead why nothing can be confirmed, or null
@@ -185,7 +187,12 @@ public class RightPatient {
             .filter(file -> !file.isBlocked() && !file.wasDownloaded())
             .map(Held::id)
             .toList();
-    return missing.isEmpty() ? found : Asked.no(new RightPatientResult.NotDownloaded(missing));
+    if (!missing.isEmpty()) {
+      return Asked.no(new RightPatientResult.NotDownloaded(missing));
+    }
+    return MissingFiles.needsWarning(connection, request, shown.endsAdditions())
+        ? Asked.no(new RightPatientResult.AdditionsRunning())
+        : found;
   }
 
   private static boolean isOf(ReleaseRows.Round round, List<Held> held) {
@@ -233,8 +240,7 @@ public class RightPatient {
         request,
         Detail.of(Detail.Name.FILES, asked.count().confirmed()),
         Detail.of(Detail.Name.NUMBER, asked.count().blocked()));
-    // This also ends the link and everything that was added and isn't released. The story of the
-    // missing file (4.13) needs that, and the one that asks for more files (4.9) makes another one.
+    // This also ends a link for a missing file, and everything that was added and isn't released.
     lifecycle.change(connection, actor, request, Status.COMPLETE, null);
     receipts.give(
         connection,

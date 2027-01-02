@@ -230,9 +230,8 @@ class EndpointTest {
         .contains("PartAddress", "UploadedFile", "UploadedFiles");
     assertThat(document("staff").at("/components/schemas").propertyNames())
         .doesNotContain("UploadedFile", "UploadedFiles");
-    // Nor under another name: these stand only in what the visitor gets. Staff upload one thing,
-    // the
-    // scan of a form on paper, and these three say how.
+    // Nor under another name: these stand only in what the visitor gets. Staff upload one thing, a
+    // scan of a form on paper, and only its own two schemas may say how.
     var ofPaper =
         Map.of(
             "UploadLimits", Set.of("partSize"),
