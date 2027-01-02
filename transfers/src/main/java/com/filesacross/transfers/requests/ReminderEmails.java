@@ -46,11 +46,11 @@ public class ReminderEmails implements ModuleEmails {
   /** The Old Practice took them back itself. The page says nothing about that. */
   private static final String TAKEN_BACK = RequestEmails.WORDS.line("so-far.taken-back");
 
-  private static final String MORE_NOT_OPENED = RequestEmails.WORDS.line("so-far.more-sent");
-  private static final String MORE_OPENED = RequestEmails.WORDS.line("so-far.more-opened");
-  private static final String MORE_ASKED = RequestEmails.WORDS.line("so-far.more-asked");
-  private static final String MORE_SENT_BEFORE = RequestEmails.WORDS.line("so-far.more-returned");
-  private static final String MORE_TAKEN_BACK = RequestEmails.WORDS.line("so-far.more-taken-back");
+  private static final String MORE_NOT_OPENED = RequestEmails.WORDS.line("so-far.sent");
+  private static final String MORE_OPENED = RequestEmails.WORDS.line("so-far.opened");
+  private static final String MORE_ASKED = RequestEmails.WORDS.line("so-far.asked");
+  private static final String MORE_SENT_BEFORE = RequestEmails.WORDS.line("so-far.returned");
+  private static final String MORE_TAKEN_BACK = RequestEmails.WORDS.line("so-far.taken-back");
 
   private final Outbox outbox;
   private final UploadLinks links;
