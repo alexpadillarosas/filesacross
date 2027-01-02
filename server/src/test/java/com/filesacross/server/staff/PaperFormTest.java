@@ -3,6 +3,7 @@ package com.filesacross.server.staff;
 import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.equalTo;
 
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.How;
