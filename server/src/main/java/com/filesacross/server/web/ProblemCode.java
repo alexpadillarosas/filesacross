@@ -333,6 +333,11 @@ public enum ProblemCode {
   PUBLIC_FORM_CHANGED(409, "public-form-changed"),
   /** It was signed before, and said something else then. */
   PUBLIC_FORM_SIGNED_BEFORE(409, "public-form-signed-before"),
+  /**
+   * Nobody downloaded some of the files, so nobody can say whose they are. The answer names them by
+   * their IDs.
+   */
+  FILES_NOT_DOWNLOADED(409, "files-not-downloaded"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

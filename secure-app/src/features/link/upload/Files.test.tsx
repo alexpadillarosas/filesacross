@@ -2152,6 +2152,23 @@ describe('a file that somebody must look at', () => {
     expect(names()).not.toContain('Change: scan.pdf');
   });
 
+  /** The focus goes to the file with the answer. What was typed by then stays. */
+  it('takes no name away that is typed while the answer is on its way', async () => {
+    await somebodyChose('mine.pdf', 'scan.pdf');
+    await press("I've opened it: scan.pdf");
+    const held = late('confirm');
+    await press(yes('scan.pdf'));
+    await settle(held.isAsked);
+    fillIn('Priya Invented', 'Full record');
+    await held.comes(list());
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Your name' }).value).toBe(
+      'Priya Invented',
+    );
+    await pass(5000);
+    await press('Send records');
+    expect(text()).not.toContain('Type your name.');
+  });
+
   it('can be asked about again until it is sent', async () => {
     await somebodyChose('mine.pdf', 'scan.pdf');
     await press("I've opened it: scan.pdf");
@@ -3307,6 +3324,17 @@ describe('the page once the practice has the files', () => {
     expect(text()).not.toMatch(/Nguyễn|1961|0491|7KQ|Left out/);
     // Nothing of it is kept in the browser.
     expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(/letters|Zoë|Priya/);
+  });
+
+  /** An empty list beside "has Zoë's record now" would look as if nothing had come. */
+  it('shows no list when the practice has confirmed the files and none is kept', async () => {
+    await send();
+    end(() => released([]));
+    await pass(5000);
+    await says(TITLE);
+    expect(text()).toContain('You can close this page.');
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    expect(text()).not.toMatch(/What you sent|letters|scan|deleted/);
   });
 
   it('has no way to open, download, change or remove a file', async () => {

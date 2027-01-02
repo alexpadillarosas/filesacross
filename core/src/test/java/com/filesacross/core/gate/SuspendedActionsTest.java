@@ -125,7 +125,10 @@ class SuspendedActionsTest {
           EMAIL_SENDING_RECEIPT,
           DOWNLOAD_RECORD,
           EMAIL_RECORD_ARRIVED,
-          SEND_PAGE_FORM_SIGNED ->
+          SEND_PAGE_FORM_SIGNED,
+          CONFIRM_FILES,
+          END_UNCONFIRMED_RECORDS,
+          EMAIL_ABOUT_RECORDS ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,

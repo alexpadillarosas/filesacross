@@ -1136,15 +1136,9 @@ class RecordDownloadTest {
         PracticeScope.of(practice.id()),
         connection -> {
           try {
-            var tell =
-                ArrivalNotices.class.getDeclaredMethod(
-                    "tell", Connection.class, UUID.class, UUID.class);
+            var tell = ArrivalNotices.class.getDeclaredMethod("tell", Connection.class, UUID.class);
             tell.setAccessible(true);
-            tell.invoke(
-                ClientProxy.unwrap(arrivals),
-                connection,
-                UUID.fromString(opened.request()),
-                delivery);
+            tell.invoke(ClientProxy.unwrap(arrivals), connection, delivery);
           } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
           }

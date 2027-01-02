@@ -7,6 +7,7 @@ import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.SigningDevice;
+import com.filesacross.core.history.History;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
@@ -48,6 +49,7 @@ import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.Openings;
 import com.filesacross.transfers.requests.PackPart;
 import com.filesacross.transfers.requests.PatientCheckKind;
+import com.filesacross.transfers.requests.ReceiptKind;
 import com.filesacross.transfers.requests.RecordDownloads;
 import com.filesacross.transfers.requests.RequestEvent;
 import com.filesacross.transfers.requests.RequestHistoryEntry;
@@ -563,6 +565,9 @@ public class RequestResource {
    * @param leftOut how many files were left out of what the practice got, or null
    * @param file the number of the one that was downloaded, or null. Never its name
    * @param round with which time something was received it came, or null
+   * @param receipt which receipt never arrived, or null
+   * @param blocked how many files were deleted that nobody could confirm, because a virus was found
+   *     in them, or null
    */
   @Schema(
       name = "RequestHistoryEntry",
@@ -600,7 +605,9 @@ public class RequestResource {
       FormEmailProblem emailProblem,
       Integer leftOut,
       Integer file,
-      Integer round) {
+      Integer round,
+      ReceiptKind receipt,
+      Integer blocked) {
 
     /** Never a name, because this can get into a log. */
     @Override
@@ -642,7 +649,9 @@ public class RequestResource {
           entry.emailProblem(),
           entry.leftOut(),
           entry.file(),
-          entry.round());
+          entry.round(),
+          entry.receipt(),
+          entry.blocked());
     }
   }
 
@@ -953,21 +962,34 @@ public class RequestResource {
   /**
    * What came at one time, as far as the practice still has it.
    *
+   * @param id to say which was the newest one when somebody confirms them
    * @param senderName as somebody of the Old Practice typed it
    * @param round which sending it was, as the History says it, too
    * @param kind left out when this version doesn't know it
    * @param leftOut how many the Old Practice left out of it, for each reason. Never the name of a
    *     file
+   * @param deletedOn the day on which its files are deleted that nobody confirmed until then, by
+   *     the calendar of the practice. It is later after a suspension
    */
   @Schema(
       name = "ReceivedRound",
-      requiredProperties = {"round", "receivedAt", "senderName", "leftOut", "files"})
+      requiredProperties = {
+        "id",
+        "round",
+        "receivedAt",
+        "senderName",
+        "leftOut",
+        "deletedOn",
+        "files"
+      })
   public record RoundAnswer(
+      UUID id,
       int round,
       Instant receivedAt,
       String senderName,
       DeliveryKind kind,
       List<RefusedCountAnswer> leftOut,
+      LocalDate deletedOn,
       List<ReceivedFileAnswer> files) {
 
     /** Never the name, because this can get into a log. */
@@ -978,11 +1000,13 @@ public class RequestResource {
 
     static RoundAnswer of(RecordDownloads.Round round) {
       return new RoundAnswer(
+          round.id(),
           round.round(),
           round.at(),
           round.senderName(),
           round.kind(),
           RefusedCountAnswer.of(round.leftOut()),
+          round.deletedOn(),
           round.files().stream().map(ReceivedFileAnswer::of).toList());
     }
   }
@@ -1029,6 +1053,36 @@ public class RequestResource {
           file.compared(),
           file.isBlocked(),
           file.firstDownloadedAt());
+    }
+  }
+
+  /**
+   * Somebody confirmed that all files belong to the right Patient, and every copy is deleted.
+   *
+   * @param by the name of that person, also when they have left since. Left out without one
+   */
+  @Schema(name = "ConfirmedFiles", requiredProperties = "at")
+  public record ConfirmedAnswer(Instant at, String by) {
+
+    static ConfirmedAnswer of(OpenedRequest.Confirmed confirmed) {
+      return confirmed == null ? null : new ConfirmedAnswer(confirmed.at(), confirmed.by());
+    }
+  }
+
+  /**
+   * What came at one time and was deleted, because nobody had confirmed it when its time was over.
+   *
+   * @param round which sending it was
+   * @param blocked how many of the files nobody could download any more, because a virus was found
+   *     in them
+   */
+  @Schema(
+      name = "EndedRound",
+      requiredProperties = {"at", "round", "files", "blocked"})
+  public record EndedAnswer(Instant at, int round, int files, int blocked) {
+
+    static EndedAnswer of(History.EndedFiles ended) {
+      return new EndedAnswer(ended.at(), ended.round(), ended.files(), ended.blocked());
     }
   }
 
@@ -1161,6 +1215,9 @@ public class RequestResource {
    * @param checked left out unless files are being checked
    * @param received left out unless the practice has files that nobody has done anything with
    * @param rounds the files that the practice has, the newest time first. Empty when there are none
+   * @param confirmed who confirmed them, once the Request is Complete
+   * @param ended what was deleted because nobody confirmed it in time, the last first. Empty once
+   *     the Request is Complete
    * @param notAccepted left out unless none of the files was accepted that were sent last
    * @param deleted left out unless those that were sent last were deleted for another reason
    * @param takenBack why the Old Practice took back what it had sent last, while it can send again.
@@ -1217,6 +1274,7 @@ public class RequestResource {
         "perhapsWrong",
         "sentOthers",
         "rounds",
+        "ended",
         "answers",
         "history",
         "moreHistory",
@@ -1242,6 +1300,8 @@ public class RequestResource {
       CheckedAnswer checked,
       ReceivedAnswer received,
       List<RoundAnswer> rounds,
+      ConfirmedAnswer confirmed,
+      List<EndedAnswer> ended,
       NotAcceptedAnswer notAccepted,
       DeletedAnswer deleted,
       ReturnedWhy takenBack,
@@ -1301,6 +1361,8 @@ public class RequestResource {
           CheckedAnswer.of(opened.checked()),
           ReceivedAnswer.of(opened.received()),
           opened.rounds().stream().map(RoundAnswer::of).toList(),
+          ConfirmedAnswer.of(opened.confirmed()),
+          opened.ended().stream().map(EndedAnswer::of).toList(),
           NotAcceptedAnswer.of(opened.notAccepted()),
           DeletedAnswer.of(opened.deleted()),
           opened.takenBack(),

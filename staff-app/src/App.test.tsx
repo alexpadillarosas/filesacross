@@ -6943,6 +6943,7 @@ describe('the Requests', () => {
     filesDeleted: false,
     perhapsWrong: [],
     rounds: [],
+    ended: [],
     refusedToo: [],
     oldPractice: {
       ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },

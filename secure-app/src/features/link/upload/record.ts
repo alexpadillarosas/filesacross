@@ -39,12 +39,13 @@ export function recordOf(
 
 /**
  * Only what the practice has. Nothing when it has a file that this page never heard of, because
- * then the list would say too little.
+ * then the list would say too little. Nothing either when none is here any more: it got them, and
+ * an empty list would look as if it hadn't.
  */
 export function receivedOf(record: SentRecord, released: Released): SentRecord | undefined {
   const ids = new Set(released.files);
   const files = record.files.filter(({ id }) => id !== undefined && ids.has(id));
-  return files.length === ids.size ? { ...record, files } : undefined;
+  return ids.size > 0 && files.length === ids.size ? { ...record, files } : undefined;
 }
 
 /** A file that is missing. Its name is unknown when it was left out in another window. */

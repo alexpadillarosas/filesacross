@@ -699,7 +699,31 @@ public enum Setting {
       Behaviour.LIVE),
   /** How long they must wait. */
   PAGE_CODE_BLOCK(
-      "page.wrong-codes-block", Type.MINUTES, 60, 30, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
+      "page.wrong-codes-block", Type.MINUTES, 60, 30, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long received files stay that nobody confirmed. The clock starts when the practice gets
+   * them. A suspension comes on top.
+   */
+  UNCONFIRMED_RECORD(
+      "record.unconfirmed-kept",
+      Type.DAYS,
+      30,
+      7,
+      60,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** How long before that the practice is warned for the first time. */
+  UNCONFIRMED_WARNING(
+      "record.unconfirmed-warning", Type.DAYS, 7, 1, 14, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /** The same for the last time. When this is the longer one, there is only this warning. */
+  UNCONFIRMED_LAST_WARNING(
+      "record.unconfirmed-last-warning",
+      Type.DAYS,
+      1,
+      1,
+      14,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.LIVE);
 
   public enum Type {
     COUNT,

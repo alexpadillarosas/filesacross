@@ -383,7 +383,19 @@ public enum Action implements Gate.Rule {
   /** Without a page that can be used, nobody can type it any more, so it ends. */
   SEND_PAGE_CODE(Who.WORKER, Work.NEW_FROM_VISITORS),
   /** That the practice has the form. It waits for the end of a suspension. */
-  SEND_PAGE_FORM_SIGNED(Who.WORKER, Work.OPEN);
+  SEND_PAGE_FORM_SIGNED(Who.WORKER, Work.OPEN),
+  /**
+   * That all received files belong to the right person. Then every copy is deleted for good. As
+   * with downloading, never the Super Admin, in no mode.
+   */
+  CONFIRM_FILES(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /**
+   * Received files that nobody confirmed in time, and the warnings before. Not while the practice
+   * is suspended, because then nobody of it can do anything about it, and the time stands still.
+   */
+  END_UNCONFIRMED_RECORDS(Who.WORKER, Work.OPEN),
+  /** These warnings, and the receipts after a confirmation. They wait as the one above. */
+  EMAIL_ABOUT_RECORDS(Who.WORKER, Work.OPEN);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */

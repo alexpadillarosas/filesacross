@@ -57,7 +57,10 @@ public enum SettingGroup {
           UNSIGNED_REQUEST_KEPT,
           OPEN_LIST_REFRESH,
           NOTES_PER_DAY,
-          DOWNLOADS_PER_DAY ->
+          DOWNLOADS_PER_DAY,
+          UNCONFIRMED_RECORD,
+          UNCONFIRMED_WARNING,
+          UNCONFIRMED_LAST_WARNING ->
           REQUESTS;
       case TIME_TO_UNDO,
           SENDINGS_PER_DAY,

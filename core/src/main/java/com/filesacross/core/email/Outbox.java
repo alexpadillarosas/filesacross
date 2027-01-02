@@ -63,7 +63,10 @@ public class Outbox {
       FORM_TO_SIGN(Template.FORM_TO_SIGN, "about_id"),
       ARRIVED_FILES(Template.RECORD_ARRIVED, "about_id"),
       PAGE_CODE(Template.PAGE_CODE, "about_id"),
-      PAGE_FORM_SIGNED(Template.PAGE_FORM_SIGNED, "about_id");
+      PAGE_FORM_SIGNED(Template.PAGE_FORM_SIGNED, "about_id"),
+      CONFIRMED_FILES(Template.DELIVERY_RECEIPT, "about_id"),
+      CONFIRMED_FILES_FOR_PRACTICE(Template.DELIVERY_RECEIPT_COPY, "about_id"),
+      ENDING_FILES(Template.FILES_DELETED_SOON, "about_id");
 
       private final Template template;
       private final String column;
@@ -170,6 +173,21 @@ public class Outbox {
     /** The same files, for the practice that has them now. */
     public static Subject arrivedFiles(UUID id) {
       return new Subject(Kind.ARRIVED_FILES, id);
+    }
+
+    /** The same files, once the practice confirmed them, for whoever sent them. */
+    public static Subject confirmedFiles(UUID id) {
+      return new Subject(Kind.CONFIRMED_FILES, id);
+    }
+
+    /** The same for the practice. */
+    public static Subject confirmedFilesForPractice(UUID id) {
+      return new Subject(Kind.CONFIRMED_FILES_FOR_PRACTICE, id);
+    }
+
+    /** The same files, when nobody confirmed them and they are deleted soon. */
+    public static Subject endingFiles(UUID id) {
+      return new Subject(Kind.ENDING_FILES, id);
     }
 
     /** One time that a practice was suspended. */

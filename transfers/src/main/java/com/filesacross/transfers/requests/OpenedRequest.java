@@ -2,6 +2,7 @@ package com.filesacross.transfers.requests;
 
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.history.History;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -31,6 +32,10 @@ import java.util.UUID;
  * @param received what the practice got, while nobody has done anything with it, or null
  * @param rounds what the practice still has of what it got, in every status, the newest first.
  *     Whoever opens a Request may also download: already the name of a file can say a lot
+ * @param confirmed who confirmed that all files belong to the right Patient, or null when the
+ *     Request isn't Complete
+ * @param ended what was deleted because its time was over, the last first. Empty once the Request
+ *     is Complete
  * @param notAccepted what to know when none of them was accepted, until it sends others, or null
  * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param takenBack {@link ReturnedWhy#NOT_THEIRS} or {@link ReturnedWhy#CANCELLED}, when that is
@@ -62,6 +67,8 @@ public record OpenedRequest(
     Checked checked,
     Received received,
     List<RecordDownloads.Round> rounds,
+    Confirmed confirmed,
+    List<History.EndedFiles> ended,
     NotAccepted notAccepted,
     Deleted deleted,
     ReturnedWhy takenBack,
@@ -183,6 +190,11 @@ public record OpenedRequest(
    *     missing. Null is a reason that only a later release knows
    */
   public record Received(Instant at, int files, SortedMap<RefusedWhy, Integer> leftOut) {}
+
+  /**
+   * @param by the name as it is now, also of somebody who left, or null without one
+   */
+  public record Confirmed(Instant at, String by) {}
 
   /**
    * @param reasons how many files for each one, of all that were sent. Never a name

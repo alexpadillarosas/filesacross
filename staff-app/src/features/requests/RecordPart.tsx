@@ -1,8 +1,17 @@
-import { Fragment, useId, useLayoutEffect, useRef, type FocusEvent, type RefObject } from 'react';
+import {
+  Fragment,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReceivedFile, ReceivedRound } from '../../api/recordDownloads';
 import type { OpenedRequest } from '../../api/requests';
 import { longDate } from '../../shared/dates';
+import { heading } from '../../shared/focus';
 import { isolated } from '../../shared/isolated';
 import { Problem } from '../../shared/Problem';
 import { sizeOf } from '../../shared/size';
@@ -10,7 +19,10 @@ import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { Incomplete } from './Incomplete';
+import { RightPatientPart } from './RightPatientPart';
 import { useDownloads } from './useDownloads';
+import { useEndedText } from './useEndedText';
+import type { Reload } from './WhoSigned';
 
 interface RecordPartProps {
   practice: string;
@@ -19,6 +31,9 @@ interface RecordPartProps {
   request: OpenedRequest;
   onStarted: (file: string, firstDownloadedAt: string) => void;
   onChanged: () => void;
+  reload: Reload;
+  /** All are the Patient's, so every copy is being deleted. */
+  onConfirmed: () => void;
   onSessionChanged: () => void;
 }
 
@@ -31,24 +46,39 @@ const NEED = 'rounded-xl bg-needbg px-4 py-3 text-need';
  * it chooses nothing, hides nothing and never changes the order.
  */
 export function RecordPart(props: RecordPartProps) {
-  const { practice, email, request, onStarted, onChanged, onSessionChanged } = props;
+  const { practice, email, request, onStarted, onChanged, reload } = props;
+  const { onConfirmed, onSessionChanged } = props;
   const { t, i18n } = useTranslation();
   const sentText = useSentText(request);
+  const endedText = useEndedText();
   const downloads = useDownloads({
     ...{ practice, request: request.id, email, onStarted, onSessionChanged },
     onDone: onChanged,
   });
   const { allDone, isAllRunning, stateOf } = downloads;
-  const { rounds } = request;
+  const { rounds, ended } = request;
   const files = rounds.flatMap((round) => round.files).filter(({ blocked }) => !blocked);
   const ids = files.map(({ id }) => id);
   const isOneRunning = ids.some((id) => isPending(stateOf(id)));
   const isGone = downloads.isGone(ids);
   const title = useRef<HTMLHeadingElement & HTMLDivElement>(null);
   const keepsFocus = useKeptFocus(title);
+  /** Somebody confirmed the files that were here. */
+  const [isConfirmed, setConfirmed] = useState(false);
   const [newest] = rounds;
+  if (isConfirmed && newest) {
+    setConfirmed(false);
+  }
+  /** It is there before it says something, so that it is read aloud. */
+  const news = (
+    <div aria-live="polite" className={isConfirmed ? undefined : 'sr-only'}>
+      {isConfirmed && <p className="rounded-xl bg-okbg px-4 py-3 text-ok">{t('right.done')}</p>}
+    </div>
+  );
   if (!newest) {
-    return (
+    return isConfirmed ? (
+      <>{news}</>
+    ) : (
       isGone && (
         <div ref={title} tabIndex={-1}>
           <Problem text={t('record.gone')} />
@@ -58,71 +88,109 @@ export function RecordPart(props: RecordPartProps) {
   }
   const patient = isolated(request.patient);
   const isOnce = rounds.length === 1;
+  /** What was deleted stands where it was, or somebody looks for it. */
+  const all = [
+    ...rounds.map((round) => ({ place: round.round, round, gone: undefined })),
+    ...ended.map((gone) => ({ place: gone.round, round: undefined, gone })),
+  ].sort((one, other) => other.place - one.place);
+  const endText = ({ files, deletedOn }: ReceivedRound) => {
+    const kind = files.every(({ blocked }) => blocked)
+      ? 'right.endOfBlocked'
+      : request.status === 'RECEIVED'
+        ? 'right.end'
+        : // Nobody can confirm them now.
+          'right.endAnyway';
+    return t(kind, { count: files.length, day: longDate(deletedOn, i18n.language) });
+  };
   return (
-    <section
-      className="grid grid-cols-1 justify-items-start gap-3 wrap-anywhere"
-      onFocus={keepsFocus}
-    >
-      <h2 ref={title} tabIndex={-1} className="text-lg font-bold">
-        {t('record.title', { patient })}
-      </h2>
-      <p>
-        {t('record.born', { date: longDate(request.dateOfBirth, i18n.language) })}{' '}
-        {isOnce && sentText(newest)}
-      </p>
-      <p className={NEED}>{t('record.warning', { patient })}</p>
-      <Problem text={isGone ? t('record.gone') : undefined} />
-      {ids.length > 1 && (
-        <>
-          <p className="text-soft">{t('record.several')}</p>
-          <TextButton
-            label={isAllRunning ? t('record.stop') : t('record.all', { count: ids.length })}
-            busy={isOneRunning && !isAllRunning}
-            onClick={() => {
-              if (isAllRunning) {
-                downloads.stop();
-              } else {
-                downloads.downloadAll(ids);
-              }
+    <>
+      {news}
+      <section
+        className="grid grid-cols-1 justify-items-start gap-3 wrap-anywhere"
+        onFocus={keepsFocus}
+      >
+        <h2 ref={title} tabIndex={-1} className="text-lg font-bold">
+          {t('record.title', { patient })}
+        </h2>
+        <p>
+          {t('record.born', { date: longDate(request.dateOfBirth, i18n.language) })}{' '}
+          {isOnce && sentText(newest)}
+        </p>
+        <p className={NEED}>{t('record.warning', { patient })}</p>
+        <Problem text={isGone ? t('record.gone') : undefined} />
+        {ids.length > 1 && (
+          <>
+            <p className="text-soft">{t('record.several')}</p>
+            <TextButton
+              label={isAllRunning ? t('record.stop') : t('record.all', { count: ids.length })}
+              busy={isOneRunning && !isAllRunning}
+              onClick={() => {
+                if (isAllRunning) {
+                  downloads.stop();
+                } else {
+                  downloads.downloadAll(ids);
+                }
+              }}
+            />
+          </>
+        )}
+        <div aria-live="polite" className={allDone ? 'grid gap-3' : 'sr-only'}>
+          {allDone && allDone.started > 0 && (
+            <p>{t('record.allStarted', { count: allDone.started })}</p>
+          )}
+          {allDone && allDone.missing > 0 && (
+            <p>{t('record.allMissing', { count: allDone.missing })}</p>
+          )}
+          {allDone?.isStoreDown && <p>{t('record.storeDown')}</p>}
+        </div>
+        {all.map(({ place, round, gone }) =>
+          gone ? (
+            <p key={`ended-${place}`} className={NEED}>
+              {endedText(gone)}
+            </p>
+          ) : (
+            <Fragment key={place}>
+              {!isOnce && <p>{sentText(round)}</p>}
+              <p>{endText(round)}</p>
+              <Incomplete leftOut={round.leftOut} />
+              <ul className="grid w-full gap-3">
+                {round.files.map((file) => (
+                  <li
+                    key={file.id}
+                    className="grid grid-cols-1 gap-2 rounded-xl border border-line px-4 py-3"
+                  >
+                    <OneFile {...{ file, round: round.round, request, downloads }} />
+                  </li>
+                ))}
+              </ul>
+            </Fragment>
+          ),
+        )}
+        {request.status === 'RECEIVED' && (
+          <RightPatientPart
+            {...{ practice, email, request, reload, onChanged, onSessionChanged }}
+            isMissing={downloads.isMissing}
+            onConfirmed={() => {
+              setConfirmed(true);
+              onConfirmed();
             }}
           />
-        </>
-      )}
-      <div aria-live="polite" className={allDone ? 'grid gap-3' : 'sr-only'}>
-        {allDone && allDone.started > 0 && (
-          <p>{t('record.allStarted', { count: allDone.started })}</p>
         )}
-        {allDone && allDone.missing > 0 && (
-          <p>{t('record.allMissing', { count: allDone.missing })}</p>
-        )}
-        {allDone?.isStoreDown && <p>{t('record.storeDown')}</p>}
-      </div>
-      {rounds.map((round) => (
-        <Fragment key={round.round}>
-          {!isOnce && <p>{sentText(round)}</p>}
-          <Incomplete leftOut={round.leftOut} />
-          <ul className="grid w-full gap-3">
-            {round.files.map((file) => (
-              <li
-                key={file.id}
-                className="grid grid-cols-1 gap-2 rounded-xl border border-line px-4 py-3"
-              >
-                <OneFile {...{ file, round: round.round, request, downloads }} />
-              </li>
-            ))}
-          </ul>
-        </Fragment>
-      ))}
-    </section>
+      </section>
+    </>
   );
 }
 
-/** What had the focus can go when the page is loaded again. Then this has it, and not the whole page. */
+/**
+ * What had the focus can go when the page is loaded again. Then this has it, and not the whole page.
+ * Once no file is left, the heading of the Request has it.
+ */
 function useKeptFocus(title: RefObject<HTMLElement | null>) {
   const last = useRef<Element>(undefined);
   useLayoutEffect(() => {
     if (last.current && !last.current.isConnected && document.activeElement === document.body) {
-      title.current?.focus();
+      (title.current ?? heading())?.focus();
+      last.current = undefined;
     }
   });
   return ({ target }: FocusEvent) => {

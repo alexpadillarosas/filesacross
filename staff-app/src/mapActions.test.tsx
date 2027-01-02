@@ -9,6 +9,7 @@ import { forgetNotes } from './features/requests/keptNote';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { longDate } from './shared/dates';
+import { isolated } from './shared/isolated';
 import { PRIMEREACT } from './shared/primereact';
 import {
   answersIn,
@@ -98,6 +99,9 @@ const end = async (kind: 'withdraw' | 'close') => {
     await fill(words.stop.reason, 'NOT_NEEDED');
   }
   await press(words.stop[`${kind}Now`]);
+};
+const rightWords = {
+  yes: words.right.yes_other.replace('{{patient}}', isolated(requestIn('toConfirm').patient)),
 };
 const patientCheck = {
   ...{ version: 5, state: 'RECORDED', kind: 'MATCHED', by: 'Robin' },
@@ -197,6 +201,14 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/{request}/files/{file}/download': {
     ...{ ...LONG, in: 'arrived', press: () => press(words.record.download) },
     answer: { address: 'https://store.example/file', firstDownloadedAt: patientCheck.at },
+  },
+  'POST requests/{request}/right-patient': {
+    ...LONG,
+    in: 'toConfirm',
+    press: async () => {
+      await press(rightWords.yes);
+      await press(words.right.now);
+    },
   },
   'POST requests/{request}/notes': {
     ...LONG,
@@ -528,6 +540,7 @@ describe('while names are hidden', () => {
     toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
     arriving: [TO_FORM, ...ENDS],
     arrived: [TO_FORM],
+    toConfirm: [TO_FORM],
     notCollected: [TO_FORM, ...ENDS],
     twice: [
       ...['a See both Requests /prepare/pack', TO_FORM],

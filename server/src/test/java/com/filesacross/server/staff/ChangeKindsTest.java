@@ -153,7 +153,10 @@ class ChangeKindsTest {
               "FILES_RECEIVED",
               "RECEIPT_NOT_DELIVERED",
               "FILE_DOWNLOADED",
-              "ARRIVAL_EMAIL_NOT_DELIVERED"));
+              "ARRIVAL_EMAIL_NOT_DELIVERED",
+              "RECEIVED_FILES_CONFIRMED",
+              "UNCONFIRMED_FILES_DELETED",
+              "DELETION_WARNING_NOT_DELIVERED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

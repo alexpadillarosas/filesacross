@@ -1,6 +1,7 @@
 package com.filesacross.core.settings;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.Arrays;
 import java.util.List;
@@ -285,7 +286,10 @@ class SettingTest {
             Setting.LINK_AFTER_PAUSE,
             Setting.EMAILED_FORM,
             Setting.UPLOAD_LINK_EXTENSION,
-            Setting.UPLOAD_LINK_WARNING);
+            Setting.UPLOAD_LINK_WARNING,
+            Setting.UNCONFIRMED_RECORD,
+            Setting.UNCONFIRMED_WARNING,
+            Setting.UNCONFIRMED_LAST_WARNING);
   }
 
   /** Written by hand, because a wrong kind would leave something open for too long. */
@@ -319,7 +323,8 @@ class SettingTest {
             Setting.UNSIGNED_REQUEST_KEPT,
             Setting.UPLOAD_LINK,
             Setting.UNSENT_UPLOAD,
-            Setting.EMAILED_FORM);
+            Setting.EMAILED_FORM,
+            Setting.UNCONFIRMED_RECORD);
     assertThat(Setting.values())
         .filteredOn(setting -> Running.of(setting) == Running.PROTECTS)
         .containsExactly(Setting.SIGN_IN_LOCK);
@@ -347,5 +352,24 @@ class SettingTest {
   @Test
   void everyKeyIsDifferent() {
     assertThat(Arrays.stream(Setting.values()).map(Setting::key)).doesNotHaveDuplicates();
+  }
+
+  /** As the product requirements say it (Story 4.8). */
+  @Test
+  void theTimesOfReceivedFilesThatNobodyConfirms() {
+    assertThat(
+            List.of(
+                Setting.UNCONFIRMED_RECORD,
+                Setting.UNCONFIRMED_WARNING,
+                Setting.UNCONFIRMED_LAST_WARNING))
+        .allSatisfy(setting -> {
+          assertThat(setting.type()).isEqualTo(Setting.Type.DAYS);
+          assertThat(setting.changedBy()).isEqualTo(Setting.ChangedBy.PRACTICE_ADMIN);
+        })
+        .extracting(Setting::startingValue, Setting::lowest, Setting::highest, Setting::behaviour)
+        .containsExactly(
+            tuple(30, 7, 60, Setting.Behaviour.FIXED_AT_START),
+            tuple(7, 1, 14, Setting.Behaviour.LIVE),
+            tuple(1, 1, 14, Setting.Behaviour.LIVE));
   }
 }

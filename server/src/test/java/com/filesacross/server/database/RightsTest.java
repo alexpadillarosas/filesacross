@@ -518,7 +518,7 @@ class RightsTest {
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
             "transfers.delivery answered_at copy_next_at copy_run copy_tries copy_until copying_since"
-                + " delay_told_at given_up kind left_out press presses question_told_at refused_whys"
+                + " delay_told_at first_warned_for given_up kind last_warned_at last_warned_for left_out press presses question_told_at refused_whys"
                 + " released_at returned_at returned_why sender_name sent_at state trying trying_since",
             "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",

@@ -61,6 +61,14 @@ export function withNewestChecks(now: SigningPack, before: SigningPack | undefin
   return signer ? withSignerCheck(shown, signer) : shown;
 }
 
+/** All files were confirmed. Nothing of them stays on the page while it is loaded again. */
+export function withoutFiles(shown: OpenedRequest): OpenedRequest {
+  const now: OpenedRequest = { ...shown, status: 'COMPLETE', rounds: [], ended: [] };
+  delete now.received;
+  delete now.stop;
+  return now;
+}
+
 /** With the moment that the server has just said for one file. The first one stays for good. */
 export const withDownload = (
   shown: OpenedRequest,

@@ -51,7 +51,8 @@ public class AccessFilter {
           Action.UNLOCK_LINK,
           Action.PAUSE_REMINDERS,
           Action.EXTEND_LINK,
-          Action.DOWNLOAD_RECORD);
+          Action.DOWNLOAD_RECORD,
+          Action.CONFIRM_FILES);
 
   /**
    * The header with which one tab says that the Super Admin acts in a practice. It holds the ID of

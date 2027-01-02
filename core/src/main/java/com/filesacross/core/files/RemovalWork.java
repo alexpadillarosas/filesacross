@@ -189,10 +189,7 @@ public class RemovalWork {
       if (file.isReleased() && !isReceived(practice, file)) {
         return true;
       }
-      store.cancel(file.storedName(), file.uploadId());
-      if (!file.isReleased()) {
-        records.remove(file.storedName());
-      }
+      removeCopies(file);
     } catch (TemporarilyUnavailableException e) {
       if (Duration.between(file.since(), asked).compareTo(TOO_LONG) >= 0) {
         LOG.errorf(
@@ -208,8 +205,28 @@ public class RemovalWork {
   }
 
   /**
+   * The copy of a file that the practice has stays. Otherwise both go, and a store that doesn't
+   * work never keeps what is in the other one.
+   *
+   * @throws TemporarilyUnavailableException when one of them doesn't work. Then it isn't over
+   */
+  private void removeCopies(Removing file) {
+    try {
+      if (!file.isReleased()) {
+        records.remove(file.storedName());
+      }
+    } finally {
+      store.cancel(file.storedName(), file.uploadId());
+    }
+  }
+
+  /**
    * Whether the practice has the whole copy. Without it, the original is the only one that is left:
    * it stays, and is copied again. The next try, an hour later, looks whether that one is there.
+   *
+   * <p>Not when the practice has given it up meanwhile. Then both must go, and the copy can be
+   * missing because that has begun. One that is given up while it is copied again is deleted all
+   * the same: the stores are asked once more after {@link #ONCE_MORE}, and no copy takes so long.
    */
   private boolean isReceived(PracticeScope practice, Removing file) {
     var found = records.find(file.storedName());
@@ -217,18 +234,36 @@ public class RemovalWork {
       return true;
     }
     // First this, because the copy can take long, or fail.
-    transactions.run(
-        practice,
-        connection -> {
-          LateAlert.note(connection, LateAlert.Kind.RECORD_MISSING, file.id());
-          return null;
-        });
+    var isMissing =
+        transactions.run(
+            practice,
+            connection -> {
+              if (!isStillReceived(connection, file)) {
+                return false;
+              }
+              LateAlert.note(connection, LateAlert.Kind.RECORD_MISSING, file.id());
+              return true;
+            });
+    if (!isMissing) {
+      return false;
+    }
     LOG.errorf("The file %s was released, and its copy isn't there", file.id());
     var copied = records.copy(file.storedName(), file.tag(), file.size());
     if (copied != RecordStore.Copied.YES) {
       LOG.errorf("The file %s couldn't be copied again: %s", file.id(), copied);
     }
     return false;
+  }
+
+  private static boolean isStillReceived(Connection connection, Removing file) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM core.incoming_file WHERE id = ? AND state = 'PASSED' FOR SHARE")) {
+      question.setObject(1, file.id());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
   }
 
   /** Whatever becomes of this try, there is another one later. */

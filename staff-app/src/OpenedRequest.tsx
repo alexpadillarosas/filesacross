@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
 import { notOpenedNow, onUnseenFailure, openedNow, type Opened } from './api/unseenFailures';
-import { withDownload, withPatientCheck, withSignerCheck } from './features/requests/checks';
+import {
+  withDownload,
+  withoutFiles,
+  withPatientCheck,
+  withSignerCheck,
+} from './features/requests/checks';
 import { AnswerPart } from './features/requests/AnswerPart';
 import { FilesPart } from './features/requests/FilesPart';
 import { LinkLock } from './features/requests/LinkLock';
@@ -348,9 +353,14 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
     name: 'record',
     part: (
       <RecordPart
-        {...{ practice, email, request: shown, onChanged, onSessionChanged }}
+        {...all}
+        request={shown}
         onStarted={(file, at) => {
           onPart((before) => withDownload(before, file, at));
+        }}
+        onConfirmed={() => {
+          onPart(withoutFiles);
+          onChanged();
         }}
       />
     ),

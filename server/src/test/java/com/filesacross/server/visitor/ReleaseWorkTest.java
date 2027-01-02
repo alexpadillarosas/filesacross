@@ -1678,7 +1678,11 @@ class ReleaseWorkTest {
 
   // After a release
 
-  /** K3: neither a suspension nor the end of its time removes what the practice has. */
+  /**
+   * K3: nothing of this job removes what the practice has. Once its time is over, {@link
+   * com.filesacross.transfers.requests.UnconfirmedRecords} gives it up, which isn't run here, and
+   * never while the practice is suspended.
+   */
   @Test
   void whatThePracticeHasOutlivesTheTimeOfTheFileAndASuspension() {
     var files = ready(2);
@@ -1851,17 +1855,27 @@ class ReleaseWorkTest {
         "delivery_released_stays | UPDATE transfers.delivery SET left_out = '{VIRUS}' WHERE released_at IS NOT NULL",
         "delivery_released_stays | UPDATE transfers.delivery SET state = 'DRAFT', returned_why = 'CANCELLED' WHERE released_at IS NOT NULL",
         "delivery_released_stays | DELETE FROM transfers.delivery WHERE released_at IS NOT NULL",
+        // Each gets an end of its own, and keeps it.
+        "incoming_file_new_end | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
+        "incoming_file_same_end | UPDATE core.incoming_file SET delete_at = delete_at + interval '1 day' WHERE state = 'PASSED'",
+        "incoming_file_same_end | UPDATE core.incoming_file SET passed_at = passed_at + interval '1 day' WHERE state = 'PASSED'",
+        // The first statement is allowed.
+        "delivery_last_warning_stays | UPDATE transfers.delivery SET last_warned_for = now(), last_warned_at = now() WHERE released_at IS NOT NULL; UPDATE transfers.delivery SET last_warned_at = now() - interval '1 hour' WHERE released_at IS NOT NULL",
+        "delivery_last_warning_stays | UPDATE transfers.delivery SET last_warned_for = now(), last_warned_at = now() WHERE released_at IS NOT NULL; UPDATE transfers.delivery SET last_warned_for = NULL, last_warned_at = NULL WHERE released_at IS NOT NULL",
+        "delivery_released_stays | UPDATE transfers.delivery SET first_warned_for = now(), left_out = '{VIRUS}' WHERE released_at IS NOT NULL",
+        "delivery_warned_check | UPDATE transfers.delivery SET last_warned_for = now() WHERE released_at IS NOT NULL",
+        "delivery_warned_check | UPDATE transfers.delivery SET first_warned_for = now() WHERE released_at IS NULL",
         "delivery_left_out_check | UPDATE transfers.delivery SET released_at = now(), left_out = '{NOT_THEIRS}' WHERE released_at IS NULL",
         // All of it or nothing, from both sides. The database says so at the end.
-        "delivery_released_whole | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
+        "delivery_released_whole | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1, delete_at = now() + interval '30 days' WHERE state = 'CLEARED'",
         // Every file of a practice has its number, and keeps it.
-        "incoming_file_numbered_check | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now() WHERE state = 'CLEARED'",
+        "incoming_file_numbered_check | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), delete_at = now() + interval '30 days' WHERE state = 'CLEARED'",
         "incoming_file_numbered_check | UPDATE core.incoming_file SET number = 1 WHERE state = 'CLEARED'",
         "incoming_file_same_number | UPDATE core.incoming_file SET number = 2 WHERE state = 'PASSED'",
         "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = now() WHERE state = 'CLEARED'",
         // Written once. The first statement is allowed.
         "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = '2026-12-01T00:00:00Z' WHERE state = 'PASSED'; UPDATE core.incoming_file SET first_downloaded_at = now() WHERE state = 'PASSED'",
-        "incoming_file_subject_id_number_key | UPDATE core.incoming_file SET state = 'CLEARED', asked_at = NULL WHERE state = 'NEEDS_CONFIRMATION'; UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
+        "incoming_file_subject_id_number_key | UPDATE core.incoming_file SET state = 'CLEARED', asked_at = NULL WHERE state = 'NEEDS_CONFIRMATION'; UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1, delete_at = now() + interval '30 days' WHERE state = 'CLEARED'",
         "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = now(), virus_found_at = now() WHERE state = 'PASSED'",
         "delivery_released_whole | UPDATE transfers.delivery SET released_at = now(), left_out = '{}' WHERE released_at IS NULL",
         // A receipt is about a delivery of the same request.

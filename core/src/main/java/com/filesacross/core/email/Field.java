@@ -40,7 +40,11 @@ public enum Field {
   /** When something happened, to the minute, with the name of the time zone. */
   SENT_AT(Audience.OUTSIDER),
   /** How many files somebody sent. Only the number. */
-  NUMBER_OF_FILES(Audience.OUTSIDER),
+  NUMBER_OF_FILES(Audience.REPLY_INBOX, Audience.OUTSIDER),
+  /** When the practice confirmed something, in the same way. */
+  CONFIRMED_AT(Audience.REPLY_INBOX, Audience.OUTSIDER),
+  /** That others were blocked because of a virus and are deleted too, when there are any. */
+  BLOCKED_FILES(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** Of a request. It says nothing about whom the request is for. */
   REFERENCE(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** A day, in words of ours. */
@@ -72,12 +76,12 @@ public enum Field {
 
   /** Whether it must stand in the text exactly once, because the email is no use without it. */
   boolean isNeededOnce() {
-    return isSecret() || this == SO_FAR;
+    return isSecret() || this == SO_FAR || this == BLOCKED_FILES;
   }
 
   /** Whether there is an email in which it says nothing. */
   boolean canBeEmpty() {
-    return this == URGENT || this == USB;
+    return this == URGENT || this == USB || this == BLOCKED_FILES;
   }
 
   public boolean isFor(Audience audience) {

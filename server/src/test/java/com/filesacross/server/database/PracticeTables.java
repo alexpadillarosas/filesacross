@@ -155,7 +155,8 @@ final class PracticeTables {
    *   <li>SCANS_LATE: to the Super Admin, about no practice
    *   <li>FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED,
    *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE, SENDING_RECEIPT, SENDING_RECEIPT_INCOMPLETE,
-   *       RECORD_ARRIVED: about the Records that somebody sent for a Request
+   *       RECORD_ARRIVED, DELIVERY_RECEIPT, DELIVERY_RECEIPT_COPY, FILES_DELETED_SOON: about the
+   *       Records that somebody sent for a Request
    *   <li>PAGE_CODE, PAGE_FORM_SIGNED: to somebody who fills in the form on the public page
    * </ul>
    */
@@ -191,7 +192,10 @@ final class PracticeTables {
           "SENDING_RECEIPT_INCOMPLETE",
           "RECORD_ARRIVED",
           "PAGE_CODE",
-          "PAGE_FORM_SIGNED");
+          "PAGE_FORM_SIGNED",
+          "DELIVERY_RECEIPT",
+          "DELIVERY_RECEIPT_COPY",
+          "FILES_DELETED_SOON");
 
   /**
    * Those that stay closed then. Each needs a reason:

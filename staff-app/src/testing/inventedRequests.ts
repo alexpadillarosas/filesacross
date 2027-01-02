@@ -84,6 +84,7 @@ const base = {
     filesDeleted: false,
     perhapsWrong: [],
     rounds: [],
+    ended: [],
     refusedToo: [],
     oldPractice: HARBOUR,
     stop,
@@ -97,6 +98,7 @@ const base = {
 const file = { id: 'file-1', size: 1_258_291, number: 1, compared: 'MATCHED', blocked: false };
 /** Two files. The name of each says whose it is. */
 export const ROUND = {
+  ...{ id: 'round-1', deletedOn: '2027-01-20' },
   ...{ round: 1, receivedAt: AT, senderName: 'Rita Receptionist', kind: 'FULL', leftOut: [] },
   files: [
     { ...file, name: 'Inventedson record.pdf', savedAs: '7KQ-4TX-1.pdf' },
@@ -164,6 +166,12 @@ export const SITUATIONS = {
     ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
     received: { at: AT, files: 2, leftOut: [] },
   },
+  /** Nobody has confirmed them yet, and every one was downloaded. */
+  toConfirm: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined },
+    rounds: [{ ...ROUND, files: ROUND.files.map((one) => ({ ...one, firstDownloadedAt: AT })) }],
+    received: { at: AT, files: 2, leftOut: [] },
+  },
   notCollected: { status: 'NOT_COLLECTED', patientCheck, sent },
   twice: {
     ...{ status: 'READY_TO_SEND', patientCheck, twice: 'OPEN' },
@@ -182,7 +190,10 @@ export const SITUATIONS = {
     ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'EXPIRED' },
     reopening: { why: 'SIGNATURE_TOO_OLD', day: '2026-12-19', othersWait: false },
   },
-  complete: { status: 'COMPLETE', patientCheck, sent, stop: undefined },
+  complete: {
+    ...{ status: 'COMPLETE', patientCheck, sent, stop: undefined },
+    confirmed: { at: AT, by: 'Robin Reception' },
+  },
   rejected: {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     oldPractice: { ...HARBOUR, rejected: true },

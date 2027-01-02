@@ -214,6 +214,30 @@ test('a whole Request from the Map, with only the keyboard', async ({ browser },
     await expect(page.getByText('File 1 was downloaded.')).toHaveCount(2);
   });
 
+  await test.step('it is the right patient, beside the Map, and every copy goes', async () => {
+    await page.goto(`${STAFF}/map`);
+    await tabTo(page, boat.getByRole('link'));
+    await keyboard.press('Enter');
+    await expect(panel.locator('h2').first()).toBeFocused();
+    const yes = panel.getByRole('button', { name: /^Yes, it is / });
+    await tabTo(page, yes);
+    await keyboard.press('Enter');
+    await expect(panel.getByRole('heading', { name: /^Confirm this file is / })).toBeFocused();
+    await keyboard.press('Escape');
+    // Only the question is closed.
+    await expect(yes).toBeFocused();
+    await keyboard.press('Enter');
+    await tabTo(page, button(page, 'Confirm and delete'));
+    await keyboard.press('Enter');
+    await expect(panel.getByText(/^Confirmed\. Nobody can start a new download/)).toBeVisible();
+    await expect(panel.getByText('Complete', { exact: true }).first()).toBeVisible();
+    await expect(panel.getByText(file)).toHaveCount(0);
+    await keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    // It is over, so it has no boat any more.
+    await expect(boat).toHaveCount(0, SOON);
+  });
+
   expect(mistakes).toEqual([]);
   await context.close();
 });

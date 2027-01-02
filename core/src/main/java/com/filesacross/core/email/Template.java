@@ -175,10 +175,11 @@ public enum Template {
       Action.EMAIL_FORM_TO_SIGN,
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.DATE, Field.FORM_LINK)),
   /**
-   * To the practice, once it has files. It says only for which request. What is in them, from whom
-   * they are and how many there are is only behind the sign-in.
+   * To the practice, once it has files. It says only for which request, and until when they stay.
+   * What is in them, from whom they are and how many there are is only behind the sign-in.
    */
-  RECORD_ARRIVED(Audience.REPLY_INBOX, Action.EMAIL_RECORD_ARRIVED, EnumSet.of(Field.REFERENCE)),
+  RECORD_ARRIVED(
+      Audience.REPLY_INBOX, Action.EMAIL_RECORD_ARRIVED, EnumSet.of(Field.REFERENCE, Field.DATE)),
   /**
    * To whoever fills in the form on a public page, to confirm the address. It comes from us, and
    * anybody can have it sent to anybody, so it holds nothing that was typed.
@@ -194,7 +195,28 @@ public enum Template {
   PAGE_FORM_SIGNED(
       Audience.PAGE_VISITOR,
       Action.SEND_PAGE_FORM_SIGNED,
-      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE));
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE)),
+  /**
+   * To the business that sent files, once the practice confirmed that they are the right ones. It
+   * is a receipt, so it says everything that counts, and has no link. It doesn't say who confirmed.
+   */
+  DELIVERY_RECEIPT(
+      Audience.OUTSIDER,
+      Action.EMAIL_ABOUT_RECORDS,
+      EnumSet.of(
+          Field.PRACTICE_NAME,
+          Field.REFERENCE,
+          Field.NUMBER_OF_FILES,
+          Field.BLOCKED_FILES,
+          Field.CONFIRMED_AT)),
+  /** The same for the practice. */
+  DELIVERY_RECEIPT_COPY(
+      Audience.REPLY_INBOX,
+      Action.EMAIL_ABOUT_RECORDS,
+      EnumSet.of(Field.REFERENCE, Field.NUMBER_OF_FILES, Field.BLOCKED_FILES, Field.CONFIRMED_AT)),
+  /** Nobody has confirmed them, and they are deleted soon. It says only for which request. */
+  FILES_DELETED_SOON(
+      Audience.REPLY_INBOX, Action.EMAIL_ABOUT_RECORDS, EnumSet.of(Field.REFERENCE, Field.DATE));
 
   private final Audience audience;
   private final Action action;
@@ -246,7 +268,8 @@ public enum Template {
           SENDING_RECEIPT,
           SENDING_RECEIPT_INCOMPLETE,
           FORM_TO_SIGN,
-          PAGE_FORM_SIGNED ->
+          PAGE_FORM_SIGNED,
+          DELIVERY_RECEIPT ->
           true;
       default -> false;
     };
