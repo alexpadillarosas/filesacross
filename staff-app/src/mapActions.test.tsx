@@ -132,18 +132,35 @@ const withScan = (file: object, more: object = {}) => ({
   [PAPER]: json(scanIn({ file: scanFile(file), ...more })),
 });
 const realSetImmediate = setImmediate;
+const realNow = performance.now.bind(performance);
 /** The one that the server knows already, when it has begun to arrive. */
 async function choose() {
   const input = document.querySelector('input[type=file]');
   if (!input) {
     throw new Error('There is no place for a file');
   }
+  // The checksums are made outside of this thread, so the invented clock can't say when, and a busy
+  // computer takes its time. So only the turns after the last one count.
+  let calculating = 0;
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const counted = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...given) => {
+    calculating++;
+    try {
+      return await digest(...given);
+    } finally {
+      calculating--;
+    }
+  });
   const files = [new File(['scan'], 'scan.pdf', { lastModified: 1 })];
   fireEvent.change(input, { target: { files } });
-  // The checksums are made outside of this thread, so the invented clock can't say when.
-  for (let times = 0; times < 20; times++) {
+  const start = realNow();
+  for (let turns = 0; turns < 20; turns = calculating === 0 ? turns + 1 : 0) {
+    if (realNow() - start > 8000) {
+      throw new Error(`After 8 seconds, ${calculating} checksums of the scan aren't finished`);
+    }
     await act(() => new Promise<void>((resolve) => realSetImmediate(resolve)));
   }
+  counted.mockRestore();
 }
 const begun = (arrived: number[]) => ({
   ...withScan({ state: 'UPLOADING' }),

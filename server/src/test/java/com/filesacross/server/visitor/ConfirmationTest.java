@@ -27,6 +27,7 @@ import com.filesacross.server.testing.OpenedRequests.Opened;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.SignedPapers;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TestSender;
 import com.filesacross.server.testing.TestUploads;
@@ -40,6 +41,7 @@ import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -94,6 +96,7 @@ class ConfirmationTest {
   @Inject TestUploads store;
   @Inject TwoPractices practices;
   @Inject OpenedRequests requests;
+  @Inject SignedPapers papers;
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
   @Inject ScanWork scans;
@@ -302,8 +305,18 @@ class ConfirmationTest {
     var said = staffPage();
     assertThat(said.prettify()).doesNotContain(file, FILE);
     assertThat(said.getInt("checked.questions")).isEqualTo(1);
-    // One endpoint of theirs takes the ID of a file, and it knows only those that were released.
-    assertThat(Files.readString(Path.of("openapi/staff.json")).split("\\{file}", -1)).hasSize(2);
+    // These of theirs take the ID of a file. One knows only files that were released, and the
+    // others only the scan of a form on paper that waits at this Request.
+    var download = "/api/staff/practices/{practice}/requests/{request}/files/{file}/download";
+    var ofPaper = "/api/staff/practices/{practice}/requests/{request}/paper-form/files/{file}/";
+    var paths = JsonPath.from(Files.readString(Path.of("openapi/staff.json"))).getMap("paths");
+    assertThat(paths.keySet().stream().map(Object::toString).filter(one -> one.contains("{file}")))
+        .containsExactlyInAnyOrder(
+            download,
+            ofPaper + "continue",
+            ofPaper + "part",
+            ofPaper + "finish",
+            ofPaper + "remove");
     var staff = practices.person(practice, "STAFF");
     for (var one : List.of(file, matched)) {
       assertProblem(
@@ -316,6 +329,51 @@ class ConfirmationTest {
           "not-found");
     }
     assertThat(history()).isEmpty();
+
+    // The Request of these files isn't waiting for a form, so nothing is attached to it at all.
+    var here = papers.desk(practice, opened.request(), staff);
+    // Another one of the practice is, and a scan of its own can be sent there.
+    var waiting = papers.desk(practice, practice.request(), staff);
+    var added = waiting.post("/files/add", SignedPapers.file("scan.pdf", 5));
+    added.then().statusCode(200);
+    var scan = added.jsonPath().getString("file");
+    papers.send(waiting, scan, "scan!".getBytes(StandardCharsets.UTF_8));
+    var before = everythingAboutFiles();
+    var sum = Map.of("number", 1, "checksum", "00".repeat(32));
+    for (var one : List.of(file, matched)) {
+      var path = "/files/" + one + "/";
+      for (var by : List.of(here, waiting)) {
+        var isHere = by == here;
+        var status = isHere ? 409 : 404;
+        var code = isHere ? "files-closed" : "not-found";
+        assertProblem(by.post(path + "continue", Map.of("parts", List.of(sum))), status, code);
+        assertProblem(by.post(path + "part", sum), status, code);
+        assertProblem(by.press(path + "finish"), status, code);
+      }
+      assertProblem(here.press(path + "remove"), 409, "files-closed");
+      // Also for one that is gone or never was, so it says nothing about this one.
+      waiting.press(path + "remove").then().statusCode(204);
+      waiting.press("/files/" + UUID.randomUUID() + "/remove").then().statusCode(204);
+    }
+    assertThat(everythingAboutFiles()).isEqualTo(before);
+  }
+
+  /** What is known of every file, what was written about any, and what the store was asked for. */
+  private List<String> everythingAboutFiles() {
+    var all =
+        new ArrayList<>(
+            helper.asAdministrator(
+                """
+                SELECT t::text FROM core.incoming_file t UNION ALL SELECT t::text FROM core.incoming_part t
+                UNION ALL SELECT t::text FROM core.upload_start t
+                UNION ALL SELECT t::text FROM core.refused_file t
+                UNION ALL SELECT t::text FROM transfers.delivery t
+                UNION ALL SELECT t::text FROM core.history t ORDER BY 1\
+                """));
+    for (var question : TestUploads.Question.values()) {
+      all.add(question + " " + store.times(question));
+    }
+    return all;
   }
 
   /** What the program could tell is nobody's statement. */
