@@ -1125,7 +1125,12 @@ for (const mode of MODES) {
     await test.step('when its time is over, everybody sees that', async () => {
       endTime(sent, 180);
       await desk.goto(`${STAFF}/requests/${sent.request}`);
-      await expect(desk.getByText(/^The link's time is over\. This Request closes/)).toBeVisible();
+      // The job of every hour can come first, and then it is closed already.
+      await expect(
+        desk
+          .getByText(/^The link's time is over\. This Request closes/)
+          .or(desk.getByText('Closed: the link for the Old Practice expired', { exact: true })),
+      ).toBeVisible();
       await expect(extend).toHaveCount(0);
       await expectScreen(desk, 'Request', mode);
       await expectAccessibleOnPhone(desk);

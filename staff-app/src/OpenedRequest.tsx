@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
 import { notOpenedNow, onUnseenFailure, openedNow, type Opened } from './api/unseenFailures';
+import { WhatToDo } from './features/needs-you/WhatToDo';
 import {
   withDownload,
   withoutFiles,
@@ -31,6 +32,7 @@ import { SigningForm } from './features/requests/SigningForm';
 import { StopRequest } from './features/requests/StopRequest';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { WhoSigned, type Reload } from './features/requests/WhoSigned';
+import { WithoutNames } from './features/requests/withoutNames';
 import { heading } from './shared/focus';
 import { LINK } from './shared/link';
 import { useNewRequestsStopped } from './shared/NoNewRequests';
@@ -276,6 +278,7 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
     setWasLong(true);
   }
   const isStopped = useNewRequestsStopped();
+  const showFirst = useContext(WithoutNames);
   /** Somebody writes what is missing in the files. Two buttons lead there. */
   const [asksForMore, setAsksForMore] = useState(false);
   /** Whether it was seen when it was signed. Whoever shows it later stays where they are. */
@@ -313,6 +316,7 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
           isStopped,
           words,
           wasSeen,
+          showFirst,
           asksForMore,
           setAsksForMore,
         }).map(({ name, part }) => {
@@ -337,6 +341,8 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
 const WITHOUT_NAMES: ReadonlySet<string> = new Set([
   ...['facts', 'entry', 'form', 'answer', 'files', 'send', 'lock', 'corrected', 'signing', 'stop'],
   ...['linkTime', 'website', 'reopen'],
+  // It leaves out the name and the number of whoever to phone, until somebody shows the details.
+  'todo',
 ]);
 
 interface PartsProps extends Required<OpenedPartsProps> {
@@ -346,13 +352,15 @@ interface PartsProps extends Required<OpenedPartsProps> {
   words: { form: string; corrected: string };
   /** The Signed Form, when somebody signed it a moment ago. */
   wasSeen: boolean | undefined;
+  /** Shows the details after all, while names are hidden. */
+  showFirst: ((place: string) => void) | undefined;
   asksForMore: boolean;
   setAsksForMore: (asks: boolean) => void;
 }
 
 /** In the order of the page. */
 function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
-  const { of, shown, isPracticeAdmin, isShort, isStopped, words, wasSeen } = props;
+  const { of, shown, isPracticeAdmin, isShort, isStopped, words, wasSeen, showFirst } = props;
   const { asksForMore, setAsksForMore } = props;
   const { practice, request, email, onSessionChanged, page } = of;
   const { news, onSigned, onChanged, loadAgain, reload, onPart } = of;
@@ -400,6 +408,18 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
   return [
     // Whoever opens it comes for the files.
     ...(isArrived ? [record, moreFiles] : []),
+    {
+      name: 'todo',
+      part: (
+        <WhatToDo
+          key={round}
+          {...all}
+          request={shown}
+          showFirst={showFirst}
+          canAskForMore={!isShort && shown.moreFiles?.missing.length === 0}
+        />
+      ),
+    },
     { name: 'facts', part: <RequestFacts request={shown} isShort={isShort} /> },
     { name: 'reopen', part: <ReopenRequest {...all} request={shown} /> },
     { name: 'entry', part: <EntryNews request={shown} /> },

@@ -11,10 +11,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -81,12 +79,7 @@ final class RequestSearch {
    * @param askAgain how long to wait before asking the same again
    */
   static FoundRequests search(
-      Connection connection,
-      Instant now,
-      ZoneId zone,
-      LocalDate today,
-      SearchQuestion question,
-      Duration askAgain)
+      Connection connection, Viewer viewer, SearchQuestion question, Duration askAgain)
       throws SQLException {
     var text = TypedName.clean(question.text());
     var reference = References.beginning(text);
@@ -103,7 +96,7 @@ final class RequestSearch {
     }
     var after = question.after();
     // An appointment that was coming when the list began is past at midnight.
-    var day = after == null ? today : after.place().day();
+    var day = after == null ? viewer.today() : after.place().day();
     var candidates = candidates(connection, question, words, reference, day);
     if (candidates.isEmpty()) {
       return new FoundRequests(List.of(), null, 0, false, false, true, askAgain);
@@ -115,8 +108,7 @@ final class RequestSearch {
             ? all
             : all.stream().filter(one -> ORDER.compare(one.place(), after) > 0).toList();
     var part = rest.subList(0, Math.min(rest.size(), question.rows()));
-    var rows =
-        RequestRows.withIds(connection, now, zone, today, part.stream().map(Fitting::id).toList());
+    var rows = RequestRows.withIds(connection, viewer, part.stream().map(Fitting::id).toList());
     return new FoundRequests(
         part.stream()
             // It went away since the first question, or got a status that nobody chose.

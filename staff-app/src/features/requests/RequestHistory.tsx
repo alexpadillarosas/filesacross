@@ -174,6 +174,16 @@ function useSentence(opened: OpenedRequest) {
         });
       }
     }
+    const { callTo, told } = entry;
+    if (event === 'CALL_AGAIN_CHOSEN' && callTo && i18n.exists(`history.putOff.${callTo}.first`)) {
+      return t(`history.putOff.${callTo}.${dayBefore ? 'changed' : 'first'}`, {
+        before: dayBefore && longDate(dayBefore, i18n.language),
+        after: dayAfter && longDate(dayAfter, i18n.language),
+      });
+    }
+    if (event === 'PERSON_TOLD' && told && i18n.exists(`history.told.${told}`)) {
+      return t(`history.told.${told}`);
+    }
     const days = `history.day.${event ?? ''}.${daysOf(entry)}`;
     if (i18n.exists(days)) {
       return t(days as 'history.day.REMINDERS_PAUSED.changed', {

@@ -45,6 +45,7 @@ import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.LinkExtensions;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
+import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.RequestEmails;
@@ -108,11 +109,13 @@ class SendRequestTest {
   @Inject Gate gate;
   @Inject CleanUp cleanUp;
   @Inject DataSource dataSource;
+  @Inject ReadingPlaces places;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
+  @Inject LinkKeys linkKeys;
 
   private final List<EmailReports.Report> reports = new ArrayList<>();
 
@@ -338,12 +341,14 @@ class SendRequestTest {
             });
     var opened =
         new Requests(
+                places,
                 new Transactions(between),
                 requestAnswers,
                 notices,
                 reminders,
                 extensions,
                 uploads,
+                linkKeys,
                 gate,
                 clock)
             .open(

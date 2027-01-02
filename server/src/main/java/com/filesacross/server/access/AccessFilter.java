@@ -58,6 +58,8 @@ public class AccessFilter {
           Action.EXTEND_LINK,
           Action.DOWNLOAD_RECORD,
           Action.CONFIRM_FILES,
+          Action.CHOOSE_CALL_AGAIN,
+          Action.END_CALL_TO_PERSON,
           Action.ASK_FOR_FILES_AFTER_COMPLETE);
 
   /**

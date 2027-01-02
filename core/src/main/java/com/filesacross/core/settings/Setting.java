@@ -723,7 +723,16 @@ public enum Setting {
       1,
       14,
       ChangedBy.PRACTICE_ADMIN,
-      Behaviour.LIVE);
+      Behaviour.LIVE),
+  /**
+   * After so many full weekdays, somebody phones an Old Practice that hasn't opened a request. It
+   * is a number and no time, because weekends don't count.
+   */
+  NOT_OPENED_CALL(
+      "call.not-opened", Type.COUNT, 3, 1, 10, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /** For so long at most somebody can put off a call. A day that was chosen before stays. */
+  LATEST_CALL_AGAIN(
+      "call.latest-again", Type.DAYS, 14, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

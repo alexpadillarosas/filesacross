@@ -905,6 +905,31 @@ class PageCodeTest {
     assertThat(due.subList(2, 100)).containsOnly("PAGE_CODE");
   }
 
+  /** Somebody waits for it with the page open, and for other emails nobody does. */
+  @Test
+  void aCodeGoesBeforeEmailsThatNobodyWaitsFor() {
+    visitor.ask().then().statusCode(200);
+    helper.asAdministrator(
+        """
+        SET session_replication_role = replica;
+        INSERT INTO core.email (id, template, about_id, recipient, subject, body, state,
+          valid_until, due_at, practice_id, sender_name, reply_to)
+        SELECT gen_random_uuid(), 'PAGE_FORM_SIGNED', gen_random_uuid(), recipient, subject, body,
+          'WAITING', valid_until, due_at - interval '1 minute', practice_id,
+          'Invented Clinic', 'replies@clinic.example'
+        FROM core.email WHERE template = 'PAGE_CODE';
+        SET session_replication_role = DEFAULT\
+        """);
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT e.template FROM core.find_due_emails('%s') WITH ORDINALITY d
+                  JOIN core.email e ON e.id = d.found_id ORDER BY d.ordinality\
+                """
+                    .formatted(clock.instant())))
+        .containsExactly("PAGE_CODE", "PAGE_FORM_SIGNED");
+  }
+
   /** At every limit of the strangers, whoever signs in isn't asked to wait. */
   @Test
   void theLimitsOfStrangersCountForNobodyElse() {

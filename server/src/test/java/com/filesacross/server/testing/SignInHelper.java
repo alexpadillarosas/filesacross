@@ -136,6 +136,8 @@ public class SignInHelper {
           "transfers.signed_recipient",
           "transfers.form_email",
           "transfers.form_spam_report",
+          "transfers.call_again",
+          "transfers.patient_call",
           "transfers.files_asked");
 
   /**

@@ -76,6 +76,8 @@ public enum RequestEvent {
   RECEIVED_FILES_CONFIRMED,
   UNCONFIRMED_FILES_DELETED,
   DELETION_WARNING_NOT_DELIVERED,
+  CALL_AGAIN_CHOSEN,
+  PERSON_TOLD,
   MORE_FILES_ASKED;
 
   /** Whether it says on which device. */
@@ -148,6 +150,8 @@ public enum RequestEvent {
           RECEIVED_FILES_CONFIRMED,
           UNCONFIRMED_FILES_DELETED,
           DELETION_WARNING_NOT_DELIVERED,
+          CALL_AGAIN_CHOSEN,
+          PERSON_TOLD,
           MORE_FILES_ASKED ->
           false;
     };
