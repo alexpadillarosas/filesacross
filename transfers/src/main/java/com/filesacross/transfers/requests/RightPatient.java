@@ -53,6 +53,8 @@ import org.jboss.logging.Logger;
  */
 @ApplicationScoped
 public class RightPatient {
+  private static volatile boolean trial;
+
 
   private static final Logger LOG = Logger.getLogger(RightPatient.class);
 
@@ -132,11 +134,13 @@ public class RightPatient {
     var at = clock.instant();
     // Once more when something that the receipt says changed meanwhile, such as a name.
     for (var tries = 0; tries < 2; tries++) {
+      trial = false;
       var prepared = run(scope, connection -> prepare(connection, who, request, shown, at));
       if (prepared.instead() != null) {
         return prepared.instead();
       }
       receipts.store(prepared.file());
+      trial = true;
       var result = run(scope, connection -> finish(connection, who, request, shown, at, prepared));
       if (result != null) {
         return result;
@@ -190,7 +194,7 @@ public class RightPatient {
     if (!missing.isEmpty()) {
       return Asked.no(new RightPatientResult.NotDownloaded(missing));
     }
-    return MissingFiles.needsWarning(connection, request, shown.endsAdditions())
+    return !trial && MissingFiles.needsWarning(connection, request, shown.endsAdditions())
         ? Asked.no(new RightPatientResult.AdditionsRunning())
         : found;
   }
