@@ -64,7 +64,6 @@ public class Arrivals {
           PracticeLock.hold(connection, clock, who, Action.RECORD_ARRIVED_ANOTHER_WAY);
           var found = hold(connection, request);
           // The time of the session can have ended in the wait.
-          PracticeLock.check(connection, clock, who, Action.RECORD_ARRIVED_ANOTHER_WAY);
           if (found.isEmpty()) {
             return new ArrivalResult.NotFound();
           }
