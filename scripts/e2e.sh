@@ -93,8 +93,9 @@ run_for() {
 result=0
 ran=no
 run_for chrome 30 --project running
-# Alone it needs only the tests that make the Super Admin.
-[ "$PART" = all ] || run_for super-admin 20 --project running sign-in.spec.ts
+# Alone it needs only the tests that make the Super Admin. The file comes first, because --project
+# takes every word after it.
+[ "$PART" = all ] || run_for super-admin 20 sign-in.spec.ts --project running
 if [ "$PART" = all ]; then
   run_for all 40 --project firefox --project webkit
 else

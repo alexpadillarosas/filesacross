@@ -469,7 +469,7 @@ class AccessTest {
   @MethodSource("endpoints")
   void whoeverHasAPublicPageOpenReachesOnlyThatOne(Endpoints.Endpoint endpoint) {
     var signIn = endpoint.access().orElseThrow().signIn();
-    if (signIn == SignIn.NONE) {
+    if (isOpen(endpoint)) {
       return;
     }
     var practice = practices.add().one();
