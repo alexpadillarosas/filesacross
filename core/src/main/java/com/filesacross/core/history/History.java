@@ -92,7 +92,7 @@ public class History {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT 1 FROM core.history WHERE subject_id = ? AND type = ? AND actor_id = ?
+            SELECT 1 FROM core.history WHERE subject_id = ? AND type = ? AND ?::uuid IS NOT NULL
               AND details ->> 'FILE' = ? LIMIT 1\
             """)) {
       question.setObject(1, subjectId);

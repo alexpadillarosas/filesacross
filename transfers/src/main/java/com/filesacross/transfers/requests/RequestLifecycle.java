@@ -441,6 +441,7 @@ public class RequestLifecycle {
     }
     if (wasWaiting && !stays) {
       // Nobody can confirm it any more. What was confirmed is another file.
+      scans.end(connection, request);
     }
     if (wasWaiting && to.isFinished() && holdWaiting(connection, pack).isEmpty()) {
       // Nothing is left to sign.
