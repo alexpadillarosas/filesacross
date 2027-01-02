@@ -9,7 +9,15 @@ import { join } from 'node:path';
 import { expectAccessible, setting } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
-import { expectHeading, expectOnlyRefusals, inDatabase, inEmailTo, secret, STAFF } from './steps';
+import {
+  expectHeading,
+  expectOnlyRefusals,
+  inDatabase,
+  inEmailTo,
+  secret,
+  STAFF,
+  openAfresh,
+} from './steps';
 import {
   CODE,
   codeFor,
@@ -914,8 +922,7 @@ for (const mode of MODES) {
       ).toBeVisible();
       await expectScreen(desk, 'Request', mode);
       await expectAccessibleOnPhone(desk);
-      await page.goto('about:blank');
-      await page.goto(sent.link);
+      await openAfresh(page, sent.link);
       await expectHeading(page, "This link doesn't work any more");
     });
 
@@ -924,8 +931,7 @@ for (const mode of MODES) {
       await expect(desk.getByText('The Request is sent.')).toBeVisible({ timeout: 40_000 });
       const link = await inEmailTo(sent.address, /^(https:\S+\/upload#\S+)$/m);
       secret(link.split('#')[1] ?? '');
-      await page.goto('about:blank');
-      await page.goto(sent.link);
+      await openAfresh(page, sent.link);
       await expectHeading(page, "This link doesn't work any more");
       await page.goto(link);
       await expectHeading(page, `${practice.name} is asking for a patient's records`);
@@ -1239,8 +1245,7 @@ for (const mode of MODES) {
     await test.step('the link says the same, also in another browser', async () => {
       const another = await open(browser, mode);
       for (const one of [page, another.page]) {
-        await one.goto('about:blank');
-        await one.goto(sent.link);
+        await openAfresh(one, sent.link);
         await expectHeading(one, 'This request has ended');
         await expect(one.getByRole('button')).toHaveCount(0);
       }
