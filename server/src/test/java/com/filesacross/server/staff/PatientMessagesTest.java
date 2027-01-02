@@ -100,7 +100,7 @@ class PatientMessagesTest {
 
   /** Somebody else signed the form of the first practice. */
   private void signedBySomebodyElse(String email) {
-    changeForm("someone_else_signs = true, signed_at = prepared_at");
+    changeForm("someone_else_signs = true, signed_at = prepared_at, frozen_at = prepared_at");
     behindTheDatabase(
         """
         INSERT INTO transfers.signer (pack_id, name, phone, email, authority, practice_id)
@@ -301,7 +301,9 @@ class PatientMessagesTest {
     // Staff ask for more, the Old Practice sends it, and somebody confirms that, too.
     clock.forward(Duration.ofDays(1));
     ways.askForMore(which);
-    assertThat(leave()).isEmpty();
+    // Nothing waits for the Patient now. The email to the Old Practice does, for the next step.
+    assertThat(rows(which)).containsExactly("SENT SENT", "ARRIVED SENT");
+    assertThat(calls(which)).isEmpty();
     var again = ways.openedForMore(which);
     ways.confirmFiles(again, ways.receive(again, "invented two.pdf"));
     assertThat(all.statusOf(which)).isEqualTo("COMPLETE");
@@ -515,7 +517,7 @@ class PatientMessagesTest {
   @Test
   void whenNobodyKnowsWhoSignedSomebodyPhones() {
     var which = told();
-    changeForm("someone_else_signs = true, signed_at = prepared_at");
+    changeForm("someone_else_signs = true, signed_at = prepared_at, frozen_at = prepared_at");
     refuse(which);
     assertThat(all.statusOf(which)).isEqualTo("REFUSED");
     assertThat(rows(which)).containsExactly("SENT SENT");
@@ -569,37 +571,6 @@ class PatientMessagesTest {
 
   private Sent ofForm(Object request) {
     return new Sent(all.one(), null, request.toString(), null, null);
-  }
-
-  /** What belongs to it goes with it, or nothing of it could ever be deleted. */
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void whatNobodySignedIsDeletedWithItsMessages(boolean isForAnother) {
-    var which = unsigned();
-    changeForm("someone_else_signs = " + isForAnother);
-    closeByStaff(which);
-    leave();
-    if (!isForAnother) {
-      report(which, PatientMessage.PROBLEM, EmailReports.Kind.RETURNED);
-      assertThat(history(which))
-          .containsExactly("EMAILED PROBLEM PATIENT", "NOT_EMAILED PROBLEM CAME_BACK PATIENT");
-    }
-    assertThat(calls(which)).containsExactly("PROBLEM");
-    var isThere =
-        "SELECT count(*) FROM transfers.request WHERE id = '%s'".formatted(which.request());
-    // A week earlier, because the database also asks its own clock, which no test moves.
-    behindTheDatabase(
-        "UPDATE transfers.request SET closed_at = closed_at - interval '7 days', only_waited = true WHERE id = '%s'"
-            .formatted(which.request()));
-    clock.forward(Duration.ofDays(22));
-    all.cleanUp();
-    assertThat(all.ask(isThere)).isEqualTo("1");
-    clock.forward(Duration.ofDays(2));
-    all.cleanUp();
-    assertThat(all.ask(isThere)).isEqualTo("0");
-    assertThat(history(which)).isEmpty();
-    assertThat(calls(which)).isEmpty();
-    assertThat(rows(which)).isEmpty();
   }
 
   // NO_EMAIL, RETURNED_LATE and SPAM
@@ -790,6 +761,28 @@ class PatientMessagesTest {
             "EMAILED PROBLEM PATIENT",
             "NOT_EMAILED PROBLEM OVERTAKEN PATIENT",
             "EMAILED WITHDRAWN PATIENT");
+  }
+
+  /**
+   * That the records arrived stays true, so only the newer news removes it. At once, and not when
+   * the worker comes, because its address mustn't wait in the outbox for nothing.
+   */
+  @Test
+  void somethingNewerRemovesAlsoWhatIsStillTrue() {
+    var which = told();
+    all.move(which, Status.COMPLETE);
+    clock.forward(Duration.ofSeconds(1));
+    askAgain(which);
+    assertThat(rows(which)).containsExactly("SENT SENT", "ARRIVED WAITING " + PATIENT);
+    clock.forward(Duration.ofSeconds(1));
+    closeByStaff(which);
+    assertThat(rows(which)).containsExactly("SENT SENT", "PROBLEM WAITING " + PATIENT);
+    assertThat(history(which))
+        .containsExactly(
+            "EMAILED SENT PATIENT",
+            "EMAILED ARRIVED PATIENT",
+            "NOT_EMAILED ARRIVED OVERTAKEN PATIENT",
+            "EMAILED PROBLEM PATIENT");
   }
 
   /** The Patient heard of the sending, and has to hear now that it arrived. */

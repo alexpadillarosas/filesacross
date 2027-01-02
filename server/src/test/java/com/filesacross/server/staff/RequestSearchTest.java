@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -586,7 +587,7 @@ class RequestSearchTest {
     assertThat(row.get("request")).isEqualTo(list.getMap("requests[0]"));
     assertThat(list.getString("requests[0].id")).isEqualTo(id);
     // Nor does it say why it was found.
-    assertThat(ask("fennimore").asString()).doesNotContain(BEFORE, "1970");
+    assertThat(withoutIds(ask("fennimore").asString())).doesNotContain(BEFORE, "1970");
     ask("fennimore")
         .then()
         .header("Cache-Control", "no-store")

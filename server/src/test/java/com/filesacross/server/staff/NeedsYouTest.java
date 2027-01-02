@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.RemindedRequests.moment;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
@@ -206,7 +207,8 @@ class NeedsYouTest {
       assertThat(row.get("callName")).isEqualTo(isToPatient ? "Mia Invented-Waiting" : null);
       assertThat(row.get("phone").equals("0491570157")).isEqualTo(isToPatient);
       row.keySet().removeAll(List.of("patient", "callName", "phone"));
-      assertThat(row.toString()).doesNotContain("Mia", "0491", "1970", "patient.example");
+      assertThat(withoutIds(row.toString()))
+          .doesNotContain("Mia", "0491", "1970", "patient.example");
     }
   }
 
@@ -1193,7 +1195,7 @@ class NeedsYouTest {
     change(
         """
         INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
-          SELECT gen_random_uuid(), practice_id, id, 'PROBLEM', '2026-12-23T01:00:00Z'
+          SELECT gen_random_uuid(), practice_id, id, 'ARRIVED', '2026-12-23T01:00:00Z'
           FROM transfers.request WHERE practice_id = '%1$s' AND id = pack_id;
         INSERT INTO transfers.paper_form (request_id, practice_id, print_id, file_id, kind, signed_on,
             signer_name, signer_phone, authority, confirmed_by, confirmed_at)

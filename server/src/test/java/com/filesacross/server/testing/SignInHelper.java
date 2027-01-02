@@ -653,6 +653,15 @@ public class SignInHelper {
 
   /** Each column of each table that holds the text. Both are found in the database itself. */
   public List<String> placesOf(String text) {
+    return placesOf(text, "%s::text");
+  }
+
+  /** The same for a few digits, which an ID or a hash can have by chance. */
+  public List<String> placesOfDigits(String digits) {
+    return placesOf(digits, "regexp_replace(%s::text, '" + RandomParts.PATTERN + "', '-', 'g')");
+  }
+
+  private List<String> placesOf(String text, String read) {
     var places = new ArrayList<String>();
     for (var column :
         asAdministrator(
@@ -664,8 +673,8 @@ public class SignInHelper {
             """)) {
       var parts = column.split(" ");
       if (asAdministrator(
-              "SELECT EXISTS (SELECT FROM %s WHERE strpos(lower(%s::text), lower('%s')) > 0)"
-                  .formatted(parts[0], parts[1], text))
+              "SELECT EXISTS (SELECT FROM %s WHERE strpos(lower(%s), lower('%s')) > 0)"
+                  .formatted(parts[0], read.formatted(parts[1]), text))
           .equals(List.of("t"))) {
         places.add(parts[0] + "." + parts[1]);
       }

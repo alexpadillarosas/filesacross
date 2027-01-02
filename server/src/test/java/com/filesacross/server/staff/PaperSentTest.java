@@ -515,7 +515,86 @@ class PaperSentTest extends PaperCase {
         .last(InstanceOfAssertFactories.STRING)
         .startsWith("PERSON_EMAILED JOB")
         .contains("SOMEONE_ELSE");
-    assertThat(one("SELECT count(*) FROM transfers.patient_call")).isEqualTo("0");
+    assertThat(callsAbout(by)).isEmpty();
+    assertThat(callsAbout(other)).isEmpty();
+  }
+
+  /** One is signed on paper. For the other one, nobody knows yet who will, so somebody phones. */
+  @Test
+  void whoeverSignedOnPaperHearsNothingOfTheOneThatWaits() {
+    pack = prepared(patient("someoneElseSigns", "true", "phone", "0491 570 006"), harbour, hill);
+    by = desk(pack, harbour);
+    var other = desk(pack, hill);
+    papers.sign(by);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(other, "close"));
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_PROBLEM " + SignedPapers.SIGNER_EMAIL);
+    assertThat(callsAbout(by)).isEmpty();
+    assertThat(emailedAbout(other)).isEmpty();
+    assertThat(callsAbout(other)).containsExactly("PROBLEM");
+    assertThat(calledAbout(other)).isEqualTo(NAME + " 0491570006 false");
+  }
+
+  /**
+   * The email to the Patient waits. Then Staff correct who signs, and somebody else signs the other
+   * one on paper. So it doesn't leave, and somebody phones about it instead.
+   */
+  @Test
+  void anEmailToTheEarlierReaderDoesNotLeaveAfterAPaper() {
+    pack = prepared(patient("phone", "0491 570 006"), harbour, hill);
+    var other = desk(pack, harbour);
+    by = desk(pack, hill);
+    assertDone(end(other, "close"));
+    assertThat(emailedAbout(other)).containsExactly("PERSON_PROBLEM " + OpenedRequests.EMAIL);
+    correctWhoSigns();
+    papers.sign(by);
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(callsAbout(other)).containsExactly("PROBLEM");
+    assertThat(calledAbout(other)).isEqualTo(NAME + " 0491570006 false");
+    assertThat(historyOf(other))
+        .last(InstanceOfAssertFactories.STRING)
+        .startsWith("PERSON_NOT_EMAILED JOB")
+        .contains("NOT_DELIVERED");
+    assertThat(emailedAbout(by)).isEmpty();
+    assertThat(callsAbout(by)).isEmpty();
+  }
+
+  /** The same with only one Request. It opens again, so that email is no news any more. */
+  @Test
+  void whoeverSignsOnPaperLaterHearsWhatTheEarlierReaderNeverGot() {
+    pack = prepared(patient(), hill);
+    by = desk(pack, hill);
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_PROBLEM " + OpenedRequests.EMAIL);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(reopen());
+    correctWhoSigns();
+    papers.sign(by);
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(callsAbout(by)).isEmpty();
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "close"));
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(SignedPapers.SIGNER_EMAIL));
+  }
+
+  private void correctWhoSigns() {
+    correct(pack, patient("someoneElseSigns", "true", "phone", "0491 570 006"), hill)
+        .then()
+        .statusCode(200);
+  }
+
+  private List<String> callsAbout(Desk about) {
+    return helper.asAdministrator(
+        "SELECT about FROM transfers.patient_call WHERE request_id = '%s'"
+            .formatted(about.request()));
   }
 
   /** What somebody said on the phone before the form was signed, whoever signed it hasn't heard. */

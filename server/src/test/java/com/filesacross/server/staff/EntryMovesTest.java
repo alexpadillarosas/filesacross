@@ -624,8 +624,8 @@ class EntryMovesTest {
       moves.runDue();
       assertThat(whereIs(second)).isEqualTo("CLOSED STAYS NAMED");
       assertThat(open(kept).getString("twice")).isNull();
-      assertThat(list("OPEN").get(kept)).containsEntry("twice", null);
-      assertThat(list("FINISHED").get(second)).containsEntry("twice", null);
+      assertThat(list("OPEN").get(kept)).doesNotContainKey("twice");
+      assertThat(list("FINISHED").get(second)).doesNotContainKey("twice");
       send(kept, address, null).then().statusCode(204);
     }
     assertThat(movesInHistory()).hasSize(1);
@@ -654,7 +654,7 @@ class EntryMovesTest {
     assertThat(send(second, address, staying).statusCode()).isEqualTo(409);
     assertThat(open(complete).getString("twice")).isNull();
     assertThat(list("OPEN").get(second)).containsEntry("twice", true);
-    assertThat(list("FINISHED").get(complete)).containsEntry("twice", null);
+    assertThat(list("FINISHED").get(complete)).doesNotContainKey("twice");
     close(second, "READY_TO_SEND");
   }
 
