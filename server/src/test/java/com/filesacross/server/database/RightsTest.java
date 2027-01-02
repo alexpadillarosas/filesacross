@@ -464,8 +464,8 @@ class RightsTest {
             "transfers.signer INSERT SELECT",
             "transfers.signer_check INSERT SELECT",
             "transfers.signing_pack INSERT SELECT",
-            "transfers.typed_recipient INSERT SELECT",
-            "transfers.stopped_mailbox SELECT");
+            "transfers.stopped_mailbox SELECT",
+            "transfers.typed_recipient INSERT SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
         .containsExactly(

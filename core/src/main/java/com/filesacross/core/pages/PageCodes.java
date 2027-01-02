@@ -708,13 +708,17 @@ public class PageCodes {
     }
   }
 
-  /** Some of the counts that no limit needs any more, of all practices. As above. */
+  /**
+   * Some of the counts that no limit needs any more, of all practices. Nobody writes one of them
+   * again, so none is held first. When two servers do it at once, the second waits for the rows
+   * that both found, and then deletes none of those again.
+   */
   public static int deleteOldTries(Connection connection, Instant now) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             DELETE FROM core.page_try WHERE id = ANY (ARRAY(
-              SELECT id FROM core.page_try WHERE made_at <= ? LIMIT ? FOR UPDATE SKIP LOCKED))\
+              SELECT id FROM core.page_try WHERE made_at <= ? LIMIT ?))\
             """)) {
       setTime(change, 1, now.minus(DAY));
       change.setInt(2, MOST_AT_ONCE);

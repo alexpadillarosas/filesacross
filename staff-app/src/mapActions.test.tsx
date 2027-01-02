@@ -427,10 +427,13 @@ describe('everything that can be pressed or filled in', () => {
       (['PRACTICE_ADMIN', 'STAFF'] as const).map((role) => [now, role] as const),
     ),
   )('is the same when it is %s, for %s', async (now, role) => {
+    const isToCheck = () => document.body.textContent.includes(words.requests.fromWebsite);
     await open(PAGE, now, role);
     const onPage = controls('main');
+    expect(isToCheck()).toBe(now === 'fromWebsite');
     await open(PANEL, now, role);
     const inPanel = controls('[data-panel]');
+    expect(isToCheck()).toBe(now === 'fromWebsite');
     for (const all of [onPage, inPanel]) {
       expect(all.includes(`button ${words.viewed.show}`)).toBe(role === 'PRACTICE_ADMIN');
     }

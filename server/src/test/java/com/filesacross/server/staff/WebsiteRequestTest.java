@@ -209,8 +209,8 @@ class WebsiteRequestTest {
   private static final String SEND_NOW =
       """
       SET session_replication_role = replica;
-      UPDATE transfers.request SET sending_at = '%s', sending_by = '%s', sending_to = '%s',
-        sending_next = gen_random_uuid() WHERE id = '%s';
+      UPDATE transfers.request SET sending_at = '%1$s', sending_by = '%2$s',
+        sending_to = '%3$s', sending_next = '%1$s' WHERE id = '%4$s';
       SET session_replication_role = DEFAULT\
       """;
 
@@ -353,7 +353,7 @@ class WebsiteRequestTest {
             helper.asAdministrator(
                 "UPDATE transfers.request SET entry_id = '%s' WHERE id = '%s'"
                     .formatted(entry, typed)))
-        .hasStackTraceContaining("request_moved_by_decision");
+        .hasStackTraceContaining("Only a decision about its entry moves a Request");
   }
 
   /** A merge of the entry of one leaves both as they were signed. */
@@ -367,7 +367,8 @@ class WebsiteRequestTest {
           needs_approval)
         VALUES ('%1$s', 'Kingfisher Clinic', 'Dubbo', 'NSW', '0255507702',
           'https://listing.example/y', false);
-        UPDATE transfers.directory_entry SET same_as = '%1$s' WHERE id = '%2$s';
+        UPDATE transfers.directory_entry SET needs_approval = true, same_as = '%1$s'
+          WHERE id = '%2$s';
         SET session_replication_role = DEFAULT\
         """
             .formatted(stays, entry));

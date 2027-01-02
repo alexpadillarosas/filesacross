@@ -7,12 +7,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 
 import com.filesacross.core.access.LinkKeys;
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailReports;
+import com.filesacross.core.email.EmailSender;
 import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.core.email.ModuleEmails;
 import com.filesacross.core.email.Outbox;
+import com.filesacross.core.email.SendingAddress;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.History;
 import com.filesacross.core.jobs.CleanUp;
@@ -28,8 +32,9 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
-import io.quarkus.test.junit.QuarkusMock;
 import io.restassured.response.Response;
+import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.net.InetAddress;
 import java.sql.SQLException;
@@ -73,6 +78,11 @@ class PageCodeTest {
   @Inject LinkKeys keys;
   @Inject Outbox outbox;
   @Inject Transactions transactions;
+  @Inject EmailSender sender;
+  @Inject SendingAddress from;
+  @Inject UploadLinks links;
+  @Inject @Any Instance<ModuleEmails> modules;
+  @Inject Gate gate;
 
   private Both both;
   private PageVisitor visitor;
@@ -231,6 +241,14 @@ class PageCodeTest {
 
   // BLOCKED
 
+  /** Somebody reads the form meanwhile, so the page stays open. */
+  private void stay(PageVisitor one, int minutes) {
+    for (var left = minutes; left > 0; left -= 10) {
+      clock.forward(Duration.ofMinutes(Math.min(left, 10)));
+      one.check().then().statusCode(200);
+    }
+  }
+
   @Test
   void theFifthTryCanBeTheRightOneAndASixthIsNotCompared() {
     var code = visitor.code(emails);
@@ -257,7 +275,8 @@ class PageCodeTest {
     var third = another().from(visitor.network());
     third.confirm(emails);
     // What is refused doesn't make it longer.
-    clock.forward(Duration.ofMinutes(54).plusSeconds(30));
+    stay(other, 54);
+    clock.forward(Duration.ofSeconds(30));
     other.enter(theirs).then().statusCode(429).body("minutes", equalTo(1));
     clock.forward(Duration.ofSeconds(31));
     other.confirm(emails);
@@ -494,7 +513,7 @@ class PageCodeTest {
       assertWrong(visitor.enter(code));
     }
     visitor.enter(code).then().statusCode(429).body("minutes", equalTo(30));
-    clock.forward(Duration.ofMinutes(30));
+    stay(visitor, 30);
     visitor.confirm(emails);
   }
 
@@ -583,7 +602,10 @@ class PageCodeTest {
     var late = another().with("email", "late@patient.example");
     var lateCode = late.code(emails);
     helper.asAdministrator(
-        "UPDATE core.page_code SET ends_at = '%s' WHERE form_id = '%s'"
+        """
+        UPDATE core.page_code SET made_at = made_at - interval '10 minutes', ends_at = '%s'
+        WHERE form_id = '%s'\
+        """
             .formatted(clock.instant(), late.id()));
     var all = new ArrayList<List<String>>();
     all.add(statementsOfEntering(open, otherThan(code)));
@@ -670,7 +692,7 @@ class PageCodeTest {
             "receipt"));
     var usual = everythingIn(another().with("email", "nobody@nowhere.example").ask());
     var before = helper.history();
-    QuarkusMock.installMockForType(
+    var given =
         new EmailReports() {
           @Override
           public List<Report> next() {
@@ -681,9 +703,9 @@ class PageCodeTest {
           public void remove(Report report) {
             reports.remove(report);
           }
-        },
-        EmailReports.class);
-    emails.readReports();
+        };
+    new EmailWorker(transactions, outbox, sender, given, from, links, modules, gate, clock)
+        .readReports();
     assertThat(reports).isEmpty();
     assertThat(helper.history()).isEqualTo(before);
     assertThat(everythingIn(visitor.ask())).isEqualTo(usual);
@@ -862,12 +884,12 @@ class PageCodeTest {
           SET session_replication_role = replica;
           INSERT INTO core.email (id, template, access_code_id, recipient, subject, body,
             closed_link, state, valid_until, due_at, practice_id)
-          SELECT gen_random_uuid(), '%s', gen_random_uuid(), %s, subject, body, closed_link,
-            'WAITING', valid_until, due_at, practice_id
+          SELECT gen_random_uuid(), '%s', gen_random_uuid(), recipient, subject, body,
+            closed_link, 'WAITING', valid_until, due_at, practice_id
           FROM core.email WHERE template = 'PAGE_CODE' LIMIT 1;
           SET session_replication_role = DEFAULT\
           """
-              .formatted(kind, kind.equals("UPLOAD_CODE") ? "recipient" : "NULL"));
+              .formatted(kind));
     }
     var due =
         helper.asAdministrator(
@@ -912,7 +934,7 @@ class PageCodeTest {
             SignInHelper.PASSWORD,
             app.codeAt(clock.instant()))
         .then()
-        .statusCode(200);
+        .statusCode(204);
     practices.openLink(both.one());
     SentEmails.clear();
     on(VISITOR_HOST)

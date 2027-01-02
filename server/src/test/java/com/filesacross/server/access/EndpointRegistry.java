@@ -293,16 +293,11 @@ public final class EndpointRegistry {
                   List.of(
                       new Id("page", Practice::publicPage), new Id("form", _ -> UUID.randomUUID())),
                   404)),
-          // Nor does the ID of the form name anything of somebody else there: see PageCodeTest.
+          // Nor does the ID of the form name anything of somebody else there: see PageCodeTest and
+          // PageSigningTest.
           ofConfirming("codes"),
           ofConfirming("codes/enter"),
-          new Entry(
-              "POST",
-              "/api/visitor/public-pages/{page}/signature",
-              SignIn.PAGE_VISITOR,
-              List.of(),
-              Work.NEW_FROM_VISITORS,
-              new Names(List.of(new Id("page", Practice::publicPage)), 404)),
+          ofConfirming("signature"),
           checkOfPractice("abn"),
           checkOfPractice("listing"),
           checkOfPractice("call", new Id("practiceAdmin", Practice::practiceAdmin)),

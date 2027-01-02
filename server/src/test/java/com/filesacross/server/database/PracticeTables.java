@@ -311,7 +311,7 @@ final class PracticeTables {
    *   <li>address_change.second_by_platform, address_change.platform_by,
    *       address_change.reversed_by: the Super Admin, as above
    *   <li>page_code, page_confirmation: the visit can go first, a form is only named by the page,
-   *       and the SigningPack comes later
+   *       the code goes before what it confirmed, and the SigningPack comes later
    * </ul>
    */
   static final Set<String> WITHOUT_LINK =
@@ -379,7 +379,8 @@ final class PracticeTables {
           "core.page_code.form_id",
           "core.page_confirmation.visit_id",
           "core.page_confirmation.form_id",
-          "core.page_confirmation.pack_id");
+          "core.page_confirmation.pack_id",
+          "core.page_confirmation.code_id");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

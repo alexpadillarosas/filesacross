@@ -218,7 +218,12 @@ class SettingsTest {
           ('request.warning', 1), ('reset-link.per-person-per-day', 2),
           ('shared-entry-change.length', 14), ('upload.files', 50), ('upload.files-per-day', 500)\
         """);
-    helper.asAdministrator("DELETE FROM core.setting WHERE key = '%s'".formatted(setting.key()));
+    if (setting == Setting.PAGE_CODES_PER_NETWORK) {
+      helper.asAdministrator(
+          "INSERT INTO core.setting VALUES ('page.codes-per-wide-network-per-hour', 200)");
+    }
+    var without = setting == Setting.PAGE_CODE ? Setting.PHONE_IDLE : setting;
+    helper.asAdministrator("DELETE FROM core.setting WHERE key = '%s'".formatted(without.key()));
     var before = stored();
     for (var value : new int[] {setting.lowest() - 1, setting.highest() + 1, -1, 1_000_000}) {
       change(setting, value)

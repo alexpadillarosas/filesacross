@@ -933,6 +933,7 @@ class PracticeTablesTest {
             "core.last_checked_identity(uuid)",
             "core.refuse_later_end()",
             "core.refuse_link_for_super_admin()",
+            "core.refuse_use_undone()",
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",
             "transfers.check_address_change()",

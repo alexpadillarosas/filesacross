@@ -169,6 +169,8 @@ class PublicPageTest {
                 "#123456",
                 "mostOldPractices",
                 10,
+                "codesPerHour",
+                3,
                 "secondsLeft",
                 1800,
                 "secondsUntilWarning",

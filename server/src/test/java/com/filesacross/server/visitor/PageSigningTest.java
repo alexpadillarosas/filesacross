@@ -330,6 +330,8 @@ class PageSigningTest {
             "Kingfisher Medical");
     assertThat(helper.history())
         .filteredOn(entry -> entry.contains("VISITOR"))
+        // What the test prepared.
+        .filteredOn(entry -> !entry.startsWith("PRACTICE_CREATED"))
         .containsExactlyInAnyOrder(
             "REQUEST_STATUS_CHANGED VISITOR",
             "REQUEST_STATUS_CHANGED VISITOR",
@@ -647,7 +649,10 @@ class PageSigningTest {
   void anotherCodeWhileItIsStoredMeansOnceMore() {
     visitor.confirm(emails);
     var fingerprint = visitor.fingerprint();
-    meanwhile(() -> visitor.confirm(emails));
+    meanwhile(() -> {
+      clock.forward(Duration.ofSeconds(1));
+      visitor.confirm(emails);
+    });
     assertRefused(visitor.sign(fingerprint), 503, "temporarily-unavailable");
     assertNothingSigned();
     visitor.sign(fingerprint).then().statusCode(204);
@@ -1054,8 +1059,12 @@ class PageSigningTest {
   void nothingThatWasTypedStandsWhereItDoesNotBelong() {
     var typed =
         Map.of(
-            "Tamsinworth", List.of("transfers.signing_pack.patient_name"),
-            "Fennimore", List.of("transfers.signing_pack.previous_name"),
+            "Tamsinworth",
+                List.of("transfers.signing_pack.patient_name", "transfers.signing_pack.name_words"),
+            "Fennimore",
+                List.of(
+                    "transfers.signing_pack.previous_name",
+                    "transfers.signing_pack.previous_name_words"),
             "1938-09-17", List.of("transfers.signing_pack.date_of_birth"),
             "omar@patient.example", List.of("transfers.signing_pack.patient_email"),
             "0491570313", List.of("transfers.signing_pack.patient_phone"),
