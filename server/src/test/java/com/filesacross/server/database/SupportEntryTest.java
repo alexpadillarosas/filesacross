@@ -414,6 +414,7 @@ class SupportEntryTest {
                 "core.person.name")
             .hasSizeGreaterThan(90);
 
+        addAProblem(connection);
         write(connection, "SET LOCAL ROLE filesacross_app");
         PracticeTables.rows(
             connection, "SELECT set_config('filesacross.practice', 'platform', true)");
@@ -585,14 +586,7 @@ class SupportEntryTest {
               "NULL"));
       write(connection, "SET LOCAL session_replication_role = replica");
       dropEveryRule(connection);
-      // Something for the list of problems.
-      write(
-          connection,
-          """
-          UPDATE core.email SET about_id = '%1$s', template = 'FORM_TO_SIGN', report = 'RETURNED'
-          WHERE id = (SELECT min(id::text)::uuid FROM core.email WHERE practice_id = '%2$s')\
-          """
-              .formatted(both.one().signingPack(), both.one().id()));
+      addAProblem(connection);
       var before = answers(connection, entry);
       assertThat(before).allSatisfy((name, rows) -> assertThat(rows).as(name).isNotEmpty());
       var changed = 0;
@@ -633,6 +627,17 @@ class SupportEntryTest {
       assertThat(answers(connection, entry)).isEqualTo(before);
       connection.rollback();
     }
+  }
+
+  /** Something for the list of problems. The rules about the values are gone already. */
+  private void addAProblem(Connection connection) throws SQLException {
+    write(
+        connection,
+        """
+        UPDATE core.email SET about_id = '%1$s', template = 'FORM_TO_SIGN', report = 'RETURNED'
+        WHERE id = (SELECT min(id::text)::uuid FROM core.email WHERE practice_id = '%2$s')\
+        """
+            .formatted(both.one().signingPack(), both.one().id()));
   }
 
   /** What each function gives the application now. */
