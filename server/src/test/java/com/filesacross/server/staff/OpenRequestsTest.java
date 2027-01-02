@@ -307,7 +307,9 @@ class OpenRequestsTest {
             "aboutToLeave",
             "locked",
             "onHold",
-            "needsAction");
+            "needsAction",
+            "newestRound",
+            "addedAt");
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
         .containsOnlyKeys("id", "name", "suburb", "state", "typedIn");
     assertThat(answer.asString()).doesNotContain("1970", "patient.example", ADDRESS);
