@@ -35,6 +35,7 @@ import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -1284,7 +1285,7 @@ class ReopenRequestTest {
   @Test
   void theHistoryHasNoEndEarlierThanThePageSays() {
     // Not long ago, and then the clock runs, which nothing before the first end does here.
-    clock.stopAt(Instant.now().minus(Duration.ofHours(1)));
+    clock.stopAt(Instant.now().truncatedTo(ChronoUnit.SECONDS).minus(Duration.ofHours(1)));
     var which = all.opened();
     clock.runNormally();
     for (var round = 0; round < 3; round++) {
@@ -1293,16 +1294,7 @@ class ReopenRequestTest {
       } else {
         all.close(which);
       }
-      assertThat(
-              all.ask(
-                  """
-                  SELECT count(*) || ' ' || bool_and(h.happened_at >= r.status_since)
-                  FROM transfers.request r JOIN LATERAL (SELECT happened_at FROM core.history
-                    WHERE subject_id = r.id AND details #>> '{STATUS,NEW}' = 'CLOSED'
-                    ORDER BY happened_at DESC LIMIT 1) h ON true WHERE r.id = '%s'\
-                  """
-                      .formatted(which.request())))
-          .isEqualTo("1 true");
+      assertNoEndEarlierThanShown(which);
       var press = all.toReopen(which, "STAFF");
       assertDone(press.get());
       // The one before it is no later end, and this one is no end that nobody saw.
@@ -1312,6 +1304,35 @@ class ReopenRequestTest {
         assertRefused(press.get(), 409, "request-changed");
         assertDone(all.reopen(which));
       }
+    }
+  }
+
+  private void assertNoEndEarlierThanShown(Sent which) {
+    assertThat(
+            all.ask(
+                """
+                SELECT count(*) || ' ' || bool_and(h.happened_at >= r.status_since)
+                FROM transfers.request r JOIN LATERAL (SELECT happened_at FROM core.history
+                  WHERE subject_id = r.id AND details #>> '{STATUS,NEW}' = 'CLOSED'
+                  ORDER BY happened_at DESC LIMIT 1) h ON true WHERE r.id = '%s'\
+                """
+                    .formatted(which.request())))
+        .isEqualTo("1 true");
+  }
+
+  /** Some clocks give parts of a microsecond, which the database rounds, up or down. */
+  @ParameterizedTest
+  @ValueSource(ints = {1, 499, 500, 999})
+  void partsOfAMicrosecondMakeNoEndEarlier(int nanoseconds) {
+    var which = all.opened();
+    for (var round = 0; round < 2; round++) {
+      clock.forward(Duration.ofSeconds(1));
+      clock.stopAt(clock.instant().truncatedTo(ChronoUnit.SECONDS).plusNanos(nanoseconds));
+      all.close(which);
+      assertNoEndEarlierThanShown(which);
+      var press = all.toReopen(which, "STAFF");
+      assertDone(press.get());
+      assertDone(press.get());
     }
   }
 

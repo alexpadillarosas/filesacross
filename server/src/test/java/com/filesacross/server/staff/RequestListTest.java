@@ -860,7 +860,10 @@ class RequestListTest {
   void onlyAPracticeAdminSeesWhoOpenedARequest() {
     var id = addOne(PATIENT, null, "2026-12-20T01:00:00Z");
     var ofStaff = open(id);
-    assertThat(ofStaff.asString()).doesNotContainIgnoringCase("view").doesNotContain("opening");
+    // Only the name of the field that says whether it can be opened again has these letters.
+    assertThat(ofStaff.asString().replace("\"reopening\":", ""))
+        .doesNotContainIgnoringCase("view")
+        .doesNotContain("opening");
     assertThat(ofStaff.jsonPath().getMap("").keySet())
         .isEqualTo(
             ok(postIn(ofAdmin, path(id + "/open"), page(newPage(), admin))).getMap("").keySet());
