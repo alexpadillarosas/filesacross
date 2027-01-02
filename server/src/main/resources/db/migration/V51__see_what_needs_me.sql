@@ -65,7 +65,7 @@ CREATE TRIGGER check_patient_call BEFORE INSERT OR UPDATE ON transfers.patient_c
   FOR EACH ROW EXECUTE FUNCTION transfers.check_patient_call();
 
 -- A Request that nobody signed can have had a call to its Patient. Without these two, nothing of it could ever be
--- deleted. The list of V40, and CALL_AGAIN_CHOSEN and PATIENT_TOLD.
+-- deleted. The list of V40, and CALL_AGAIN_CHOSEN and PERSON_TOLD.
 DROP POLICY disposal_only_unsigned ON core.history;
 CREATE POLICY disposal_only_unsigned ON core.history AS RESTRICTIVE FOR DELETE
   TO filesacross_disposal
@@ -76,5 +76,5 @@ CREATE POLICY disposal_only_unsigned ON core.history AS RESTRICTIVE FOR DELETE
       'PRIVATE_PERSON_CHECK_WITHDRAWN', 'PRIVATE_PERSON_CHECK_ENDED',
       'PRIVATE_PERSON_NOT_BELIEVED', 'NOTE_DELETED', 'RECIPIENT_MERGED',
       'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
-      'CALL_AGAIN_CHOSEN', 'PATIENT_TOLD')
+      'CALL_AGAIN_CHOSEN', 'PERSON_TOLD')
     AND transfers.may_be_forgotten(subject_id));

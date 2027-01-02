@@ -56,8 +56,9 @@ for (const mode of MODES) {
     const phone = secret('0491 570 159');
     secret('0491570159');
     inDatabase(
-      "UPDATE transfers.request SET status = 'OPENED' WHERE id = '" +
-        `${helpless.request}'; UPDATE transfers.request SET status = 'CANNOT_UPLOAD'` +
+      // No email is stored for them, so at Sent both would be a call to the Old Practice, too.
+      `UPDATE transfers.request SET status = 'OPENED' WHERE id IN ('${helpless.request}',` +
+        ` '${told.request}'); UPDATE transfers.request SET status = 'CANNOT_UPLOAD'` +
         ` WHERE id = '${helpless.request}'; SET session_replication_role = replica;` +
         ` UPDATE transfers.signing_pack SET patient_phone = '0491570159', patient_email = NULL` +
         ` WHERE id = '${told.pack}'; INSERT INTO transfers.patient_call (id, practice_id,` +

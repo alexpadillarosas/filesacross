@@ -356,7 +356,7 @@ public class NeedsYouResource {
   @POST
   @Path("requests/{request}/told")
   @Consumes(MediaType.APPLICATION_JSON)
-  @Access(action = Action.END_PATIENT_CALL, signIn = SignIn.PERSON_OF_PRACTICE)
+  @Access(action = Action.END_CALL_TO_PERSON, signIn = SignIn.PERSON_OF_PRACTICE)
   @APIResponse(
       responseCode = "204",
       description = "These calls are made, now or since before. Who was first stays")

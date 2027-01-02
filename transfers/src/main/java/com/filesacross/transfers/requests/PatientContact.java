@@ -54,7 +54,8 @@ public record PatientContact(String name, String email, String phone) {
         connection.prepareStatement(
             """
             SELECT p.id, p.patient_name, p.patient_email, p.patient_phone,
-              s.pack_id IS NOT NULL OR p.someone_else_signs AND p.signed_at IS NOT NULL, s.name, s.email, s.phone
+              s.pack_id IS NOT NULL OR p.someone_else_signs AND p.signed_at IS NOT NULL,
+              s.name, s.email, s.phone
             FROM transfers.signing_pack p LEFT JOIN transfers.signer s ON s.pack_id = p.id
             WHERE p.id = ANY (?)\
             """)) {

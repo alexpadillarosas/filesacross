@@ -570,7 +570,7 @@ class DisposalTest {
         .then()
         .statusCode(204);
     var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
-    assertThat(helper.asAdministrator(entries)).contains("CALL_AGAIN_CHOSEN", "PATIENT_TOLD");
+    assertThat(helper.asAdministrator(entries)).contains("CALL_AGAIN_CHOSEN", "PERSON_TOLD");
     closeWithWords();
     after(30);
     assertThat(dispose()).isTrue();

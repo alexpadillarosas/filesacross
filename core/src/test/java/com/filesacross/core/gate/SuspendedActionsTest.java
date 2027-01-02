@@ -130,7 +130,7 @@ class SuspendedActionsTest {
           END_UNCONFIRMED_RECORDS,
           EMAIL_ABOUT_RECORDS,
           CHOOSE_CALL_AGAIN,
-          END_PATIENT_CALL ->
+          END_CALL_TO_PERSON ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,

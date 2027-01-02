@@ -174,8 +174,7 @@ final class TaskReasons {
       case RECORD_ARRIVED -> status == Status.RECEIVED && facts.hasRecord();
       case FILE_BLOCKED -> status == Status.RECEIVED && facts.blocked() > 0 && facts.hasRecord();
       // Once it is over, nobody can extend it, and the Request closes by itself within the hour.
-      // With
-      // news about the address, it must be sent again, and that gives it a new link.
+      // With news about the address, it must be sent again, and that gives it a new link.
       case LINK_ENDS ->
           facts.linkEndsOn() != null
               && !facts.isLinkOver()

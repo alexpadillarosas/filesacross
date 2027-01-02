@@ -177,7 +177,7 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
         after: dayAfter && longDate(dayAfter, i18n.language),
       });
     }
-    if (event === 'PATIENT_TOLD' && told && i18n.exists(`history.told.${told}`)) {
+    if (event === 'PERSON_TOLD' && told && i18n.exists(`history.told.${told}`)) {
       return t(`history.told.${told}`);
     }
     const days = `history.day.${event ?? ''}.${daysOf(entry)}`;

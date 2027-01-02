@@ -100,7 +100,7 @@ class CallAgainTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_id, details) FROM core.history
-        WHERE subject_id = '%s' AND type IN ('CALL_AGAIN_CHOSEN', 'PATIENT_TOLD')
+        WHERE subject_id = '%s' AND type IN ('CALL_AGAIN_CHOSEN', 'PERSON_TOLD')
         ORDER BY happened_at, ctid\
         """
             .formatted(which.request()));
@@ -462,9 +462,9 @@ class CallAgainTest {
     clock.forward(Duration.ofDays(1));
     ways.told(which, calls).then().statusCode(204);
     assertThat(seen.ids(all.one())).isEmpty();
-    var entry = "PATIENT_TOLD %s {\"CHOICE\": \"WITHDRAWN\"}".formatted(staff.id());
+    var entry = "PERSON_TOLD %s {\"CHOICE\": \"WITHDRAWN\"}".formatted(staff.id());
     assertThat(history(which)).containsExactly(entry);
-    assertThat(all.page(which).getString("history[0].event")).isEqualTo("PATIENT_TOLD");
+    assertThat(all.page(which).getString("history[0].event")).isEqualTo("PERSON_TOLD");
 
     // TOLD_TWICE: the first one stays.
     clock.forward(Duration.ofMinutes(1));
