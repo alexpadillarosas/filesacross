@@ -34,7 +34,7 @@ export function FilesPart(props: {
   const { checked, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } = request;
   const { confirmed, status, since, adding } = request;
   /** A question about what was added is for the Old Practice, and stands here in any case. */
-  const isChecked = checked !== undefined && (!adding || checked.questions > 0);
+  const isChecked = Boolean(checked && (!adding || checked.questions > 0));
   const isNotCollected = status === 'NOT_COLLECTED';
   const [last] = request.ended;
   // The page shows them where the files are, as long as there are any.
@@ -62,7 +62,7 @@ export function FilesPart(props: {
   return (
     <section className="grid justify-items-start gap-3">
       <h2 className="text-lg font-bold">{t('files.title')}</h2>
-      {isChecked && (
+      {checked && isChecked && (
         <>
           {/* What is added to files that the practice has is named with them. */}
           {!adding && <p>{t('files.checked', { moment: momentText(checked.sentAt) })}</p>}

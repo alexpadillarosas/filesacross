@@ -17,7 +17,7 @@ export function AddingNews({ request }: { request: OpenedRequest }) {
   const momentText = useMomentText();
   const { adding, oldPractice } = request;
   const practice = isolated(oldPractice.name);
-  if (adding?.sentAt !== undefined) {
+  if (adding?.sentAt) {
     const moment = momentText(adding.sentAt);
     return <p>{t('adding.sent', { count: adding.files, practice, moment })}</p>;
   }
@@ -29,7 +29,7 @@ export function AddingNews({ request }: { request: OpenedRequest }) {
       {adding?.lost && (
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">{t('adding.lost', { practice })}</p>
       )}
-      {until !== undefined && (
+      {until && (
         <p>
           {t(adding?.stopped ? `adding.stopped.${adding.stopped}` : 'adding.until', {
             ...{ count: missingIn(request), practice, until },
@@ -47,10 +47,8 @@ export function AddingOver({ request }: { request: OpenedRequest }) {
   const count = missingIn(request);
   return (
     count > 0 &&
-    adding?.until === undefined &&
-    adding?.sentAt === undefined && (
-      <p>{t('adding.over', { count, practice: isolated(oldPractice.name) })}</p>
-    )
+    !adding?.until &&
+    !adding?.sentAt && <p>{t('adding.over', { count, practice: isolated(oldPractice.name) })}</p>
   );
 }
 
@@ -58,7 +56,7 @@ export function AddingOver({ request }: { request: OpenedRequest }) {
 export function EndsAdding({ request }: { request: OpenedRequest }) {
   const { t } = useTranslation();
   return (
-    request.adding?.until !== undefined && (
+    request.adding?.until && (
       <p>
         {t('adding.ends', {
           count: missingIn(request),
@@ -81,7 +79,8 @@ export function useAdditions(
   isKnown: boolean,
   isSettled: boolean,
 ) {
-  const sentAt = adding?.sentAt;
+  // The server sends null when nothing is being checked.
+  const sentAt = adding?.sentAt ?? undefined;
   const [accepted, setAccepted] = useState<string>();
   if (accepted !== undefined && isSettled && accepted !== sentAt) {
     setAccepted(undefined);

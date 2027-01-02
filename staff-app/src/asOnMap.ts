@@ -27,8 +27,8 @@ export function isAsOnMap(
   // What is added to files that arrived changes no status. The release before says nothing of it.
   const newest = Math.max(0, ...[...shown.rounds, ...shown.ended].map(({ round }) => round));
   const isSameRecord =
-    row.newestRound === undefined ||
-    (row.newestRound === newest && row.addedAt === shown.adding?.sentAt);
+    !row.newestRound ||
+    (row.newestRound === newest && (row.addedAt ?? '') === (shown.adding?.sentAt ?? ''));
   return (
     row.status === status &&
     isSameRecord &&

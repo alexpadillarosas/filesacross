@@ -593,13 +593,14 @@ class MissingFileTest {
 
   /** So many arrive, and one more was left out. */
   private void addedWithout(int count) {
-    var files = new ArrayList<String>();
-    files.add(sender.upload(opened, "0 " + ReceivedFiles.NAME));
     // It takes no place from the others once it is refused.
-    refuse(sender.upload(opened, MISSING), RefusedWhy.PASSWORD);
-    for (var at = 1; at < count; at++) {
+    var bad = sender.upload(opened, MISSING);
+    sender.check(bad, new Answer.Refused(RefusedWhy.PASSWORD, null));
+    var files = new ArrayList<String>();
+    for (var at = 0; at < count; at++) {
       files.add(sender.upload(opened, at + " " + ReceivedFiles.NAME));
     }
+    leaveOut(opened, bad).then().statusCode(200);
     send(null, files.toArray(String[]::new)).then().statusCode(200);
     files.forEach(file -> sender.check(file, Compared.MATCHED));
     releases.runDue();

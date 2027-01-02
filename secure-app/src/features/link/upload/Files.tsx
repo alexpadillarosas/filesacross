@@ -103,7 +103,7 @@ export function Files({ store, people, isForMore = false, others }: AllFilesProp
           store={store}
           people={people}
           isForMore={isForMore}
-          isAdding={known.adding !== undefined}
+          isAdding={Boolean(known.adding)}
         />
       </div>
     );

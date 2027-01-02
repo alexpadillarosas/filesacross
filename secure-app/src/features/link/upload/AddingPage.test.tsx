@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { asServer } from '../../../../../config/asServer';
+import visitorApi from '../../../../../server/openapi/visitor.json';
 import { App } from '../../../App';
 import '../../../i18n';
 
@@ -142,15 +144,16 @@ beforeEach(() => {
     const body = JSON.parse((await request.text()) || '{}') as Record<string, unknown>;
     bodies.push({ what, body });
     if (what === 'links/open') {
-      return Response.json({
+      const opened = Response.json({
         ...{ link: LINK, state, practice: RED_GUM, codesSent: 1, codeSent: false },
         ...{ codeOpen: false, rememberDays: 30 },
         ...(!isAsking && { visit: { secondsLeft: 3600, secondsUntilWarning: 3540 } }),
       });
+      return asServer(visitorApi, request, opened);
     }
     return what === `links/${LINK}`
       ? Response.json({ secondsLeft: 3600, secondsUntilWarning: 3540 })
-      : answer(what, body);
+      : asServer(visitorApi, request, answer(what, body));
   });
 });
 

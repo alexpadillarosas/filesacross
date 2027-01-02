@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { PrimeReactProvider } from 'primereact/api';
 import { BrowserRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { asServer } from '../../config/asServer';
+import staffApi from '../../server/openapi/staff.json';
 import { App } from './App';
 import { forgetMap } from './features/map/keptMap';
 import { forgetNotes } from './features/requests/keptNote';
@@ -108,7 +110,7 @@ beforeEach(() => {
     if (!answer) {
       throw new Error(`Not expected: ${what}`);
     }
-    return answer(request);
+    return asServer(staffApi, request, await answer(request));
   });
 });
 

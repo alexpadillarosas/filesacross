@@ -48,9 +48,12 @@ const firstNameOf = (patient: string) => patient.trim().split(/\s/)[0] ?? '';
 
 type Adding = NonNullable<UploadedFiles['adding']>;
 
-/** What the server says that arrived with this link. It doesn't say who sent it. */
-export const arrivedOf = ({ sent, patientName = '' }: Adding): SentRecord => ({
-  patient: firstNameOf(patientName),
+/**
+ * What the server says that arrived with this link. It doesn't say who sent it, and sends null for
+ * what it doesn't know.
+ */
+export const arrivedOf = ({ sent, patientName }: Adding): SentRecord => ({
+  patient: firstNameOf(patientName ?? ''),
   sender: '',
   sentAt: undefined,
   files: sent.map((file, at) => ({ ...file, key: `sent-${at}`, id: undefined })),
@@ -59,7 +62,11 @@ export const arrivedOf = ({ sent, patientName = '' }: Adding): SentRecord => ({
 
 /** Everything that was left out, in the order of the times when the rest arrived. */
 export const missingIn = ({ missing }: Adding): Missing[] =>
-  missing.map((file, at) => ({ ...file, key: `missing-${at}` }));
+  missing.map(({ name, why, inner }, at) => ({
+    ...{ key: `missing-${at}`, why },
+    name: name ?? undefined,
+    inner: inner ?? undefined,
+  }));
 
 /**
  * Only what the practice has. Nothing when it has a file that this page never heard of, because
